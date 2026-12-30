@@ -49,7 +49,7 @@
  * money, "collected by <landlord>" for the checkout rail.
  */
 
-import type { Express, Response } from "express";
+import type { Express, Request, Response } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import { z } from "zod";
 import { and, eq, ne, asc, desc, sql, gt, gte, lte, inArray, isNull, isNotNull } from "drizzle-orm";
@@ -105,14 +105,9 @@ import {
   previewScheduledCharges,
   generateScheduledCharges,
 } from "./services/rental/rentChargeGenerator";
-import {
-  postRentCheckoutPayment,
-  loadOpenRentCharges,
-  totalOutstandingCents,
-} from "./services/rental/rentCollection";
+import { postRentCheckoutPayment } from "./services/rental/rentCollection";
 import {
   resolveOrgCardProcessor,
-  prepareCustomerMoneyCall,
   customerMoneyReadOptions,
   buildRentCardCheckoutParams,
 } from "./services/customerMoneyRouting";
@@ -162,6 +157,9 @@ import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
+import { storage } from "./storage";
+import { openRentCheckout, RentCheckoutRefused, rentToCollect, withdrawRentCheckout } from "./services/rental/rentCheckoutLink";
+import { landlordOfRentReturn, renderRentReturnPage, rentReturnUrl } from "./services/rental/rentReturnPage";
 import { logger } from "./utils/logger";
 
 // Audit Wave 1 (buy_and_hold beta→core): the landlord rent-receipt template never
@@ -1395,6 +1393,9 @@ export function registerRentLedgerRoutes(app: Express): void {
         rentPeriodMonth: firstCharge?.chargedForMonth ?? null,
       });
 
+      // A card page already sent to the tenant asks for the balance before this.
+      void withdrawRentCheckout(orgId, lease.id);
+
       return res.status(201).json({
         payment,
         isPartial,
@@ -1438,18 +1439,8 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.badRequest(res, "This lease is not in a state that collects rent.", { reason: "lease_not_collectable" });
       }
 
-      const openCharges = await loadOpenRentCharges(orgId, lease.id);
-      const outstandingCents = totalOutstandingCents(openCharges);
-      if (outstandingCents <= 0) {
-        return Errors.badRequest(res, "Nothing is owed on this lease — there is no rent to collect.", { reason: "nothing_owed" });
-      }
-      const amountCents = parsed.data.amountCents ?? outstandingCents;
-      if (amountCents > outstandingCents) {
-        return Errors.badRequest(res, "That amount is more than the lease currently owes.", {
-          reason: "amount_exceeds_outstanding",
-          outstandingCents,
-        });
-      }
+      // Asked before Stripe is; openRentCheckout asks again as it opens the page.
+      await rentToCollect(orgId, lease.id, parsed.data.amountCents);
 
       // WHOSE ACCOUNT THIS LANDS IN — the landlord's own, or nobody's.
       const routing = await resolveOrgCardProcessor(orgId);
@@ -1473,28 +1464,56 @@ export function registerRentLedgerRoutes(app: Express): void {
       const { getUncachableStripeClient } = await import("./stripeClient");
       const stripe = await getUncachableStripeClient();
       const baseUrl = appOrigin(req, org.id);
-      const { params, options } = prepareCustomerMoneyCall(
-        "rent.card.checkout.session",
-        buildRentCardCheckoutParams({
-          leaseId: lease.id,
-          organizationId: orgId,
-          landlordName: org?.name || "your landlord",
-          tenantName,
-          tenantEmail: primaryTenantRow?.email ?? undefined,
-          amountCents,
-          baseUrl,
-        }),
-        routing.processor,
-      );
-      const session = await stripe.checkout.sessions.create(params, options);
-
-      logger.info("[P3-3] rent checkout created", {
-        metadata: { organizationId: orgId, leaseId: lease.id, sessionId: session.id, amountCents, outstandingCents },
+      const page = await openRentCheckout({
+        stripe,
+        processor: routing.processor,
+        organizationId: orgId,
+        leaseId: lease.id,
+        askedCents: parsed.data.amountCents,
+        params: (amountCents) =>
+          buildRentCardCheckoutParams({
+            leaseId: lease.id,
+            organizationId: orgId,
+            landlordName: org?.name || "your landlord",
+            tenantName,
+            tenantEmail: primaryTenantRow?.email ?? undefined,
+            amountCents,
+            returnUrl: rentReturnUrl(baseUrl, orgId),
+          }),
       });
-      return res.json({ url: session.url, sessionId: session.id, collectedBy: org?.name || null, amountCents, outstandingCents });
+
+      logger.info("[P3-3] rent checkout ready", {
+        metadata: { organizationId: orgId, leaseId: lease.id, sessionId: page.sessionId, amountCents: page.amountCents, outstandingCents: page.outstandingCents, reused: page.reused },
+      });
+      return res.json({ ...page, collectedBy: org?.name || null });
     } catch (err) {
+      if (err instanceof RentCheckoutRefused) {
+        return sendError(res, err.status, err.status === 400 ? "BAD_REQUEST" : err.reason.toUpperCase(), err.message, {
+          reason: err.reason,
+          ...(err.outstandingCents === undefined ? {} : { outstandingCents: err.outstandingCents }),
+        });
+      }
       return Errors.internal(res, err);
     }
+  });
+
+  // Where the tenant's browser goes after the card page. Public: the tenant has
+  // no sign-in here. The code only names the landlord (rentReturnPage.ts).
+  app.get("/rent-payment/:token", async (req: Request, res: Response) => {
+    const landlordId = landlordOfRentReturn(String(routeParam(req.params.token) ?? ""));
+    let landlordName: string | null | undefined;
+    try {
+      if (landlordId !== null) landlordName = (await storage.getOrganization(landlordId))?.name;
+    } catch (err) {
+      // The tenant has paid: thank them without the name rather than show an error.
+      logger.warn("[rent-payment page] could not read the landlord's name", { metadata: { error: err instanceof Error ? err.message : String(err) } });
+      landlordName = null;
+    }
+    res
+      .status(landlordName === undefined ? 404 : 200)
+      .set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" })
+      .type("html")
+      .send(renderRentReturnPage({ landlordName, left: req.query.left === "1" }));
   });
 
   // Post a completed rent checkout — the browser-return half of the ONE
@@ -1641,6 +1660,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         removedCents: done.removedCents, freedCents: done.freedCents,
         appliedToOtherChargesCents: done.credit.appliedCents, heldCreditCents: done.credit.stillHeldCents,
       });
+      void withdrawRentCheckout(orgId, done.charge.leaseId);
       return res.json({
         charge: done.charge,
         removedCents: done.removedCents,

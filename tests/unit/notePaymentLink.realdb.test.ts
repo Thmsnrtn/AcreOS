@@ -1,0 +1,348 @@
+/**
+ * A lender's payment link, through the routes the finance screen calls, on a
+ * real database, with Stripe kept in memory (tests/helpers/fakeConnectStripe).
+ *
+ * Before: the link always asked for a full monthly payment, for any note, as
+ * many times as anyone opened it, and the last one stayed payable beside the
+ * new one.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NextFunction, Request, Response } from "express";
+import type Stripe from "stripe";
+import request from "supertest";
+import { deleteOrgRows } from "../helpers/deleteOrgRows";
+import { FakeConnectStripe } from "../helpers/fakeConnectStripe";
+import { realDbAvailable, useRealDb } from "../helpers/realDb";
+
+useRealDb("notePaymentLink.realdb.test.ts");
+process.env.STRIPE_SECRET_KEY ??= "stubbed";
+
+const seam = vi.hoisted(() => ({ stripe: null as unknown as { client: () => object } }));
+vi.mock("stripe", () => ({
+  default: class {
+    constructor() {
+      return seam.stripe.client();
+    }
+  },
+}));
+vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock("../../server/services/eventMeshPublisher", () => ({ eventMeshPublisher: { publish: async () => undefined } }));
+vi.mock("../../server/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/auth")>()),
+  isAuthenticated: (req: Request & { user?: unknown }, _res: Response, next: NextFunction) => {
+    const id = req.header("x-test-user");
+    (req as unknown as { user: unknown }).user = { id, email: `${id}@pay-links.test` };
+    next();
+  },
+}));
+
+const DAY = 24 * 60 * 60 * 1000;
+
+describe.runIf(realDbAvailable)("a lender's payment link", () => {
+  const tag = `npl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const ownerId = `${tag}-owner`;
+  const account = `acct_${tag}`;
+  let stripe: FakeConnectStripe;
+  let app: import("express").Express;
+  let db: typeof import("../../server/db").db;
+  let schema: typeof import("../../shared/schema");
+  let orm: typeof import("drizzle-orm");
+  let service: typeof import("../../server/services/stripeConnect").stripeConnectService;
+  let orgId = 0;
+  let leadId = 0;
+  let n = 0;
+
+  const makeNote = async (over: Record<string, unknown> = {}) => {
+    const next = new Date(Date.now() + 10 * DAY);
+    const [note] = await db
+      .insert(schema.notes)
+      .values({
+        organizationId: orgId, borrowerId: leadId, originalPrincipal: "20000.00", currentBalance: "10000.00",
+        interestRate: "6.00", termMonths: 60, monthlyPayment: "500.00", startDate: new Date(Date.now() - 400 * DAY),
+        firstPaymentDate: new Date(Date.now() - 370 * DAY), nextPaymentDate: next, status: "active", atrExemptionCode: "legacy", ...over,
+      } as never)
+      .returning();
+    return note.id;
+  };
+  const noteRow = async (id: number) => (await db.select().from(schema.notes).where(orm.eq(schema.notes.id, id)))[0];
+  const paymentRows = (id: number) => db.select().from(schema.payments).where(orm.eq(schema.payments.noteId, id));
+  const as = (r: request.Test) => r.set("x-test-user", ownerId);
+  const link = (id: number) => as(request(app).get(`/api/stripe/connect/payment-link/${id}`));
+  const asks = (id: number) => as(request(app).get(`/api/stripe/connect/payment-link/${id}/amount`));
+  const record = (id: number, amount: string) =>
+    as(request(app).post("/api/payments").set("Idempotency-Key", `${tag}-${++n}`).send({ noteId: id, amount, paymentMethod: "check" }));
+  /** What the borrower would be charged by opening the link now. */
+  const charge = (linkId: string) => stripe.open(linkId)?.amount_total ?? null;
+  const webhook = (type: string, session: unknown) =>
+    service.handleWebhookEvent({ id: `evt_${++n}`, type, account, data: { object: session } } as unknown as Stripe.Event);
+
+  beforeAll(async () => {
+    const express = (await import("express")).default;
+    stripe = new FakeConnectStripe();
+    seam.stripe = stripe;
+    ({ db } = await import("../../server/db"));
+    schema = await import("../../shared/schema");
+    orm = await import("drizzle-orm");
+    ({ stripeConnectService: service } = await import("../../server/services/stripeConnect"));
+    app = express();
+    app.use(express.json());
+    (await import("../../server/routes-billing")).registerBillingRoutes(app);
+    (await import("../../server/routes-finance")).registerFinanceRoutes(app);
+    const [org] = await db.insert(schema.organizations).values({ name: `${tag}-org`, slug: `${tag}-org`, ownerId, timezone: "America/Denver" } as never).returning();
+    orgId = org.id;
+    await db.insert(schema.teamMembers).values({ organizationId: orgId, userId: ownerId, role: "owner", isActive: true } as never);
+    await db.insert(schema.organizationIntegrations).values({ organizationId: orgId, provider: "stripe_connect", isEnabled: true, credentials: { stripeConnectAccountId: account } } as never);
+    const [lead] = await db.insert(schema.leads).values({ organizationId: orgId, firstName: "Bo", lastName: "Rrower" } as never).returning();
+    leadId = lead.id;
+  }, 180_000);
+
+  beforeEach(() => {
+    stripe = new FakeConnectStripe();
+    seam.stripe = stripe;
+  });
+
+  afterAll(async () => {
+    // audit_log is hash-chained and stays; its organization then stays as an empty shell.
+    if (orgId) await deleteOrgRows(db, [orgId]).catch(() => undefined);
+  }, 180_000);
+
+  it("asks a borrower who owes $120.60 for $120.60, not the monthly $500", async () => {
+    const id = await makeNote({ currentBalance: "120.00" });
+    expect((await asks(id)).body).toMatchObject({ amountCents: 12_060, refusal: null });
+    expect(stripe.accountsAsked).toEqual([]);
+    const res = await link(id);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ amount: 120.6, amountCents: 12_060 });
+    expect(charge(res.body.paymentLinkId)).toBe(12_060);
+  });
+
+  it("asks for the rest of an installment that is part paid", async () => {
+    const id = await makeNote();
+    expect((await record(id, "200")).status).toBeLessThan(300);
+    const res = await link(id);
+    expect(charge(res.body.paymentLinkId)).toBe(30_000);
+    expect((await asks(id)).body).toMatchObject({ amountCents: 30_000, alreadyPaidCents: 20_000 });
+  });
+
+  it.each(["paid_off", "sold", "foreclosed", "pending"])("makes no link for a note that is %s, and says why", async (status) => {
+    const id = await makeNote({ status });
+    const res = await link(id);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/isn't taking payments/);
+    expect((await asks(id)).body.refusal).toEqual({ reason: "note_not_taking_payments", message: res.body.message });
+    expect(stripe.links.size).toBe(0);
+  });
+
+  it("makes no link while an autopay debit is clearing", async () => {
+    const id = await makeNote();
+    const [mandate] = await db.insert(schema.achMandates).values({
+      organizationId: orgId, noteId: id, authorizationText: "Test", authorizationTextVersion: "test", agreedAt: new Date(), agreedByEmail: "bo@example.test",
+      maxAmountCents: 50_000, scheduleDescription: "monthly", status: "active",
+    } as never).returning();
+    await db.insert(schema.achDebitAttempts).values({
+      organizationId: orgId, noteId: id, mandateId: mandate.id, periodKey: "2026-12-15", idempotencyKey: `${tag}-ach`, amountCents: 50_000, dueDate: new Date(), status: "processing",
+    } as never);
+    const res = await link(id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/autopay debit/);
+    expect(stripe.links.size).toBe(0);
+  });
+
+  it("takes one card payment, on the lender's own account, and no second", async () => {
+    const id = await makeNote();
+    const res = await link(id);
+    const made = stripe.links.get(res.body.paymentLinkId)!;
+    expect(made.params.payment_method_types).toEqual(["card"]);
+    const page = stripe.open(made.id)!;
+    expect(stripe.pay(page.id)).toBe(true);
+    expect(stripe.open(made.id)).toBeNull();
+    expect(new Set(stripe.accountsAsked)).toEqual(new Set([account]));
+  });
+
+  it("hands back the same link while it asks for the same amount", async () => {
+    const id = await makeNote();
+    const first = await link(id);
+    const again = await link(id);
+    expect(again.body).toMatchObject({ paymentLink: first.body.paymentLink, reused: true });
+    expect(stripe.links.size).toBe(1);
+  });
+
+  it("turns the old link off when the amount has changed, with the pages opened from it", async () => {
+    const id = await makeNote();
+    const first = await link(id);
+    stripe.open(first.body.paymentLinkId);
+    await db.update(schema.notes).set({ monthlyPayment: "450.00" }).where(orm.eq(schema.notes.id, id));
+    const second = await link(id);
+    expect(second.body.amountCents).toBe(45_000);
+    expect(stripe.payable()).toEqual([second.body.paymentLinkId]);
+  });
+
+  it("two clicks at once leave one link, and both clicks show it", async () => {
+    const id = await makeNote();
+    // Both clicks have read the note and are about to make a link.
+    let waiting = 0;
+    let release!: () => void;
+    const both = new Promise<void>((r) => (release = r));
+    stripe.beforeCreate = async () => {
+      if (++waiting === 2) release();
+      await both;
+    };
+    const [a, b] = await Promise.all([link(id), link(id)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(stripe.links.size).toBe(2);
+    expect(stripe.payable()).toHaveLength(1);
+    expect(a.body.paymentLinkId).toBe(b.body.paymentLinkId);
+    expect(stripe.payable()).toEqual([(await noteRow(id)).paymentLinkId]);
+  });
+
+  it("a payment recorded while the link is being made is taken off what it asks for", async () => {
+    const id = await makeNote();
+    stripe.beforeCreate = async () => {
+      stripe.beforeCreate = async () => undefined;
+      expect((await record(id, "200")).status).toBeLessThan(300);
+    };
+    const res = await link(id);
+    expect(res.body.amountCents).toBe(30_000);
+    expect(stripe.payable()).toEqual([res.body.paymentLinkId]);
+  });
+
+  it("a link paid a moment ago is recorded once, and no new link is made", async () => {
+    const id = await makeNote();
+    const first = await link(id);
+    const page = stripe.open(first.body.paymentLinkId)!;
+    stripe.pay(page.id);
+    const res = await link(id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/\$500\.00 .*just come in/);
+    expect(stripe.links.size).toBe(1);
+    await webhook("checkout.session.completed", stripe.sessions.get(page.id));
+    expect(await paymentRows(id)).toHaveLength(1);
+  });
+
+  it("a link paid while it is being replaced is recorded, and not replaced", async () => {
+    const id = await makeNote();
+    const first = await link(id);
+    stripe.open(first.body.paymentLinkId);
+    await db.update(schema.notes).set({ monthlyPayment: "450.00" }).where(orm.eq(schema.notes.id, id));
+    stripe.beforeExpire = (s) => void stripe.pay(s);
+    expect((await link(id)).status).toBe(409);
+    expect((await paymentRows(id)).map((p) => Number(p.amount))).toEqual([500]);
+    expect(stripe.payable()).toEqual([]);
+  });
+
+  it("closes a card page left open in the portal, and waits for one that is paid", async () => {
+    const id = await makeNote();
+    const metadata = { type: "borrower_portal_payment", noteId: String(id), organizationId: String(orgId) };
+    stripe.addSession({ id: `cs_${tag}_open`, amount_total: 50_000, metadata });
+    await db.update(schema.notes).set({ pendingCheckoutSessionId: `cs_${tag}_open` }).where(orm.eq(schema.notes.id, id));
+    const res = await link(id);
+    expect(res.status).toBe(200);
+    expect(stripe.payable()).toEqual([res.body.paymentLinkId]);
+
+    const other = await makeNote();
+    stripe.addSession({ id: `cs_${tag}_paid`, amount_total: 50_000, metadata: { ...metadata, noteId: String(other) } });
+    stripe.pay(`cs_${tag}_paid`);
+    await db.update(schema.notes).set({ pendingCheckoutSessionId: `cs_${tag}_paid` }).where(orm.eq(schema.notes.id, other));
+    expect((await link(other)).status).toBe(409);
+    expect(await paymentRows(other)).toHaveLength(1);
+  });
+
+  it("recording a payment by hand turns the link off", async () => {
+    const id = await makeNote();
+    const res = await link(id);
+    stripe.open(res.body.paymentLinkId);
+    await record(id, "500");
+    await vi.waitFor(() => expect(stripe.payable()).toEqual([]), 10_000);
+    await vi.waitFor(async () => expect((await noteRow(id)).paymentLinkId).toBeNull(), 10_000);
+  });
+
+  it("when Stripe can't be reached the note keeps naming the link, and the next one turns it off", async () => {
+    const id = await makeNote();
+    const res = await link(id);
+    stripe.down = true;
+    await record(id, "200");
+    const { logger } = await import("../../server/utils/logger");
+    await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/could not turn off/), expect.anything()), 10_000);
+    stripe.down = false;
+    expect((await noteRow(id)).paymentLinkId).toBe(res.body.paymentLinkId);
+    const next = await link(id);
+    expect(stripe.payable()).toEqual([next.body.paymentLinkId]);
+  });
+
+  it.each([
+    ["marked paid off", { status: "paid_off" }],
+    ["given a new payment", { monthlyPayment: "450.00" }],
+  ])("a note %s turns its link off", async (_what, patch) => {
+    const id = await makeNote();
+    await link(id);
+    expect((await as(request(app).put(`/api/notes/${id}`).send(patch))).status).toBe(200);
+    await vi.waitFor(() => expect(stripe.payable()).toEqual([]), 10_000);
+  });
+
+  it("a deleted note turns its link off, and an edit that changes nothing owed keeps it", async () => {
+    const id = await makeNote();
+    const res = await link(id);
+    expect((await as(request(app).put(`/api/notes/${id}`).send({ monthlyPayment: "500.00" }))).status).toBe(200);
+    expect((await link(id)).body.paymentLinkId).toBe(res.body.paymentLinkId);
+    expect((await as(request(app).delete(`/api/notes/${id}`))).status).toBe(204);
+    await vi.waitFor(() => expect(stripe.payable()).toEqual([]), 10_000);
+  });
+
+  describe("links made before notes kept track of them", () => {
+    const older = (id: number, name: string, over: Record<string, unknown> = {}) =>
+      stripe.links.set(name, { id: name, url: `https://buy.example/${name}`, active: true, asks: 50_000, metadata: { organizationId: String(orgId), noteId: String(id), paymentType: "note_payment" }, ...over });
+
+    it("are turned off when a new one is made; other notes' links are left alone", async () => {
+      const id = await makeNote();
+      // More links on than Stripe lists in one go, all of them another note's but the last.
+      for (let i = 0; i < 100; i++) older(id + 1, `plink_other_${i}`);
+      older(id, "plink_older");
+      const res = await link(id);
+      expect(stripe.payable()).toHaveLength(101);
+      expect(stripe.payable()).toContain(res.body.paymentLinkId);
+      expect(stripe.payable()).not.toContain("plink_older");
+    });
+
+    it("block a new one while a bank payment made on them is clearing", async () => {
+      const id = await makeNote();
+      older(id, "plink_older");
+      stripe.addSession({ id: "cs_bank", payment_link: "plink_older", status: "complete", payment_status: "unpaid", payment_intent: { id: "pi_bank", status: "processing" } });
+      const res = await link(id);
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/on its way/);
+      expect(stripe.links.size).toBe(1);
+    });
+
+    const bankPayment = async (over: Record<string, unknown>, openedDaysAgo: number) => {
+      const id = await makeNote({ lateFee: "25.00", gracePeriodDays: 1, nextPaymentDate: new Date(Date.now() - 4 * DAY), ...over });
+      // 02:00 UTC is still the day before in the lender's Denver.
+      const opened = new Date(Date.now() - openedDaysAgo * DAY);
+      opened.setUTCHours(2, 0, 0, 0);
+      await webhook("checkout.session.async_payment_succeeded", {
+        id: `cs_${tag}_bank_${id}`, created: opened.getTime() / 1000, amount_total: 50_000, payment_status: "paid",
+        metadata: { organizationId: String(orgId), noteId: String(id), paymentType: "note_payment" },
+      });
+      const [row] = await paymentRows(id);
+      const { lateFeeAssessments } = await import("../../shared/schema/reg-z");
+      const fees = await db.select().from(lateFeeAssessments).where(orm.and(orm.eq(lateFeeAssessments.organizationId, orgId), orm.eq(lateFeeAssessments.loanId, String(id))));
+      return { row, fees, opened };
+    };
+
+    it("a bank payment is dated by the day it was made, in the lender's zone, and is not late for taking days to clear", async () => {
+      const { row, fees, opened } = await bankPayment({}, 6);
+      const denverDay = new Date(opened.getTime() - DAY).toISOString().slice(0, 10);
+      expect(new Date(row.paymentDate).toISOString().slice(0, 10)).toBe(denverDay);
+      expect(fees).toEqual([]);
+    });
+
+    it("a bank payment made after the grace period is still late", async () => {
+      const { fees } = await bankPayment({ nextPaymentDate: new Date(Date.now() - 12 * DAY) }, 6);
+      expect(fees).toHaveLength(1);
+    });
+
+    it("a payment is never dated before the note began", async () => {
+      const { row } = await bankPayment({ startDate: new Date(Date.now() - 2 * DAY) }, 6);
+      expect(Date.now() - new Date(row.paymentDate).getTime()).toBeLessThan(60_000);
+    });
+  });
+});

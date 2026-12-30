@@ -1,6 +1,7 @@
 import { PageShell } from "@/components/page-shell";
 import { CustomerOutcomeCard } from "@/components/finance/CustomerOutcomeCard";
 import { useNotes, useCreateNote, useDeleteNote } from "@/hooks/use-notes";
+import { NotePaymentLink } from "@/components/finance/NotePaymentLink";
 import { CollateralWatchPanel } from "@/components/finance/CollateralWatchPanel";
 import { usePayments, useRecordPayment, useReversePayment } from "@/hooks/use-payments";
 import { useLeadsByIds } from "@/hooks/use-leads";
@@ -37,7 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { Plus, DollarSign, Calendar, TrendingUp, AlertTriangle, CheckCircle, Clock, User, MapPin, FileText, CreditCard, X, Eye, Receipt, Calculator, Trash2, Loader2, Download, RefreshCw, Send, ArrowUpRight, Phone, Mail, Link2, Copy, ExternalLink, Settings } from "lucide-react";
+import { Plus, DollarSign, Calendar, TrendingUp, AlertTriangle, CheckCircle, Clock, User, MapPin, FileText, CreditCard, X, Eye, Receipt, Calculator, Trash2, Loader2, Download, RefreshCw, Send, ArrowUpRight, Phone, Mail, Link2, ExternalLink, Settings } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CartesianChart } from "@/components/ui/chart";
 import { EmptyState } from "@/components/empty-state";
@@ -966,59 +967,12 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
   const [dunningData, setDunningData] = useState<any>(null);
   const [isDunningLoading, setIsDunningLoading] = useState(false);
   const [isSendingReminder, setIsSendingReminder] = useState(false);
-  const [isGeneratingLink, setIsGeneratingLink] = useState(false);
-  const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const { toast } = useToast();
 
   const { data: stripeConnectStatus, isLoading: isStripeStatusLoading } = useQuery<StripeConnectStatus>({
     queryKey: ['/api/stripe/connect/status'],
     staleTime: 1000 * 60 * 5,
   });
-
-  const handleGeneratePaymentLink = async () => {
-    setIsGeneratingLink(true);
-    try {
-      const res = await fetch(`/api/stripe/connect/payment-link/${note.id}`, { credentials: 'include' });
-      if (!res.ok) {
-        // The server refuses with a NAMED reason when no processor is
-        // connected — surface that reason rather than a bare status code.
-        // RangeMeridian never falls back to collecting on its own account.
-        const body = await res.json().catch(() => ({} as { message?: string }));
-        throw new Error(body.message || `Server returned ${res.status}`);
-      }
-      const data = await res.json();
-      setPaymentLink(data.paymentLink);
-      toast({
-        title: "Payment link created",
-        description: "Stripe hosts it on your own account — the payment settles to you, and RangeMeridian takes no cut.",
-      });
-    } catch (err: any) {
-      toast({
-        title: "Couldn't generate payment link",
-        description: err?.message || "Check your connection and try again — no link was created or charged.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsGeneratingLink(false);
-    }
-  };
-
-  const handleCopyPaymentLink = async () => {
-    if (!paymentLink) return;
-    try {
-      await navigator.clipboard.writeText(paymentLink);
-      toast({ title: "Payment link copied to clipboard" });
-    } catch (err: any) {
-      // Clipboard API can reject in non-secure contexts or when the
-      // permission is blocked — surface this so the user knows to
-      // copy manually instead of silently doing nothing.
-      toast({
-        title: "Couldn't copy link",
-        description: "Select the link and copy it manually.",
-        variant: "destructive",
-      });
-    }
-  };
 
   const fetchDunningData = async (): Promise<any | null> => {
     setIsDunningLoading(true);
@@ -1368,62 +1322,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                   </Button>
                 </div>
               ) : (
-                <>
-                  <div className="bg-muted/50 rounded-card p-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">Monthly payment</span>
-                      <span className="font-bold tabular-nums text-acr-pos">
-                        {usd(note.monthlyPayment)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <Button
-                      onClick={handleGeneratePaymentLink}
-                      disabled={isGeneratingLink}
-                      className="flex-1 min-h-11 pointer-fine:sm:min-h-9"
-                      data-testid="button-generate-payment-link"
-                    >
-                      {isGeneratingLink ? (
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Link2 className="w-4 h-4 mr-2" aria-hidden="true" />
-                      )}
-                      Generate payment link
-                    </Button>
-                  </div>
-
-                  {paymentLink && (
-                    <div className="space-y-2">
-                      <Label htmlFor="text-payment-link" className="text-sm font-medium">Payment link</Label>
-                      <div className="flex gap-2">
-                        <Input
-                          id="text-payment-link"
-                          value={paymentLink}
-                          readOnly
-                          className="font-mono text-xs"
-                          onFocus={(e) => e.currentTarget.select()}
-                          data-testid="text-payment-link"
-                        />
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="h-11 w-11 pointer-fine:sm:h-9 pointer-fine:sm:w-9 shrink-0"
-                          onClick={handleCopyPaymentLink}
-                          aria-label="Copy payment link to clipboard"
-                          data-testid="button-copy-payment-link"
-                        >
-                          <Copy className="w-4 h-4" aria-hidden="true" />
-                        </Button>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Share this link with the borrower. The payment is charged on your own Stripe
-                        account and pays out to you &mdash; RangeMeridian doesn&rsquo;t hold it or take a share.
-                      </p>
-                    </div>
-                  )}
-                </>
+                <NotePaymentLink note={note} />
               )}
             </CardContent>
           </Card>

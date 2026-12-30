@@ -37,13 +37,13 @@ vi.mock("../../server/services/borrower/servicingPhase", async (orig) => ({
   ...(await orig<typeof import("../../server/services/borrower/servicingPhase")>()),
   lenderServicingPhase: async () => h.phase,
 }));
-vi.mock("../../server/services/stripeConnect", () => ({
-  CustomerMoneyRefusedError: class extends Error {},
-  stripeConnectService: {
-    getPaymentLink: async () => {
-      h.linksMinted++;
-      return { url: "https://buy.stripe.com/x", paymentLinkId: "plink_1" };
-    },
+vi.mock("../../server/services/stripeConnect", () => ({ CustomerMoneyRefusedError: class extends Error {} }));
+// 2026-12-28: the route makes links through makeNotePaymentLink, not straight from stripeConnect.
+vi.mock("../../server/services/borrower/notePaymentLink", () => ({
+  NotePaymentLinkRefused: class extends Error {},
+  makeNotePaymentLink: async () => {
+    h.linksMinted++;
+    return { url: "https://buy.stripe.com/x", paymentLinkId: "plink_1", amountCents: 50_000, reused: false };
   },
 }));
 

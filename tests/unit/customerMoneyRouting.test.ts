@@ -441,7 +441,7 @@ describe("stripeConnect customer-money calls — scoped, feeless, refusing", () 
     accountCardReady();
     stripeCalls.list.length = 0;
 
-    const link = await stripeConnectService.getPaymentLink(7, 42, 1200);
+    const link = await stripeConnectService.getPaymentLink(7, 42, 120_000);
 
     // Stripe hosts it — not a RangeMeridian route, and definitely not /pay/<secret>.
     expect(link.url).toMatch(/^https:\/\/buy\.stripe\.com\//);
@@ -455,6 +455,10 @@ describe("stripeConnect customer-money calls — scoped, feeless, refusing", () 
     const paymentLink = stripeCalls.list.find((c) => c.resource === "payment_link");
     expect(price!.options?.stripeAccount).toBe(ORG_ACCOUNT);
     expect(paymentLink!.options?.stripeAccount).toBe(ORG_ACCOUNT);
+    // Cents in, cents out; cards only, and one payment.
+    expect(price!.params.unit_amount).toBe(120_000);
+    expect(paymentLink!.params.payment_method_types).toEqual(["card"]);
+    expect(paymentLink!.params.restrictions).toEqual({ completed_sessions: { limit: 1 } });
     expect(stripeCalls.list.some((c) => c.resource === "payment_intent")).toBe(false);
     for (const c of stripeCalls.list) {
       expect(() => assertNoPlatformTake(c.resource, c.params)).not.toThrow();
@@ -467,7 +471,7 @@ describe("stripeConnect customer-money calls — scoped, feeless, refusing", () 
     const { stripeConnectService, CustomerMoneyRefusedError } = await service();
     stripeCalls.list.length = 0;
 
-    await expect(stripeConnectService.getPaymentLink(7, 42, 1200)).rejects.toBeInstanceOf(
+    await expect(stripeConnectService.getPaymentLink(7, 42, 120_000)).rejects.toBeInstanceOf(
       CustomerMoneyRefusedError,
     );
     expect(stripeCalls.list).toEqual([]);

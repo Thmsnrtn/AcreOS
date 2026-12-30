@@ -287,6 +287,7 @@ export const insertNoteSchema = z.object({
 
   accessToken: z.string().nullable().optional(),
   pendingCheckoutSessionId: z.string().nullable().optional(),
+  paymentLinkId: z.string().nullable().optional(),
 
   // Delinquency tracking
   lastReminderSentAt: z.date().nullable().optional(),

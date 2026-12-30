@@ -1,4 +1,4 @@
-import type { Express, Response } from "express";
+import type { Express, Request, Response } from "express";
 import { appOrigin } from "./utils/appOrigin";
 import { autoRenewalTermsText, AUTO_RENEWAL_TERMS_VERSION } from "@shared/billing/autoRenewalTerms";
 import express from "express";
@@ -1094,40 +1094,74 @@ export function registerBillingRoutes(app: Express): void {
   // charge — and had no Stripe.js confirm flow, so it could not complete a
   // payment at all. The Payment Link below is the lender's card rail.
 
+  /** The note, when this lender may still make payment links; otherwise the answer is sent. */
+  const noteForPaymentLink = async (req: Request, res: Response) => {
+    const org = getOrganization(req);
+    const note = await storage.getNote(org.id, Number(routeParam(req.params.noteId)));
+    if (!note) {
+      Errors.notFound(res, "Note");
+      return null;
+    }
+    // The 90-day borrower wind-down (ruling 2026-09-29 #3, DEFECT-0106):
+    // once it is over, RangeMeridian mints no new way for a borrower to pay it.
+    // This route is a GET, so the pause gate lets a cancelled lender reach it.
+    const servicing = await lenderServicingPhase(org.id);
+    if (servicing.phase === "ended") {
+      Errors.badRequest(
+        res,
+        `Your subscription ended on ${servicing.endedAt.toISOString().slice(0, 10)} and RangeMeridian stopped taking borrower payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}. Collect from your borrowers directly, or resubscribe to restore payment links.`,
+        { reason: "lender_servicing_ended" },
+      );
+      return null;
+    }
+    return note;
+  };
+
+  // What a payment link would ask for, or why it would be refused. Read by the
+  // finance screen before the lender makes one.
+  api.get("/api/stripe/connect/payment-link/:noteId/amount", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const note = await noteForPaymentLink(req, res);
+      if (!note) return;
+      const { notePaymentLinkAsk, NotePaymentLinkRefused } = await import("./services/borrower/notePaymentLink");
+      try {
+        res.json({ ...(await notePaymentLinkAsk(note)), refusal: null });
+      } catch (refusal) {
+        if (!(refusal instanceof NotePaymentLinkRefused)) throw refusal;
+        res.json({ amountCents: null, refusal: { reason: refusal.reason, message: refusal.message } });
+      }
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
+  // Asks for what the borrower portal asks for, on the same rules, and leaves
+  // one link out per note (services/borrower/notePaymentLink.ts).
   api.get("/api/stripe/connect/payment-link/:noteId", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const { stripeConnectService, CustomerMoneyRefusedError } = await import("./services/stripeConnect");
-      const org = req.organization;
-      const noteId = Number(routeParam(req.params.noteId));
-
-      const note = await storage.getNote(org.id, noteId);
-      if (!note) {
-        return Errors.notFound(res, "Note");
-      }
-
-      // The 90-day borrower wind-down (ruling 2026-09-29 #3, DEFECT-0106):
-      // once it is over, RangeMeridian mints no new way for a borrower to pay it.
-      // This route is a GET, so the pause gate lets a cancelled lender reach it.
-      const servicing = await lenderServicingPhase(org.id);
-      if (servicing.phase === "ended") {
-        return Errors.badRequest(
-          res,
-          `Your subscription ended on ${servicing.endedAt.toISOString().slice(0, 10)} and RangeMeridian stopped taking borrower payments on ${servicing.windDownEndsAt.toISOString().slice(0, 10)}. Collect from your borrowers directly, or resubscribe to restore payment links.`,
-          { reason: "lender_servicing_ended" },
-        );
-      }
-
-      const amount = Number(note.monthlyPayment);
+      const { CustomerMoneyRefusedError } = await import("./services/stripeConnect");
+      const { makeNotePaymentLink, NotePaymentLinkRefused } = await import("./services/borrower/notePaymentLink");
+      const note = await noteForPaymentLink(req, res);
+      if (!note) return;
       try {
-        const link = await stripeConnectService.getPaymentLink(org.id, noteId, amount);
-        res.json({ paymentLink: link.url, paymentLinkId: link.paymentLinkId, amount });
-      } catch (refusal: any) {
+        const link = await makeNotePaymentLink(note.organizationId, note.id);
+        res.json({
+          paymentLink: link.url,
+          paymentLinkId: link.paymentLinkId,
+          amount: link.amountCents / 100,
+          amountCents: link.amountCents,
+          reused: link.reused,
+        });
+      } catch (refusal) {
         if (refusal instanceof CustomerMoneyRefusedError) {
           return Errors.badRequest(res, refusal.message, { reason: refusal.reason });
         }
+        if (refusal instanceof NotePaymentLinkRefused) {
+          return sendError(res, refusal.status, refusal.reason.toUpperCase(), refusal.message, { reason: refusal.reason });
+        }
         throw refusal;
       }
-    } catch (err: any) {
+    } catch (err) {
       logger.error("Stripe payment link error", err instanceof Error ? err : undefined);
       answerStripeConnectFailure(res, err);
     }
