@@ -225,7 +225,10 @@ export const lotBasisAllocations = pgTable(
     numerator: numeric("numerator").notNull(),
     // Computed share = numerator / denominator (stored for query speed).
     sharePct: numeric("share_pct").notNull(),
-    // Allocated basis in cents (= parentTotalBasis * sharePct).
+    // The lot's cost in cents when this row was written, and `sharePct` its part
+    // of the parcel's whole cost. Read back for a SOLD lot only: an unsold lot's
+    // cost is worked out on read (server/services/subdivision/lotCosts.ts). Rows
+    // from before 2026-12-30 put the whole parcel's cost on the lots.
     allocatedBasisCents: bigint("allocated_basis_cents", { mode: "number" }).notNull(),
     // For "override": optional explicit share the operator typed in.
     overrideShare: numeric("override_share"),

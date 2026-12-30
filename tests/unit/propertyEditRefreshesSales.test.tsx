@@ -18,7 +18,7 @@ it("a saved sold price marks the lot table and both Finance summaries stale, and
     return new Response("{}");
   });
   const client = new QueryClient();
-  const keys = [["/api/parcels", 9, "subdivision"], ["/api/lots/economics-summary"], ["/api/finance/portfolio-summary"], ["/api/parcels", 9, "buildability"]];
+  const keys = [["/api/parcels", 9, "subdivision"], ["/api/lots/economics-summary"], ["/api/finance/portfolio-summary"], ["/api/parcels", 9, "buildability"], ["/api/parcels", 9, "basis-allocation"]];
   for (const k of keys) client.setQueryData(k, {});
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const lot = { id: 11, status: "sold", apn: "A-11", sizeAcres: "5", county: "Llano", state: "TX" } as Parameters<typeof EditPropertyButton>[0]["property"];
@@ -34,7 +34,7 @@ it("a saved sold price marks the lot table and both Finance summaries stale, and
   for (let i = 0; i < 50 && saved.length === 0; i++) await tick();
   await tick();
   expect(saved).toEqual([{ soldPrice: "30000" }]);
-  expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual([true, true, true, false]);
+  expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual([true, true, true, false, true]);
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
 });

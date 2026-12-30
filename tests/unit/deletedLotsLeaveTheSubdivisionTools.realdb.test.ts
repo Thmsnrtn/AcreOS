@@ -143,8 +143,10 @@ describeReal("deleted lots leave the subdivision tools (real DB)", () => {
     expect(res.status).toBe(201);
     const allocs = res.body.allocations as Array<{ childParcelId: number; allocatedBasisCents: number }>;
     expect(allocs.map((a) => a.childParcelId).sort((x, y) => x - y)).toEqual([...liveLots].sort((x, y) => x - y));
-    // The whole $90,000 lands on the two live lots — $45,000 each, not $30,000.
-    expect(allocs.map((a) => Number(a.allocatedBasisCents))).toEqual([4_500_000, 4_500_000]);
+    // 2026-12-30: the deleted lot's acre is land not in a lot again, and keeps its
+    // share. It used to land on the two live lots, $45,000 each.
+    expect(allocs.map((a) => Number(a.allocatedBasisCents))).toEqual([3_000_000, 3_000_000]);
+    expect(res.body.keptLand).toMatchObject({ acres: 1, costCents: 3_000_000 });
   });
 
   it("the pro forma counts the live lots and their locked prices only", async () => {
@@ -152,6 +154,7 @@ describeReal("deleted lots leave the subdivision tools (real DB)", () => {
     expect(res.status).toBe(200);
     expect(res.body.proForma.lotCount.count).toBe(2);
     expect(res.body.proForma.grossProceeds.cents).toBe(300_000);
+    expect(res.body.proForma.cogs.cents).toBe(6_000_000);
   });
 
   it("the pricing grid prices the live lots only", async () => {

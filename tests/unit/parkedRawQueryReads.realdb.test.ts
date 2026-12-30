@@ -304,6 +304,9 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
       soldProceedsCents: 2_100_050,
       remainingChildCount: 2,
       remainingChildAcres: 15,
+      // 2026-12-30: the lots cover the parcel, so they carry its whole cost.
+      lotsCostCents: 5_000_025,
+      keptLand: { acres: 0, costCents: 0, how: "0 of 20 acres" },
       blendedCostPerRemainingAcreCents: Math.round((5_000_025 - 2_100_050) / 15),
       breakevenAtCurrentAskingCents: 5_000_025 - 2_100_050 - 1_500_000,
       pipelineCounts: { sold: 1, listed: 1, owned: 1 },
