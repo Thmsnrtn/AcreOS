@@ -12,8 +12,8 @@
  *                             it normalizes orientation (`.rotate()`) and
  *                             unconditionally drops EXIF/XMP/ICC unless we
  *                             explicitly opt back in via `withMetadata()`.
- *                             For JPEG-only bytes we also fall back to the
- *                             pure-JS `stripJpegExif()` helper in
+ *                             It falls back to the
+ *                             pure-JS `stripImageMetadata()` in
  *                             `middleware/fileUploadSecurity.ts` — it is
  *                             still imported for unit-test parity and any
  *                             environment where sharp's native binary fails

@@ -517,7 +517,8 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(borrowerExport.domains.loan_notes.map((r: { id: number }) => r.id)).not.toContain(ids.noteB);
     expect(borrowerExport.domains.properties.map((r: { id: number }) => r.id)).not.toContain(ids.propB);
     // The decoy's mandate was agreed by the SAME email; it is Org B's, not this export's.
-    expect(borrowerExport.domains.ach_autopay.map((r: { id: number }) => r.id)).not.toContain(ids.mandateB);
+    // Mandates only: debit attempts in the same list are numbered separately and can share an id.
+    expect(borrowerExport.domains.ach_autopay.filter((r: { record: string }) => r.record === "ach_mandate").map((r: { id: number }) => r.id)).not.toContain(ids.mandateB);
 
     expect(userExport, "assertion 4 must run first").toBeDefined();
     const uOrgs = orgValues(userExport);

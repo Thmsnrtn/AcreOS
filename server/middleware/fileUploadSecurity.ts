@@ -23,6 +23,7 @@ import multer from "multer";
 import path from "path";
 import crypto from "crypto";
 import net from "node:net";
+import { crc32 } from "node:zlib";
 import { sendError } from "../utils/errors";
 
 // ─── MIME type signatures (magic bytes) ──────────────────────────────────────
@@ -231,10 +232,10 @@ const startsWith = (body: Buffer, label: string | null): boolean =>
 
 const ORIENTATION_TAG = 0x0112;
 
-/** The turn an EXIF segment asks for (2–8), or null for none, "as is", or anything malformed. */
-function exifOrientation(body: Buffer): number | null {
-  if (!startsWith(body, "Exif\0\0")) return null;
-  const tiff = body.subarray(6);
+/** The turn EXIF data asks for (2–8), or null for none, "as is", or anything malformed. */
+function exifOrientation(exif: Buffer): number | null {
+  // JPEG always starts it with this label, WebP sometimes, PNG never.
+  const tiff = startsWith(exif, "Exif\0\0") ? exif.subarray(6) : exif;
   if (tiff.length < 8) return null;
   const little = tiff.toString("latin1", 0, 2) === "II";
   const u16 = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
@@ -249,130 +250,200 @@ function exifOrientation(body: Buffer): number | null {
   return null;
 }
 
-/** An EXIF segment that says which way up the picture goes, and nothing else. */
-function orientationSegment(orientation: number): Buffer {
-  const segment = Buffer.alloc(36);
-  segment.writeUInt16BE(0xffe1, 0);
-  segment.writeUInt16BE(34, 2); // length: everything after the marker
-  segment.write("Exif\0\0MM", 4, "latin1");
-  segment.writeUInt16BE(42, 12);
-  segment.writeUInt32BE(8, 14); // the one directory starts right after this header
-  segment.writeUInt16BE(1, 18); // one entry
-  segment.writeUInt16BE(ORIENTATION_TAG, 20);
-  segment.writeUInt16BE(3, 22); // a 16-bit number
-  segment.writeUInt32BE(1, 24);
-  segment.writeUInt16BE(orientation, 28);
-  return segment;
+/** EXIF data that says which way up the picture goes, and nothing else. */
+function orientationOnly(orientation: number): Buffer {
+  const tiff = Buffer.alloc(26);
+  tiff.write("MM", 0, "latin1");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4); // the one directory starts right after this header
+  tiff.writeUInt16BE(1, 8); // one entry
+  tiff.writeUInt16BE(ORIENTATION_TAG, 10);
+  tiff.writeUInt16BE(3, 12); // a 16-bit number
+  tiff.writeUInt32BE(1, 14);
+  tiff.writeUInt16BE(orientation, 18);
+  return tiff;
+}
+
+/** Collects what stays, in one buffer: a hostile file can be millions of tiny pieces. */
+function keeper(input: Buffer) {
+  // What stays is part of the input, plus at most one small orientation note.
+  const out = Buffer.allocUnsafe(input.length + 64);
+  let size = 0;
+  return {
+    keep(piece: Buffer) {
+      piece.copy(out, size);
+      size += piece.length;
+    },
+    result: () => out.subarray(0, size),
+  };
+}
+
+/** Where the picture data that starts at `from` ends: the next marker that is not part of it. */
+function endOfScan(input: Buffer, from: number): number {
+  for (let at = input.indexOf(0xff, from); at !== -1 && at + 1 < input.length; at = input.indexOf(0xff, at + 1)) {
+    const next = input[at + 1];
+    // FF 00 is a literal FF, FF D0–D7 a restart point, FF FF padding.
+    if (next !== 0x00 && next !== 0xff && !(next >= 0xd0 && next <= 0xd7)) return at;
+  }
+  return input.length;
+}
+
+/** An APP0–APP15 segment that says how to draw the picture. */
+function drawsJpeg(marker: number, body: Buffer): boolean {
+  if (marker === 0xe0) return startsWith(body, "JFIF\0");
+  if (marker === 0xe2) return startsWith(body, "ICC_PROFILE\0");
+  if (marker === 0xee) return startsWith(body, "Adobe");
+  return false;
 }
 
 /**
- * Strip EXIF and other metadata segments from a JPEG buffer.
+ * A JPEG with only what is needed to draw it.
  *
- * JPEG files are a sequence of markers: 0xFF <marker-byte> [0x00 | length...].
- * We preserve SOI (0xD8), EOI (0xD9), and all markers except APP1–APP15
- * (0xE1–0xEF), which carry EXIF (location, camera, date), XMP and the like.
- * APP0 (0xE0 = JFIF) is intentionally retained — it is required for valid
- * JFIF and carries no personally-identifying information.
+ * The file is a run of segments, FF <marker> <length> <body>, with the picture
+ * data after each start-of-scan. Dropped: every note (EXIF, XMP, IPTC, comments,
+ * small copies of the picture), wherever it stands, and everything after the
+ * end of the picture, where phones add a second photo or a short video that
+ * carries its own place and time.
  *
- * Three things in APP1–APP15 say how to draw the picture and nothing about
- * who took it or where, so they stay: which way up it goes (rewritten alone,
- * without the rest of the EXIF), its color profile (APP2) and Adobe's color
- * transform (APP14). A phone stores a portrait photo on its side and relies on
- * the first; without it the photo is shown sideways.
+ * Kept from the notes: which way up it goes (rewritten alone), the color
+ * profile and Adobe's color transform. A phone stores a portrait photo on its
+ * side and relies on the first; without it the photo is shown sideways.
  *
- * Returns the original buffer unchanged if it is not a valid JPEG.
+ * Returns the original buffer unchanged if it is not a JPEG.
  */
-function stripJpegExif(input: Buffer): Buffer {
-  // Verify JPEG SOI marker
-  if (input.length < 4 || input[0] !== 0xff || input[1] !== 0xd8) {
-    return input;
-  }
-
-  const chunks: Buffer[] = [];
-  let offset = 0;
+function stripJpeg(input: Buffer): Buffer {
+  if (input.length < 4 || input[0] !== 0xff || input[1] !== 0xd8) return input;
+  const out = keeper(input);
+  out.keep(input.subarray(0, 2));
   let turned = false;
-
-  // Write the SOI marker
-  chunks.push(input.slice(0, 2));
-  offset = 2;
-
-  while (offset < input.length - 1) {
-    if (input[offset] !== 0xff) {
-      // Not a marker — stop parsing, copy remainder as-is
-      chunks.push(input.slice(offset));
+  let at = 2;
+  while (at < input.length) {
+    // To the next marker, over padding and over anything a viewer skips too.
+    at = input.indexOf(0xff, at);
+    if (at === -1) break;
+    while (input[at] === 0xff) at++;
+    const marker = input[at++];
+    if (marker === 0xd9) {
+      out.keep(Buffer.from([0xff, 0xd9]));
       break;
     }
+    // No length follows these, and none means anything here.
+    if (marker === undefined || marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
 
-    // Skip padding 0xFF bytes
-    while (offset < input.length && input[offset] === 0xff) {
-      offset++;
-    }
+    if (at + 2 > input.length) break;
+    const length = input.readUInt16BE(at);
+    if (length < 2) break;
+    const body = input.subarray(at + 2, at + length);
 
-    if (offset >= input.length) break;
-
-    const marker = input[offset];
-    offset++;
-
-    // Standalone markers (no length field): SOI=0xD8, EOI=0xD9, RST0-RST7=0xD0-0xD7, TEM=0x01
-    if (
-      marker === 0xd8 || // SOI (already written)
-      marker === 0xd9 || // EOI
-      (marker >= 0xd0 && marker <= 0xd7) || // RST0-7
-      marker === 0x01    // TEM
-    ) {
-      chunks.push(Buffer.from([0xff, marker]));
-      if (marker === 0xd9) break; // End of image
-      continue;
-    }
-
-    // Markers with a 2-byte length field (length includes the 2 length bytes)
-    if (offset + 1 >= input.length) break;
-    const length = (input[offset] << 8) | input[offset + 1];
-    if (length < 2 || offset + length > input.length) break;
-
-    const segmentEnd = offset + length;
-
-    // APP1–APP15 (0xE1–0xEF): skip — these carry EXIF, XMP, ICC, etc.
-    // APP0 (0xE0) is kept because JFIF headers live there.
-    const isMetadataApp = marker >= 0xe1 && marker <= 0xef;
-    const body = input.subarray(offset + 2, segmentEnd);
-
-    if (marker === 0xe1 && !turned) {
+    if (marker === 0xe1 && !turned && startsWith(body, "Exif\0\0")) {
       const orientation = exifOrientation(body);
       if (orientation !== null) {
         turned = true;
-        chunks.push(orientationSegment(orientation));
+        // Length: itself, the label and the note.
+        out.keep(Buffer.concat([Buffer.from([0xff, 0xe1, 0, 34]), Buffer.from("Exif\0\0", "latin1"), orientationOnly(orientation)]));
       }
     }
-
-    if (!isMetadataApp || startsWith(body, marker === 0xe2 ? "ICC_PROFILE\0" : marker === 0xee ? "Adobe" : null)) {
-      // Write marker + segment (including length bytes)
-      chunks.push(Buffer.from([0xff, marker]));
-      chunks.push(input.slice(offset, segmentEnd));
+    const isNote = marker === 0xfe || (marker >= 0xe0 && marker <= 0xef);
+    if (marker === 0xe0 && body.length > 14 && drawsJpeg(marker, body)) {
+      // A small copy of the picture can follow the header: keep the header, and say there is none.
+      out.keep(Buffer.concat([Buffer.from([0xff, 0xe0, 0, 16]), body.subarray(0, 12), Buffer.from([0, 0])]));
+    } else if (!isNote || drawsJpeg(marker, body)) {
+      out.keep(input.subarray(at - 2, at + length));
     }
+    at += length;
 
-    offset = segmentEnd;
-
-    // SOS (0xDA) = start of scan — entropy-coded data follows, no more markers to parse
     if (marker === 0xda) {
-      chunks.push(input.slice(offset));
-      break;
+      const end = endOfScan(input, at);
+      out.keep(input.subarray(at, end));
+      at = end;
     }
   }
+  return out.result();
+}
 
-  return Buffer.concat(chunks);
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** What a PNG needs to be drawn, color and animation included. Text, times, EXIF and private data are not here. */
+const PNG_DRAWS = new Set([
+  "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "mDCV", "cLLI", "sBIT", "bKGD", "hIST", "pHYs", "sPLT", "acTL", "fcTL", "fdAT",
+]);
+
+/** A PNG with only what is needed to draw it, and which way up it goes. Nothing after its end. */
+function stripPng(input: Buffer): Buffer {
+  if (!input.subarray(0, 8).equals(PNG_SIGNATURE)) return input;
+  const out = keeper(input);
+  out.keep(PNG_SIGNATURE);
+  let turned = false;
+  // Each chunk: length of its data, a four-letter name, the data, a checksum.
+  for (let at = 8; at + 8 <= input.length; ) {
+    const end = at + 12 + input.readUInt32BE(at);
+    const name = input.toString("latin1", at + 4, at + 8);
+    if (PNG_DRAWS.has(name)) out.keep(input.subarray(at, end));
+    const orientation = name === "eXIf" && !turned ? exifOrientation(input.subarray(at + 8, end - 4)) : null;
+    if (orientation !== null) {
+      turned = true;
+      const chunk = Buffer.alloc(38);
+      chunk.writeUInt32BE(26, 0);
+      chunk.write("eXIf", 4, "latin1");
+      orientationOnly(orientation).copy(chunk, 8);
+      chunk.writeUInt32BE(crc32(chunk.subarray(4, 34)), 34);
+      out.keep(chunk);
+    }
+    if (name === "IEND") break;
+    at = end;
+  }
+  return out.result();
+}
+
+const WEBP_DRAWS = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"]);
+const WEBP_HAS_EXIF = 0x08;
+const WEBP_HAS_XMP = 0x04;
+
+/** A WebP with only what is needed to draw it, and which way up it goes. Nothing after its end. */
+function stripWebp(input: Buffer): Buffer {
+  if (!startsWith(input, "RIFF") || input.toString("latin1", 8, 12) !== "WEBP") return input;
+  const out = keeper(input);
+  out.keep(input.subarray(0, 12));
+  const fileEnd = Math.min(input.length, 8 + input.readUInt32LE(4));
+  let flagsAt = -1;
+  let size = 12;
+  let turned = false;
+  // Each chunk: a four-letter name, length of its data, the data, a zero when the length is odd.
+  for (let at = 12; at + 8 <= fileEnd; ) {
+    const length = input.readUInt32LE(at + 4);
+    const end = at + 8 + length + (length % 2);
+    const name = input.toString("latin1", at, at + 4);
+    if (WEBP_DRAWS.has(name)) {
+      const piece = input.subarray(at, Math.min(end, fileEnd));
+      if (name === "VP8X" && flagsAt === -1) flagsAt = size + 8;
+      out.keep(piece);
+      size += piece.length;
+    }
+    const orientation = name === "EXIF" && !turned ? exifOrientation(input.subarray(at + 8, Math.min(end, fileEnd))) : null;
+    if (orientation !== null) {
+      turned = true;
+      const chunk = Buffer.alloc(34);
+      chunk.write("EXIF", 0, "latin1");
+      chunk.writeUInt32LE(26, 4);
+      orientationOnly(orientation).copy(chunk, 8);
+      out.keep(chunk);
+      size += chunk.length;
+    }
+    at = end;
+  }
+  const result = out.result();
+  result.writeUInt32LE(size - 8, 4);
+  if (flagsAt !== -1 && flagsAt < size) result[flagsAt] = (result[flagsAt] & ~(WEBP_HAS_EXIF | WEBP_HAS_XMP)) | (turned ? WEBP_HAS_EXIF : 0);
+  return result;
 }
 
 /**
- * Strip metadata from an image buffer based on its detected MIME type.
- * Currently handles JPEG (strips EXIF and XMP; keeps which way up it goes).
- * PNG, GIF, WebP are returned unchanged — they do not embed EXIF by default
- * and stripping requires format-specific parsing beyond scope here.
+ * The picture without the notes around it: place, camera, date, owner, edits.
+ * GIF and BMP come back unchanged; phones and cameras do not write them.
  */
 export function stripImageMetadata(buffer: Buffer, mime: string): Buffer {
-  if (mime === "image/jpeg") {
-    return stripJpegExif(buffer);
-  }
+  if (mime === "image/jpeg") return stripJpeg(buffer);
+  if (mime === "image/png") return stripPng(buffer);
+  if (mime === "image/webp") return stripWebp(buffer);
   return buffer;
 }
 
