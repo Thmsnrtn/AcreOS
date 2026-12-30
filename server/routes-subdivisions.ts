@@ -36,6 +36,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
+import { lotSale, type LotSale } from "./services/subdivision/lotSales";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { zoneTodayIso } from "./utils/orgToday";
@@ -140,6 +141,8 @@ interface ChildSummary {
   buyerId: number | null;
   daysOnMarket: number | null;
   createdAt: Date | null;
+  /** The lot's sale by the rule Finance uses; null while it is unsold. */
+  sale: LotSale | null;
 }
 
 interface RollupMetrics {
@@ -181,10 +184,9 @@ function computeRollup(
     // Sold is what the status says. A sold lot with no price used to fall into
     // the unsold branch: its acres stayed "remaining" and its list price stayed
     // in the asking total.
-    if (c.status === "sold") {
+    if (c.sale) {
       soldChildCount++;
-      const sold = c.soldPrice ? Math.round(parseFloat(c.soldPrice) * 100) : NaN;
-      if (Number.isFinite(sold)) soldProceedsCents += sold;
+      if (c.sale.priceCents !== null) soldProceedsCents += c.sale.priceCents;
       else soldWithoutPriceCount++;
     } else {
       if (Number.isFinite(acres)) remainingChildAcres += acres;
@@ -273,18 +275,6 @@ export function registerSubdivisionRoutes(app: Express): void {
           ))
           .orderBy(asc(properties.childLotNumber), asc(properties.id));
 
-        const now = clock.nowMs();
-        const children: ChildSummary[] = childRows.map((c) => {
-          const created = c.createdAt ? new Date(c.createdAt).getTime() : null;
-          return {
-            ...c,
-            daysOnMarket:
-              c.status === "sold" || !created
-                ? null
-                : Math.floor((now - created) / 86_400_000),
-          };
-        });
-
         // Pull basis allocations if any exist — surface the per-lot allocated
         // basis so the UI can render alongside list price.
         const allocs = await db
@@ -296,6 +286,21 @@ export function registerSubdivisionRoutes(app: Express): void {
           ));
         const allocByChild = new Map<number, typeof allocs[number]>();
         for (const a of allocs) allocByChild.set(a.childParcelId, a);
+
+        const now = clock.nowMs();
+        const children: ChildSummary[] = childRows.map((c) => {
+          const created = c.createdAt ? new Date(c.createdAt).getTime() : null;
+          const sale = lotSale(c, allocByChild.get(c.id));
+          return {
+            ...c,
+            sale,
+            soldPrice: c.soldPrice ?? (sale?.priceCents != null ? String(sale.priceCents / 100) : null),
+            daysOnMarket:
+              c.status === "sold" || !created
+                ? null
+                : Math.floor((now - created) / 86_400_000),
+          };
+        });
 
         const metrics = computeRollup(parent, children);
 

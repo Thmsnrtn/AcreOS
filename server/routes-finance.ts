@@ -1217,9 +1217,14 @@ export function registerFinanceRoutes(app: Express): void {
       // grossMarginPct is null until something has SOLD: a margin over no
       // sales is not 0%, it does not exist (the hero renders "—"). The block
       // is null when the read failed — failed is not empty.
+      // A property with no recorded purchase price has no profit to show: it
+      // used to count as bought for $0, so its whole price read as profit. A
+      // blank column is null; a real $0 (inherited land) is stored as "0" and
+      // counts. netMtd is null when every sale this month was left out.
       let projects: {
-        netMtd: number;
+        netMtd: number | null;
         grossMarginPct: number | null;
+        salesWithoutPurchasePrice: number;
         top: Array<{ id: number; label: string; net: number; status: string; projected: boolean }>;
       } | null = null;
       try {
@@ -1227,10 +1232,12 @@ export function registerFinanceRoutes(app: Express): void {
         // Realized figures use the SOLD price only. A list price is an ask,
         // not a sale: it was counted as sale proceeds in the gross margin
         // and as "net" (quality directive 2026-09-29).
+        const hasPurchasePrice = (p: { purchasePrice: string | null }) => p.purchasePrice != null && p.purchasePrice !== "";
+        const salesWithoutCost = properties.filter((p) => !hasPurchasePrice(p) && p.soldPrice != null && p.soldPrice !== "");
         const projectRows = properties
-          .filter((p: any) => p.purchasePrice || p.listPrice)
+          .filter(hasPurchasePrice)
           .map((p: any) => {
-            const buy = Number(p.purchasePrice || 0);
+            const buy = Number(p.purchasePrice);
             const sold = p.soldPrice != null && p.soldPrice !== "" ? Number(p.soldPrice) : null;
             const sell = sold ?? Number(p.listPrice || 0);
             const net = sell - buy;
@@ -1246,7 +1253,11 @@ export function registerFinanceRoutes(app: Express): void {
             };
           });
         const soldThisMonth = projectRows.filter(p => p.realized && p.status === 'sold' && p.soldAt && isThisMonth(p.soldAt));
-        const netMtd = soldThisMonth.reduce((s, p) => s + p.net, 0);
+        const unknownThisMonth = salesWithoutCost.some((p) => {
+          const at = p.soldDate || p.updatedAt;
+          return p.status === "sold" && at && isThisMonth(at);
+        });
+        const netMtd = soldThisMonth.length === 0 && unknownThisMonth ? null : soldThisMonth.reduce((s, p) => s + p.net, 0);
         const realizedRows = projectRows.filter(p => p.realized);
         const totalBuy = realizedRows.reduce((s, p) => s + p.buy, 0);
         const totalSell = realizedRows.reduce((s, p) => s + p.sell, 0);
@@ -1258,8 +1269,9 @@ export function registerFinanceRoutes(app: Express): void {
           .slice(0, 3)
           .map(p => ({ id: p.id, label: p.label, net: p.net, status: p.status, projected: !p.realized }));
         projects = {
-          netMtd: Math.round(netMtd * 100) / 100,
+          netMtd: netMtd === null ? null : Math.round(netMtd * 100) / 100,
           grossMarginPct: grossMarginPct === null ? null : Math.round(grossMarginPct * 10) / 10,
+          salesWithoutPurchasePrice: salesWithoutCost.length,
           top,
         };
       } catch (err) {

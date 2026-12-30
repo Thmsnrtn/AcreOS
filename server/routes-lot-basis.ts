@@ -23,14 +23,13 @@ import { withdrawListingsForUnheldProperty } from "./services/listingWithdrawal"
 import { liveProperty } from "./storage/liveBook";
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, sql, asc } from "drizzle-orm";
+import { and, eq, asc } from "drizzle-orm";
 import { db } from "./db";
 import {
   lotBasisAllocations,
   lotPricingRules,
   countySubdivisionTimelines,
   properties,
-  subdivisionPlans,
   BASIS_ALLOCATION_METHODS,
 } from "@shared/schema";
 import {
@@ -45,6 +44,7 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
+import { readLotEconomics } from "./services/subdivision/lotSales";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
@@ -301,51 +301,18 @@ export function registerLotBasisRoutes(app: Express): void {
 
   // ── Org-level lot-economics roll-up ───────────────────────────────────────
   // GET /api/lots/economics-summary — the Finance door's subdivider hero
-  // (wave V2, founder ruling #11 2026-07-28). Real org-scoped aggregates
-  // straight from subdivision_plans + lot_basis_allocations: plans on file,
-  // lots with allocated basis, lots sold (realized), and basis allocated vs
-  // sale proceeds where a closing was actually recorded. Customer-scoped —
-  // same isAuthenticated + getOrCreateOrg chain as the rest of this file.
-  // Single round-trip instead of computing client-side (mirrors the
-  // tax-certificates dashboard/summary pattern).
+  // (wave V2, founder ruling #11 2026-07-28). Plans on file, lots carrying a
+  // share of the parent's cost, and what the sold lots brought in. A sale is
+  // read from the lot itself (services/subdivision/lotSales.ts), the rule the
+  // Subdivision tab uses. Customer-scoped — same isAuthenticated +
+  // getOrCreateOrg chain as the rest of this file.
   app.get(
     "/api/lots/economics-summary",
     isAuthenticated,
     getOrCreateOrg,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
-        const orgId = getOrganizationId(req);
-
-        const [{ plansCount = 0 } = {}] = await db
-          .select({ plansCount: sql<number>`COUNT(*)::int` })
-          .from(subdivisionPlans)
-          .where(eq(subdivisionPlans.organizationId, orgId));
-
-        const [agg = {
-          lotsAllocated: 0,
-          lotsSold: 0,
-          basisAllocatedCents: 0,
-          realizedSaleProceedsCents: 0,
-          realizedCogsCents: 0,
-        }] = await db
-          .select({
-            lotsAllocated: sql<number>`COUNT(*)::int`,
-            lotsSold: sql<number>`COUNT(*) FILTER (WHERE ${lotBasisAllocations.realizedAt} IS NOT NULL)::int`,
-            basisAllocatedCents: sql<number>`COALESCE(SUM(${lotBasisAllocations.allocatedBasisCents}), 0)::bigint`,
-            realizedSaleProceedsCents: sql<number>`COALESCE(SUM(${lotBasisAllocations.realizedSalePriceCents}) FILTER (WHERE ${lotBasisAllocations.realizedAt} IS NOT NULL), 0)::bigint`,
-            realizedCogsCents: sql<number>`COALESCE(SUM(${lotBasisAllocations.realizedCogsCents}) FILTER (WHERE ${lotBasisAllocations.realizedAt} IS NOT NULL), 0)::bigint`,
-          })
-          .from(lotBasisAllocations)
-          .where(eq(lotBasisAllocations.organizationId, orgId));
-
-        return res.json({
-          plansCount: Number(plansCount),
-          lotsAllocated: Number(agg.lotsAllocated),
-          lotsSold: Number(agg.lotsSold),
-          basisAllocatedCents: Number(agg.basisAllocatedCents),
-          realizedSaleProceedsCents: Number(agg.realizedSaleProceedsCents),
-          realizedCogsCents: Number(agg.realizedCogsCents),
-        });
+        return res.json(await readLotEconomics(getOrganizationId(req)));
       } catch (err) {
         return Errors.internal(res, err);
       }

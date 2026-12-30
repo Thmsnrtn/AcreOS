@@ -173,6 +173,36 @@ describe("a figure that does not exist is null, and a failed read is not zeros",
     W.properties = [{ id: 4, county: "Llano", state: "TX", purchasePrice: "10000", listPrice: "30000", soldPrice: "15000", soldDate: new Date(), status: "sold" }];
     const r = await run();
     expect(r.body?.projects.grossMarginPct).toBe(33.3);
+    expect(r.body?.projects.salesWithoutPurchasePrice).toBe(0);
+  });
+
+  const sale = (id: number, purchasePrice: string | null, soldPrice = "15000", extra: object = {}) =>
+    ({ id, county: "Llano", state: "TX", purchasePrice, listPrice: null, soldPrice, soldDate: new Date(), status: "sold", ...extra });
+
+  it("a sale with no purchase price recorded is left out of net and margin, and counted as left out", async () => {
+    W.properties = [sale(4, "10000"), sale(5, null, "90000"), sale(6, null, "80000", { soldDate: new Date("2020-01-05") })];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: 5000, grossMarginPct: 33.3, salesWithoutPurchasePrice: 2 });
+  });
+
+  it("a purchase price of a real $0 counts: inherited land is all gain", async () => {
+    W.properties = [sale(4, "0")];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: 15000, grossMarginPct: 100, salesWithoutPurchasePrice: 0 });
+  });
+
+  it("this month's only sale has no purchase price: the net is not known, not $0", async () => {
+    W.properties = [sale(5, null)];
+    const r = await run();
+    expect(r.body?.projects).toMatchObject({ netMtd: null, grossMarginPct: null, salesWithoutPurchasePrice: 1 });
+    // One sold in an earlier month leaves this month's net a true $0.
+    W.properties = [sale(5, null, "15000", { soldDate: new Date("2020-01-05") })];
+    expect((await run()).body?.projects).toMatchObject({ netMtd: 0, salesWithoutPurchasePrice: 1 });
+  });
+
+  it("an unsold property with no purchase price shows no net at its asking price", async () => {
+    W.properties = [sale(7, null, "", { soldPrice: null, soldDate: null, listPrice: "30000", status: "listed" })];
+    expect((await run()).body?.projects).toMatchObject({ top: [], salesWithoutPurchasePrice: 0 });
   });
 });
 
