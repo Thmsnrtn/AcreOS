@@ -2,7 +2,7 @@
  * A photo page takes as many photos as it says, and a file over a limit is told
  * what the limit is.
  *
- * Both photo routes are written for up to 10 photos, but the shared upload
+ * The photo routes are written for up to 10 photos, but the shared upload
  * middleware stopped every request at 5, and the error it raised had no status,
  * so the sixth photo (or one photo over 10 MB) came back as a 500 "something
  * went wrong on our end".
@@ -31,6 +31,7 @@ vi.mock("../../server/db", () => ({ db: { select: () => ({ from: () => ({ where:
 vi.mock("../../server/storage", () => ({ db: {}, storage: { getLead: async () => ({ id: 5 }) } }));
 
 import { registerRehabPhotoRoutes } from "../../server/routes-rehab-photos";
+import { registerMoveInspectionRoutes } from "../../server/routes-move-inspections";
 import fieldScoutRouter from "../../server/routes-field-scout";
 import { createUploadMiddleware } from "../../server/middleware/fileUploadSecurity";
 import { terminalErrorHandler } from "../../server/middleware/terminalErrorHandler";
@@ -42,6 +43,7 @@ app.use((req, _res, next) => {
   next();
 });
 registerRehabPhotoRoutes(app);
+registerMoveInspectionRoutes(app);
 app.use("/api", fieldScoutRouter);
 app.post("/one", createUploadMiddleware({ maxSizeMB: 1 }).single("file"), (_req, res) => res.json({ ok: true }));
 app.use(terminalErrorHandler);
@@ -57,7 +59,8 @@ beforeEach(() => {
   delete process.env.DOCUMENTS_S3_BUCKET;
 });
 
-const PHOTO_ROUTES = ["/api/leads/5/photos", "/api/rehabs/r1/photos"];
+const INSPECTION = "3f6d1f0e-9c1b-4a86-8a5e-2f1f6b0c7d11";
+const PHOTO_ROUTES = ["/api/leads/5/photos", "/api/rehabs/r1/photos", `/api/inspections/${INSPECTION}/photos`];
 
 describe.each(PHOTO_ROUTES)("%s", (url) => {
   it("takes ten photos at once", async () => {
@@ -97,10 +100,10 @@ describe("population: every route that takes several files", () => {
     .filter((f) => f.endsWith(".ts") && !f.includes(".test."))
     .map((f) => ({ f: `server/${f}`, src: stripComments(fs.readFileSync(path.join(dir, f), "utf8")) }));
 
-  it("is one of the two proven above, and nothing else builds its own multer", () => {
+  it("is one of the three proven above, and nothing else builds its own multer", () => {
     expect(sources.length).toBeGreaterThan(500);
     const many = sources.filter(({ src }) => /[uU]pload\w*\.array\(/.test(src)).map(({ f }) => f).sort();
-    expect(many).toEqual(["server/middleware/fileUploadSecurity.ts", "server/routes-field-scout.ts", "server/routes-rehab-photos.ts"]);
+    expect(many).toEqual(["server/middleware/fileUploadSecurity.ts", "server/routes-field-scout.ts", "server/routes-move-inspections.ts", "server/routes-rehab-photos.ts"]);
     expect(sources.filter(({ src }) => /from ["']multer["']/.test(src)).map(({ f }) => f)).toEqual(["server/middleware/fileUploadSecurity.ts"]);
   });
 });
