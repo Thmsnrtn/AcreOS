@@ -183,6 +183,20 @@ export async function resolveFinding(
   return row ?? null;
 }
 
+/** Mark one detector's finding resolved because its condition has ended. Does nothing when there is none open. */
+export async function resolveFindingFor(detector: string, dedupeKey: string): Promise<void> {
+  await db
+    .update(domainAuditFindings)
+    .set({ status: "resolved", resolvedAt: clock.now() })
+    .where(
+      and(
+        eq(domainAuditFindings.detector, detector),
+        eq(domainAuditFindings.dedupeKey, dedupeKey),
+        inArray(domainAuditFindings.status, [...ACTIVE_FINDING_STATUSES]),
+      ),
+    );
+}
+
 // ── staleFindings sweep ──────────────────────────────────────────────────────
 
 /**
@@ -281,7 +295,7 @@ export async function runDomainAudits(
 // ── read helpers (shared by the founder route) ───────────────────────────────
 
 /** Statuses the cockpit treats as "still needs attention". */
-export const ACTIVE_FINDING_STATUSES = ["open", "acknowledged"] as const;
+const ACTIVE_FINDING_STATUSES = ["open", "acknowledged"] as const;
 
 /**
  * Fetch findings, optionally filtered by domain + status. Newest-seen first.

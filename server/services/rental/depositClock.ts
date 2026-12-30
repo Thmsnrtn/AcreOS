@@ -8,11 +8,13 @@
  * damages (often 2-3x) plus fees. An empty countdown reads to the operator as
  * "no clock is running", which is the worst possible lie for this column.
  *
- * The trigger is MOVE-OUT, in this precedence:
- *   1. the move-out inspection's `inspectionDate` (`move_inspections.kind =
- *      'move_out'`) — the date the operator actually walked the unit;
- *   2. failing that, the lease's `endDate` when the lease is marked
- *      ended/terminated.
+ * The trigger is MOVE-OUT, the EARLIER of the two dates on record:
+ *   - the move-out inspection's `inspectionDate` (`move_inspections.kind =
+ *     'move_out'`);
+ *   - the lease's `endDate`, once the lease is marked ended/terminated.
+ * A walk-through can follow the move-out by days, and must not push the
+ * deadline later; a tenant can also leave before the date typed on the lease.
+ * Being early is never the violation.
  * Lease end alone is NOT used while the lease is still active: a lease can end
  * on paper and the tenant hand back keys later, and the statutes run from the
  * end of the tenancy/possession.
@@ -26,7 +28,7 @@
  * "be the rail, not the provider").
  */
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, inArray, max } from "drizzle-orm";
 import { db } from "../../db";
 import { moveInspections, rentalLeases, securityDeposits } from "@shared/schema";
 import {
@@ -61,61 +63,23 @@ export interface ResolvedMoveOut {
   reason: string | null;
 }
 
+type LeaseEnd = Pick<typeof rentalLeases.$inferSelect, "status" | "endDate">;
+
 /**
- * Resolve the trigger date for the statutory clock, in the precedence this
- * module's header sets out:
+ * The date the clock runs from, by the rule in this module's header. The one
+ * place it is decided: the stored deadline and the rent roll both read it.
  *
- *   1. the most recent move-out inspection's `inspectionDate` — the day the
- *      operator actually walked the unit;
- *   2. failing that, the lease's `endDate`, but ONLY once the lease is marked
- *      ended/terminated. A lease can end on paper while the tenant hands back
- *      keys later, and the statutes run from the end of possession.
- *
- * Neither available ⇒ null plus the sentence the UI renders. We do not
- * substitute "today", and we do not read an active lease's future end date as
- * a move-out: both would start a clock that is not running.
+ * Neither date available: null plus the sentence the UI renders. "Today" is
+ * never substituted, and an active lease's future end date is never read as a
+ * move-out: both would start a clock that is not running.
  */
-export async function resolveMoveOutDate(args: {
-  organizationId: number;
-  leaseId: string;
-}): Promise<ResolvedMoveOut> {
-  const [inspection] = await db
-    .select({ inspectionDate: moveInspections.inspectionDate })
-    .from(moveInspections)
-    .where(
-      and(
-        eq(moveInspections.organizationId, args.organizationId),
-        eq(moveInspections.leaseId, args.leaseId),
-        eq(moveInspections.kind, "move_out"),
-      ),
-    )
-    .orderBy(desc(moveInspections.inspectionDate))
-    .limit(1);
-
-  if (inspection?.inspectionDate) {
-    return {
-      moveOutDate: String(inspection.inspectionDate).slice(0, 10),
-      basis: "move_out_inspection",
-      reason: null,
-    };
-  }
-
-  const [lease] = await db
-    .select({ status: rentalLeases.status, endDate: rentalLeases.endDate })
-    .from(rentalLeases)
-    .where(
-      and(eq(rentalLeases.id, args.leaseId), eq(rentalLeases.organizationId, args.organizationId)),
-    );
-
+function moveOutFrom(lease: LeaseEnd | undefined, inspectedOn: string | null): ResolvedMoveOut {
   const tenancyOver = lease?.status === "ended" || lease?.status === "terminated";
-  if (tenancyOver && lease?.endDate) {
-    return {
-      moveOutDate: String(lease.endDate).slice(0, 10),
-      basis: "lease_end_date",
-      reason: null,
-    };
+  const endDate = tenancyOver ? (lease?.endDate ?? null) : null;
+  if (inspectedOn && (!endDate || inspectedOn <= endDate)) {
+    return { moveOutDate: inspectedOn, basis: "move_out_inspection", reason: null };
   }
-
+  if (endDate) return { moveOutDate: endDate, basis: "lease_end_date", reason: null };
   return {
     moveOutDate: null,
     basis: "none",
@@ -126,6 +90,37 @@ export async function resolveMoveOutDate(args: {
         "ended or terminated), so no deposit clock is running yet. RangeMeridian will not start one from a " +
         "future lease end date.",
   };
+}
+
+/** `moveOutFrom` for each lease, by lease id. Its latest move-out inspection is the one read. */
+export async function leaseMoveOuts(
+  organizationId: number,
+  leases: ReadonlyArray<LeaseEnd & { id: string }>,
+): Promise<Map<string, ResolvedMoveOut>> {
+  if (leases.length === 0) return new Map();
+  const rows = await db
+    .select({ leaseId: moveInspections.leaseId, on: max(moveInspections.inspectionDate) })
+    .from(moveInspections)
+    .where(and(
+      eq(moveInspections.organizationId, organizationId),
+      eq(moveInspections.kind, "move_out"),
+      inArray(moveInspections.leaseId, leases.map((l) => l.id)),
+    ))
+    .groupBy(moveInspections.leaseId);
+  const inspected = new Map(rows.map((r) => [r.leaseId, r.on]));
+  return new Map(leases.map((l) => [l.id, moveOutFrom(l, inspected.get(l.id) ?? null)]));
+}
+
+export async function resolveMoveOutDate(args: {
+  organizationId: number;
+  leaseId: string;
+}): Promise<ResolvedMoveOut> {
+  const [lease] = await db
+    .select({ id: rentalLeases.id, status: rentalLeases.status, endDate: rentalLeases.endDate })
+    .from(rentalLeases)
+    .where(and(eq(rentalLeases.id, args.leaseId), eq(rentalLeases.organizationId, args.organizationId)));
+  if (!lease) return moveOutFrom(undefined, null);
+  return (await leaseMoveOuts(args.organizationId, [lease])).get(lease.id) ?? moveOutFrom(lease, null);
 }
 
 /**
@@ -140,11 +135,7 @@ export async function resolveMoveOutDate(args: {
 export async function startDepositClock(args: {
   organizationId: number;
   leaseId: string;
-  /**
-   * The move-out date, when the caller already holds it (the reconcile route
-   * has the inspection in hand). Omit or pass null to resolve it from the
-   * record via `resolveMoveOutDate`.
-   */
+  /** A date the operator typed for this. Omit or pass null to read it from the record (`resolveMoveOutDate`). */
   moveOutDate?: string | null;
   trigger: DepositClockTrigger;
   /** Operator id, for the audit line. */

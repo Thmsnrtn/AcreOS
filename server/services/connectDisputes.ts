@@ -249,7 +249,7 @@ const NOTICE_COPY: Record<DisputeNoticeKind, { title: string; body: string }> = 
   },
   closed_lost: {
     title: "A disputed payment was lost",
-    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your RangeMeridian book still shows the payment — review it with your records; nothing was reversed automatically.",
+    body: "Stripe closed the chargeback on one of your note payments as lost and took the money back on your Stripe account. Your RangeMeridian book still shows the payment. To take it off, open the note in Finance and choose “Take it off” beside the payment.",
   },
   closed_other: {
     title: "A disputed payment was closed",
