@@ -90,7 +90,7 @@ import { clock } from "./utils/clock";
 import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
-import { startDepositClock } from "./services/rental/depositClock";
+import { leaseMoveOuts, startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
@@ -1086,11 +1086,12 @@ export function registerRentalRoutes(app: Express): void {
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
       const ids = rows.map((l) => l.id);
       const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
-      const [labels, pastEnd, sold, deposits] = await Promise.all([
+      const [labels, pastEnd, sold, deposits, moveOuts] = await Promise.all([
         leaseLabels(orgId, ids),
         day.then((today) => leasesPastEnd(orgId, today)),
         day.then((today) => leasesOnSoldProperty(orgId, today)),
         leaseDeposits(orgId, rows),
+        leaseMoveOuts(orgId, rows),
       ]);
       return res.json({
         leases: rows.map((l) => ({
@@ -1099,6 +1100,7 @@ export function registerRentalRoutes(app: Express): void {
           pastEnd: pastEnd.get(l.id) ?? null,
           soldProperty: sold.get(l.id) ?? null,
           deposit: deposits.get(l.id),
+          moveOut: moveOuts.get(l.id),
         })),
       });
     } catch (err) {

@@ -2400,6 +2400,9 @@ export class WebhookHandlers {
     // unique transaction id (see form1098Batch's reversal-link helpers), which
     // is what makes redelivery idempotent without a schema column.
     const reversalPrefix = refundReversalTransactionId(postedAs, '');
+    // A lost dispute the lender took off the book is recorded beside the
+    // refunds, but Stripe's refunded total does not include it.
+    const lostDisputeId = original.disputeId ? refundReversalTransactionId(postedAs, original.disputeId) : null;
     const existingReversals = (
       await db
         .select({ transactionId: payments.transactionId, amount: payments.amount })
@@ -2412,7 +2415,7 @@ export class WebhookHandlers {
         )
     // `_` is a LIKE wildcard and Stripe ids are full of them, so the SQL
     // prefix is a coarse filter; this is the exact one.
-    ).filter((r) => r.transactionId?.startsWith(reversalPrefix));
+    ).filter((r) => r.transactionId?.startsWith(reversalPrefix) && r.transactionId !== lostDisputeId);
     const existingTxIds = new Set(
       existingReversals.map((r) => r.transactionId).filter((t): t is string => Boolean(t)),
     );

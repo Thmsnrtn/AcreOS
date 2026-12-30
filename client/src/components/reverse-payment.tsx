@@ -18,21 +18,29 @@ import {
   isHandRecordedPayment,
   type HandReversalReason,
 } from "@shared/notes/handRecordedPayment";
+import { DISPUTE_LOST_REASON, disputeWasLost, lostDisputeIsBooked } from "@shared/notes/lostDispute";
 
 const receivedOn = (payment: Payment) => format(new Date(payment.paymentDate), "MMM d, yyyy");
 
 /**
  * A payment's status in the list, what kind of row it is, and the way to take
- * back one recorded by hand. `onReverse` is absent for someone who may not.
+ * back one recorded by hand, or a card payment whose dispute was lost.
+ * `ledger` is the note's own payments. `onReverse` is absent for someone who may not.
  */
-export function PaymentStatusCell({ payment, onReverse }: { payment: Payment; onReverse?: () => void }) {
+export function PaymentStatusCell({ payment, ledger, onReverse }: { payment: Payment; ledger: readonly Payment[]; onReverse?: () => void }) {
+  const lost = disputeWasLost(payment);
+  const lostOnBook = lost && !lostDisputeIsBooked(payment, ledger);
   const detail =
     payment.status === "reversed"
       ? payment.failureReason
       : isExtraPrincipalPayment(payment.transactionId)
         ? "Extra principal"
-        : null;
-  const reversible = payment.status === "completed" && isHandRecordedPayment(payment.transactionId);
+        : lost
+          ? lostOnBook ? "Dispute lost" : "Dispute lost, taken off"
+          : Number(payment.amount) < 0
+            ? payment.failureReason
+            : null;
+  const reversible = lostOnBook || (payment.status === "completed" && isHandRecordedPayment(payment.transactionId));
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Badge variant={payment.status === "completed" ? "default" : "secondary"} className="capitalize">
@@ -45,10 +53,10 @@ export function PaymentStatusCell({ payment, onReverse }: { payment: Payment; on
           variant="ghost"
           size="sm"
           onClick={onReverse}
-          aria-label={`Reverse the ${usd(payment.amount)} payment received ${receivedOn(payment)}`}
+          aria-label={`${lostOnBook ? "Take off" : "Reverse"} the ${usd(payment.amount)} payment received ${receivedOn(payment)}`}
           data-testid={`button-reverse-payment-${payment.id}`}
         >
-          Reverse
+          {lostOnBook ? "Take it off" : "Reverse"}
         </Button>
       )}
     </div>
@@ -71,13 +79,16 @@ export function ReversePaymentDialog({
   const { mutate, isPending } = reversePayment;
   const [reason, setReason] = useState<HandReversalReason | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const year = new Date(payment.paymentDate).getFullYear();
+  const lost = disputeWasLost(payment);
+  const takenBack = (payment.disputeAmountCents ?? 0) / 100 || Number(payment.amount);
+  const year = new Date((lost && payment.disputeClosedAt) || payment.paymentDate).getFullYear();
 
   const reverse = () => {
-    if (!reason || isPending) return;
+    const why = lost ? DISPUTE_LOST_REASON : reason;
+    if (!why || isPending) return;
     setRefusal(null);
     mutate(
-      { paymentId: payment.id, reason },
+      { paymentId: payment.id, reason: why },
       { onSuccess: onClose, onError: (err: unknown) => setRefusal(refusalMessage(err)) },
     );
   };
@@ -86,13 +97,23 @@ export function ReversePaymentDialog({
     <Dialog open onOpenChange={(open) => !open && !isPending && onClose()}>
       <DialogContent className="sm:max-w-[480px]" data-testid="dialog-reverse-payment">
         <DialogHeader>
-          <DialogTitle>Reverse this payment?</DialogTitle>
+          <DialogTitle>{lost ? "Take this payment off the book?" : "Reverse this payment?"}</DialogTitle>
           <DialogDescription>
-            {usd(payment.amount)} received {receivedOn(payment)}. The note's balance and due date go back to what they
-            were before it, and no report counts it. No money moves.
+            {lost ? (
+              <>
+                {usd(payment.amount)} received {receivedOn(payment)}. The borrower disputed it and their bank took{" "}
+                {usd(takenBack)} back from your Stripe account. The principal in it goes back on the note, and the
+                interest comes off on the day the dispute closed. The note's due date stays where it is. No money moves.
+              </>
+            ) : (
+              <>
+                {usd(payment.amount)} received {receivedOn(payment)}. The note's balance and due date go back to what they
+                were before it, and no report counts it. No money moves.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-2">
+        {!lost && <div className="space-y-2">
           <p id="reverse-payment-why" className="text-sm font-medium">Why?</p>
           <RadioGroup
             aria-labelledby="reverse-payment-why"
@@ -109,7 +130,7 @@ export function ReversePaymentDialog({
               </div>
             ))}
           </RadioGroup>
-        </div>
+        </div>}
         {year < new Date().getFullYear() && (
           <p className="text-sm text-muted-foreground" data-testid="text-reverse-prior-year">
             This changes the interest received in {year}. If you already filed a Form 1098 for {year} on this note, it
@@ -129,17 +150,17 @@ export function ReversePaymentDialog({
             type="button"
             variant="destructive"
             onClick={reverse}
-            disabled={!reason || isPending}
+            disabled={(!lost && !reason) || isPending}
             className="min-h-11 pointer-fine:sm:min-h-9"
             data-testid="button-confirm-reverse-payment"
           >
             {isPending ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                Reversing…
+                {lost ? "Taking it off…" : "Reversing…"}
               </>
             ) : (
-              `Reverse ${usd(payment.amount)}`
+              `${lost ? "Take off" : "Reverse"} ${usd(lost ? takenBack : payment.amount)}`
             )}
           </Button>
         </DialogFooter>
