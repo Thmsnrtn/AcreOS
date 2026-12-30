@@ -1,4 +1,4 @@
-// Mail + messaging data layer: email sender identities, the unified inbox,
+// Mail + messaging data layer: the unified inbox,
 // physical-mail sender identities, and mailing orders + pieces (direct-mail
 // fulfillment). Extracted from the god-class server/storage.ts in the storage
 // refactor. Methods are merged into DatabaseStorage.prototype at construction
@@ -9,13 +9,10 @@ import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
 import {
-  emailSenderIdentities,
   inboxMessages,
   mailSenderIdentities,
   mailingOrders,
   mailingOrderPieces,
-  type EmailSenderIdentity,
-  type InsertEmailSenderIdentity,
   type InboxMessage,
   type InsertInboxMessage,
   type MailSenderIdentity,
@@ -56,75 +53,6 @@ function inboxMessageConditions(orgId: number, options?: InboxMessageFilter) {
 }
 
 export const mailRepo = {
-  // ============================================
-  // EMAIL SENDER IDENTITIES
-  // ============================================
-
-  async createEmailSenderIdentity(this: DatabaseStorage, identity: InsertEmailSenderIdentity): Promise<EmailSenderIdentity> {
-    const [created] = await db.insert(emailSenderIdentities).values(identity).returning();
-    return created;
-  },
-
-  async getEmailSenderIdentities(this: DatabaseStorage, orgId: number): Promise<EmailSenderIdentity[]> {
-    return await db.select()
-      .from(emailSenderIdentities)
-      .where(eq(emailSenderIdentities.organizationId, orgId))
-      .orderBy(desc(emailSenderIdentities.isDefault), desc(emailSenderIdentities.createdAt));
-  },
-
-  // Tier 1F: org-scoped by construction.
-  async getEmailSenderIdentity(this: DatabaseStorage, organizationId: number, id: number): Promise<EmailSenderIdentity | undefined> {
-    return await forOrg(organizationId).findById(emailSenderIdentities, id);
-  },
-
-  async getDefaultEmailSenderIdentity(this: DatabaseStorage, orgId: number): Promise<EmailSenderIdentity | undefined> {
-    const [identity] = await db.select()
-      .from(emailSenderIdentities)
-      .where(and(
-        eq(emailSenderIdentities.organizationId, orgId),
-        eq(emailSenderIdentities.isDefault, true),
-        eq(emailSenderIdentities.isActive, true)
-      ));
-    return identity;
-  },
-
-  // getEmailSenderIdentityByEmail deleted 2026-08-29 — zero callers, adversarially verified (rule-1 register close-out).
-
-  async updateEmailSenderIdentity(this: DatabaseStorage, id: number, updates: Partial<InsertEmailSenderIdentity>, organizationId?: number): Promise<EmailSenderIdentity> {
-    const conditions = [eq(emailSenderIdentities.id, id)];
-    if (organizationId) conditions.push(eq(emailSenderIdentities.organizationId, organizationId));
-    const [updated] = await db.update(emailSenderIdentities)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
-  },
-
-  async setDefaultEmailSenderIdentity(this: DatabaseStorage, orgId: number, identityId: number): Promise<void> {
-    await db.update(emailSenderIdentities)
-      .set({ isDefault: false, updatedAt: clock.now() })
-      .where(eq(emailSenderIdentities.organizationId, orgId));
-    
-    // SCOPED. Without the org predicate this UPDATE flipped `isDefault` on ANY
-    // identity by id — `POST /api/email-identities/:id/set-default` hands the URL
-    // param straight in with no ownership check, so one authenticated user could
-    // re-point which connected identity another org's counterparty mail leaves
-    // under. The correct shape was already in this file: see
-    // `deleteEmailSenderIdentity` below, which builds its conditions with the org.
-    await db.update(emailSenderIdentities)
-      .set({ isDefault: true, updatedAt: clock.now() })
-      .where(and(
-        eq(emailSenderIdentities.id, identityId),
-        eq(emailSenderIdentities.organizationId, orgId),
-      ));
-  },
-
-  async deleteEmailSenderIdentity(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
-    const conditions = [eq(emailSenderIdentities.id, id)];
-    if (organizationId) conditions.push(eq(emailSenderIdentities.organizationId, organizationId));
-    await db.delete(emailSenderIdentities).where(and(...conditions));
-  },
-
   // ============================================
   // INBOX MESSAGES
   // ============================================

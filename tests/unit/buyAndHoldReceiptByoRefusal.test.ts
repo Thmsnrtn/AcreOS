@@ -85,7 +85,7 @@ const MANIFEST = [
 ];
 
 const REASON =
-  "No email was sent: connect your email to enable this. Workflow email goes out under your organization's own connected identity (Settings → Connections — your email account or verified sending domain); RangeMeridian never sends to your sellers and buyers from the platform address.";
+  "No email was sent. Connect your email first: add your own Amazon SES account in Settings → Pax & connections → Open your keys. Workflow email goes out from your own address, never from ours.";
 
 function receiptRun(over: { email?: Record<string, unknown>; notice?: Record<string, unknown>; status?: string; trigger?: unknown; log?: any[] } = {}) {
   return {
@@ -196,7 +196,7 @@ describe("record-payment observes the provisioned receipt's BYO refusal", () => 
 /** The rail answer an org with NO connected sending identity gets (emailService, configuration_error). */
 const NO_CONNECTED_IDENTITY = {
   success: false,
-  error: "No connected email identity for this organization. Connect your email account or verify your sending domain (Settings → Connections) to email sellers and buyers — platform email is reserved for system notices.",
+  error: "No connected email identity for this organization. Connect your email first: add your own Amazon SES account in Settings → Pax & connections → Open your keys. Email to your sellers and buyers goes out from your own address, never from ours.",
   errorType: "configuration_error",
   attempts: 0,
   retryable: false,

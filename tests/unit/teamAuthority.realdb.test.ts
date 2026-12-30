@@ -174,7 +174,6 @@ describe.runIf(realDbAvailable)("team authority (auth audit AUTH-1 / AUTH-2 / AU
     ["DELETE", "/api/integrations/twilio"],
     ["POST", "/api/email-domains"],
     ["POST", "/api/phone-numbers"],
-    ["POST", "/api/email-identities"],
     ["POST", "/api/mail-identities"],
     ["POST", "/api/byok"],
     ["DELETE", "/api/byok/twilio"],

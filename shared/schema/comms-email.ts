@@ -709,15 +709,6 @@ export const emailSenderIdentities = pgTable("email_sender_identities", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertEmailSenderIdentitySchema = createInsertSchema(emailSenderIdentities).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-  verifiedAt: true,
-});
-export type InsertEmailSenderIdentity = z.infer<typeof insertEmailSenderIdentitySchema>;
-export type EmailSenderIdentity = typeof emailSenderIdentities.$inferSelect;
-
 // ============================================
 // INBOX MESSAGES (Inbound Email Replies)
 // ============================================

@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { CONNECT_EMAIL_HOW } from "./services/connectEmailWords";
 import { isOutreachLanguage, OUTREACH_LANGUAGES } from "@shared/outreach/outreachLanguage";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import { campaignReplyRate } from "@shared/outreach/campaignReplies";
@@ -2399,9 +2400,8 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.badRequest(
           res,
           "Nothing was sent and nothing was charged: campaign email goes out under your own " +
-            "sending identity, and this organization has no verified sending domain or connected " +
-            "email account yet. RangeMeridian does not email your leads from its own address. " +
-            "Verify your sending domain (contact support to set it up), then send again.",
+            "address, and this organization has no email connected yet. " +
+            `${CONNECT_EMAIL_HOW} RangeMeridian does not email your leads from its own address.`,
           { reason: "no_counterparty_email_identity", sent: 0, charged: 0 },
         );
       }

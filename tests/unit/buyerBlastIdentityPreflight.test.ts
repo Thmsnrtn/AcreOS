@@ -124,7 +124,7 @@ describe("buyer blast sending-identity preflight (W-DEF-1)", () => {
     const r = res();
     await (await handler())(req({}), r);
     expect(r.statusCode).toBe(400);
-    expect(r.body.message).toContain("Settings → Connections");
+    expect(r.body.message).toContain("Settings → Pax & connections → Open your keys");
     expect(r.body.details).toMatchObject({ reason: "no_counterparty_email_identity", sent: 0 });
     // The preflight fires before finalization machinery exists at all:
     // nothing was inserted and the transport was never invoked.
@@ -140,7 +140,7 @@ describe("buyer blast sending-identity preflight (W-DEF-1)", () => {
     expect(r.statusCode).toBe(200);
     expect(r.body.dryRun).toBe(true);
     expect(r.body.recipientCount).toBe(2);
-    expect(r.body.sendingIdentityWarning).toContain("no connected email account or verified sending domain");
+    expect(r.body.sendingIdentityWarning).toContain("Connect your email first");
     expect(S.sendCalls).toHaveLength(0);
   });
 

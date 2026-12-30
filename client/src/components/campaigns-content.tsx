@@ -5,7 +5,7 @@ import { useLeads } from "@/hooks/use-leads";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { SENDING_ACCOUNTS_PATH, useSendingStatus } from "@/components/provider-readiness-banner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { campaignFormSchema } from "@shared/forms/entity-forms";
@@ -1215,32 +1215,17 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
   );
 }
 
-interface HealthService {
-  name: string;
-  status: string;
-  message?: string;
-}
-
 function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
   const { mutate, isPending } = useCreateCampaign();
   const { toast } = useToast();
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
-  const { data: healthData } = useQuery<{ services: HealthService[] }>({
-    queryKey: ['/api/system/health'],
-  });
   // The live lead count, shown beside the form's Recipients note (DEFECT-0169).
   // Recipients are picked in the send dialog; the form itself sends no filter.
   const { data: leads, total: leadTotal } = useLeads();
   const leadCount = leadTotal ?? (Array.isArray(leads) ? leads.length : 0);
 
-  // Determine which channels are configured
-  const emailConfigured = healthData?.services?.find(s => s.name === 'email')?.status !== 'unconfigured';
-  const smsConfigured = healthData?.services?.find(s => s.name === 'twilio')?.status !== 'unconfigured';
-  const channelStatus: Record<string, boolean> = {
-    direct_mail: true, // always available (uses Lob, checked separately)
-    email: emailConfigured !== false,
-    sms: smsConfigured !== false,
-  };
+  // A campaign can be written before its account is connected; it cannot be sent.
+  const sending = useSendingStatus();
 
   const form = useForm<z.infer<typeof campaignFormSchema>>({
     resolver: zodResolver(campaignFormSchema),
@@ -1298,48 +1283,37 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
           <Label htmlFor="campaign-type-trigger" className="text-sm font-medium">
             Type <span className="text-destructive" aria-hidden="true">*</span>
           </Label>
-          <TooltipProvider>
-            <Select
-              value={form.watch("type")}
-              onValueChange={(val) => {
-                if (!channelStatus[val]) return;
-                form.setValue("type", val);
-                setSelectedTemplate("");
-              }}
-            >
-              <SelectTrigger id="campaign-type-trigger" aria-label="Campaign type" data-testid="select-campaign-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {campaignTypes.map(type => {
-                  const configured = channelStatus[type.value] !== false;
-                  const item = (
-                    <SelectItem
-                      key={type.value}
-                      value={type.value}
-                      disabled={!configured}
-                      className={!configured ? "opacity-50" : ""}
-                    >
-                      <div className="flex items-center gap-2">
-                        <type.icon className="w-4 h-4" aria-hidden="true" />
-                        {type.label}
-                        {!configured && <span className="text-xs text-muted-foreground ml-1">(not configured)</span>}
-                      </div>
-                    </SelectItem>
-                  );
-                  if (!configured) {
-                    return (
-                      <Tooltip key={type.value}>
-                        <TooltipTrigger asChild>{item}</TooltipTrigger>
-                        <TooltipContent>Configure in Settings &rarr; Integrations</TooltipContent>
-                      </Tooltip>
-                    );
-                  }
-                  return item;
-                })}
-              </SelectContent>
-            </Select>
-          </TooltipProvider>
+          <Select
+            value={form.watch("type")}
+            onValueChange={(val) => {
+              form.setValue("type", val);
+              setSelectedTemplate("");
+            }}
+          >
+            <SelectTrigger id="campaign-type-trigger" aria-label="Campaign type" data-testid="select-campaign-type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {campaignTypes.map(type => (
+                <SelectItem key={type.value} value={type.value}>
+                  <div className="flex items-center gap-2">
+                    <type.icon className="w-4 h-4" aria-hidden="true" />
+                    {type.label}
+                  </div>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {((form.watch("type") === "email" && sending?.email === false) ||
+            (form.watch("type") === "sms" && sending?.sms === false)) && (
+            <p className="text-xs text-muted-foreground" data-testid="text-campaign-connect-first">
+              You can write this now. To send it,{" "}
+              <Link href={SENDING_ACCOUNTS_PATH} className="text-primary underline underline-offset-4">
+                {form.watch("type") === "email" ? "connect Amazon SES" : "connect Twilio"}
+              </Link>
+              .
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">

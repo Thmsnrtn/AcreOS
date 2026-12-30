@@ -28,6 +28,7 @@
  */
 
 import { offerabilityRefusal } from "./services/listability";
+import { CONNECT_EMAIL_HOW } from "./services/connectEmailWords";
 import { leadHasOptedOut, leadNotOptedOutSql } from "./services/leadContactability";
 import type { Express, Response } from "express";
 import { z } from "zod";
@@ -226,9 +227,8 @@ export function registerBuyerBlastRoutes(app: Express): void {
         const identityWarning = identity.canSend
           ? null
           : "Nothing can be sent yet: buyer blasts go out under your own sending identity, " +
-            "and this organization has no connected email account or verified sending domain yet. " +
-            "Connect your email account or verify your sending domain (Settings → Connections), " +
-            "then send again — RangeMeridian does not email your buyers from its own address.";
+            "and this organization has none connected yet. " +
+            `${CONNECT_EMAIL_HOW} RangeMeridian does not email your buyers from its own address.`;
 
         if (dryRun) {
           // Preview: return who would be reached without creating the

@@ -221,7 +221,7 @@ import { DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY } from "@shared/schema/reg-z";
 const IDENTITY_REFUSAL: EmailResult = {
   success: false,
   error:
-    "No connected email identity for this organization. Connect your email account or verify your sending domain (Settings → Connections) to email sellers and buyers — platform email is reserved for system notices.",
+    "No connected email identity for this organization. Connect your email first: add your own Amazon SES account in Settings → Pax & connections → Open your keys. Email to your sellers and buyers goes out from your own address, never from ours.",
   errorType: "configuration_error",
   attempts: 0,
   retryable: false,

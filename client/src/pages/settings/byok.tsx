@@ -99,7 +99,7 @@ const SES_FIELDS = [
   { key: "accessKeyId", label: "Access key ID", placeholder: "AKIAxxxxxxxxxxxxxxxx", secret: false, help: "" },
   { key: "secretAccessKey", label: "Secret access key", placeholder: "", secret: true, help: "" },
   { key: "region", label: "AWS region", placeholder: "us-east-1", secret: false, help: "Leave blank for us-east-1." },
-  { key: "fromEmail", label: "Send from", placeholder: "you@yourcompany.com", secret: false, help: "An address or domain you've verified in Amazon SES. You can leave this blank if you've verified a sending domain in Settings." },
+  { key: "fromEmail", label: "Send from", placeholder: "you@yourcompany.com", secret: false, help: "An address or domain you've verified in Amazon SES." },
   { key: "fromName", label: "Sender name", placeholder: "", secret: false, help: "Optional. The name people see on your email." },
 ] as const;
 

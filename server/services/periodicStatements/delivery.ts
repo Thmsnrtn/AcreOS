@@ -56,6 +56,7 @@
  */
 
 import { db } from "../../db";
+import { PLACE_TEXT } from "../paxPlaces";
 import { appOrigin } from "../../utils/appOrigin";
 import { escapeHtml } from "../seo/serverHead";
 import { and, eq, inArray, ne } from "drizzle-orm";
@@ -397,7 +398,7 @@ async function alertOrgIdentityBlock(input: {
         `verified sending domain, and lender correspondence to a borrower may not go out over ` +
         `RangeMeridian's platform identity (founder decision 2026-07-17). The statements ARE generated ` +
         `and readable in the borrower portal — only the email channel is blocked. ` +
-        `Remedy: the org connects email (Settings → Connections), then an operator re-runs ` +
+        `Remedy: the org connects email (${PLACE_TEXT.byok}), then an operator re-runs ` +
         `generateStatementsForCycle with { regenerate: true }, which resets these rows to pending. ` +
         `Blocked rows: periodic_statements where delivery_status = '${DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY}' ` +
         `and organization_id = ${organizationId}.`,

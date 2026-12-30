@@ -37,10 +37,7 @@ const CREDENTIAL_WRITERS: Record<string, string> = {
   createProvisionedPhoneNumber: "server/storage/integrationsRepo.ts",
   updateProvisionedPhoneNumber: "server/storage/integrationsRepo.ts",
   deleteProvisionedPhoneNumber: "server/storage/integrationsRepo.ts",
-  createEmailSenderIdentity: "server/storage/mailRepo.ts",
-  updateEmailSenderIdentity: "server/storage/mailRepo.ts",
-  setDefaultEmailSenderIdentity: "server/storage/mailRepo.ts",
-  deleteEmailSenderIdentity: "server/storage/mailRepo.ts",
+  // The four email_sender_identities writers left 2026-12-30: no send read that table.
   createMailSenderIdentity: "server/storage/mailRepo.ts",
   updateMailSenderIdentity: "server/storage/mailRepo.ts",
   setDefaultMailSenderIdentity: "server/storage/mailRepo.ts",
@@ -73,7 +70,9 @@ const NON_ROUTE_CALLERS: Record<string, string> = {
 /** A gate that refuses member, va and viewer. */
 const SETTINGS_GATE = /requirePermission\(\s*["'](canAccessSettings|canManageBilling)["']\s*\)|requireAdminOrAbove\(\)|requireFounder\b/;
 
-const ROUTE_FLOOR = 25;
+// 2026-12-30: 25 -> 21. Four of the six sending-address routes wrote a
+// credential, no screen could finish them, and all six are deleted.
+const ROUTE_FLOOR = 21;
 
 function serverFiles(): string[] {
   const out: string[] = [];

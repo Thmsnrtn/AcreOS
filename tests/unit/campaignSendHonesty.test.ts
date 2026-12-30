@@ -267,7 +267,7 @@ describe("send-email: no counterparty email identity", () => {
     await (await handler("/api/campaigns/:id/send-email"))(req([1]), r);
     expect(r.statusCode).toBe(400);
     expect(r.body).toMatchObject({ details: { reason: "no_counterparty_email_identity", sent: 0, charged: 0 } });
-    expect(r.body!.message).toMatch(/sending domain/);
+    expect(r.body!.message).toMatch(/Connect your email first: add your own Amazon SES account/);
     expect(S.emailSendsTo).toEqual([]);
     expect(S.deducted).toEqual([]);
     expect(S.refunds).toEqual([]);

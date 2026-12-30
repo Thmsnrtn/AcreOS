@@ -208,7 +208,7 @@ import {
 const IDENTITY_REFUSAL = {
   success: false,
   error:
-    "No connected email identity for this organization. Connect your email account or verify your sending domain (Settings → Connections) to email sellers and buyers — platform email is reserved for system notices.",
+    "No connected email identity for this organization. Connect your email first: add your own Amazon SES account in Settings → Pax & connections → Open your keys. Email to your sellers and buyers goes out from your own address, never from ours.",
   errorType: "configuration_error",
   attempts: 0,
   retryable: false,
@@ -410,7 +410,7 @@ describe("founder/org alert on the block", () => {
     expect(alert.source).toBe("periodic_statement_delivery");
     // Visible + actionable, not a 3am page.
     expect(alert.severity).toBe("warning");
-    expect(alert.detail).toContain("Settings → Connections");
+    expect(alert.detail).toContain("Settings → Pax & connections → Open your keys");
   });
 
   it("counts affected borrowers from real rows — 3 statements, 2 borrowers", async () => {

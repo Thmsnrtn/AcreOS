@@ -100,7 +100,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
   connectServices: {
     title: "Connect your services (optional)",
     description:
-      "Bring your own Twilio, SendGrid, Lob, or data accounts — your keys, your invoices. Texts and email to counterparties send from your own accounts; only Lob house mail and platform property data run on ours.",
+      "Bring your own Twilio, Amazon SES, Lob, or data accounts — your keys, your invoices. Texts and email to counterparties send from your own accounts; only Lob house mail and platform property data run on ours.",
   },
   checklists: {
     land_flipper: [

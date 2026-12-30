@@ -197,7 +197,7 @@ const CAPABILITIES: Array<{
   channels: string[];
 }> = [
   { key: "texts", icon: MessageSquare, channels: ["twilio"] },
-  { key: "email", icon: Mail, channels: ["sendgrid", "ses"] },
+  { key: "email", icon: Mail, channels: ["ses"] },
   { key: "mail", icon: Printer, channels: ["lob", "postgrid"] },
   { key: "data", icon: Database, channels: ["attom", "regrid", "rapidapi", "batch_skiptracing"] },
 ];

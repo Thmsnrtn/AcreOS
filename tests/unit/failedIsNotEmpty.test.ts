@@ -204,7 +204,7 @@ const REGISTER: Row[] = [
   { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 2, blind: 0 },
   { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },
   { file: "client/src/components/property-combobox.tsx", doors: ["Deals","Finance"], uses: 2, violations: 1, blind: 0 },
-  { file: "client/src/components/provider-readiness-banner.tsx", doors: ["Inbox"], uses: 2, violations: 1, blind: 0 },
+  { file: "client/src/components/provider-readiness-banner.tsx", doors: ["Inbox"], uses: 1, violations: 1, blind: 0 },
   // DEFECT-0169 (2026-12-14): finance's borrower picker is LeadCombobox now, so
   // record-pickers joins the Finance door's population; its reads consume errors.
   { file: "client/src/components/record-pickers.tsx", doors: ["Finance"], uses: 6, violations: 0, blind: 0 },

@@ -669,7 +669,7 @@ function EmailMessageDetail({
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
-                <ProviderReadinessBanner channel="email" compact />
+                <ProviderReadinessBanner channel="email" />
 
                 {/* Pax draft attribution — only shown after the autodraft
                     lands. User can keep the draft, edit it, or regenerate. */}
@@ -950,7 +950,7 @@ function SMSConversationDetail({
       </ScrollArea>
 
       <div className="border-t p-4 space-y-3">
-        <ProviderReadinessBanner channel="sms" compact />
+        <ProviderReadinessBanner channel="sms" />
         <div className="flex gap-2">
           <Textarea
             placeholder="Type your message…"
