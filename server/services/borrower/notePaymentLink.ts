@@ -364,21 +364,53 @@ export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizat
 
 const AT_ONCE = 10;
 
+export interface PaymentLinksWithdrawn {
+  /** Links Stripe would not turn off. */
+  paymentLinksStillOn: number;
+  /** False when Stripe could not list them, so there may be more than were counted. */
+  paymentLinksChecked: boolean;
+}
+
 /**
  * Turn off every link this lender has out on an account they disconnected. A
  * borrower keeps the link we sent, so it would go on taking cards there.
- * Answers how many may still be on.
+ *
+ * The links notes name go first, then any other on the account that was made
+ * for this lender's notes: before 2026-12-30 a note did not name its link.
  */
-export async function withdrawPaymentLinksOn(organizationId: number, accountId: string): Promise<number> {
+export async function withdrawPaymentLinksOn(organizationId: number, accountId: string): Promise<PaymentLinksWithdrawn> {
   const out = await db
     .select({ id: notes.id, organizationId: notes.organizationId, paymentLinkId: notes.paymentLinkId })
     .from(notes)
     .where(and(eq(notes.organizationId, organizationId), isNotNull(notes.paymentLinkId)))
     .orderBy(notes.id);
-  let stillOn = 0;
-  for (let i = 0; i < out.length; i += AT_ONCE) {
-    const done = await Promise.all(out.slice(i, i + AT_ONCE).map((note) => withdrawNotePaymentLink(note, accountId)));
-    stillOn += done.filter((off) => !off).length;
+  const stillOn = new Set<string>();
+  await someAtOnce(out, async (note) => {
+    if (note.paymentLinkId && !(await withdrawNotePaymentLink(note, accountId))) stillOn.add(note.paymentLinkId);
+  });
+  if (defaultCustomerMoneyRoutingDeps.isSimulated()) return { paymentLinksStillOn: stillOn.size, paymentLinksChecked: true };
+  try {
+    const { getUncachableStripeClient } = await import("../../stripeClient");
+    const stripe: Client = await getUncachableStripeClient();
+    const unnamed = (await liveLinks(stripe, { accountId })).filter(
+      ({ id, metadata }) => !stillOn.has(id) && metadata?.noteId && metadata.organizationId === String(organizationId),
+    );
+    await someAtOnce(unnamed, async ({ id }) => {
+      try {
+        await turnOff(stripe, id, { accountId });
+      } catch (err) {
+        if (!isResourceMissing(err)) stillOn.add(id);
+      }
+    });
+    return { paymentLinksStillOn: stillOn.size, paymentLinksChecked: true };
+  } catch (err) {
+    logger.warn("[notePaymentLink] could not list the payment links on a disconnected account", {
+      metadata: { organizationId, error: err instanceof Error ? err.message : String(err) },
+    });
+    return { paymentLinksStillOn: stillOn.size, paymentLinksChecked: false };
   }
-  return stillOn;
+}
+
+async function someAtOnce<T>(all: T[], each: (one: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < all.length; i += AT_ONCE) await Promise.all(all.slice(i, i + AT_ONCE).map(each));
 }

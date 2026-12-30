@@ -412,7 +412,7 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
       stripe.accountsAsked = [];
 
       const res = await disconnect();
-      expect([res.status, res.body]).toEqual([200, { success: true, paymentLinksStillOn: 0 }]);
+      expect([res.status, res.body]).toEqual([200, { success: true, paymentLinksStillOn: 0, paymentLinksChecked: true }]);
       expect(stripe.payable()).toEqual(["plink_not_ours"]);
       expect(stripe.sessions.get(page.id)!.status).toBe("expired");
       expect(new Set(stripe.accountsAsked)).toEqual(new Set([account]));
@@ -427,11 +427,35 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
       await link(b);
       stripe.down = true;
       const res = await disconnect();
-      expect([res.status, res.body.paymentLinksStillOn]).toEqual([200, 2]);
+      expect([res.status, res.body]).toEqual([200, { success: true, paymentLinksStillOn: 2, paymentLinksChecked: false }]);
       expect((await noteRow(a)).paymentLinkId).toBe(kept);
       stripe.down = false;
       expect((await link(a)).status, "no new link without an account").toBeGreaterThanOrEqual(400);
-      expect((await disconnect()).body, "nothing connected any more").toEqual({ success: true, paymentLinksStillOn: 0 });
+      expect((await disconnect()).body, "nothing connected any more").toEqual({ success: true, paymentLinksStillOn: 0, paymentLinksChecked: true });
+    });
+
+    it("links no note names, from before notes kept track, stop working too; another lender's do not", async () => {
+      const id = await makeNote();
+      const put = (name: string, metadata: Record<string, string>) => stripe.links.set(name, { id: name, active: true, metadata });
+      // More than Stripe lists in one go.
+      for (let i = 0; i < 101; i++) put(`plink_older_${i}`, { organizationId: String(orgId), noteId: String(id), paymentType: "note_payment" });
+      put("plink_not_ours", { organizationId: String(orgId + 1), noteId: String(id), paymentType: "note_payment" });
+      put("plink_made_by_hand", {});
+      const page = stripe.open("plink_older_100")!;
+      stripe.accountsAsked = [];
+      expect((await disconnect()).body).toEqual({ success: true, paymentLinksStillOn: 0, paymentLinksChecked: true });
+      expect(stripe.payable()).toEqual(["plink_not_ours", "plink_made_by_hand"]);
+      expect(stripe.sessions.get(page.id)!.status).toBe("expired");
+      expect(new Set(stripe.accountsAsked)).toEqual(new Set([account]));
+    });
+
+    it("counts each link Stripe won't turn off once, whether or not a note names it", async () => {
+      const id = await makeNote();
+      const named = (await link(id)).body.paymentLinkId;
+      stripe.links.set("plink_older", { id: "plink_older", active: true, metadata: { organizationId: String(orgId), noteId: String(id) } });
+      stripe.stuckLinks = new Set([named, "plink_older"]);
+      expect((await disconnect()).body).toEqual({ success: true, paymentLinksStillOn: 2, paymentLinksChecked: true });
+      stripe.stuckLinks = new Set();
     });
 
     it("a link paid just before is left for its own message to record", async () => {

@@ -138,14 +138,16 @@ export function StripeConnectSettings() {
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/stripe/connect/disconnect", {}, { idempotent: true });
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
-      return (await res.json()) as { paymentLinksStillOn?: number };
+      return (await res.json()) as { paymentLinksStillOn?: number; paymentLinksChecked?: boolean };
     },
-    onSuccess: ({ paymentLinksStillOn: left = 0 }) => {
+    onSuccess: ({ paymentLinksStillOn: left = 0, paymentLinksChecked = true }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/stripe/connect/status"] });
       setShowDisconnectConfirm(false);
       toast({
         title: "Stripe disconnected",
-        description: left
+        description: !paymentLinksChecked
+          ? "We couldn't reach Stripe to turn off every payment link you sent borrowers, so some can still be paid. Turn them off under Payment Links in your Stripe account."
+          : left
           ? `${left === 1 ? "1 payment link you sent a borrower" : `${left} payment links you sent borrowers`} couldn't be turned off and can still be paid. Turn ${left === 1 ? "it" : "them"} off under Payment Links in your Stripe account.`
           : "Your Stripe account has been disconnected.",
       });

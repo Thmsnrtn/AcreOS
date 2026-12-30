@@ -35,6 +35,7 @@ import {
 } from "./customerMoneyRouting";
 import { clock } from "../utils/clock";
 import { StripeNotConfiguredError } from "./billing/billingRefusals";
+import type { PaymentLinksWithdrawn } from "./borrower/notePaymentLink";
 
 function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
@@ -333,15 +334,15 @@ export class StripeConnectService {
    * links borrowers were sent. The account is remembered, so money already on
    * its way is still recorded.
    */
-  async disconnectAccount(organizationId: number): Promise<{ paymentLinksStillOn: number }> {
+  async disconnectAccount(organizationId: number): Promise<PaymentLinksWithdrawn> {
     const connected = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
     await storage.deleteOrganizationIntegration(organizationId, "stripe_connect");
     const accountId = connected?.credentials?.stripeConnectAccountId;
-    if (!accountId) return { paymentLinksStillOn: 0 };
+    if (!accountId) return { paymentLinksStillOn: 0, paymentLinksChecked: true };
     const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
     await tellLenderAutopayStopped(organizationId, accountId);
     const { withdrawPaymentLinksOn } = await import("./borrower/notePaymentLink");
-    return { paymentLinksStillOn: await withdrawPaymentLinksOn(organizationId, accountId) };
+    return withdrawPaymentLinksOn(organizationId, accountId);
   }
 
   async createSetupIntent(

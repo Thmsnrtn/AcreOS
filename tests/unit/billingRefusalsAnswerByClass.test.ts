@@ -89,7 +89,7 @@ vi.mock("../../server/services/stripeConnect", () => ({
     createOnboardingLink: () => connectCall({ url: "https://connect.stripe.com/y" }),
     getOrganizationConnectStatus: () => connectCall({ isConnected: true }),
     updateAccountStatus: () => connectCall(undefined),
-    disconnectAccount: () => connectCall({ paymentLinksStillOn: 0 }),
+    disconnectAccount: () => connectCall({ paymentLinksStillOn: 0, paymentLinksChecked: true }),
   },
 }));
 // 2026-12-28: the payment-link route makes links through this module.
