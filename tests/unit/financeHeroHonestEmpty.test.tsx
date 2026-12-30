@@ -191,7 +191,7 @@ describe("subdivider hero — lot sales", () => {
   it("nothing sold: it names what the property form offers, and the sample lots left out", async () => {
     const h = await hero({ lotsSold: 0, realizedSaleProceedsCents: 0, lotsWithGain: 0, realizedGainCents: null, sampleExcluded: { properties: 2 } });
     expect(byTestId(h, "text-lots-proceeds")?.textContent).toBe("No sales yet");
-    expect(h.textContent).toContain("Open a lot, choose Edit property, set its status to Sold and enter the sold price.");
+    expect(h.textContent).toContain("Open a lot, edit it, set its status to Sold and enter the sold price.");
     expect(h.textContent).not.toContain("COGS");
     expect(byTestId(h, "text-sample-excluded")?.textContent).toContain("2 sample properties");
   });

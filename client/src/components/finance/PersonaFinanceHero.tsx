@@ -376,7 +376,7 @@ export function PersonaFinanceHero() {
         </div>
         {uncosted > 0 && (
           <p className="text-xs text-muted-foreground mb-4" data-testid="text-projects-uncosted">
-            {uncosted} {uncosted === 1 ? "sale has" : "sales have"} no purchase price recorded, so {uncosted === 1 ? "it is" : "they are"} left out of these figures. To add one, choose Edit property on its page.
+            {uncosted} {uncosted === 1 ? "sale has" : "sales have"} no purchase price recorded, so {uncosted === 1 ? "it is" : "they are"} left out of these figures. To add one, open it and edit it there.
           </p>
         )}
         {projects.top.length > 0 ? (
@@ -944,7 +944,7 @@ function SubdividerLotEconomicsHero() {
           )}
           {(data.lotsSold === 0 || unpriced) && (
             <p className="text-[11px] text-muted-foreground/80 mt-0.5">
-              {unpriced ?? "Open a lot, choose Edit property, set its status to Sold and enter the sold price."}
+              {unpriced ?? "Open a lot, edit it, set its status to Sold and enter the sold price."}
             </p>
           )}
         </motion.div>
