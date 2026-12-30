@@ -405,7 +405,7 @@ describe("Today: a failed read is not the first-run card", () => {
     expect(strip, "the cash strip still renders its section").not.toBeNull();
     expect(byId("cash-strip-unavailable")?.textContent).toContain("Money figures are unavailable right now");
     const stripText = (strip?.textContent ?? "").replace(/\s+/g, " ");
-    expect(stripText).not.toMatch(/\$|—|\bactive\b|Open deals|Pending payments|Cash position/);
+    expect(stripText).not.toMatch(/\$|—|\bactive\b|Open deals|Pending payments|Note payments due|Cash position/);
     expect(byId("today-query-error")).toBeNull();
     expect(text()).not.toContain("Ready to find your first deal?");
     // The persona lede is built on the same figures: it is not drawn, so it
