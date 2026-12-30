@@ -16,6 +16,7 @@ that earlier amount owed.
 - A balance corrected by hand since is taken as it stands.
 - The notes walk-through test counts its days from the lender's today. It counted from
   UTC's, so it failed every US evening.
+- Carries the `tar` 8.1.9 security update that has its own pull request, so this one's security check can pass.
 
 **Proof.** `boughtNoteOverpaid.realdb.test.ts` goes through the real payment route: the
 case above as each kind of payment, an earlier payment bouncing under a larger last
