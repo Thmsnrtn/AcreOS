@@ -1,6 +1,6 @@
 /**
  * Finance Enhancements — Items 86-105
- * Payment calendar, late reminders, note modifications, stress tests, etc.
+ * Late reminders, note modifications, stress tests, etc.
  */
 
 import { db } from "../db";
@@ -10,14 +10,12 @@ import { eq, and, sql, gte, lte } from "drizzle-orm";
 import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
-import type { LeadViewer } from "./noticeLeadScope";
-import { linkedVisibleTo } from "./recordsForViewer";
 
 /**
  * A note has no borrower-name column: the borrower is the lead `borrowerId`
- * points at. Both readers below used to take a `borrowerName` property off the
+ * points at. The reader below used to take a `borrowerName` property off the
  * note row, which is undefined on every row, so every borrower showed as
- * "Note #id". They now join the lead (inside the same organization).
+ * "Note #id". It now joins the lead (inside the same organization).
  */
 const borrowerNameColumns = { borrowerFirstName: leads.firstName, borrowerLastName: leads.lastName };
 
@@ -27,44 +25,6 @@ function borrowerNameOf(
 ): string {
   const name = [row.borrowerFirstName, row.borrowerLastName].filter(Boolean).join(" ").trim();
   return name || `Note #${noteId}`;
-}
-
-// Item 86: Payment calendar data
-export async function getPaymentCalendar(orgId: number, year: number, month: number, viewer: LeadViewer): Promise<Array<{
-  day: number;
-  noteId: number;
-  borrowerName: string;
-  amount: number;
-  status: "upcoming" | "received" | "late";
-}>> {
-  const startDate = new Date(year, month - 1, 1);
-  const endDate = new Date(year, month, 0);
-
-  const book = await db.select({ note: notes, ...borrowerNameColumns })
-    .from(notes)
-    .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId)))
-    .where(and(eq(notes.organizationId, orgId), openNote(), liveNote()));
-  const allNotes = await linkedVisibleTo(orgId, viewer, book.map((r) => ({ ...r, noteId: r.note.id })));
-
-  const calendar = [];
-  for (const row of allNotes) {
-    const { note } = row;
-    // TODO(tsc): notes has no paymentDueDay column; derive the due day-of-month from firstPaymentDate.
-    const dueDay = note.firstPaymentDate ? new Date(note.firstPaymentDate).getDate() : 1;
-    if (dueDay >= 1 && dueDay <= endDate.getDate()) {
-      const status: "upcoming" | "received" | "late" =
-        new Date(year, month - 1, dueDay) < clock.now() ? "late" : "upcoming";
-      calendar.push({
-        day: dueDay,
-        noteId: note.id,
-        borrowerName: borrowerNameOf(row, note.id),
-        amount: Number(note.monthlyPayment) || 0,
-        status,
-      });
-    }
-  }
-
-  return calendar;
 }
 
 // Item 92: Note portfolio stress test

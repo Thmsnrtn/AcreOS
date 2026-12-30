@@ -192,7 +192,6 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/executionEngine.ts", owner: "update_lead_status", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/expansionRadar.ts", owner: "scoreOrg", shape: "builder", n: 2, cls: "deliberate", why: "founder expansion radar: leads created per window is an activity count" },
   { file: "server/services/financeEnhancements.ts", owner: "getNoteSeasoning", shape: "builder", n: 1, cls: "by-id", why: "notes joined to the borrower of record for the name" },
-  { file: "server/services/financeEnhancements.ts", owner: "getPaymentCalendar", shape: "builder", n: 1, cls: "by-id", why: "notes joined to the borrower of record for the name" },
   { file: "server/services/forecasting/saturation.ts", owner: "mailSaturation", shape: "builder", n: 1, cls: "deliberate", why: "mail pieces already delivered, joined for geography: the pieces were sent" },
   { file: "server/services/forecasting/vintageRecorder.ts", owner: "readOrgOutcomes", shape: "builder", n: 1, cls: "deliberate", why: "recorded campaign responses, joined for geography: the responses happened" },
   { file: "server/services/form1098Batch.ts", owner: "loadBorrowers", shape: "builder", n: 1, cls: "by-id", why: "borrowers of record for tax forms: a 1098 is owed whatever the lead row's state" },
