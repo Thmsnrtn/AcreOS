@@ -59,6 +59,7 @@ import {
   type TaxIdType,
 } from "@shared/taxIdentity";
 import { clock } from "./utils/clock";
+import { zoneToday } from "./utils/orgToday";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
@@ -2493,7 +2494,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // `config` is null and `configured` is false — never an assumed split.
   api.get("/api/commissions/split", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summary = await getSplitConfigSummary(req.organization.id, year);
       res.json(summary);
     } catch (err) {
@@ -2539,7 +2540,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // saved — no assumed rate, no invented deals.
   api.get("/api/commissions/forecast", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const forecast = await getGciForecast(req.organization.id, year);
       res.json(forecast);
     } catch (err) {
@@ -2550,7 +2551,7 @@ export function registerOrganizationRoutes(app: Express): void {
   // GET /api/commissions/summaries — YTD summary per agent
   api.get("/api/commissions/summaries", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summaries = await getAgentCommissionSummaries(req.organization.id, year);
       res.json(summaries);
     } catch (err: any) {
@@ -2592,13 +2593,13 @@ export function registerOrganizationRoutes(app: Express): void {
   // GET /api/commissions/statement/:teamMemberId — download plain-text statement
   api.get("/api/commissions/statement/:teamMemberId", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
     try {
-      const year = parseInt(req.query.year as string) || clock.now().getFullYear();
+      const year = parseInt(req.query.year as string) || zoneToday(req.organization.timezone).getUTCFullYear();
       const summaries = await getAgentCommissionSummaries(req.organization.id, year);
       const summary = summaries.find(s => s.teamMemberId === parseInt(routeParam(req.params.teamMemberId)));
       if (!summary) return Errors.notFound(res, "Team member");
 
       const org = req.organization;
-      const statement = generateCommissionStatement(summary, org.name || "Organization", year);
+      const statement = generateCommissionStatement(summary, org.name || "Organization", year, org.timezone);
 
       res.setHeader("Content-Type", "text/plain");
       res.setHeader(

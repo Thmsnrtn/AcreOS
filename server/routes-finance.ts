@@ -40,6 +40,7 @@ import { noteAroundPayment } from "./services/notes/noteAroundPayment";
 import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
 import { isCalendarDate, parseCalendarDate } from "@shared/dates/calendar";
 import { monthsUpTo, recordedDay } from "@shared/dates/periods";
+import { zoneToday } from "./utils/orgToday";
 import {
   persistAtrDetermination,
   attestorUserIdToInt,
@@ -1464,11 +1465,11 @@ export function registerFinanceRoutes(app: Express): void {
       }
 
       const projectedIncome: { month: string; expectedPayments: number; principal: number; interest: number }[] = [];
-      const now = clock.now();
+      const now = zoneToday(org.timezone);
 
       for (let i = 0; i < 12; i++) {
-        const projMonth = new Date(now.getFullYear(), now.getMonth() + i + 1, 1);
-        const monthName = projMonth.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const projMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i + 1, 1));
+        const monthName = projMonth.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 
         let monthlyPrincipal = 0;
         let monthlyInterest = 0;

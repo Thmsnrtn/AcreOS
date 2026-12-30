@@ -20,7 +20,9 @@ import {
   deals,
 } from "@shared/schema";
 import { and, desc, eq, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
-import { startOfYear, endOfYear, format } from "date-fns";
+import { format } from "date-fns";
+import { dayIn, recordedDay } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 import { logger } from "../utils/logger";
 // Tiered-commission types + tier resolution live in the pure, browser-safe
 // shared module now (so the forecast engine can use them without server code);
@@ -368,13 +370,16 @@ export async function recordDealCommission(
   }
   const records = await getCommissionRecordsStore(organizationId);
 
-  // Count deals closed by this agent in the current tracking period
-  const periodStart = getPeriodStart(config.trackingPeriod, closedAt);
+  // Count deals closed by this agent in the current tracking period. A deal
+  // closed on the evening of the 31st is that month's where the office is,
+  // though UTC is already on the 1st.
+  const timeZone = await resolveOrgTimeZone(organizationId);
+  const period = periodOf(config.trackingPeriod, closedAt, timeZone);
   const periodEnd = closedAt;
   const priorDealsInPeriod = records.filter(
     (r) =>
       r.teamMemberId === teamMemberId &&
-      r.dealClosedAt >= periodStart &&
+      periodOf(config.trackingPeriod, r.dealClosedAt, timeZone) === period &&
       r.dealClosedAt <= periodEnd &&
       r.dealId !== dealId
   ).length;
@@ -400,13 +405,13 @@ export async function recordDealCommission(
   if (splitConfig) {
     // Company dollar the broker has already retained THIS YEAR for this agent —
     // the cap runs off it. Summed from prior records' persisted splitBrokerCents.
-    const closedYear = closedAt.getFullYear();
+    const closedYear = yearOf(closedAt, timeZone);
     const agentYtdCompanyDollarCents = records
       .filter(
         (r) =>
           r.teamMemberId === teamMemberId &&
           r.dealId !== dealId &&
-          r.dealClosedAt.getFullYear() === closedYear &&
+          yearOf(r.dealClosedAt, timeZone) === closedYear &&
           typeof r.splitBrokerCents === "number"
       )
       .reduce((sum, r) => sum + (r.splitBrokerCents ?? 0), 0);
@@ -546,8 +551,8 @@ async function getCommissionRecords(
     teamMemberId?: number;
     dealId?: number;
     status?: "owed" | "partial" | "paid";
-    fromDate?: Date;
-    toDate?: Date;
+    /** The calendar year the deal closed in, where the organization is. */
+    year?: number;
   } = {}
 ): Promise<CommissionRecord[]> {
   let records = await getCommissionRecordsStore(organizationId);
@@ -561,11 +566,9 @@ async function getCommissionRecords(
   if (options.status) {
     records = records.filter((r) => r.status === options.status);
   }
-  if (options.fromDate) {
-    records = records.filter((r) => r.dealClosedAt >= options.fromDate!);
-  }
-  if (options.toDate) {
-    records = records.filter((r) => r.dealClosedAt <= options.toDate!);
+  if (options.year !== undefined) {
+    const timeZone = await resolveOrgTimeZone(organizationId);
+    records = records.filter((r) => yearOf(r.dealClosedAt, timeZone) === options.year);
   }
 
   return records.sort(
@@ -578,11 +581,8 @@ async function getCommissionRecords(
  */
 export async function getAgentCommissionSummaries(
   organizationId: number,
-  year: number = clock.now().getFullYear()
+  year: number
 ): Promise<AgentCommissionSummary[]> {
-  const fromDate = startOfYear(new Date(year, 0, 1));
-  const toDate = endOfYear(new Date(year, 0, 1));
-
   const [members, records, config] = await Promise.all([
     db
       .select()
@@ -593,7 +593,7 @@ export async function getAgentCommissionSummaries(
           eq(teamMembers.isActive, true)
         )
       ),
-    getCommissionRecords(organizationId, { fromDate, toDate }),
+    getCommissionRecords(organizationId, { year }),
     getCommissionConfig(organizationId),
   ]);
 
@@ -647,7 +647,8 @@ export async function getAgentCommissionSummaries(
 export function generateCommissionStatement(
   summary: AgentCommissionSummary,
   orgName: string,
-  year: number
+  year: number,
+  timeZone?: string | null
 ): string {
   const lines: string[] = [];
   const fmt = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -656,7 +657,7 @@ export function generateCommissionStatement(
   lines.push(`Organization: ${orgName}`);
   lines.push(`Agent: ${summary.displayName} (${summary.email})`);
   lines.push(`Year: ${year}`);
-  lines.push(`Generated: ${format(clock.now(), "MMMM d, yyyy")}`);
+  lines.push(`Generated: ${printDay(dayIn(clock.now(), timeZone), "MMMM d, yyyy")}`);
   lines.push(``);
   lines.push(`─`.repeat(60));
   lines.push(`YEAR-TO-DATE SUMMARY`);
@@ -686,7 +687,7 @@ export function generateCommissionStatement(
   } else {
     for (const r of summary.records) {
       lines.push(``);
-      lines.push(`Deal #${r.dealId} — Closed ${format(r.dealClosedAt, "MMM d, yyyy")}`);
+      lines.push(`Deal #${r.dealId} — Closed ${printDay(recordedDay(r.dealClosedAt, timeZone), "MMM d, yyyy")}`);
       lines.push(`  Sale Price:      ${fmt(r.salePrice)}`);
       lines.push(`  Rate:            ${r.commissionRatePercent}%`);
       lines.push(`  Commission:      ${fmt(r.commissionAmountCents)}`);
@@ -710,23 +711,25 @@ export function generateCommissionStatement(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function getPeriodStart(
-  period: CommissionConfig["trackingPeriod"],
-  refDate: Date
-): Date {
-  const d = new Date(refDate);
+/** The year a deal closed in, where the organization is. */
+const yearOf = (closedAt: Date, timeZone: string): number => Number(recordedDay(closedAt, timeZone).slice(0, 4));
+
+/** The tracking period a closing falls in: `2026`, `2026-Q4` or `2026-12`. */
+function periodOf(period: CommissionConfig["trackingPeriod"], closedAt: Date, timeZone: string): string {
+  const day = recordedDay(closedAt, timeZone);
   switch (period) {
     case "monthly":
-      return new Date(d.getFullYear(), d.getMonth(), 1);
-    case "quarterly": {
-      const q = Math.floor(d.getMonth() / 3);
-      return new Date(d.getFullYear(), q * 3, 1);
-    }
+      return day.slice(0, 7);
+    case "quarterly":
+      return `${day.slice(0, 4)}-Q${Math.ceil(Number(day.slice(5, 7)) / 3)}`;
     case "annual":
     default:
-      return new Date(d.getFullYear(), 0, 1);
+      return day.slice(0, 4);
   }
 }
+
+/** Print a `YYYY-MM-DD` day as itself, whatever zone the server runs in. */
+const printDay = (day: string, pattern: string): string => format(new Date(`${day}T12:00:00`), pattern);
 
 // ---------------------------------------------------------------------------
 // Net-of-split summary + pipeline GCI forecast (read surfaces)
@@ -754,7 +757,7 @@ export interface SplitConfigSummary {
  */
 export async function getSplitConfigSummary(
   organizationId: number,
-  year: number = clock.now().getFullYear()
+  year: number
 ): Promise<SplitConfigSummary> {
   const [config, summaries] = await Promise.all([
     getSplitConfig(organizationId),
@@ -785,7 +788,7 @@ export async function getSplitConfigSummary(
  */
 export async function getGciForecast(
   organizationId: number,
-  year: number = clock.now().getFullYear()
+  year: number
 ): Promise<GciForecastResult> {
   const [configured, commissionConfig, splitConfig] = await Promise.all([
     hasCommissionConfig(organizationId),
@@ -829,9 +832,7 @@ export async function getGciForecast(
   });
 
   // Real YTD closed counts + company dollar per agent, from recorded commissions.
-  const fromDate = startOfYear(new Date(year, 0, 1));
-  const toDate = endOfYear(new Date(year, 0, 1));
-  const ytdRecords = await getCommissionRecords(organizationId, { fromDate, toDate });
+  const ytdRecords = await getCommissionRecords(organizationId, { year });
   const ytdClosedByMember: Record<number, number> = {};
   const ytdCompanyDollarByMember: Record<number, number> = {};
   for (const r of ytdRecords) {
