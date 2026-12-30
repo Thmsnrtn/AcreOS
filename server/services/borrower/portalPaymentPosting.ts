@@ -79,6 +79,9 @@ import {
 } from "@shared/notes/handRecordedPayment";
 import { ACH_RETURN_METHOD } from "@shared/notes/countedPayment";
 import { liveNote } from "../../storage/liveNotes";
+import { dayIn } from "@shared/dates/periods";
+import { resolveOrgTimeZone } from "../../utils/orgTimeZone";
+import { receivedAtFor } from "../notes/paymentReceivedDate";
 
 // ─────────────────────────────────────────────────────────────────────
 // Workflow payment events (Wave B — "wire the engine")
@@ -240,7 +243,27 @@ export function emitBorrowerPaymentReceived(p: PostedBorrowerPayment): void {
 export type PortalCheckoutSession = Pick<
   Stripe.Checkout.Session,
   "id" | "amount_total" | "payment_status" | "metadata"
->;
+> &
+  Partial<Pick<Stripe.Checkout.Session, "created">>;
+
+/** Stripe closes a card page a day after it opens, so nobody pays on one later than that. */
+const PAGE_LIFE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When the borrower paid. A bank payment made on an older payment link reaches
+ * us when it clears, days later, and dating it that day charged a late fee to
+ * someone who paid on time. A page opened more than a day ago was paid the day
+ * it opened or the next, so the payment is dated the day it opened, in the
+ * lender's time zone. Never after now, and never before the note began.
+ */
+async function paidAt(session: PortalCheckoutSession, note: Note, now: Date): Promise<Date> {
+  if (session.created == null) return now;
+  const opened = new Date(session.created * 1000);
+  if (now.getTime() - opened.getTime() <= PAGE_LIFE_MS) return now;
+  const day = dayIn(opened, await resolveOrgTimeZone(note.organizationId));
+  const received = receivedAtFor(day, now, note.startDate);
+  return received.ok ? received.at : now;
+}
 
 /**
  * Which entry point posted the payment:
@@ -321,7 +344,6 @@ export async function postBorrowerPortalCheckoutPayment(
   input: PostBorrowerPortalCheckoutPaymentInput,
 ): Promise<PostBorrowerPortalCheckoutPaymentResult> {
   const { note, stripeSession, source } = input;
-  const now = input.now ?? clock.now();
 
   // ── Refusals, before any write ──────────────────────────────────────
   // `checkout.session.completed` fires for delayed-notification payment
@@ -345,6 +367,7 @@ export async function postBorrowerPortalCheckoutPayment(
       ? stripeSession.amount_total
       : decimalDollarsToCents(stripeSession.metadata?.paymentAmount ?? note.monthlyPayment);
 
+  const now = await paidAt(stripeSession, note, input.now ?? clock.now());
   return postServicedNotePayment({
     note,
     amountCents,
@@ -741,6 +764,7 @@ export async function postServicedNotePayment(
       installment,
       nextPaymentDate,
       paidForDueDate: extraPrincipal ? null : (lockedNote.nextPaymentDate ?? null),
+      paymentLinkId: lockedNote.paymentLinkId ?? null,
       around: {
         statusBefore: lockedNote.status,
         nextPaymentDateBefore: lockedNote.nextPaymentDate ?? null,
@@ -842,6 +866,8 @@ export async function postServicedNotePayment(
     });
   }
 
+  turnOffPaymentLink(note, idempotentResult.paymentLinkId);
+
   if (idempotentResult.paidOff) void tellTeamNotePaidOff({ orgId: note.organizationId, noteId: note.id, paymentId: payment.id });
 
   // Activation telemetry. First borrower payment received. Idempotent
@@ -881,6 +907,18 @@ export async function postServicedNotePayment(
     receiptEmailed,
     note: idempotentResult.around,
   };
+}
+
+/**
+ * Turn off the link still out for this note: a payment is recorded, or its
+ * terms changed, so it asks for the wrong amount. Done at Stripe after the
+ * answer is sent; the service never throws.
+ */
+export function turnOffPaymentLink(note: { id: number; organizationId: number }, paymentLinkId: string | null | undefined): void {
+  if (!paymentLinkId) return;
+  void import("./notePaymentLink").then(({ withdrawNotePaymentLink }) =>
+    withdrawNotePaymentLink({ id: note.id, organizationId: note.organizationId, paymentLinkId }),
+  );
 }
 
 /**
@@ -1455,6 +1493,7 @@ input: ServicedNoteSettlementInput,
     };
   });
 
+  if (outcome.created) turnOffPaymentLink(note, outcome.locked?.paymentLinkId);
   if (outcome.paidOff) void tellTeamNotePaidOff({ orgId: note.organizationId, noteId: note.id, paymentId: outcome.paymentId });
 
   // Money the note could not take: tell the lender and the borrower, once, the

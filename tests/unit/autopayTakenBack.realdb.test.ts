@@ -84,6 +84,7 @@ describe.runIf(realDbAvailable)("a bank payment taken back after it cleared (rea
       getDebitState: async () => ({ state: "succeeded", chargeId: null }),
       findDebit: async () => null,
       getCardCheckoutState: async () => "absent",
+      closePaymentLink: async () => "off",
     },
     emitPaymentReceived: () => undefined,
     isSimulated: () => false,

@@ -413,7 +413,8 @@ export class StripeConnectService {
       // here as a Connect event rather than on the platform endpoint. Without
       // this branch the ledger row would silently never be written — the
       // "built but unwired" defect this repo keeps repeating.
-      // A delayed-settlement method (ACH debit on a Payment Link) completes
+      // A delayed-settlement method (a bank debit on a Payment Link made before
+      // links were card-only) completes
       // the session UNPAID — the posting rule refuses it before any write —
       // and settles later as `async_payment_succeeded` with payment_status
       // "paid". Both route to the same rule, keyed on the same session, so
@@ -558,11 +559,15 @@ export class StripeConnectService {
    * account, settling into the lender's own balance, with no AcreOS fee and no
    * AcreOS-hosted page in the middle. Nothing is charged until the borrower
    * actually pays, so an unused link leaves no chargeable object behind.
+   *
+   * Cards only, like the portal, and one payment: after that Stripe turns the
+   * link off. What it asks for, and turning off the one before it, is
+   * `makeNotePaymentLink` (services/borrower/notePaymentLink.ts), its caller.
    */
   async getPaymentLink(
     organizationId: number,
     noteId: number,
-    amount: number
+    amountCents: number
   ): Promise<{ url: string; paymentLinkId: string }> {
     const note = await storage.getNote(organizationId, noteId);
     if (!note) {
@@ -591,7 +596,7 @@ export class StripeConnectService {
       "connect.customer_money.price",
       {
         currency: "usd",
-        unit_amount: Math.round(amount * 100),
+        unit_amount: amountCents,
         product_data: { name: `Loan payment to ${lenderName} — Note #${noteId}` },
       } satisfies Stripe.PriceCreateParams,
       routing.processor,
@@ -602,10 +607,14 @@ export class StripeConnectService {
       "connect.customer_money.payment_link",
       {
         line_items: [{ price: price.id, quantity: 1 }],
+        payment_method_types: ["card"],
+        restrictions: { completed_sessions: { limit: 1 } },
         metadata: {
           organizationId: String(organizationId),
           noteId: String(noteId),
           paymentType: "note_payment",
+          amountCents: String(amountCents),
+          madeAt: String(clock.nowMs()),
         },
         payment_intent_data: {
           metadata: {
