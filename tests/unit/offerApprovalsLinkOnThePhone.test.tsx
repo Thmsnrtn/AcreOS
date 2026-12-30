@@ -42,7 +42,7 @@ beforeEach(() => {
   h.urls = [];
   vi.stubGlobal("fetch", async (url: string) => {
     h.urls.push(String(url));
-    const body = String(url).includes("/offer-approvals/pending-for") ? { pending: h.pending } : {};
+    const body = String(url).includes("/offer-approvals/pending-for") ? { pending: h.pending } : String(url).endsWith("/photos") ? { photos: [] } : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   container = document.createElement("div");

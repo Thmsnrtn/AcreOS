@@ -45,6 +45,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import PostCallSheet, { setPendingContactEvent } from "@/components/mobile/PostCallSheet";
 import { OfferApprovalsLink } from "@/components/offer-approvals-link";
+import { LeadPhotos } from "@/components/leads/LeadPhotos";
 
 /** Tiny one-shot speech-to-text. Same pattern as QuickAddSheet. */
 function useDictate(onResult: (text: string) => void) {
@@ -416,6 +417,8 @@ export function MobileLeadDetail({ leadId }: MobileLeadDetailProps) {
         </section>
 
         {/* Quick actions */}
+        <LeadPhotos leadId={lead.id} />
+
         <section className="grid grid-cols-2 gap-2">
           <Button
             variant="outline"

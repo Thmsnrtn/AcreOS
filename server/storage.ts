@@ -804,11 +804,11 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Field Scout Photos
   createFieldScoutPhoto(data: InsertFieldScoutPhoto): Promise<FieldScoutPhoto>;
   getFieldScoutPhotosByVisit(visitId: number): Promise<FieldScoutPhoto[]>;
-  getFieldScoutPhotosByLead(leadId: number): Promise<FieldScoutPhoto[]>;
+  getFieldScoutPhotosByLead(organizationId: number, leadId: number): Promise<FieldScoutPhoto[]>;
   // Phase 8 Mo 12 — Yara §1: reverse-image dedup. Returns the existing
   // record for an org+hash pair so callers can short-circuit re-uploads
   // of identical content.
-  findFieldScoutPhotoByHash(organizationId: number, imageHash: string): Promise<FieldScoutPhoto | undefined>;
+  findFieldScoutPhotoByHash(organizationId: number, imageHash: string, leadId: number): Promise<FieldScoutPhoto | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {

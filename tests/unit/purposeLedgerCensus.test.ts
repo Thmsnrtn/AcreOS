@@ -74,6 +74,7 @@ const NON_CONTACT_READERS: Record<string, string> = {
   getLeadEnrollments: "sequence enrollment rows keyed by lead id",
   getTeamLeadMetrics: "per-member aggregate counts",
   getTeamLeadResponseTimes: "per-member response-time aggregates",
+  getFieldScoutPhotosByLead: "photo rows (file, caption, place, time); no phone/email column",
   getBuyerPrequalificationByLead: "buyer prequalification answers (financial), not contact data",
 };
 const NON_CONTACT_CALL = new RegExp(String.raw`\bstorage\.(?:${Object.keys(NON_CONTACT_READERS).join("|")})\(`, "g");
