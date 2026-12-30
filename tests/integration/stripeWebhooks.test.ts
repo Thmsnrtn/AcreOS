@@ -941,6 +941,8 @@ describe("Stripe Webhook: customer.subscription.updated (Tasks #88-90)", () => {
     txState.updates.length = 0;
     const live = { id: "sub_new", customer: "cus_m1", status: "active", items: { data: [{ price: { id: "price_starter" } }] } };
     mockStripe.webhooks.constructEvent.mockReturnValue(makeStripeEvent("customer.subscription.updated", live, "evt_upd_new_live"));
+    // 2026-12-30: Stripe is asked whether the predecessor has ended. (Both running: overlapRefunds.realdb.test.ts.)
+    mockStripe.subscriptions.retrieve.mockResolvedValueOnce(live).mockResolvedValueOnce({ ...live, id: "sub_current", status: "canceled" });
     await WebhookHandlers.processWebhook(Buffer.from("{}"), "sig");
     expect(txState.updates).toContainEqual(expect.objectContaining({ stripeSubscriptionId: "sub_new", subscriptionStatus: "active" }));
   });

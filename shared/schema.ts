@@ -1857,7 +1857,7 @@ export const usageRecords = pgTable("usage_records", {
 export const creditTransactions = pgTable("credit_transactions", {
   id: serial("id").primaryKey(),
   organizationId: integer("organization_id").references(() => organizations.id, { onDelete: "cascade" }).notNull(),
-  type: text("type").notNull(), // purchase, debit, refund, bonus, monthly_allowance
+  type: text("type").notNull(), // purchase, debit, refund, bonus, monthly_allowance, credit_refund (credits taken back)
   amountCents: integer("amount_cents").notNull(), // positive for credits, negative for debits
   balanceAfterCents: integer("balance_after_cents").notNull(),
   description: text("description").notNull(),

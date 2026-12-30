@@ -23,7 +23,7 @@
  */
 import { GUARANTEE_WINDOW_DAYS } from "./refundConfig";
 
-export type RefundBrakeCode = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7";
+export type RefundBrakeCode = "B1" | "B2" | "B3" | "B4" | "B5" | "B6" | "B7" | "B8";
 export type PredicateId = "E1" | "E2" | "E3" | "E4" | "E5" | "E6";
 export type PredicateVerdict = "pass" | "fail";
 

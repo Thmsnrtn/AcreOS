@@ -44,7 +44,7 @@ const NAME = "apply_refund";
 /** Hard ceiling (cents). Matches the platform auto-approve threshold. */
 export const REFUND_CEILING_CENTS = 5000;
 /** credit_transactions types that record money already returned for a payment. */
-const PRIOR_REFUND_TYPES = ["refund", "purchase_refund"];
+const PRIOR_REFUND_TYPES = ["refund", "purchase_refund", "credit_refund"];
 
 type Refusal = { ok: false; reason: string };
 type Eligible = { ok: true; chargeId: string; amountCents: number; organizationId: number; purchaseCents: number };

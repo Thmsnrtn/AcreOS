@@ -790,6 +790,11 @@ class DunningService {
         const atStripe = await this.endSubscriptionAtStripe(org);
         // Unconfirmed: left as it is (the lists above no longer chase it), and tried again next time.
         if (atStripe !== "ended") continue;
+        // While our row still names the subscription: was it paid after a guarantee refund, with no event reaching us?
+        if (org.stripeSubscriptionId) {
+          const { noticeChargeAfterGuaranteeRefund } = await import("./refunds/openCorrections");
+          await noticeChargeAfterGuaranteeRefund(org, org.stripeSubscriptionId);
+        }
         if (await this.recordPlanEnd(org, atStripe)) {
           logger.info(`[Dunning] Org ${org.id}'s plan has ended — dunning stopped, nothing left running in Stripe`);
         }

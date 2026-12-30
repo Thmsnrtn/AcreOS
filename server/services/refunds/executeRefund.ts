@@ -1,8 +1,10 @@
 /**
  * The ONE refund executor (design 2026-11 §3.2) — extracted from the inline
- * auto block of POST /api/subscription/refund-request. Three callers: the
+ * auto block of POST /api/subscription/refund-request. Four callers: the
  * intake (guarantee-eligible requests, ANY amount), the SLA sweep's retry
- * pass, and the founder queue's approve action.
+ * pass, the founder queue's approve action, and the refunds nobody asked for
+ * (correctionRefund.ts). Those may be part of a charge, and steps 5 and 6 do
+ * not apply to them: the customer keeps the plan they have.
  *
  *   1. Claim pending → processing, in ONE transaction under an advisory lock
  *      on the charge: no other request for the charge may be processed /
@@ -29,7 +31,7 @@
  *     founder surfaced. Never silently re-queued, never refunded twice.
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { refundRequests, type RefundRequest } from "@shared/schema";
+import { refundRequests, type Organization, type RefundRequest } from "@shared/schema";
 import { SUBSCRIPTION_EVENT } from "@shared/billing/subscriptionEventVocabulary";
 import { db, withTransaction } from "../../db";
 import { storage } from "../../storage";
@@ -40,6 +42,7 @@ import { closeOpenDunningEvents, planEndedPatch } from "../planEnd";
 import { cancelSubscriptionNow, type CancelsSubscriptions } from "../platformBilling";
 import { chargeFactsOf, type StripeChargeLike } from "./guaranteeFacts";
 import { brakeForFailures, evaluateChargeRefundable, type PredicateId, type RefundBrakeCode } from "./guaranteeEligibility";
+import { CORRECTION_REASON, correctionOf, isGuaranteeRefund, type Correction } from "./correctionKind";
 import { REFUND_RETRY_BASE_MS, REFUND_RETRY_MAX_MS } from "./refundConfig";
 import { raiseRefundPipelineAlert, raiseRefundQueueAlert } from "./refundAlerts";
 import { queueCreditsSettlementForFounder, type CreditsSettlementHook, type CreditsSettlementOutcome } from "./creditsSettlementHook";
@@ -165,6 +168,7 @@ async function releaseToQueue(row: RefundRequest, brake: RefundBrakeCode, reason
     brake,
     reason: row.reason,
     note: `Held at execution: ${reason}`,
+    unasked: correctionOf(row) !== null,
   });
 }
 
@@ -245,6 +249,63 @@ async function markUncertain(row: RefundRequest, why: string, orgName: string, s
   }
 }
 
+/** Tell the owner their money is on its way. Non-fatal. */
+async function sendProcessedNotice(row: RefundRequest, org: Pick<Organization, "id" | "ownerId">, why: string | null): Promise<void> {
+  const amount = `$${(row.amountCents / 100).toFixed(2)}`;
+  try {
+    const { emailService } = await import("../emailService");
+    const { users } = await import("@shared/models/auth");
+    const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);
+    if (owner?.email) {
+      await emailService.sendEmail({
+        // One confirmation per refund request, however the executor is
+        // retried: the key is the request's durable identity (the same root
+        // as the Stripe idempotency key), org-scoped so the outward-action
+        // claim engages.
+        purpose: "system", // RangeMeridian to its own customer about their own billing
+        organizationId: org.id,
+        idempotencyKey: `refund_request:${row.id}:processed_notice`,
+        to: owner.email,
+        subject: "Your RangeMeridian refund has been processed",
+        html: `<h2>Refund Processed</h2>${why ? `<p>${why}</p>` : ""}<p>Your refund of <strong>${amount}</strong> has been processed. It should appear on your statement within 5-10 business days.</p><p>— The RangeMeridian Team</p>`,
+        text: `${why ? `${why}\n\n` : ""}Your refund of ${amount} has been processed. It should appear within 5-10 business days.\n\n— The RangeMeridian Team`,
+        transactional: true, // billing receipt — not commercial
+      });
+    }
+  } catch { /* non-fatal */ }
+}
+
+/** What follows a recorded refund nobody asked for: the customer and the founder are told. The plan is not touched. */
+async function finishCorrection(row: RefundRequest, correction: Correction, refundId: string | null, args: ExecuteRefundArgs, orgName: string): Promise<void> {
+  const org = await storage.getOrganization(row.organizationId).catch(() => undefined);
+  if (org) await sendProcessedNotice(row, org, CORRECTION_REASON[correction.kind]);
+  await raiseRefundPipelineAlert({
+    type: "refund_correction_made",
+    severity: "info",
+    title: `Refunded $${(row.amountCents / 100).toFixed(2)} to ${orgName}`,
+    message:
+      (correction.kind === "plan_overlap"
+        ? `Two plans were running at once. This gives back what the older one (${correction.subscriptionId}) charged for the time after the newer one started. `
+        : `Stripe charged them again after a guarantee refund had ended their plan (${correction.subscriptionId}). This gives that charge back. `) +
+      `Charge ${row.stripeChargeId}, refund ${refundId ?? "(id not recorded)"}. The customer was emailed. Nothing for you to do.`,
+    organizationId: row.organizationId,
+    requestId: row.id,
+  });
+  await auditLog({
+    actor: args.actor ?? { userId: args.processedBy === "auto" ? null : args.processedBy },
+    action: AuditActions.BILLING_REFUND_ISSUED,
+    target: { type: "billing", id: row.organizationId },
+    metadata: {
+      op: args.processedBy === "auto" ? "auto_correction_refund" : "founder_approved_correction_refund",
+      trigger: args.trigger,
+      refundRequestId: row.id,
+      stripeRefundId: refundId,
+      amountCents: row.amountCents,
+      correction,
+    },
+  });
+}
+
 /** The downstream bundle — unchanged from the inline auto block. Returns the failures that mattered. */
 async function runBundle(row: RefundRequest, refundId: string | null, args: ExecuteRefundArgs, stripe: CancelsSubscriptions): Promise<{ errors: string[]; orgName: string }> {
   const errors: string[] = [];
@@ -316,28 +377,7 @@ async function runBundle(row: RefundRequest, refundId: string | null, args: Exec
     });
   } catch { /* non-fatal */ }
 
-  // Confirmation email (non-fatal).
-  try {
-    const { emailService } = await import("../emailService");
-    const { users } = await import("@shared/models/auth");
-    const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1);
-    if (owner?.email) {
-      await emailService.sendEmail({
-        // One confirmation per refund request, however the executor is
-        // retried: the key is the request's durable identity (the same root
-        // as the Stripe idempotency key), org-scoped so the outward-action
-        // claim engages.
-        purpose: "system", // RangeMeridian to its own customer about their own billing
-        organizationId: org.id,
-        idempotencyKey: `refund_request:${row.id}:processed_notice`,
-        to: owner.email,
-        subject: "Your RangeMeridian refund has been processed",
-        html: `<h2>Refund Processed</h2><p>Your refund of <strong>$${(row.amountCents / 100).toFixed(2)}</strong> has been processed. It should appear on your statement within 5-10 business days.</p><p>— The RangeMeridian Team</p>`,
-        text: `Your refund of $${(row.amountCents / 100).toFixed(2)} has been processed. It should appear within 5-10 business days.\n\n— The RangeMeridian Team`,
-        transactional: true, // billing receipt — not commercial
-      });
-    }
-  } catch { /* non-fatal */ }
+  await sendProcessedNotice(row, org, null);
 
   // Phase 3 Week 11 — refund issuance is a sensitive billing event.
   await auditLog({
@@ -370,6 +410,17 @@ export async function completeProcessedRefund(
   orgName: string,
   deps: ExecuteRefundDeps = {},
 ): Promise<{ bundleErrors: string[]; credits: CreditsSettlementOutcome }> {
+  const correction = correctionOf(row);
+  if (correction) {
+    const bundleErrors: string[] = [];
+    try {
+      await finishCorrection(row, correction, refundId, args, orgName);
+    } catch (err) {
+      logger.error(`[Refund] refund request #${row.id} went out, but not everyone could be told`, err instanceof Error ? err : undefined);
+      bundleErrors.push(errText(err));
+    }
+    return { bundleErrors, credits: { state: "none", balanceCredits: 0 } };
+  }
   let bundle: { errors: string[]; orgName: string };
   try {
     bundle = await runBundle(row, refundId, args, stripe);
@@ -428,16 +479,17 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
     return { outcome: "queued", brake: "B1", reason };
   }
 
+  const correction = correctionOf(row);
   // 2. Re-verify, fresh. From here the row is 'processing' and ours.
   let stripe: Awaited<ReturnType<typeof import("../../stripeClient").getUncachableStripeClient>>;
   try {
     // E6 (org half): an automatic run never spends a second guarantee refund.
     // A founder approval is a human decision and may knowingly go ahead.
-    if (args.processedBy === "auto") {
+    if (args.processedBy === "auto" && !correction) {
       const [consumed] = await db
         .select({ id: refundRequests.id })
         .from(refundRequests)
-        .where(and(eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, "processed"), ne(refundRequests.id, row.id)))
+        .where(and(eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, "processed"), ne(refundRequests.id, row.id), isGuaranteeRefund()))
         .limit(1);
       if (consumed) {
         const reason = "the org already has a processed refund (E6)";
@@ -449,9 +501,16 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
     const { getUncachableStripeClient } = await import("../../stripeClient");
     stripe = await getUncachableStripeClient();
     const charge = (await stripe.charges.retrieve(row.stripeChargeId)) as unknown as StripeChargeLike;
-    const e4 = evaluateChargeRefundable(chargeFactsOf(charge));
+    const facts = chargeFactsOf(charge);
+    // A correction's charge may have been part refunded before its amount was
+    // worked out. Anything refunded SINCE is a person's work, and may be this
+    // very refund: that is held for the founder.
+    const asWorkedOut =
+      correction !== null &&
+      facts.amountRefundedCents === correction.refundedBeforeCents &&
+      row.amountCents <= charge.amount - correction.refundedBeforeCents;
+    const e4 = evaluateChargeRefundable(asWorkedOut ? { ...facts, amountRefundedCents: 0 } : facts);
     if (e4.verdict === "fail") {
-      const facts = chargeFactsOf(charge);
       const brake = brakeForFailures(new Set<PredicateId>(["E4"]), facts) as RefundBrakeCode;
       await releaseToQueue(row, brake, e4.detail, orgName);
       return { outcome: "queued", brake, reason: e4.detail };
@@ -463,7 +522,10 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
   // 3. The refund call. From here the money may have moved: never un-claim.
   let refundId: string;
   try {
-    const refund = await stripe.refunds.create({ charge: row.stripeChargeId }, { idempotencyKey: `refund_request:${row.id}` });
+    const refund = await stripe.refunds.create(
+      correction ? { charge: row.stripeChargeId, amount: row.amountCents } : { charge: row.stripeChargeId },
+      { idempotencyKey: `refund_request:${row.id}` },
+    );
     refundId = refund.id;
   } catch (err) {
     // Stripe said no, in so many words: nothing was refunded. Back to the queue

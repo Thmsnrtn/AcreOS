@@ -592,7 +592,9 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       } as never);
     };
 
-    it("both paid: one critical founder alert names both; nothing is cancelled or refunded", async () => {
+    // 2026-12-30: two paid plans are now put right on their own (overlapRefunds.realdb.test.ts).
+    // These fake subscriptions carry no start date, so which is newer is not known: still the founder's.
+    it("both paid, and Stripe does not say which is newer: one critical founder alert names both; nothing is cancelled or refunded", async () => {
       const o = await makeOrg();
       subscription(o.sub, o.customer, "active");
       subscription(`${o.sub}_2`, o.customer, "active");

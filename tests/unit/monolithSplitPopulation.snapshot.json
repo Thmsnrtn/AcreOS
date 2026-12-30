@@ -1628,6 +1628,7 @@
       "sendLifecycleMessage",
       "sendPushToPerson",
       "sendSolenePage",
+      "settleOpenCorrections",
       "shouldRunAIJob",
       "spawn",
       "staleFindings",

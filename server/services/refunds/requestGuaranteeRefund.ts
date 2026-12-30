@@ -25,6 +25,7 @@ import type { AuditActor } from "../../utils/auditLog";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { evaluateGuaranteeEligibility, type GuaranteeEligibility, type RefundBrakeCode } from "./guaranteeEligibility";
 import { resolveFirstSubscriptionCharge, chargeFactsOf, type GuaranteeStripe } from "./guaranteeFacts";
+import { isGuaranteeRefund } from "./correctionKind";
 import { executeRefundRequest, type ExecuteRefundDeps } from "./executeRefund";
 import { GUARANTEE_REFUND_VELOCITY, REFUND_DECISION_SLA_HOURS } from "./refundConfig";
 import { raiseRefundPipelineAlert, raiseRefundQueueAlert } from "./refundAlerts";
@@ -79,10 +80,10 @@ export interface VelocityVerdict {
 }
 
 /**
- * B7: automatic guarantee refunds in the rolling window. Platform-wide, so the
- * read crosses orgs deliberately.
+ * B7: automatic refunds in the rolling window, corrections included.
+ * Platform-wide, so the read crosses orgs deliberately.
  */
-async function guaranteeRefundVelocity(nextAmountCents: number, nowMs = clock.nowMs()): Promise<VelocityVerdict> {
+export async function guaranteeRefundVelocity(nextAmountCents: number, nowMs = clock.nowMs()): Promise<VelocityVerdict> {
   const since = new Date(nowMs - GUARANTEE_REFUND_VELOCITY.windowHours * 60 * 60 * 1000);
   const rows = await unscopedForPlatformOps("refund velocity brake B7: platform-wide count of automatic guarantee refunds in the rolling window")
     .select({ amountCents: refundRequests.amountCents })
@@ -96,7 +97,7 @@ async function guaranteeRefundVelocity(nextAmountCents: number, nowMs = clock.no
 }
 
 /** Page the founder once per window when B7 trips. Never throws. */
-async function pageVelocityTrip(v: VelocityVerdict, nowMs: number): Promise<void> {
+export async function pageVelocityTrip(v: VelocityVerdict, nowMs: number): Promise<void> {
   try {
     const since = new Date(nowMs - GUARANTEE_REFUND_VELOCITY.windowHours * 60 * 60 * 1000);
     const [existing] = await unscopedForPlatformOps("refund velocity brake B7: dedupe the founder page within the window")
@@ -110,7 +111,7 @@ async function pageVelocityTrip(v: VelocityVerdict, nowMs: number): Promise<void
       severity: "critical",
       title: "Refund automation PAUSED platform-wide (brake B7)",
       message:
-        `${v.count} automatic guarantee refund(s) totalling $${(v.cents / 100).toFixed(2)} in the last ${GUARANTEE_REFUND_VELOCITY.windowHours}h ` +
+        `${v.count} automatic refund(s) totalling $${(v.cents / 100).toFixed(2)} in the last ${GUARANTEE_REFUND_VELOCITY.windowHours}h ` +
         `reached the velocity threshold (${GUARANTEE_REFUND_VELOCITY.maxCount} refunds or $${(GUARANTEE_REFUND_VELOCITY.maxCents / 100).toFixed(2)}). ` +
         `Eligible requests now queue under B7 until the window clears or you approve them one by one. Look for a signup farm.`,
     });
@@ -165,7 +166,7 @@ export async function requestGuaranteeRefund(
     conn
       .select()
       .from(refundRequests)
-      .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.stripeChargeId, charge.id), inArray(refundRequests.status, [...OPEN_STATUSES])))
+      .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.stripeChargeId, charge.id), inArray(refundRequests.status, [...OPEN_STATUSES]), isGuaranteeRefund()))
       .limit(1);
   const alreadyOpen = (existing: RefundRequest): RefundIntakeResult => {
     if (existing.status === "processed") return responseFor(existing, "processed", REFUND_COPY.alreadyProcessed);
@@ -180,7 +181,7 @@ export async function requestGuaranteeRefund(
   const [consumed] = await db
     .select({ id: refundRequests.id })
     .from(refundRequests)
-    .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.status, "processed")))
+    .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.status, "processed"), isGuaranteeRefund()))
     .limit(1);
 
   const eligibility = evaluateGuaranteeEligibility({

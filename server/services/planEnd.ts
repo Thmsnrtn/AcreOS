@@ -88,7 +88,14 @@ export async function raiseEndedPlanStillBilling(org: { id: number; name: string
       ),
     )
     .limit(1);
-  if (open) return;
+  if (open) {
+    // Seen again: an alert that was set aside is taken up again.
+    await db
+      .update(systemAlerts)
+      .set({ metadata: sql`${systemAlerts.metadata} || '{"state":"to_settle"}'::jsonb` })
+      .where(and(eq(systemAlerts.id, open.id), isNull(systemAlerts.organizationId)));
+    return;
+  }
   await db.insert(systemAlerts).values({
     organizationId: null,
     type: "ended_plan_still_billing",
@@ -96,8 +103,7 @@ export async function raiseEndedPlanStillBilling(org: { id: number; name: string
     title: `Stripe is still billing a plan that ended: ${org.name}`,
     message:
       `Subscription ${subscriptionId} is running in Stripe, but organization #${org.id} (${org.name}) was moved to Free when its plan ended. ` +
-      `The customer was not put back on the paid plan. The dunning sweep tries the cancellation again every 6 hours. ` +
-      `Check in Stripe that it has stopped, and whether a charge since then should be refunded.`,
-    metadata: { organizationId: org.id, subscriptionId },
+      `The customer was not put back on the paid plan. It is being cancelled, and a charge taken since then refunded; this alert will say how that went.`,
+    metadata: { organizationId: org.id, subscriptionId, state: "to_settle" }, // worked on by refunds/openCorrections.ts
   });
 }

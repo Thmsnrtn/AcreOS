@@ -10,15 +10,14 @@ import {
   organizations,
   subscriptionEvents,
   subscriptionHistory,
-  systemAlerts,
 } from '@shared/schema';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
 import { closeOpenDunningEvents, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
-import { TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
+import { isResourceMissing, TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
 import { storedSubscriptionStatus, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
@@ -444,6 +443,7 @@ export class WebhookHandlers {
         // is updated even if customer.subscription.updated fires before we process it.
         if (session.mode === 'subscription' && session.subscription) {
           await WebhookHandlers.processSubscriptionCheckoutCompleted(session);
+          await WebhookHandlers.settleCorrections(session.customer);
         }
       } catch (err) {
         // A failed write is retried by Stripe, unless it failed because the
@@ -462,7 +462,10 @@ export class WebhookHandlers {
     }
 
     if (event.type === 'invoice.payment_succeeded') {
-      return WebhookHandlers.processPaymentSucceeded(event.data.object as Stripe.Invoice);
+      const invoice = event.data.object as Stripe.Invoice;
+      await WebhookHandlers.processPaymentSucceeded(invoice);
+      await WebhookHandlers.settleCorrections(invoice.customer, invoice);
+      return;
     }
 
     if (event.type === 'customer.subscription.deleted') {
@@ -474,11 +477,15 @@ export class WebhookHandlers {
     if (event.type === 'customer.subscription.created') {
       const subscription = event.data.object as Stripe.Subscription;
       await WebhookHandlers.processSubscriptionUpdated(subscription);
+      await WebhookHandlers.settleCorrections(subscription.customer);
       return;
     }
 
     if (event.type === 'customer.subscription.updated') {
-      return WebhookHandlers.processSubscriptionUpdated(event.data.object as Stripe.Subscription);
+      const subscription = event.data.object as Stripe.Subscription;
+      await WebhookHandlers.processSubscriptionUpdated(subscription);
+      await WebhookHandlers.settleCorrections(subscription.customer);
+      return;
     }
 
     if (event.type === 'customer.subscription.paused') {
@@ -496,6 +503,7 @@ export class WebhookHandlers {
     if (event.type === 'invoice.paid') {
       const invoice = event.data.object as Stripe.Invoice;
       await WebhookHandlers.processInvoicePaid(invoice);
+      await WebhookHandlers.settleCorrections(invoice.customer, invoice);
       return;
     }
 
@@ -516,7 +524,11 @@ export class WebhookHandlers {
     // the opposite ledger pair of the original invoice booking so the GL
     // nets to zero on a full refund.
     if (event.type === 'charge.refunded') {
-      await WebhookHandlers.processChargeRefunded(event.data.object as Stripe.Charge);
+      const charge = event.data.object as Stripe.Charge;
+      await WebhookHandlers.processChargeRefunded(charge);
+      // Apart from the ledger posts, which catch their own failures: if the
+      // credits cannot be taken back the event fails, and Stripe sends it again.
+      await WebhookHandlers.takeBackCreditsOf(charge);
       return;
     }
 
@@ -530,6 +542,33 @@ export class WebhookHandlers {
 
     // Unhandled event type — log and acknowledge
     logger.info(`[webhook] Unhandled Stripe event type: ${event.type}`);
+  }
+
+  /**
+   * Put right, straight away, what this event showed: two plans at once, or a
+   * charge after a guarantee refund (`paid` is the invoice that may be one).
+   * What cannot be finished now stays open for the refund sweep.
+   */
+  private static async settleCorrections(customer: string | { id: string } | null | undefined, paid?: Stripe.Invoice): Promise<void> {
+    const customerId = typeof customer === 'string' ? customer : customer?.id;
+    const org = customerId ? await storage.getOrganizationByStripeCustomerId(customerId) : undefined;
+    if (!org) return;
+    const { noticeChargeAfterGuaranteeRefund, settleOpenCorrections } = await import('./services/refunds/openCorrections');
+    if (paid && paid.amount_paid > 0) {
+      const { invoiceSubscriptionId } = await import('./stripeClient');
+      const subscriptionId = invoiceSubscriptionId(paid);
+      if (subscriptionId) await noticeChargeAfterGuaranteeRefund(org, subscriptionId);
+    }
+    await settleOpenCorrections({ organizationId: org.id });
+  }
+
+  /** A refunded credit purchase takes its unused credits with it (services/refunds/refundedCredits.ts). */
+  private static async takeBackCreditsOf(charge: Stripe.Charge): Promise<void> {
+    const customerId = typeof charge.customer === 'string' ? charge.customer : charge.customer?.id;
+    const org = customerId ? await storage.getOrganizationByStripeCustomerId(customerId) : undefined;
+    if (!org) return;
+    const { takeBackRefundedCredits } = await import('./services/refunds/refundedCredits');
+    await takeBackRefundedCredits(org, charge);
   }
 
   /**
@@ -587,7 +626,7 @@ export class WebhookHandlers {
 
       if (!subscriptionId) return;
 
-      const alsoRunning = await WebhookHandlers.otherRunningSubscriptions(session, organizationId, subscriptionId);
+      const { others: alsoRunning, newer } = await WebhookHandlers.otherRunningSubscriptions(session, organizationId, subscriptionId);
 
       // W1.8: subscription state + the "subscribed" audit row commit
       // atomically. A crash between them used to leave a provisioned org
@@ -598,7 +637,8 @@ export class WebhookHandlers {
         const [orgAfter] = await tx
           .update(organizations)
           .set({
-            stripeSubscriptionId: subscriptionId,
+            // This event can arrive after the one of a plan bought later: that one stays.
+            stripeSubscriptionId: newer ?? subscriptionId,
             subscriptionStatus: 'active',
             trialUsed: true, // Mark here, not at checkout creation — abandoned checkouts must not consume the trial
             updatedAt: clock.now(),
@@ -633,19 +673,11 @@ export class WebhookHandlers {
         });
 
         // Two plans on one customer: both bill, and we can only follow one.
-        // Which to keep, and what to give back, is the founder's decision.
+        // The newer is kept and the older's overlap refunded (founder decision
+        // 2026-12-30); this is the work item for that.
         if (alsoRunning.length > 0) {
-          await tx.insert(systemAlerts).values({
-            organizationId: null,
-            type: 'second_subscription',
-            severity: 'critical',
-            title: `Two subscriptions for one organization (#${organizationId})`,
-            message:
-              `Checkout ${session.id} opened subscription ${subscriptionId} for organization #${organizationId}, which already had ${alsoRunning.join(' and ')} running. ` +
-              `Both charge the customer. RangeMeridian now follows ${subscriptionId}; nothing was cancelled or refunded. ` +
-              `Decide in Stripe which one to cancel and whether to refund a charge.`,
-            metadata: { organizationId, subscriptionId, otherSubscriptionIds: alsoRunning, checkoutSessionId: session.id },
-          });
+          const { recordSecondSubscription } = await import('./services/refunds/openCorrections');
+          await recordSecondSubscription(tx, { organizationId, subscriptionId, otherSubscriptionIds: alsoRunning, checkoutSessionId: session.id });
         }
       });
 
@@ -694,19 +726,26 @@ export class WebhookHandlers {
    * org row names at most one, and the new subscription's own event may
    * already have replaced it there. Never throws: the customer has paid and
    * must be provisioned. If Stripe cannot be read, the row's answer is used.
+   * `newer` is a paid one that started after this one, when there is one.
    */
-  private static async otherRunningSubscriptions(session: Stripe.Checkout.Session, organizationId: number, subscriptionId: string): Promise<string[]> {
+  private static async otherRunningSubscriptions(
+    session: Stripe.Checkout.Session,
+    organizationId: number,
+    subscriptionId: string,
+  ): Promise<{ others: string[]; newer?: string }> {
     try {
       const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
-      if (!customerId) return [];
+      if (!customerId) return { others: [] };
       const { stripeService } = await import('./stripeService');
-      return (await stripeService.liveSubscriptions(customerId))
-        .filter((s) => s.id !== subscriptionId && subscriptionIsRunning(s.status))
-        .map((s) => s.id);
+      const running = (await stripeService.liveSubscriptions(customerId)).filter((s) => subscriptionIsRunning(s.status));
+      const mine = running.find((s) => s.id === subscriptionId);
+      const others = running.filter((s) => s.id !== subscriptionId);
+      const newer = others.filter((s) => s.status === 'active' && (!mine || s.created > mine.created)).sort((a, b) => b.created - a.created)[0];
+      return { others: others.map((s) => s.id), newer: newer?.id };
     } catch (err) {
       logger.warn(`[webhook] could not read org ${organizationId}'s other subscriptions from Stripe`, err instanceof Error ? err : undefined);
       const org = await storage.getOrganization(organizationId).catch(() => undefined);
-      return org?.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId && !planHasEnded(org) ? [org.stripeSubscriptionId] : [];
+      return { others: org?.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId && !planHasEnded(org) ? [org.stripeSubscriptionId] : [] };
     }
   }
 
@@ -1204,6 +1243,17 @@ export class WebhookHandlers {
     }
   }
 
+  /** That subscription, or null when it does not run any more. A failed read throws, and the event is delivered again. */
+  private static async runningSubscriptionById(id: string): Promise<Stripe.Subscription | null> {
+    try {
+      const found = await (await getUncachableStripeClient()).subscriptions.retrieve(id);
+      return subscriptionIsRunning(found.status) ? found : null;
+    } catch (err) {
+      if (isResourceMissing(err)) return null;
+      throw err;
+    }
+  }
+
   /**
    * Handle subscription plan changes (upgrades/downgrades, status changes).
    */
@@ -1258,6 +1308,21 @@ export class WebhookHandlers {
           `[webhook] ${subscription.status} subscription ${subscription.id} is not org ${org.id}'s current ${org.stripeSubscriptionId} — not applied`,
           { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
         );
+        return;
+      }
+
+      // Two plans at once: this one runs, and so does the one the org is on.
+      // The newer is kept (founder decision 2026-12-30), so an event about the
+      // older one must not take the org back to it. Either way the pair is
+      // written down to be put right.
+      const other =
+        org.stripeSubscriptionId && org.stripeSubscriptionId !== subscription.id && subscriptionIsRunning(subscription.status)
+          ? await WebhookHandlers.runningSubscriptionById(org.stripeSubscriptionId)
+          : null;
+      if (other && !ended && subscriptionIsPaidUp(other.status) && other.created > subscription.created) {
+        logger.warn(`[webhook] subscription ${subscription.id} is older than org ${org.id}'s ${other.id}, which also runs — not applied`);
+        const { recordSecondSubscription } = await import('./services/refunds/openCorrections');
+        await withTransaction((tx) => recordSecondSubscription(tx, { organizationId: org.id, subscriptionId: other.id, otherSubscriptionIds: [subscription.id] }));
         return;
       }
 
@@ -1341,10 +1406,24 @@ export class WebhookHandlers {
       // both audit rows BEFORE updateOrganization — a crash between them
       // recorded a tier change that never happened.
       await withTransaction(async (tx) => {
-        await tx
+        // Only while the org is still on the subscription this was worked out
+        // for. If a newer plan was applied meanwhile, the event fails and
+        // Stripe sends it again, to be read against that.
+        const applied = await tx
           .update(organizations)
           .set({ ...updates, updatedAt: clock.now() })
-          .where(eq(organizations.id, org.id));
+          .where(
+            and(
+              eq(organizations.id, org.id),
+              org.stripeSubscriptionId ? eq(organizations.stripeSubscriptionId, org.stripeSubscriptionId) : isNull(organizations.stripeSubscriptionId),
+            ),
+          )
+          .returning({ id: organizations.id });
+        if (applied.length === 0) throw new Error(`org ${org.id} moved to another subscription while ${subscription.id} was being applied`);
+        if (other) {
+          const { recordSecondSubscription } = await import('./services/refunds/openCorrections');
+          await recordSecondSubscription(tx, { organizationId: org.id, subscriptionId: subscription.id, otherSubscriptionIds: [other.id] });
+        }
         if (isOver) {
           await closeOpenDunningEvents(tx, org.id);
         }
@@ -1932,6 +2011,8 @@ export class WebhookHandlers {
     const paidCents = mailCreditGrantBasisCents(session);
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     const result = await creditService.applyMailCreditRecharge(orgId, paidCents, session.id, paymentIntentId);
+    const { takeBackIfAlreadyRefunded } = await import('./services/refunds/refundedCredits');
+    await takeBackIfAlreadyRefunded(orgId, paymentIntentId);
     logger.info('[webhook] mail credit recharge', {
       metadata: { orgId, sessionId: session.id, paidCents, credits: result.credits, granted: result.granted },
     });
@@ -1957,6 +2038,8 @@ export class WebhookHandlers {
         session.id,
         paymentIntentId
       );
+      const { takeBackIfAlreadyRefunded } = await import('./services/refunds/refundedCredits');
+      await takeBackIfAlreadyRefunded(orgId, paymentIntentId);
 
       logger.info(`Credit purchase processed: Org ${orgId}, Pack ${packId}, Credits added: ${transaction.amountCents} cents`);
     } catch (err) {

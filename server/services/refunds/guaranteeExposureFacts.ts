@@ -27,6 +27,7 @@ import { clock } from "../../utils/clock";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
 import { resolveFirstSubscriptionCharge, type GuaranteeStripe } from "./guaranteeFacts";
+import { isGuaranteeRefund } from "./correctionKind";
 import { computeGuaranteeExposure, type ExposureCharge, type GuaranteeExposure } from "./guaranteeExposure";
 
 /** Orgs scanned per call — each costs several Stripe reads, so the bound is deliberate. */
@@ -68,7 +69,7 @@ export async function gatherGuaranteeExposure(deps: { stripe?: GuaranteeStripe; 
       ? await unscopedForPlatformOps("guarantee tail exposure (P1-14): which scanned orgs already consumed a guarantee refund")
           .select({ organizationId: refundRequests.organizationId })
           .from(refundRequests)
-          .where(and(inArray(refundRequests.organizationId, ids), eq(refundRequests.status, "processed")))
+          .where(and(inArray(refundRequests.organizationId, ids), eq(refundRequests.status, "processed"), isGuaranteeRefund()))
       : [];
     const consumed = new Set(consumedRows.map((r) => r.organizationId));
 
