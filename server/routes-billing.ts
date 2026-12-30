@@ -12,6 +12,7 @@ import { getAllUsageLimits, type SubscriptionTier, TIER_LIMITS } from "./service
 import { idempotencyMiddleware } from "./middleware/idempotency";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
 import { requirePermission } from "./utils/permissions";
 import { auditFromRequest, actorFromRequest, AuditActions } from "./utils/auditLog";
 import { customerAuditFromRequest, CustomerAuditActions } from "./utils/customerAudit";
@@ -1144,7 +1145,10 @@ export function registerBillingRoutes(app: Express): void {
       const note = await noteForPaymentLink(req, res);
       if (!note) return;
       try {
-        const link = await makeNotePaymentLink(note.organizationId, note.id);
+        const link = await refusedOr(NotePaymentLinkRefused, makeNotePaymentLink(note.organizationId, note.id));
+        if (link instanceof NotePaymentLinkRefused) {
+          return sendError(res, link.status, link.reason.toUpperCase(), link.message, { reason: link.reason });
+        }
         res.json({
           paymentLink: link.url,
           paymentLinkId: link.paymentLinkId,
@@ -1155,9 +1159,6 @@ export function registerBillingRoutes(app: Express): void {
       } catch (refusal) {
         if (refusal instanceof CustomerMoneyRefusedError) {
           return Errors.badRequest(res, refusal.message, { reason: refusal.reason });
-        }
-        if (refusal instanceof NotePaymentLinkRefused) {
-          return sendError(res, refusal.status, refusal.reason.toUpperCase(), refusal.message, { reason: refusal.reason });
         }
         throw refusal;
       }

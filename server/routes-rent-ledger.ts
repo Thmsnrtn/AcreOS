@@ -158,6 +158,7 @@ import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors, sendError } from "./utils/errors";
 import { storage } from "./storage";
+import { refusedOr } from "./utils/refusedOr";
 import { openRentCheckout, RentCheckoutRefused, rentToCollect, withdrawRentCheckout } from "./services/rental/rentCheckoutLink";
 import { landlordOfRentReturn, renderRentReturnPage, rentReturnUrl } from "./services/rental/rentReturnPage";
 import { logger } from "./utils/logger";
@@ -538,6 +539,14 @@ const turnoverGenerateSchema = z.object({
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Whole days a charge due on `dueDate` is overdue as of `asOf`. Never negative. */
+/** Why no rent link was made, said to the landlord. */
+function answerRefusedRentLink(res: Response, refused: RentCheckoutRefused) {
+  return sendError(res, refused.status, refused.status === 400 ? "BAD_REQUEST" : refused.reason.toUpperCase(), refused.message, {
+    reason: refused.reason,
+    ...(refused.outstandingCents === undefined ? {} : { outstandingCents: refused.outstandingCents }),
+  });
+}
+
 export function daysOverdue(dueDate: string | null | undefined, asOf: Date): number | null {
   if (!dueDate) return null;
   const due = new Date(`${String(dueDate).slice(0, 10)}T00:00:00.000Z`).getTime();
@@ -1440,7 +1449,8 @@ export function registerRentLedgerRoutes(app: Express): void {
       }
 
       // Asked before Stripe is; openRentCheckout asks again as it opens the page.
-      await rentToCollect(orgId, lease.id, parsed.data.amountCents);
+      const owed = await refusedOr(RentCheckoutRefused, rentToCollect(orgId, lease.id, parsed.data.amountCents));
+      if (owed instanceof RentCheckoutRefused) return answerRefusedRentLink(res, owed);
 
       // WHOSE ACCOUNT THIS LANDS IN — the landlord's own, or nobody's.
       const routing = await resolveOrgCardProcessor(orgId);
@@ -1464,7 +1474,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       const { getUncachableStripeClient } = await import("./stripeClient");
       const stripe = await getUncachableStripeClient();
       const baseUrl = appOrigin(req, org.id);
-      const page = await openRentCheckout({
+      const page = await refusedOr(RentCheckoutRefused, openRentCheckout({
         stripe,
         processor: routing.processor,
         organizationId: orgId,
@@ -1480,19 +1490,14 @@ export function registerRentLedgerRoutes(app: Express): void {
             amountCents,
             returnUrl: rentReturnUrl(baseUrl, orgId),
           }),
-      });
+      }));
+      if (page instanceof RentCheckoutRefused) return answerRefusedRentLink(res, page);
 
       logger.info("[P3-3] rent checkout ready", {
         metadata: { organizationId: orgId, leaseId: lease.id, sessionId: page.sessionId, amountCents: page.amountCents, outstandingCents: page.outstandingCents, reused: page.reused },
       });
       return res.json({ ...page, collectedBy: org?.name || null });
     } catch (err) {
-      if (err instanceof RentCheckoutRefused) {
-        return sendError(res, err.status, err.status === 400 ? "BAD_REQUEST" : err.reason.toUpperCase(), err.message, {
-          reason: err.reason,
-          ...(err.outstandingCents === undefined ? {} : { outstandingCents: err.outstandingCents }),
-        });
-      }
       return Errors.internal(res, err);
     }
   });
