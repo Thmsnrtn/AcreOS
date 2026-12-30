@@ -21,6 +21,7 @@
  * the ladder stage a note sits at is a property of the walk, not of the day
  * the spec was written.
  */
+import { calendarDayIn } from "@shared/dates/calendar";
 import { defineWalkSpec } from "../walk-spec";
 import type { StepObservation, WalkContext, WalkSpec } from "../walk-spec";
 import { rehearseAsFreshPersona } from "../rehearsal-persona";
@@ -63,8 +64,10 @@ function metricValue(metrics: unknown, key: string): unknown {
   return (found as any)?.value;
 }
 
+/** Counted from the lender's today (an organization's default zone), as the app
+ *  counts: from UTC's, a US evening made every note a day less late. */
 function isoDaysAgo(days: number): string {
-  return new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10);
+  return new Date(calendarDayIn(new Date(), "America/New_York").getTime() - days * DAY_MS).toISOString().slice(0, 10);
 }
 
 /**

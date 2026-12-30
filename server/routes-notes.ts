@@ -751,6 +751,12 @@ interface SchedulePosting {
   scheduledEscrowCents?: number | null;
   paidThroughBefore: string | null;
   closedNote: boolean;
+  /**
+   * How much this entry changed the principal recorded beyond what was owed. The
+   * balance stops at zero, so without this a bounce would add back money that
+   * never came off the loan. Absent on entries from before it was recorded.
+   */
+  overpaidChangeCents?: number;
 }
 
 /**
@@ -765,7 +771,7 @@ async function readNoteScheduleLedger(
   tx: Pick<typeof db, "select">,
   orgId: number,
   note: { id: string; createdAt: Date; paymentAmountCents: number },
-): Promise<{ entries: NoteLedgerEntry[]; startPaidThrough: string | null }> {
+): Promise<{ entries: NoteLedgerEntry[]; startPaidThrough: string | null; overpaidCents: number }> {
   const rows = await tx
     .select({
       id: notePayments.id,
@@ -823,6 +829,7 @@ async function readNoteScheduleLedger(
 
   return {
     startPaidThrough: start ? String(start.value) : null,
+    overpaidCents: [...postings.values()].reduce((sum, p) => sum + (p.overpaidChangeCents ?? 0), 0),
     entries: rows.map((r) => {
       const posting = postings.get(r.id);
       return {
@@ -2506,14 +2513,19 @@ export function registerNoteRoutes(app: Express): void {
             acquisitionDate: note.acquisitionDate ?? "",
           };
           const ledger = await readNoteScheduleLedger(tx, orgId, note);
+          // The balance before it is stopped at zero: what is owed, less any
+          // principal already recorded beyond it. A balance somebody has since
+          // typed in stands on its own.
+          const owedBefore = note.currentBalanceCents ?? 0;
+          const balanceAfter = owedBefore - (owedBefore === 0 ? ledger.overpaidCents : 0) - data.principalCents;
           let restored: ReversalRestoration | null = null;
           // A paid-off note whose balance stays zero after this bounce (an
           // unapplied deposit, say) is still paid off.
           const reopens =
             isReversal &&
             note.status === "paid_off" &&
-            ((note.currentBalanceCents ?? 0) - data.principalCents > 0 ||
-              ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff"));
+            (balanceAfter > 0 ||
+              (balanceAfter === 0 && ledger.entries.some((e) => e.id === data.originalPaymentId && e.paymentType === "payoff")));
           if (isReversal && data.originalPaymentId && (note.status !== "paid_off" || reopens)) {
             restored = restoreAfterReversal({
               facts,
@@ -2590,17 +2602,15 @@ export function registerNoteRoutes(app: Express): void {
 
           // ── Write 2: the denormalized running balances on the note.
           // currentBalance: subtract principal applied (negative principal on
-          //   reversal restores balance).
+          //   reversal restores balance). Never below zero; the rest is kept on
+          //   the posting so a bounce gives back only what came off.
           // unappliedBalance: add unapplied delta (positive on partial,
           //   negative on unapplied_apply or unapplied-restoring reversal).
           // status flips to 'paid_off' when the balance is cleared, whatever
           // the payment was called. Only a "Payoff" used to close the note: a
           // last regular payment left it open at $0, and the nightly sweep
           // reported the next month as missed.
-          const newCurrentBalance = Math.max(
-            0,
-            (note.currentBalanceCents ?? 0) - data.principalCents,
-          );
+          const newCurrentBalance = Math.max(0, balanceAfter);
           const newUnappliedBalance = Math.max(
             0,
             (note.unappliedBalanceCents ?? 0) + data.unappliedCents,
@@ -2681,6 +2691,7 @@ export function registerNoteRoutes(app: Express): void {
             scheduledEscrowCents: note.paymentEscrowCents,
             paidThroughBefore: facts.paidThroughDate,
             closedNote,
+            overpaidChangeCents: Math.max(0, -balanceAfter) - ledger.overpaidCents,
           };
           await tx.insert(noteFieldObservations).values({
             organizationId: orgId,
