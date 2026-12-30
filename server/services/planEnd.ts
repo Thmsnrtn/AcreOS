@@ -9,6 +9,7 @@
  * the sweep settles organizations that still carry them (`dunning.ts`).
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { dunningEvents, organizations, systemAlerts } from "@shared/schema";
 import { db } from "../db";
 import { clock } from "../utils/clock";
@@ -82,7 +83,7 @@ export async function raiseEndedPlanStillBilling(org: { id: number; name: string
         isNull(systemAlerts.organizationId), // a platform alert, for the founder only
         eq(systemAlerts.type, "ended_plan_still_billing"),
         sql`${systemAlerts.metadata}->>'organizationId' = ${String(org.id)}`,
-        inArray(systemAlerts.status, ["new", "acknowledged"]),
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
         sql`${systemAlerts.metadata}->>'subscriptionId' = ${subscriptionId}`,
       ),
     )
