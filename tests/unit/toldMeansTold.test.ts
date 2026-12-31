@@ -90,6 +90,7 @@ const CLAIMS: Record<string, { count: number; why: string }> = {
   "server/utils/errors.ts": { count: 1, why: "openCheckoutOrTellFounder pages the founder (above)" },
   "server/services/credits.ts": { count: 1, why: "a ledger line written after the failed top-up raises its own alert" },
   "server/services/aiProviderCredit.ts": { count: 1, why: "the alert's own reason, read by the founder" },
+  "client/src/components/cancellation-dialog.tsx": { count: 1, why: "writeOffUnpaidBills raises the paid-after-the-plan-ended alert before it can answer that a bill was paid (planEndWriteOff.realdb.test.ts)" },
 };
 
 describe("every sentence that says we have been told", () => {
