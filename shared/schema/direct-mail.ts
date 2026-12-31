@@ -221,7 +221,7 @@ export const campaignVariants = pgTable("campaign_variants", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertCampaignVariantSchema = createInsertSchema(campaignVariants).omit({ id: true, createdAt: true });
+const insertCampaignVariantSchema = createInsertSchema(campaignVariants).omit({ id: true, createdAt: true });
 export type CampaignVariant = typeof campaignVariants.$inferSelect;
 export type InsertCampaignVariant = z.infer<typeof insertCampaignVariantSchema>;
 

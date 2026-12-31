@@ -14,6 +14,7 @@ import {
 } from "./compliance/contactFrequency";
 import crypto from "crypto";
 import { salutationName } from "@shared/parcel/ownerName";
+import { customerCopyToHtml, customerLetterToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
 import { logger } from '../utils/logger';
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
@@ -622,8 +623,9 @@ export class SequenceProcessorService {
         const sendResult = await emailService.sendEmail({
           to: lead.email,
           subject,
-          html: content,
-          text: content.replace(/<[^>]*>/g, ""),
+          html: customerCopyToHtml(content),
+          // Typed words are their own text version; HTML's is made by the email service.
+          text: isHtmlCopy(content) ? undefined : content,
           // Thread the reply back through the inbound seam: it resolves to the
           // lead, lands on the timeline and (slice 1) stops this sequence.
           replyTo: await leadReplyToAddress(lead.id, lead.organizationId),
@@ -781,7 +783,7 @@ export class SequenceProcessorService {
               zip: lead.zip,
             },
             pieceType: "letter_10",
-            vars: { htmlContent: content },
+            vars: { htmlContent: customerLetterToHtml(content) },
           },
         ],
         speed: "standard",

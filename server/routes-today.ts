@@ -32,6 +32,7 @@ import { readAllDeals, readAllNotes } from "./storage/wholeBookReads";
 import { onSampleParcel, realPayment, samplePropertyIds } from "./services/onboarding/sampleFilters";
 import { summarizeNoteBook } from "@shared/notes/noteBook";
 import { openNotes } from "@shared/notes/noteBookReports";
+import { installmentsDueCents } from "@shared/notes/installmentDue";
 import { countPendingActionsByTool } from "./services/approvalKernel";
 import {
   composeBriefSections,
@@ -46,7 +47,8 @@ import { paxObservations, leads as leadsTable, deals as dealsTable, properties a
 import { countedPayment } from "./storage/countedPayments";
 import { acquiredNotes as acquiredNotesTable } from "@shared/schema/notes-vertical";
 import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
-import { delinquentAcquiredNotes, type AcquiredBookNote } from "./services/finance/acquiredBook";
+import { paymentsDueWithinCents } from "./services/notes/paymentsDueWithin";
+import { delinquentAcquiredNotes, type AcquiredBookNote, type AcquiredTodayNote } from "./services/finance/acquiredBook";
 import type { Persona } from "@shared/models/auth";
 import { todayGuard } from "./middleware/expensiveEndpointGuard";
 import { db, storage } from "./storage";
@@ -1119,7 +1121,7 @@ interface BuiltQueue {
     hasAnyProperty: boolean;
     allNotes: Awaited<ReturnType<typeof storage.getNotes>>;
     /** The notes the org bought; null when that book could not be read. */
-    acquiredRows: AcquiredBookNote[] | null;
+    acquiredRows: AcquiredTodayNote[] | null;
     taskItems: DecisionItem[];
     alertItems: DecisionItem[];
   };
@@ -1247,7 +1249,7 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
   // no items rather than breaking Today (the queue-state subtract below
   // follows the same honest-degradation pattern).
   let acquiredItems: DecisionItem[] = [];
-  let acquiredRows: AcquiredBookNote[] | null = null;
+  let acquiredRows: AcquiredTodayNote[] | null = null;
   try {
     acquiredRows = await db
       .select({
@@ -1260,6 +1262,8 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
         paymentAmountCents: acquiredNotesTable.paymentAmountCents,
         interestRateBps: acquiredNotesTable.interestRateBps,
         nextPaymentDate: acquiredNotesTable.nextPaymentDate,
+        maturityDate: acquiredNotesTable.maturityDate,
+        paymentEscrowCents: acquiredNotesTable.paymentEscrowCents,
       })
       .from(acquiredNotesTable)
       .where(eq(acquiredNotesTable.organizationId, orgId));
@@ -1493,17 +1497,18 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     const today = await lenderCalendarDay(orgId);
     const activeNotes = openNotes(realNotes, today);
     const lateCount = summarizeNoteBook(realNotes, today).lateCount;
-    const within = (days: number) =>
-      activeNotes.filter((n) => {
-        if (!n.nextPaymentDate) return false;
-        const diff = (new Date(n.nextPaymentDate).getTime() - today.getTime()) / DAY_MS;
-        return diff >= 0 && diff <= days;
-      });
-    const sumPayments = (arr: typeof activeNotes) =>
-      arr.reduce((s, n) => s + parseFloat(String(n.monthlyPayment ?? "0") || "0"), 0);
+    // Every payment due in the window, not one per note (`paymentsDueWithinCents`).
+    const dueWithin = (days: number) =>
+      activeNotes.reduce((sum, n) => sum + paymentsDueWithinCents({
+        nextPaymentDate: n.nextPaymentDate,
+        maturityDate: n.maturityDate,
+        today,
+        days,
+        centsFor: (count) => installmentsDueCents(n, count),
+      }), 0) / 100;
 
-    const projected30 = sumPayments(within(30));
-    const projected90 = sumPayments(within(90));
+    const projected30 = dueWithin(30);
+    const projected90 = dueWithin(90);
     // The notes they bought are a second book, reported beside this one and
     // never added in. null: that book could not be read.
     const acquired = acquiredRows ? acquiredBookToday(acquiredRows, today) : null;
@@ -1682,6 +1687,8 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       // client says the figures are unavailable rather than drawing zeros.
       cashUnavailable: !bookKnown,
       cash: !bookKnown ? null : {
+        // Note payments due in the next 90 days, on the notes they originated.
+        // The field keeps its old name; it was never cash on hand.
         cashOnHand: projected90,
         openDealsValue: pipelineValue,
         openDealsCount: activeDeals.length,

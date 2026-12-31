@@ -66,11 +66,13 @@ const LOOSE_METHODS = new Set(["passthrough", "loose", "catchall", "looseObject"
  * schema members, 266 local schema references). A drop means the extractor
  * stopped reading something; lower a floor only in the commit that really
  * removes routes, and say so here.
+ * 2026-12-31: 34 -> 33 shared members. The A/B test routes no longer create a
+ * test (they refuse and say so), so insertAbTestSchema is parsed by no handler.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const ROUTE_FILE_FLOOR = 218;
 const WRITE_REGISTRATION_FLOOR = 1175;
-const SHARED_SCHEMA_MEMBER_FLOOR = 34;
+const SHARED_SCHEMA_MEMBER_FLOOR = 33;
 const LOCAL_SCHEMA_MEMBER_FLOOR = 266;
 
 /**
@@ -121,8 +123,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "removes org-level keys; the result is merged into the onboardingData jsonb, never into row columns",
   "server/routes-acquisition-radar.ts post /score :: scoreParcel":
     "computes a score from the parcel fields; persists nothing",
-  "server/routes-crm-extras.ts post /api/ai/generate-letter :: generateOfferLetter":
-    "generates text; persists nothing",
   "server/routes-crm-extras.ts post /api/ai/generate-offer :: generateOfferSuggestions":
     "generates suggestions; persists nothing",
   "server/routes-crm-extras.ts post /api/ai/predict-acceptance :: predictAcceptanceProbability":

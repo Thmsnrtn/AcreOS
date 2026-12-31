@@ -17,14 +17,27 @@ export interface DirectMailStatus {
   deliveryDays: { min: number; max: number };
 }
 
+/** Leads a mailing passes over for one reason, in the server's words. */
+export interface MailLeftOut {
+  reason: string;
+  count: number;
+  /** Up to ten names. */
+  leads: string[];
+}
+
 export interface MailEstimateResponse {
+  /** Whose mail account prints it: the customer's own, RangeMeridian's, or nobody's yet. */
+  lane: "own_account" | "house" | "refused";
+  /** Why it cannot be sent as things stand; null when it can. */
+  refusal: string | null;
   perPieceCost: number;
   totalCost: number;
   recipientCount: number;
+  leftOut: MailLeftOut[];
   pieceType: string;
   isTestMode: boolean;
-  currentMode: 'test' | 'live';
-  creditBalance: number;
+  /** Null when this mail needs no credits. */
+  purchasedCredits: number | null;
   hasEnoughCredits: boolean;
   creditsNeeded: number;
 }
@@ -34,9 +47,13 @@ export interface SendDirectMailResponse {
   isTestMode: boolean;
   piecesQueued: number;
   piecesFailed: number;
+  /** The mail service did not answer for these, so they may have been mailed. */
+  piecesUnconfirmed: number;
   totalCost: number;
   refunded: number;
+  leftOut: MailLeftOut[];
   message: string;
+  warning?: string;
 }
 
 export function useCampaigns() {
@@ -104,8 +121,8 @@ export function useUpdateMailMode() {
 export function useMailEstimate() {
   // allow-no-invalidation: pure quote computation — the POST mutates nothing server-side
   return useMutation({
-    mutationFn: async (data: { pieceType: string; recipientCount?: number; recipientIds?: number[] }) => {
-      const res = await apiRequest("POST", "/api/direct-mail/estimate", data);
+    mutationFn: async ({ campaignId, ...body }: { campaignId: number; pieceType: string; leadIds: number[] }) => {
+      const res = await apiRequest("POST", `/api/campaigns/${campaignId}/pre-send-check`, body);
       return res.json() as Promise<MailEstimateResponse>;
     },
   });
@@ -121,10 +138,20 @@ export function useSendDirectMail() {
   return useMutation({
     mutationFn: async (data: { campaignId: number; pieceType: string; leadIds: number[] }) => {
       const body = { pieceType: data.pieceType, leadIds: data.leadIds };
-      const res = await apiRequest("POST", `/api/campaigns/${data.campaignId}/send-direct-mail`, body, {
-        idempotencyKey: operationKey.keyFor({ campaignId: data.campaignId, ...body }),
-      });
-      return res.json() as Promise<SendDirectMailResponse>;
+      try {
+        const res = await apiRequest("POST", `/api/campaigns/${data.campaignId}/send-direct-mail`, body, {
+          idempotencyKey: operationKey.keyFor({ campaignId: data.campaignId, ...body }),
+        });
+        return (await res.json()) as SendDirectMailResponse;
+      } catch (err) {
+        // Everyone was left out: a result with reasons, not a failure.
+        const refused = err instanceof ApiError ? (err.body as { error?: string; message?: string; leftOut?: MailLeftOut[] } | null) : null;
+        if (refused?.error !== "ALL_RECIPIENTS_FILTERED") throw err;
+        return {
+          success: false, isTestMode: false, piecesQueued: 0, piecesFailed: 0, piecesUnconfirmed: 0, totalCost: 0, refunded: 0,
+          leftOut: refused.leftOut ?? [], message: "Nothing was mailed and nothing was charged.",
+        };
+      }
     },
     onSuccess: (_data, variables) => {
       operationKey.settle();

@@ -27,23 +27,25 @@ import {
   fillableMergeTokens,
   isCampaignChannel,
   unfillableMergeTokens,
-  unfillableTokensMessage,
+  campaignCopyRefusal,
 } from "../../shared/outreach/campaignMergeTokens";
 
 const read = (p: string) => stripComments(readFileSync(resolve(__dirname, "../..", p), "utf8"));
 
 describe("the merge-token table", () => {
-  it("names what each channel fills, and direct mail fills nothing", () => {
+  // Rewritten 2026-12-31: this pinned direct mail filling nothing, so every
+  // built-in mail template was refused at send. It fills the facts on the lead.
+  it("names what each channel fills, and direct mail never offers an amount", () => {
     expect(fillableMergeTokens("email")).toEqual(["firstName", "lastName", "email", "county", "state"]);
     expect(fillableMergeTokens("sms")).toEqual(["firstName", "lastName", "county"]);
-    expect(fillableMergeTokens("direct_mail")).toEqual([]);
+    expect(fillableMergeTokens("direct_mail")).toEqual(["firstName", "lastName", "county", "state", "apn"]);
   });
 
   it("reports every distinct unfillable token once, in order, including spaced forms", () => {
     const text = "{{firstName}} {{ offerAmount }} {{acreage}} {{offerAmount}} {{state}}";
     expect(unfillableMergeTokens(text, "email")).toEqual(["offerAmount", "acreage"]);
     expect(unfillableMergeTokens(text, "sms")).toEqual(["offerAmount", "acreage", "state"]);
-    expect(unfillableMergeTokens(text, "direct_mail")).toEqual(["firstName", "offerAmount", "acreage", "state"]);
+    expect(unfillableMergeTokens(text, "direct_mail")).toEqual(["offerAmount", "acreage"]);
     expect(unfillableMergeTokens("no tokens here, {single} braces", "direct_mail")).toEqual([]);
     expect(unfillableMergeTokens(null, "email")).toEqual([]);
   });
@@ -58,10 +60,10 @@ describe("the merge-token table", () => {
   });
 
   it("the refusal copy names the tokens and what the channel does fill", () => {
-    expect(unfillableTokensMessage("direct_mail", "content", ["offerAmount"])).toMatch(
-      /\{\{offerAmount\}\}.*Direct mail fills no variables/,
+    expect(campaignCopyRefusal("direct_mail", [["content", "{{offerAmount}}"]])?.message).toMatch(
+      /\{\{offerAmount\}\}.*Direct mail fills only \{\{firstName\}\}, \{\{lastName\}\}, \{\{county\}\}, \{\{state\}\}, \{\{apn\}\}/,
     );
-    expect(unfillableTokensMessage("sms", "content", ["state"])).toContain(
+    expect(campaignCopyRefusal("sms", [["content", "{{state}}"]])?.message).toContain(
       "Text messages fills only {{firstName}}, {{lastName}}, {{county}}",
     );
   });
@@ -82,9 +84,13 @@ describe("the send routes fill through the table, never a hand-rolled chain", ()
   });
 
   it("each send path consults the table (population: email, sms, direct mail)", () => {
-    for (const channel of ["email", "sms", "direct_mail"]) {
-      expect(routes, channel).toMatch(new RegExp(`unfillableMergeTokens\\([^)]*"${channel}"\\)`));
+    // Rewritten 2026-12-31: the three asked the table one by one; they now ask
+    // campaignCopyRefusal, which also refuses "[Your Name]" blanks.
+    for (const channel of ["email", "sms"]) {
+      expect(routes, channel).toContain(`campaignCopyRefusal("${channel}"`);
     }
+    expect(read("server/services/campaignMail.ts")).toContain('campaignCopyRefusal("direct_mail"');
+    expect(routes).toContain("mailCopyRefusal(campaign, pieceType)");
     expect(routes).toMatch(/fillMergeTokens\(htmlTemplate, "email"/);
     expect(routes).toMatch(/fillMergeTokens\(subject, "email"/);
     expect(routes).toMatch(/fillMergeTokens\(messageBody, "sms"/);

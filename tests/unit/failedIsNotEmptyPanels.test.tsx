@@ -13,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../../client/src/lib/queryClient";
-import { AbTestHistoryList, AbTestManager } from "../../client/src/components/ab-test-manager";
+import { AbTestManager } from "../../client/src/components/ab-test-manager";
 import { AbTestsContent } from "../../client/src/components/ab-tests-content";
 import { ActivityContent } from "../../client/src/components/activity-content";
 import { CampaignVariantsPanel } from "../../client/src/components/campaign-variants-panel";
@@ -76,9 +76,12 @@ const PANELS: Panel[] = [
   { name: "phone numbers", element: <PhoneNumbersSettings />, url: /\/api\/phone-numbers$/, nothing: [], errorId: "error-state-phone-numbers", emptyText: /No phone numbers/i },
   { name: "what Pax remembers", element: <PaxMemoryPanel isOpen onClose={() => {}} orgId={1} />, url: /\/api\/ai\/memory/, nothing: { memories: [], total: 0 }, errorId: "error-state-pax-memory", emptyText: /yet/ },
   { name: "A/B tests page", element: <AbTestsContent />, url: /\/api\/ab-tests$/, nothing: [], errorId: "error-state-ab-tests", emptyText: /No A\/B tests/i },
-  { name: "a campaign's A/B tests", element: <AbTestManager campaign={campaign} />, url: /\/api\/ab-tests$/, nothing: [], errorId: "error-state-ab-tests", emptyText: "Create A/B test" },
-  { name: "past A/B tests", element: <AbTestHistoryList />, url: /\/api\/ab-tests$/, nothing: [], errorId: "error-state-ab-tests", emptyText: /No (completed |past )?.*tests/i },
-  { name: "campaign variants", element: <CampaignVariantsPanel campaign={campaign} />, url: /\/api\/campaigns\/4\/variants/, nothing: [], errorId: "error-state-campaign-variants", emptyText: /variants/i },
+  // Rewritten 2026-12-31: these two pinned "Create A/B test" and "Add variant",
+  // which offered a split no send makes. A campaign with no saved records draws
+  // nothing, so the answered read here is one saved record with no sends. The
+  // third panel (AbTestHistoryList) was on no page and is gone.
+  { name: "a campaign's A/B tests", element: <AbTestManager campaign={campaign} />, url: /\/api\/ab-tests$/, nothing: [{ id: 9, campaignId: 4, name: "Old subject test", variants: [] }], errorId: "error-state-ab-tests", emptyText: "Old subject test" },
+  { name: "campaign variants", element: <CampaignVariantsPanel campaign={campaign} />, url: /\/api\/campaigns\/4\/variants/, nothing: [{ id: 3, name: "Version from May", subject: null, body: null }], errorId: "error-state-campaign-variants", emptyText: "Version from May" },
   { name: "quiet-title cases", element: <QuietTitlePage />, url: /\/api\/quiet-title(?!.*(states|counties))/, nothing: { cases: [] }, errorId: "error-state-quiet-title-cases", emptyText: "No quiet-title cases" },
   { name: "offer letters", element: <OffersPage />, url: /\/api\/offer-letters$/, nothing: [], errorId: "error-state-offer-letters", emptyText: "No offer letters" },
   { name: "offer templates", element: <OffersPage />, open: "tab-templates", url: /\/api\/offer-templates$/, nothing: [], errorId: "error-state-offer-templates", emptyText: "No offer templates" },

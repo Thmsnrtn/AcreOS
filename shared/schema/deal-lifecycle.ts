@@ -430,7 +430,7 @@ export const propertyListings = pgTable("property_listings", {
   minimumPrice: numeric("minimum_price"),
   
   sellerFinancingAvailable: boolean("seller_financing_available").default(false),
-  downPaymentMin: numeric("down_payment_min"),
+  downPaymentMin: numeric("down_payment_min"), // PERCENT of the asking price, not dollars
   monthlyPaymentMin: numeric("monthly_payment_min"),
   interestRate: numeric("interest_rate"),
   termMonths: integer("term_months"),
