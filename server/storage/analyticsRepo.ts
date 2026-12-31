@@ -23,7 +23,7 @@ import { dayIn, dayStartsAt } from "@shared/dates/periods";
 import { centsFromDecimal } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
 import { resolveOrgTimeZone } from "../utils/orgTimeZone";
-import { firstCloseByLead, readClosedDeals } from "./closedSales";
+import { averagePrices, firstCloseByLead, readClosedDeals } from "./closedSales";
 import { countedPayment } from "./countedPayments";
 import type { DatabaseStorage } from "../storage";
 
@@ -292,16 +292,14 @@ export const analyticsRepo = {
       value: Number(r.value || 0),
     }));
     
-    const totalValue = dealsByStage.reduce((sum, s) => sum + s.value, 0);
-    const avgDealValue = totalDeals > 0 ? totalValue / totalDeals : 0;
-    
     return {
       totalDeals,
       wonDeals,
       lostDeals,
       winRate: Number(winRate.toFixed(1)),
       dealsByStage,
-      avgDealValue: Number(avgDealValue.toFixed(2)),
+      // Buying and selling are different prices, and an open deal has none yet.
+      ...averagePrices(await readClosedDeals(orgId, await resolveOrgTimeZone(orgId))),
     };
   },
 
@@ -359,15 +357,13 @@ export const analyticsRepo = {
 
     const avgTotalDays = cycleDays.length > 0
       ? Math.round(cycleDays.reduce((sum, v) => sum + v, 0) / cycleDays.length)
-      : 0;
+      : null;
 
     return {
       // Per-stage durations are not yet tracked — honest empty, not random.
       avgDaysPerStage: [] as { stage: string; avgDays: number }[],
       avgTotalDays,
       bottleneckStage: null as string | null,
-      // Sample size so the client can show "not enough history yet".
-      sampleSize: cycleDays.length,
     };
   },
 
