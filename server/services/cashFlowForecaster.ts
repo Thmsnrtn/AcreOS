@@ -28,6 +28,7 @@ import { liveNote } from "../storage/liveNotes";
 import { countedPayment } from "../storage/countedPayments";
 import { isInstallmentReceived } from "@shared/notes/countedPayment";
 import { openNote } from "../storage/openNotes";
+import { upcomingInstallments } from "./notes/upcomingInstallments";
 // The refusals live in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
 export { CashFlowNotInOrgError, CashFlowNothingToForecastError } from "./cashFlowRefusals";
@@ -266,26 +267,9 @@ class CashFlowForecasterService {
     const baseProbability = 1 - paymentHealth.defaultProbability;
 
     const projections: IncomeProjection[] = [];
-    // Task #218: Use cent-rounded values throughout amortization to prevent floating-point drift
-    const monthlyPayment = Math.round(parseFloat(note.monthlyPayment) * 100) / 100;
-    const interestRate = parseFloat(note.interestRate) / 100 / 12;
-    // Track balance in integer cents to avoid IEEE-754 cumulative error
-    let currentBalanceCents = Math.round(parseFloat(note.currentBalance) * 100);
-
+    // The pay-down Finance > Portfolio reads too, so the tabs agree on a note.
     const today = await orgToday(organizationId);
-    const nextPaymentDate = note.nextPaymentDate ? new Date(note.nextPaymentDate) : new Date(today);
-
-    for (let i = 0; i < months; i++) {
-      if (currentBalanceCents <= 0) break;
-      const currentBalance = currentBalanceCents / 100;
-
-      const paymentDate = addMonths(new Date(nextPaymentDate), i);
-      const monthStr = paymentDate.toISOString().slice(0, 7);
-
-      const interestPayment = Math.round(currentBalance * interestRate * 100) / 100;
-      const principalPayment = Math.min(monthlyPayment - interestPayment, currentBalance);
-      const totalPayment = Math.min(monthlyPayment, currentBalance + interestPayment);
-
+    for (const [i, due] of upcomingInstallments(note, today, months).installments.entries()) {
       let probability = baseProbability;
       if (paymentHealth.paymentPattern === "declining") {
         // A worsening pattern may only LOWER the weight (DEFECT-0175). The
@@ -299,14 +283,12 @@ class CashFlowForecasterService {
       }
 
       projections.push({
-        month: monthStr,
-        expectedAmount: totalPayment,
+        month: due.month,
+        expectedAmount: (due.principalCents + due.interestCents) / 100,
         probability,
         source: "note_payment",
-        notes: `Principal: $${principalPayment.toFixed(2)}, Interest: $${interestPayment.toFixed(2)}`,
+        notes: `Principal: $${(due.principalCents / 100).toFixed(2)}, Interest: $${(due.interestCents / 100).toFixed(2)}`,
       });
-
-      currentBalanceCents -= Math.round(principalPayment * 100);
     }
 
     return projections;
