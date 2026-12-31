@@ -971,12 +971,19 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
-  // GET /api/workflows/trigger-types - Get available trigger events
+  // GET /api/workflows/trigger-types - What the workflow builder can offer:
+  // trigger events, step types, and the Pax skills a step can really run.
   api.get("/api/workflows/trigger-types", isAuthenticated, async (req, res) => {
-    res.json({
-      triggers: WORKFLOW_TRIGGER_EVENTS,
-      actions: WORKFLOW_ACTION_TYPES,
-    });
+    try {
+      const { workflowSkillOptions } = await import("./services/workflowSkills");
+      res.json({
+        triggers: WORKFLOW_TRIGGER_EVENTS,
+        actions: WORKFLOW_ACTION_TYPES,
+        skills: workflowSkillOptions(),
+      });
+    } catch (error) {
+      Errors.internal(res, error instanceof Error ? error : new Error("Failed to read the workflow options"));
+    }
   });
 
   // analytics — registered BEFORE /api/workflows/:id so the literal path wins (2026-07-11 route-order sweep).
@@ -1036,6 +1043,7 @@ export function registerCommunicationRoutes(app: Express): void {
           runCount: t.total,
           successCount: t.succeeded,
           gappedCount: t.gapped,
+          stoppedCount: t.stopped,
           failureCount: t.failed,
           successRate: t.total ? Math.round((t.succeeded / t.total) * 100) : null,
         };
@@ -1065,6 +1073,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const successfulRuns = overall.succeeded;
       const gappedRuns = overall.gapped;
       const failedRuns = overall.failed;
+      const stoppedRuns = overall.stopped;
       const overallSuccessRate = totalRuns > 0 ? Math.round((successfulRuns / totalRuns) * 100) : null;
 
       res.json({
@@ -1076,6 +1085,7 @@ export function registerCommunicationRoutes(app: Express): void {
           successfulRuns,
           gappedRuns,
           failedRuns,
+          stoppedRuns,
           overallSuccessRate,
         },
         workflows: workflowsWithStats,

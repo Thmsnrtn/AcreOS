@@ -104,8 +104,16 @@ function savedToastDescription(trigger: WorkflowTrigger | null | undefined): str
 export default function WorkflowsPage() {
   useDocumentTitle("Workflows");
   const { toast } = useToast();
-  const [isBuilderOpen, setIsBuilderOpen] = useState(false);
-  const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowType | null>(null);
+  // `opening` counts the times the builder was opened and is its key, so each
+  // opening starts from the chosen workflow (or blank), never the last one.
+  const [builder, setBuilder] = useState<{ opening: number; open: boolean; workflow: WorkflowType | null }>({
+    opening: 0,
+    open: false,
+    workflow: null,
+  });
+  const openBuilder = (workflow: WorkflowType | null) => setBuilder((b) => ({ opening: b.opening + 1, open: true, workflow }));
+  /** Close one opening: a save that lands late never closes a form opened since. */
+  const closeBuilder = (opening: number) => setBuilder((b) => (b.opening === opening ? { ...b, open: false } : b));
   const [workflowToDelete, setWorkflowToDelete] = useState<WorkflowType | null>(null);
   // A workflow with a step that sends or spends (workflowCanSend — the same
   // rule the server enforces) can be turned on or installed only by a role
@@ -138,8 +146,6 @@ export default function WorkflowsPage() {
     },
     onSuccess: (_created, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      setIsBuilderOpen(false);
-      setSelectedWorkflow(null);
       toast({ title: "Workflow created", description: savedToastDescription(variables.trigger) });
     },
     onError: (error: Error) => {
@@ -160,12 +166,6 @@ export default function WorkflowsPage() {
       getId: ({ id }) => id,
       buildPatch: ({ data }) => data as Record<string, unknown>,
       successToast: { title: "Workflow updated", description: "Changes have been saved." },
-    },
-    {
-      onSuccess: () => {
-        setIsBuilderOpen(false);
-        setSelectedWorkflow(null);
-      },
     },
   );
 
@@ -221,22 +221,18 @@ export default function WorkflowsPage() {
   };
 
   const handleSave = (data: { name: string; description: string; trigger: WorkflowTrigger; actions: WorkflowAction[] }) => {
-    if (selectedWorkflow) {
-      updateMutation.mutate({ id: selectedWorkflow.id, data });
+    // Closed only once the save succeeds: a failed one leaves the form as typed.
+    const done = { onSuccess: () => closeBuilder(builder.opening) };
+    if (builder.workflow) {
+      updateMutation.mutate({ id: builder.workflow.id, data }, done);
     } else {
-      createMutation.mutate(data);
+      createMutation.mutate(data, done);
     }
   };
 
-  const handleEdit = (workflow: WorkflowType) => {
-    setSelectedWorkflow(workflow);
-    setIsBuilderOpen(true);
-  };
+  const handleEdit = (workflow: WorkflowType) => openBuilder(workflow);
 
-  const handleCreate = () => {
-    setSelectedWorkflow(null);
-    setIsBuilderOpen(true);
-  };
+  const handleCreate = () => openBuilder(null);
 
   const handleDelete = (workflow: WorkflowType) => {
     setWorkflowToDelete(workflow);
@@ -552,12 +548,10 @@ export default function WorkflowsPage() {
 
       {/* Builder Dialog */}
       <WorkflowBuilder
-        open={isBuilderOpen}
-        onOpenChange={(open) => {
-          setIsBuilderOpen(open);
-          if (!open) setSelectedWorkflow(null);
-        }}
-        workflow={selectedWorkflow}
+        key={builder.opening}
+        open={builder.open}
+        onOpenChange={(open) => !open && closeBuilder(builder.opening)}
+        workflow={builder.workflow}
         onSave={handleSave}
         isSaving={createMutation.isPending || updateMutation.isPending}
       />
