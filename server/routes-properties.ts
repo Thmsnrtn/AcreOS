@@ -26,6 +26,7 @@ import { compsGuard } from "./middleware/expensiveEndpointGuard";
 import { emitPropertyCreated, emitPropertyStatusChanged } from "./services/propertyEvents";
 import { CSV_IMPORT_MAX_ROWS_PER_FILE } from "@shared/product-limits";
 import { clock } from "./utils/clock";
+import { saleResultFor } from "./services/saleResult";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -425,6 +426,20 @@ export function registerPropertyRoutes(app: Express): void {
     const property = await storage.getProperty(org.id, id);
     if (!property) return Errors.notFound(res, "Property");
     res.json(property);
+  });
+
+  // What the sale made, after the rehab, holding and closing costs recorded for it. `null` until it has sold.
+  api.get("/api/properties/:id/sale-result", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    const org = req.organization;
+    const id = Number(routeParam(req.params.id));
+    if (!Number.isInteger(id) || id <= 0) return Errors.notFound(res, "Property");
+    try {
+      const property = await storage.getProperty(org.id, id);
+      if (!property) return Errors.notFound(res, "Property");
+      res.json({ sale: await saleResultFor(org.id, property, property.soldPrice) });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
   });
 
   api.post("/api/properties", isAuthenticated, getOrCreateOrg, async (req, res) => {
