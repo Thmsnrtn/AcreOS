@@ -15,7 +15,7 @@ import { byokTierAllows } from "@shared/billing/byok-tiers";
  * (`effectiveTier`: Pro during an open trial, server/services/effectiveTier.ts);
  * `subscriptionTier` is the plan the org is on, and the answer until a cached
  * organization from before that field existed is refetched. Pass this, not
- * `subscriptionTier`, to the two questions below.
+ * `subscriptionTier`, to the questions below.
  */
 export function tierInEffect(
   organization: { effectiveTier?: string | null; subscriptionTier?: string | null } | null | undefined,
@@ -28,7 +28,12 @@ export function planMayListByok(subscriptionTier: string | null | undefined): bo
   return byokTierAllows(tierForSubscriptionTier(subscriptionTier));
 }
 
-/** May this plan connect the non-AI provider lanes (Twilio, SendGrid, Lob, data)? Pro and above. */
+/** May this plan connect this provider? */
+export function planMayConnect(subscriptionTier: string | null | undefined, channel: string): boolean {
+  return byokTierAllows(tierForSubscriptionTier(subscriptionTier), channel);
+}
+
+/** May this plan connect its own texting and email accounts? Any paid plan. */
 export function planMayConnectProviders(subscriptionTier: string | null | undefined): boolean {
-  return byokTierAllows(tierForSubscriptionTier(subscriptionTier), "twilio");
+  return planMayConnect(subscriptionTier, "twilio");
 }

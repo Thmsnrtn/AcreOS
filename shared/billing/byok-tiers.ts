@@ -9,13 +9,22 @@
  *
  * Tier 1I (2026-06-10): AI channels are open to every PAID tier, because BYOK
  * is the continuation path past the monthly AI-turn threshold and Starter has
- * a threshold too. Every other channel (SMS, mail, email, data lanes) is Pro
- * and above. Free gets none.
+ * a threshold too.
+ *
+ * Founder decision 2026-12-30: so are the customer's own texting and email.
+ * Texts and email to sellers, buyers and borrowers go out ONLY on the
+ * customer's own accounts, so without this a Starter customer could reach
+ * nobody. Printed mail and property data stay Pro and above. Free gets none.
  */
 import type { Tier } from "./tier-pricing";
 
-/** The channels a Starter plan may connect. Everything else is Pro+. */
 export const BYOK_AI_CHANNELS: readonly string[] = ["anthropic", "openrouter", "openai"];
+
+/** The customer's own texting and email: Twilio, Amazon SES, and SendGrid for its domain's DNS records. */
+export const BYOK_SENDING_CHANNELS: readonly string[] = ["twilio", "ses", "sendgrid"];
+
+/** The channels every paid plan may connect. Everything else is Pro and above. */
+const BYOK_ALL_PAID_CHANNELS: readonly string[] = [...BYOK_AI_CHANNELS, ...BYOK_SENDING_CHANNELS];
 
 /** Tiers (in `Tier` vocabulary) on which any BYOK channel may be connected. */
 const BYOK_ALL_CHANNEL_TIERS: readonly Tier[] = ["pro", "scale"];
@@ -28,8 +37,7 @@ const BYOK_ALL_CHANNEL_TIERS: readonly Tier[] = ["pro", "scale"];
 export function byokTierAllows(tier: Tier | null, channel?: string): boolean {
   if (tier && BYOK_ALL_CHANNEL_TIERS.includes(tier)) return true;
   const isPaid = tier === "starter" || tier === "pro" || tier === "scale";
-  const aiChannelScope = channel === undefined || BYOK_AI_CHANNELS.includes(channel);
-  return isPaid && aiChannelScope;
+  return isPaid && (channel === undefined || BYOK_ALL_PAID_CHANNELS.includes(channel));
 }
 
 /**

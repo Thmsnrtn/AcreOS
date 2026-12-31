@@ -517,7 +517,7 @@ async function lifecycle(c: Ctx) {
     const n = await count(`leads WHERE organization_id=$1 AND deleted_at IS NULL`, [c.org.orgId]);
     const add = await act(c, "POST leads (after downgrade, over the Starter cap)", client.post("/api/leads", { firstName: "New", lastName: "Seller" }), { cls: null });
     const camp = await act(c, "POST campaigns (after downgrade)", client.post("/api/campaigns", { name: "post-downgrade", type: "direct_mail", content: "Hi" }), { cls: null });
-    const smsAfter = c.smsCampaigns.length ? await act(c, "send-sms after downgrade (BYOK is Pro+)", client.post(`/api/campaigns/${c.smsCampaigns[0].id}/send-sms`, { leadIds: [...c.consented].slice(0, 2) }, { headers: { "idempotency-key": `mkt-dg-${c.org.orgId}-abcdefgh` } }), { cls: null }) : null;
+    const smsAfter = c.smsCampaigns.length ? await act(c, "send-sms after downgrade", client.post(`/api/campaigns/${c.smsCampaigns[0].id}/send-sms`, { leadIds: [...c.consented].slice(0, 2) }, { headers: { "idempotency-key": `mkt-dg-${c.org.orgId}-abcdefgh` } }), { cls: null }) : null;
     jsonl("cohort-downgrades.jsonl", { org: c.org.slug, leads: n, starterCap: 250, newLead: add.status, newLeadMsg: msg(add), newCampaign: camp.status, campMsg: msg(camp), smsAfter: smsAfter?.status, smsAfterMsg: smsAfter ? msg(smsAfter) : null });
     if (add.status === 429 && /faster than the system/i.test(msg(add))) note(c, "support_question", "After a downgrade the customer is told 'You're sending requests faster than the system can handle' instead of 'over the Starter lead limit'", msg(add), { key: "limit-message" });
     c.spec = { ...c.spec, tier: "starter" };

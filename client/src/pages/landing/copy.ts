@@ -100,7 +100,7 @@ export const LANDING_COPY = {
     // Reshape identity (home-base-reshape.md): the platform is the home base
     // you connect your own tools to. Truthful today — the BYOK vault + the
     // connectors hub (client/src/pages/settings/byok.tsx) let an org connect
-    // its own Twilio/SendGrid/Lob and property-data accounts, and those keys
+    // its own Twilio/Amazon SES/Lob and property-data accounts, and those keys
     // make that channel's spend bill to the customer instead of RangeMeridian. Cited
     // in the truth-engine audit (scripts/audit-public-claims.ts).
     // Founder ruling 2026-12-08 (claims pass, PR #1234 call 3): "run on
@@ -108,7 +108,7 @@ export const LANDING_COPY = {
     // counterparty texts and email always send from the customer's own
     // accounts (smsService requireByoIdentity; the email lane contract).
     proof:
-      "Connect your own Twilio, SendGrid, Lob, and property-data accounts — your keys, your invoices; RangeMeridian runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
+      "Connect your own Twilio, Amazon SES, Lob, and property-data accounts — your keys, your invoices; RangeMeridian runs the intelligence over the top. Texts and email to your counterparties always send from your own accounts — only Lob house mail and platform property data run on ours.",
     // The honest logo wall. The category leans on user counts and press logos;
     // pre-launch we have neither and fabricate nothing. What we DO verifiably
     // have is the data spine: five federal sources wired live in

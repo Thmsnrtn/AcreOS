@@ -77,7 +77,7 @@ describe("the routes that enforce a limit read the shared constant", () => {
     const f: any = await getPaxProductFacts("all");
     expect(f.imports.rowsPerFile).toBe(CSV_IMPORT_MAX_ROWS_PER_FILE);
     expect(f.exports.perPersonPerDay).toBe(BULK_EXPORT_DAILY_CAP);
-    expect(f.sending.textsPlanRequirement).toEqual(["pro", "scale"]);
+    expect(f.sending.textsPlanRequirement).toEqual(["starter", "pro", "scale"]); // founder decision 2026-12-30: every paid plan
   });
 });
 

@@ -118,6 +118,17 @@ describe("seats and keys around the end of a trial", () => {
   });
 });
 
+// 2026-12-30 (founder decision): Starter connects its own texting and email. A row it cannot connect says so.
+it("a Starter org is offered Connect for texting and email, and the Pro plan for the rest", async () => {
+  const kept: Record<string, string> = { lob: "byok" }; // connected on Pro, before moving to Starter
+  const rows = ["twilio", "ses", "sendgrid", "openrouter", "lob", "regrid"].map((channel) => ({ channel, status: kept[channel] ?? "platform", fingerprint: "1234", lastUsedAt: null, createdAt: null }));
+  await render(<ByokSettingsPage />, { "/api/organization": { id: 1, subscriptionTier: "starter", effectiveTier: "starter" }, "/api/byok": { channels: rows, history: [] } });
+  expect([...box.querySelectorAll("button")].filter((b) => b.textContent === "Connect")).toHaveLength(4);
+  expect([...box.querySelectorAll('[data-testid^="byok-needs-pro-"]')].map((a) => a.getAttribute("data-testid"))).toEqual(["byok-needs-pro-lob", "byok-needs-pro-regrid"]);
+  expect([...box.querySelectorAll("button")].filter((b) => b.textContent === "Replace")).toHaveLength(0);
+  expect(box.querySelector('[aria-label="Revoke Lob credential"]'), "a key kept from Pro can still be removed").not.toBeNull();
+});
+
 // 2026-12-28: Amazon SES had one box, which could only save half of the key.
 describe("connecting Amazon SES", () => {
   const type = async (id: string, value: string) => {

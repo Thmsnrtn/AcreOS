@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { stripComments } from "../helpers/stripComments";
 import { ONBOARDING_CHECKLIST_DATA } from "../../client/src/data/onboarding-checklist-data";
 import { getChecklistItems } from "../../client/src/lib/onboarding-checklist";
-import { planMayConnectProviders, planMayListByok } from "../../client/src/lib/byok-plan";
+import { planMayConnect, planMayConnectProviders, planMayListByok } from "../../client/src/lib/byok-plan";
 
 const src = (rel: string) => stripComments(readFileSync(join(__dirname, "..", "..", rel), "utf8"));
 
@@ -94,7 +94,13 @@ describe("C — nothing asks a free plan for what it cannot have", () => {
       expect(planMayConnectProviders(free), String(free)).toBe(false);
     }
     expect(planMayListByok("starter")).toBe(true); // AI keys on every paid plan
-    expect(planMayConnectProviders("starter")).toBe(false); // Twilio/SendGrid/Lob/data are Pro+
+    // 2026-12-30 (founder decision): their own texting and email are on every paid plan; Lob and data stay Pro+.
+    expect(planMayConnectProviders("starter")).toBe(true);
+    for (const channel of ["twilio", "ses", "sendgrid", "openrouter"]) expect(planMayConnect("starter", channel), channel).toBe(true);
+    for (const channel of ["lob", "postgrid", "batch_skiptracing", "attom", "regrid", "rapidapi"]) {
+      expect(planMayConnect("starter", channel), channel).toBe(false);
+      expect(planMayConnect("pro", channel), channel).toBe(true);
+    }
     expect(planMayConnectProviders("pro")).toBe(true);
     expect(planMayConnectProviders("scale")).toBe(true);
   });

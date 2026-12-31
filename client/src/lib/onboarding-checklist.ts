@@ -198,8 +198,7 @@ export function buildChecklistsByBusinessType(
  * The vertical's required steps plus the optional connect-services nudge.
  *
  * `includeConnectServices: false` drops the nudge for a plan that cannot
- * connect the accounts it names (Twilio, SendGrid, Lob, data accounts are Pro
- * and above — lib/byok-plan.ts). Showing a free org an item whose page it
+ * connect any of the accounts it names (Free — lib/byok-plan.ts). Showing a free org an item whose page it
  * cannot use is a step it can never complete. Defaults to true so a caller
  * that does not know the plan keeps the original behaviour.
  */

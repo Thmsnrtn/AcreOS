@@ -47,7 +47,7 @@ import { MailboxConnect } from "@/components/settings/mailbox-connect";
 import { MailLaneCard } from "@/components/settings/mail-lane-card";
 import { useOrganization } from "@/hooks/use-organization";
 import { QueryErrorState } from "@/components/query-error-state";
-import { planMayListByok, tierInEffect } from "@/lib/byok-plan";
+import { planMayConnect, planMayListByok, tierInEffect } from "@/lib/byok-plan";
 import { Link } from "wouter";
 
 interface ChannelStatus {
@@ -136,7 +136,8 @@ export default function ByokSettingsPage() {
   // Bring-your-own keys are a paid-plan feature: the server answers 403 to a
   // free org, so do not ask until the plan is known and allows it.
   const { data: organization, isLoading: orgLoading, isError: orgFailed, refetch: refetchOrg } = useOrganization();
-  const byokAllowed = planMayListByok(tierInEffect(organization));
+  const planTier = tierInEffect(organization);
+  const byokAllowed = planMayListByok(planTier);
   const { data, isLoading: keysLoading } = useQuery<ByokGetResponse>({
     queryKey: ["/api/byok"],
     enabled: byokAllowed,
@@ -253,7 +254,7 @@ export default function ByokSettingsPage() {
               </CardTitle>
               <CardDescription>
                 Your plan runs on RangeMeridian's own provider accounts, so there is nothing to connect here yet.
-                Paid plans can bring their own AI key, and Pro and above can bring their own SMS, mail and data accounts.
+                Paid plans can connect their own texting, email and AI accounts. Pro and above can also connect their own printed mail and property data accounts.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -320,18 +321,25 @@ export default function ByokSettingsPage() {
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setOpenChannel(channel);
-                      setPlaintext("");
-                      setSesFields({});
-                    }}
-                  >
-                    <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
-                    {row.status === "byok" ? "Replace" : "Connect"}
-                  </Button>
+                  {planMayConnect(planTier, channel) ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setOpenChannel(channel);
+                        setPlaintext("");
+                        setSesFields({});
+                      }}
+                    >
+                      <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
+                      {row.status === "byok" ? "Replace" : "Connect"}
+                    </Button>
+                  ) : (
+                    // The server refuses these on Starter, so say so before the form is filled in.
+                    <Button asChild variant="outline" size="sm" data-testid={`byok-needs-pro-${channel}`}>
+                      <Link href="/settings?tab=billing" aria-label={`${meta.name} needs the Pro plan. See plans`}>On Pro and above</Link>
+                    </Button>
+                  )}
                 </div>
               </div>
             );
