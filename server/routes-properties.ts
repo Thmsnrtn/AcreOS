@@ -1069,7 +1069,8 @@ export function registerPropertyRoutes(app: Express): void {
         logger.info(`[CompsEndpoint] Skipping credit pre-check for org ${org.id} - ${isResidentialOrg ? 'residential org (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
 
-      const radiusMiles = parseFloat(req.query.radius as string) || 5;
+      const { getPropertyComps, compsQueryIsBillable, COMPS_MAX_RADIUS_MILES } = await import("./services/comps");
+      const radiusMiles = Math.min(parseFloat(req.query.radius as string) || COMPS_MAX_RADIUS_MILES, COMPS_MAX_RADIUS_MILES);
       const filters: import("./services/comps").CompsFilters = {};
       
       if (req.query.minAcreage) filters.minAcreage = parseFloat(req.query.minAcreage as string);
@@ -1080,8 +1081,6 @@ export function registerPropertyRoutes(app: Express): void {
       if (req.query.maxResults) filters.maxResults = parseInt(req.query.maxResults as string);
       
       const subjectAcreage = property.sizeAcres ? parseFloat(String(property.sizeAcres)) : 0;
-      
-      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       
       // Build property attributes for desirability scoring
       const propertyAttributes = {
@@ -1106,7 +1105,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.cached ? 'answered from our own copy' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json({
@@ -1187,7 +1186,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.cached ? 'answered from our own copy' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json(result);

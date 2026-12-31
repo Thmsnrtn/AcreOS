@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   outcome: null as unknown,
   recordUsage: vi.fn(async () => undefined),
   storage: {
+    logApiUsage: vi.fn(async () => undefined),
     getProperty: vi.fn(async () => ({
       id: 3,
       organizationId: 7,
@@ -127,6 +128,12 @@ describe("the comps routes charge only a lookup that succeeded", () => {
       expect(h.recordUsage.mock.calls[0]).toEqual(expect.arrayContaining([7, "comps_query", 1]));
     });
 
+    it(`${route.name}: the same search answered from our own copy is not charged again`, async () => {
+      h.outcome = { ...OK, cached: true };
+      expect((await route.call()).status).toBe(200);
+      expect(h.recordUsage).not.toHaveBeenCalled();
+    });
+
     it(`${route.name}: a BYOK lookup and a residential lookup stay unbilled`, async () => {
       h.outcome = { ...OK, credentialSource: "organization" };
       await route.call();
@@ -138,6 +145,28 @@ describe("the comps routes charge only a lookup that succeeded", () => {
 });
 
 describe("compsQueryIsBillable", () => {
+  // 2026-12-31: the copy we keep for an hour cost nothing the second time, and
+  // the customer was charged ten cents for it again.
+  it("a repeated search is marked as our own copy, for one organization only", async () => {
+    vi.resetModules();
+    vi.doMock("../../server/services/residentialComps", () => ({ getOrgBusinessType: async () => "land_investor" }));
+    vi.doMock("../../server/services/providers/resolveProviderCredential", () => ({ resolveProviderCredential: async () => null }));
+    vi.stubEnv("REGRID_API_KEY", "test-key");
+    const asked = vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", asked);
+    try {
+      const { getComparableProperties } = await vi.importActual<typeof import("../../server/services/comps")>("../../server/services/comps");
+      const first = await getComparableProperties(35.1, -106.6, 5, { minAcreage: 3 }, 7);
+      const again = await getComparableProperties(35.1, -106.6, 5, { minAcreage: 3 }, 7);
+      const other = await getComparableProperties(35.1, -106.6, 5, { minAcreage: 3 }, 8);
+      expect([first, again, other].map((r) => [r.success, Boolean(r.cached), compsQueryIsBillable(r)])).toEqual([[true, false, true], [true, true, false], [true, false, true]]);
+      expect(asked).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("bills only success on the platform key outside the residential seam", () => {
     expect(compsQueryIsBillable({ success: true, credentialSource: "platform" })).toBe(true);
     expect(compsQueryIsBillable({ success: true })).toBe(true);
@@ -145,5 +174,6 @@ describe("compsQueryIsBillable", () => {
     expect(compsQueryIsBillable({ success: false })).toBe(false);
     expect(compsQueryIsBillable({ success: true, credentialSource: "organization" })).toBe(false);
     expect(compsQueryIsBillable({ success: true, residential: true })).toBe(false);
+    expect(compsQueryIsBillable({ success: true, credentialSource: "platform", cached: true })).toBe(false);
   });
 });
