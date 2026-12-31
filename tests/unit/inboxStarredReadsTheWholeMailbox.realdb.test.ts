@@ -96,6 +96,8 @@ describeReal("inbox starred view over the whole mailbox (real DB)", () => {
     const { inArray } = drizzle;
     const orgs = [bookOrg, otherOrg];
     await db.delete(schema.inboxMessages).where(inArray(schema.inboxMessages.organizationId, orgs));
+    await db.delete(schema.conversations).where(inArray(schema.conversations.organizationId, orgs));
+    await db.delete(schema.leads).where(inArray(schema.leads.organizationId, orgs));
     await db.delete(schema.organizations).where(inArray(schema.organizations.id, orgs));
   }, 60_000);
 
@@ -133,6 +135,21 @@ describeReal("inbox starred view over the whole mailbox (real DB)", () => {
     const b = await get("/api/inbox/unified?channel=sms");
     expect(b.emails).toEqual([]);
     expect(b.emailTotal).toBe(0);
+  });
+
+  // Read, starred and archived are states of an email. A text conversation has
+  // none, so "All channels" listed every one of them under all three tabs.
+  it("with all channels, the unread, starred and archived views hold no texts", async () => {
+    org = bookOrg;
+    const [lead] = await db.insert(schema.leads).values({ organizationId: bookOrg, firstName: "Tex", lastName: "Ter", type: "seller" }).returning();
+    await db.insert(schema.conversations).values({ organizationId: bookOrg, leadId: lead.id, channel: "sms", lastMessageAt: new Date() });
+    const texts = async (query: string) => (await get(`/api/inbox/unified?${query}`)).smsConversations.length;
+    expect(await texts("channel=all&isArchived=false")).toBe(1);
+    expect(await texts("channel=all&isRead=false&isArchived=false")).toBe(0);
+    expect(await texts("channel=all&isStarred=true&isArchived=false")).toBe(0);
+    expect(await texts("channel=all&isArchived=true")).toBe(0);
+    // The SMS tab has no status tabs; one left chosen elsewhere hides nothing.
+    expect(await texts("channel=sms&isRead=false&isArchived=false")).toBe(1);
   });
 
   // The archive dialog said an email could be brought back; no route did it.

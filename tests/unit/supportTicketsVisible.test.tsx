@@ -155,4 +155,23 @@ describe("the customer's tickets in Help → Support", () => {
     await render();
     expect(q("card-support-tickets")).toBeNull();
   });
+
+  it("a reply typed in one case is not in the next, and a rating isn't either", async () => {
+    const supportCase = (id: number) => ({ id, subject: `Case ${id}`, status: "open", createdAt: "2026-12-20T15:00:00.000Z", rating: null });
+    routes["/api/support/cases"] = () => ({ body: [supportCase(1), supportCase(2)] });
+    for (const id of [1, 2]) routes[`/api/support/cases/${id}`] = () => ({ body: { case: supportCase(id), messages: [] } });
+    routes["/api/support/cases/2/messages"] = () => ({ body: {} });
+    await render();
+    const box = () => q("input-reply-message") as HTMLTextAreaElement;
+    await click("button-case-1");
+    type(box(), "About case 1");
+    await click("button-case-2");
+    expect(box().value).toBe("");
+    type(box(), "About case 2");
+    await click("button-send-message");
+    expect(posts).toEqual([{ url: "/api/support/cases/2/messages", body: { message: "About case 2" } }]);
+    expect(box().value).toBe("");
+    await click("button-case-1");
+    expect(box().value).toBe("About case 1");
+  });
 });

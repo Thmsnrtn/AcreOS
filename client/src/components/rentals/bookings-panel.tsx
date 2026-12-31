@@ -478,7 +478,7 @@ export function BookingsPanel() {
                   Turnover cleaning
                 </Button>
               </div>
-              {recording && <RecordStayForm propertyId={propertyIdNum} onDone={() => setRecording(false)} />}
+              {recording && <RecordStayForm key={propertyIdNum} propertyId={propertyIdNum} onDone={() => setRecording(false)} />}
               {importing && <ImportStaysForm key={propertyIdNum} propertyId={propertyIdNum} onDone={() => setImporting(false)} />}
               {turnovers && <TurnoverPanel key={propertyIdNum} propertyId={propertyIdNum} />}
 

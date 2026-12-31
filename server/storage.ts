@@ -529,7 +529,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteTask(id: number): Promise<void>;
   completeTask(id: number): Promise<Task>;
   getRecurringTasksDue(organizationId: number): Promise<Task[]>;
-  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task>;
+  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task | undefined>;
 
   // Audit Log (20.1)
   createAuditLogEntry(entry: InsertAuditLog): Promise<AuditLogEntry>;
