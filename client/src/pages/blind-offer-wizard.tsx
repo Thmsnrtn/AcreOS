@@ -108,6 +108,13 @@ interface OfferReport {
     salePrice: number;
     downPayment: number;
     loanAmount: number;
+    /** The terms the figures were worked out on: the org's saved ones, or 9% over 84 months. */
+    interestRate: number;
+    termMonths: number;
+    /** The payments are interest only and the whole loan is due at the end. */
+    balloon: boolean;
+    /** The month the buyer's money has covered what the land cost. 0: at closing. */
+    breakEvenMonth: number;
     monthlyPayment: number;
     totalCollected: number;
     roi: number;
@@ -874,7 +881,7 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
               <CardTitle className="text-base">Owner financing</CardTitle>
               <Badge className="bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink">Monthly payments</Badge>
             </div>
-            <CardDescription>9% interest, 84-month note. These figures assume the buyer makes every payment.</CardDescription>
+            <CardDescription>{of_.interestRate}% interest, {of_.termMonths}-month note{of_.balloon ? ", balloon at the end" : ""}. These figures assume the buyer makes every payment.</CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="space-y-3 m-0">
@@ -884,12 +891,18 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
               </div>
               <div className="flex justify-between text-sm">
                 <dt className="text-muted-foreground">Down payment</dt>
-                <dd className="font-semibold tabular-nums text-acr-accent m-0">{fmt(of_.downPayment)} (capital recovered)</dd>
+                <dd className="font-semibold tabular-nums text-acr-accent m-0">{fmt(of_.downPayment)}{of_.breakEvenMonth === 0 ? " (capital recovered)" : ""}</dd>
               </div>
               <div className="flex justify-between text-sm">
                 <dt className="text-muted-foreground">Monthly payment</dt>
-                <dd className="font-bold tabular-nums text-acr-pos m-0">{fmt(of_.monthlyPayment)}/mo × 84 months</dd>
+                <dd className="font-bold tabular-nums text-acr-pos m-0">{fmt(of_.monthlyPayment)}/mo × {of_.termMonths} months</dd>
               </div>
+              {of_.balloon && (
+                <div className="flex justify-between text-sm">
+                  <dt className="text-muted-foreground">Balloon at the end</dt>
+                  <dd className="font-semibold tabular-nums m-0">{fmt(of_.loanAmount)}</dd>
+                </div>
+              )}
               <div className="flex justify-between text-sm">
                 <dt className="text-muted-foreground">Total collected</dt>
                 <dd className="font-bold tabular-nums m-0">{fmt(of_.totalCollected)}</dd>
@@ -1135,7 +1148,7 @@ Private Real Estate Investor`;
           <CardContent className="p-4 text-center">
             <dt className="text-xs text-muted-foreground">Owner-finance monthly</dt>
             <dd className="text-2xl font-black tabular-nums text-acr-accent m-0">{fmt(report.ownerFinanceScenario.monthlyPayment)}</dd>
-            <p className="text-xs text-muted-foreground">for 84 months</p>
+            <p className="text-xs text-muted-foreground">for {report.ownerFinanceScenario.termMonths} months{report.ownerFinanceScenario.balloon ? ", then a balloon" : ""}</p>
           </CardContent>
         </Card>
       </dl>

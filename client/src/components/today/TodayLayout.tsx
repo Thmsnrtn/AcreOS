@@ -197,7 +197,7 @@ function noteLedeBooks(data: TodayLedeData) {
 
 // ── note_investor: the performing / at-risk tape ─────────────────────────────
 // Note investors BUY existing seller-financed notes for yield. Today leads with
-// the tape on the book they OWN: payments due this month + any notes behind.
+// the tape on the book they OWN: payments due in the next 30 days + any notes behind.
 function NoteInvestorLede({ data }: { data: TodayLedeData }) {
   const books = noteLedeBooks(data);
   const hasLate = books.late > 0;
@@ -206,7 +206,7 @@ function NoteInvestorLede({ data }: { data: TodayLedeData }) {
       testId="today-lede-note_investor"
       accent={hasLate ? "neg" : "pos"}
       icon={<Coins className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
-      title={books.due ? <>{books.due} this month</> : <>{usd(data.pendingPayments30, { noCents: true })} due across your book this month</>}
+      title={books.due ? <>{books.due} in the next 30 days</> : <>{usd(data.pendingPayments30, { noCents: true })} due across your book in the next 30 days</>}
       detail={
         hasLate ? (
           <span className="inline-flex items-center gap-1 text-acr-neg">
@@ -263,7 +263,7 @@ function NoteOriginatorLede({ data }: { data: TodayLedeData }) {
 // ── note_servicer: the servicing queue ───────────────────────────────────────
 // Servicers SERVICE notes for OTHERS — they don't own them, so this lede leads
 // with the work, never portfolio value. pendingPayments30 = payments expected
-// across the serviced book to post this month (their fee base); lateCount =
+// across the serviced book to post in the next 30 days (their fee base); lateCount =
 // delinquencies to work. We have no per-note servicing-fee datum on hand, so we
 // frame fee income honestly ("fee income tracks the book you service") rather
 // than invent a dollar figure.
@@ -278,9 +278,9 @@ function NoteServicerLede({ data }: { data: TodayLedeData }) {
       icon={<ClipboardList className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
       title={
         books.due ? (
-          <>{books.due} this month</>
+          <>{books.due} in the next 30 days</>
         ) : hasBook ? (
-          <>{usd(data.pendingPayments30, { noCents: true })} in payments to post this month</>
+          <>{usd(data.pendingPayments30, { noCents: true })} in payments to post in the next 30 days</>
         ) : (
           "Servicing queue is clear"
         )
