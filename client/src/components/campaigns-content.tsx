@@ -406,6 +406,12 @@ function MailModeIndicator() {
   );
 }
 
+/**
+ * Some of it has reached somebody. Nothing ever ends a campaign (no code writes
+ * the status `completed`), so the last tab is what was sent, not what is over.
+ */
+const wasSent = (c: Campaign) => (c.totalSent ?? 0) > 0 || c.status === 'sent' || c.status === 'completed';
+
 export function CampaignsContent() {
   const { data: campaigns, isLoading, error, refetch } = useCampaigns();
   // The server's count of the whole book (DEFECT-0169): the loaded list
@@ -522,7 +528,7 @@ export function CampaignsContent() {
           <TabsTrigger value="all">All campaigns</TabsTrigger>
           <TabsTrigger value="active">Active</TabsTrigger>
           <TabsTrigger value="scheduled">Planned</TabsTrigger>
-          <TabsTrigger value="completed">Completed</TabsTrigger>
+          <TabsTrigger value="sent">Sent</TabsTrigger>
         </TabsList>
 
         <TabsContent value="all" className="mt-4">
@@ -547,21 +553,26 @@ export function CampaignsContent() {
         <TabsContent value="scheduled" className="mt-4">
           <CampaignList 
             campaigns={campaigns?.filter(c =>
-              c.status === 'scheduled' ||
-              (!!c.scheduledDate && c.status !== 'sent' && c.status !== 'completed')
+              !wasSent(c) && (c.status === 'scheduled' || !!c.scheduledDate)
             ) || []}
             isLoading={isLoading}
             onSelect={setSelectedCampaign}
             onCreateNew={() => setIsCreateOpen(true)}
           />
         </TabsContent>
-        <TabsContent value="completed" className="mt-4">
+        <TabsContent value="sent" className="mt-4">
+          {campaigns?.length && !campaigns.some(wasSent) ? (
+            <p className="p-8 text-center text-sm text-muted-foreground" data-testid="text-no-sent-campaigns">
+              Nothing sent yet. A campaign shows here once it has gone out to somebody.
+            </p>
+          ) : (
           <CampaignList 
-            campaigns={campaigns?.filter(c => c.status === 'completed') || []} 
+            campaigns={campaigns?.filter(wasSent) || []} 
             isLoading={isLoading}
             onSelect={setSelectedCampaign}
             onCreateNew={() => setIsCreateOpen(true)}
           />
+          )}
         </TabsContent>
       </Tabs>
 
