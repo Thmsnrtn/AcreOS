@@ -529,7 +529,8 @@ class DueDiligencePodService {
       // DEFECT-0126: "clean" is only a finding when every source answered.
       // With no coordinates, or a lookup failing, `concerns` stayed empty and
       // the parcel was reported environmentally clean.
-      const unanswered = new Set(["flood zone", "wetlands", "EPA sites"]);
+      const sources = ["flood zone", "wetlands", "EPA sites"];
+      const unanswered = new Set(sources);
 
       const lat = parseNumeric(property.latitude);
       const lng = parseNumeric(property.longitude);
@@ -583,15 +584,18 @@ class DueDiligencePodService {
         if (envResult.success && Array.isArray(envResult.data?.superfundSites)) {
           unanswered.delete("EPA sites");
           const listed = envResult.data.superfundSites.length;
-          const inViolation = envResult.data.echoFacilitiesWithViolations ?? 0;
-          const tanks = envResult.data.ustSitesNearby ?? 0;
+          // Three EPA services answer this lookup; the last two come back empty
+          // when theirs is down, which is not a count of none.
+          const { echoFacilitiesWithViolations: inViolation, ustSitesNearby: tanks } = envResult.data;
+          if (typeof inViolation !== "number") unanswered.add("EPA facilities in violation");
+          if (typeof tanks !== "number") unanswered.add("underground storage tanks");
           if (listed > 0) concerns.push(`On EPA's toxic release list within 3 miles: ${listed >= 10 ? "10 or more" : listed}`);
           if (inViolation > 0) concerns.push(`EPA-permitted facilities in violation within 3 miles: ${inViolation}`);
           if (tanks > 0) concerns.push(`Underground storage tank sites within 1 mile: ${tanks}`);
         }
       }
 
-      if (unanswered.size === 3) {
+      if (sources.every((what) => unanswered.has(what))) {
         return {
           clean: false,
           unverified: true,

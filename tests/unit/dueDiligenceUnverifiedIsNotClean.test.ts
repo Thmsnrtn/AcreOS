@@ -225,6 +225,35 @@ describe("environmental reads what the lookups return, and is clean only when al
     expect(e.concerns).toEqual([`Not checked: ${name}`]);
   });
 
+  // The EPA lookup asks three services and leaves the last two empty when
+  // theirs is down (2026-12-31 audit: that came out "clean, 100 of 100").
+  it.each([
+    ["the facilities in violation", { echoFacilitiesWithViolations: null }, ["Not checked: EPA facilities in violation"]],
+    ["the storage tanks", { ustSitesNearby: null }, ["Not checked: underground storage tanks"]],
+    ["both", { echoFacilitiesWithViolations: null, ustSitesNearby: null }, ["Not checked: EPA facilities in violation", "Not checked: underground storage tanks"]],
+  ])("EPA answered without %s: not checked, never clean", async (_what, gap, concerns) => {
+    const environmental = { ...quiet, ...gap, note: "lookup unavailable" };
+    const e = await answering({ flood_zone: flood, wetlands: dry, environmental });
+    expect(e).toMatchObject({ clean: false, unverified: true });
+    expect(e.concerns).toEqual(concerns);
+    // A finding from the services that did answer still stands beside it.
+    const found = await answering({ flood_zone: flood, wetlands: dry, environmental: { ...environmental, superfundSites: [{}] } });
+    expect(found.unverified).toBeFalsy();
+    expect(found.concerns).toEqual(["On EPA's toxic release list within 3 miles: 1", ...concerns]);
+  });
+
+  it("only part of EPA answered and nothing else: says which parts were not checked", async () => {
+    const e = await answering({ flood_zone: null, wetlands: null, environmental: { ...quiet, ustSitesNearby: null } });
+    expect(e.unverified).toBe(true);
+    expect(e.concerns).toEqual(["Not checked: flood zone", "Not checked: wetlands", "Not checked: underground storage tanks"]);
+  });
+
+  it("a wetlands reading that could not be taken is not an answer", async () => {
+    const e = await answering({ flood_zone: flood, wetlands: { hasWetlands: null, classification: null, percentage: null }, environmental: quiet });
+    expect(e).toMatchObject({ clean: false, unverified: true });
+    expect(e.concerns).toEqual(["Not checked: wetlands"]);
+  });
+
   it("a finding stands when another source is silent, and the silence is named", async () => {
     const e = await answering({ flood_zone: null, wetlands: { hasWetlands: true }, environmental: quiet });
     expect(e.clean).toBe(false);

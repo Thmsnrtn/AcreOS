@@ -36,7 +36,7 @@ const QUIET = {
   tax_assessment: { delinquent: false },
   flood_zone: { status: "mapped", zone: "Zone X", riskLevel: "low" },
   wetlands: { hasWetlands: false },
-  environmental: { superfundSites: [] },
+  environmental: { superfundSites: [], echoFacilitiesWithViolations: 0, ustSitesNearby: 0 },
   zoning: { zoning: "A-1" },
   market_data: { pricePerAcre: 4000, salesCount: 6 },
 };
@@ -100,6 +100,17 @@ describe.runIf(realDbAvailable)("a requested dossier", () => {
     expect(done.findings?.owner?.motivationSignals).toEqual(["Out-of-state owner", "Tax delinquent list source"]);
     expect(JSON.stringify(done)).not.toMatch(/5205550142|dana@example\.test/);
     expect(JSON.stringify(h.ai.mock.calls.map((c) => c[1]))).not.toMatch(/5205550142|dana@example\.test/);
+  });
+
+  it("with part of EPA down: environmental is not checked, and the summary says so", async () => {
+    h.answers = { ...QUIET, environmental: { superfundSites: [], echoFacilitiesWithViolations: null, ustSitesNearby: 2 } };
+    await pods.startDossier(orgId, propertyId);
+    const done = await until("completed");
+    expect(done.findings?.environmental).toMatchObject({
+      clean: false,
+      concerns: ["Underground storage tank sites within 1 mile: 2", "Not checked: EPA facilities in violation"],
+    });
+    expect(done.greenFlags ?? []).not.toContain("No environmental concerns");
   });
 
   it("is not called completed until its summary is saved", async () => {
