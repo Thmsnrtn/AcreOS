@@ -213,8 +213,8 @@ export const contractors = pgTable(
     legalEntityName: text("legal_entity_name"),  // "Marcus Construction LLC" (1099 line 1)
     w9DocumentId: varchar("w9_document_id"),
 
-    // Running YTD totals — denormalized for cheap reads. Recomputed by
-    // contractor_payments triggers (or on each payment insert).
+    // Not written and not read. The contractor routes add the totals up from
+    // contractor_payments: a stored year-to-date is wrong from January 1.
     ytdPaidCents: bigint("ytd_paid_cents", { mode: "number" }).notNull().default(0),
     lifetimePaidCents: bigint("lifetime_paid_cents", { mode: "number" }).notNull().default(0),
 
@@ -276,7 +276,7 @@ export const contractorPayments = pgTable(
 
     amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
     paidAt: date("paid_at").notNull(),
-    method: text("method"),                       // 'check' | 'ach' | 'wire' | 'cash' | 'card'
+    method: text("method"),                       // CONTRACTOR_PAYMENT_METHODS in shared/contractors/payments.ts
     referenceNumber: text("reference_number"),
     memo: text("memo"),
     taxYear: integer("tax_year").notNull(),       // for 1099-NEC bucketing
