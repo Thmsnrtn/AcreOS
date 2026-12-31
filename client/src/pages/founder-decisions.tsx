@@ -49,6 +49,7 @@ import { PrefetchLink } from "@/components/prefetch-link";
 import { HelpCircle } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { FounderPulseStrip } from "@/components/founder/PulseStrip";
+import { RefundRequestsSection } from "@/components/founder/RefundRequestsSection";
 import { OwnerRequestsSection } from "@/components/founder/trust/OwnerRequestsSection";
 import { GivingSection } from "@/components/founder/trust/GivingSection";
 // The "If you do nothing" contract — one verified-true sentence per decision
@@ -126,11 +127,11 @@ type BucketKey = keyof DecisionLogResponse["buckets"];
 function riskBadgeClass(level: string): string {
   switch (level) {
     case "critical":
-      return "bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink";
+      return "bg-acr-neg-soft text-acr-neg-soft-ink";
     case "high":
-      return "bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft dark:text-acr-warn-soft-ink";
+      return "bg-acr-warn-soft text-acr-warn-soft-ink";
     case "medium":
-      return "bg-acr-accent/15 text-acr-accent dark:bg-acr-accent/15 dark:text-acr-accent";
+      return "bg-acr-accent/15 text-acr-accent";
     default:
       return "bg-muted text-muted-foreground";
   }
@@ -1336,6 +1337,8 @@ export default function FounderDecisionsPage() {
           execution seam, so it sits above the audit trail. */}
       <WitnessedSendQueue />
 
+      {/* Customers' refunds that wait for a decision. Same contract. */}
+      <RefundRequestsSection />
       {/* Open agent questions — same renders-only-when-waiting contract. */}
       <UncertainRefundsSection />
       {/* W5a — owner opt-out / deletion requests (the deletion is a hard stop). */}

@@ -904,7 +904,8 @@ describe.runIf(realDbAvailable)("payments to us that are put right on their own"
       const reason = (said as { result: { reason: string } }).result.reason;
       expect(reason).toContain("already refunded $47.37 of this charge");
       expect(reason).toContain(`on charge ${x.late.charge.id} in Stripe`);
-      expect(reason).toContain(`/${stuck.id}/deny`);
+      // 2026-12-31: it names the page to close it on, where it used to name the route.
+      expect(reason).toContain(`close request #${stuck.id} under "Refund requests" on the Decisions page`);
       expect((await alerts(x.o, "refund_request")).at(-1)).toMatchObject({ status: "new", message: expect.stringContaining(reason) });
 
       await deliver.late(x);
@@ -981,7 +982,8 @@ describe.runIf(realDbAvailable)("payments to us that are put right on their own"
         expect(request.brake).toBe("B3");
         const [alert] = await alerts(o, "refund_request");
         expect(alert.message).toContain(`on charge ${charge.id} in Stripe`);
-        expect(alert.message).toContain(`/${request.id}/deny`);
+        // 2026-12-31: it names the page to close it on, where it used to name the route.
+        expect(alert.message).toContain(`close this request. Decide request #${request.id} under "Refund requests" on the Decisions page.`);
         expect(await (await queue()).approveRefundRequest(request.id, "founder")).toMatchObject({ result: { outcome: "queued", reason: expect.stringContaining("in Stripe") } });
         charge.amount_refunded = 4900; // done in Stripe
         await (await queue()).denyRefundRequest(request.id, "founder", "Settled.");

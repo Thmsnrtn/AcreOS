@@ -34,6 +34,7 @@ import { isAuthenticated, requireFounder } from "./auth";
 import type { AuthenticatedRequest } from "./types/request";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { notWaiting } from "./services/refunds/refundWords";
 import {
   answerFounderAsk,
   getAsk,
@@ -255,9 +256,9 @@ export function registerFounderCollabRoutes(app: Express): void {
         if (!outcome.found) return Errors.notFound(res, "Refund request");
         const r = outcome.result;
         if (r.outcome === "processed") return res.json({ ok: true, status: "processed", stripeRefundId: r.stripeRefundId, amountCents: r.amountCents, bundleErrors: r.bundleErrors, credits: r.credits });
-        if (r.outcome === "not_claimable") return sendError(res, 409, "Conflict", `Refund request is ${r.status}; only a pending request can be approved`);
-        if (r.outcome === "queued") return sendError(res, 409, "Conflict", `Still held (${r.brake}): ${r.reason}`);
-        if (r.outcome === "retry_queued") return Errors.badGateway(res, `Failed before the refund call (nothing moved): ${r.error}`);
+        if (r.outcome === "not_claimable") return sendError(res, 409, "Conflict", `Nothing was sent. ${notWaiting(r.status)}`);
+        if (r.outcome === "queued") return sendError(res, 409, "Conflict", `Nothing was sent: ${r.reason}`);
+        if (r.outcome === "retry_queued") return Errors.badGateway(res, `Nothing was sent. The error was: ${r.error}`);
         return sendError(res, 409, "Uncertain", r.reason); // the refund may or may not have gone out; the request is held `uncertain` for the founder
       } catch (err) {
         return Errors.internal(res, err);
@@ -278,7 +279,7 @@ export function registerFounderCollabRoutes(app: Express): void {
         const { denyRefundRequest } = await import("./services/refunds/refundQueue");
         const outcome = await denyRefundRequest(id, getUserId(req), reason);
         if (!outcome.found) return Errors.notFound(res, "Refund request");
-        if (!outcome.denied) return sendError(res, 409, "Conflict", `Refund request is ${outcome.status}; only a pending request can be denied`);
+        if (!outcome.denied) return sendError(res, 409, "Conflict", `Nothing was changed. ${notWaiting(outcome.status)}`);
         return res.json({ ok: true, status: "denied" });
       } catch (err) {
         return Errors.internal(res, err);
@@ -303,7 +304,7 @@ export function registerFounderCollabRoutes(app: Express): void {
         const { resolveUncertainRefundRequest } = await import("./services/refunds/refundQueue");
         const outcome = await resolveUncertainRefundRequest(id, getUserId(req), { outcome: outcomeFinding, note, stripeRefundId });
         if (!outcome.found) return Errors.notFound(res, "Refund request");
-        if (!outcome.resolved) return sendError(res, 409, "Conflict", `Refund request is ${outcome.status}; only a request whose outcome is unknown can be resolved`);
+        if (!outcome.resolved) return sendError(res, 409, "Conflict", `Nothing was changed. ${notWaiting(outcome.status)}`);
         return res.json({ ok: true, status: outcome.status, followUpErrors: outcome.followUpErrors ?? [] });
       } catch (err) {
         return Errors.internal(res, err);

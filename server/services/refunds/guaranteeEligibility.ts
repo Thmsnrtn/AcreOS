@@ -109,8 +109,8 @@ export function brakeForFailures(failed: ReadonlySet<PredicateId>, charge: Charg
 export function evaluateChargeRefundable(c: ChargeFacts | null): PredicateResult {
   if (!c) return fail("the charge could not be read from Stripe");
   if (c.status !== "succeeded") return fail(`charge status is ${String(c.status)}, not succeeded`);
-  if (c.disputed === true) return fail("a dispute exists on the charge — refunding into a dispute can double-pay");
-  if ((c.amountRefundedCents ?? 0) > 0 || c.refunded === true) return fail(`the charge already has ${c.amountRefundedCents ?? 0} cents refunded`);
+  if (c.disputed === true) return fail("the payment is disputed with their bank, and a refund on top of that could pay them twice");
+  if ((c.amountRefundedCents ?? 0) > 0 || c.refunded === true) return fail(`$${((c.amountRefundedCents ?? 0) / 100).toFixed(2)} of the charge was already refunded`);
   return pass("charge succeeded, nothing refunded, no dispute");
 }
 

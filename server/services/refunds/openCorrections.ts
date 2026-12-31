@@ -41,6 +41,7 @@ import { isGuaranteeRefund } from "./correctionKind";
 import { refundUnowedCharge, type CorrectionOutcome } from "./correctionRefund";
 import { chargeOfInvoice, type GuaranteeStripe, type StripeChargeLike } from "./guaranteeFacts";
 import { paidForTimeFrom } from "./planOverlap";
+import { ON_DECISIONS } from "./refundAlerts";
 
 const REASON = "refunds nobody asked for: the founder's platform alerts are the work list, across every org";
 const MINUTE = 60 * 1000;
@@ -179,9 +180,9 @@ export async function noticeChargeAfterGuaranteeRefund(org: Organization, subscr
 function told(outcomes: CorrectionOutcome[]): string {
   const say: Record<CorrectionOutcome["state"], string> = {
     refunded: "was refunded",
-    waiting: "is NOT refunded yet: it waits for you in the refund queue",
+    waiting: `is NOT refunded yet: it waits for you ${ON_DECISIONS}`,
     retrying: "is on its way: it is tried again on its own",
-    unknown: "may or may not have gone out: Stripe did not say, see the refund queue",
+    unknown: `may or may not have gone out: Stripe did not say. See it ${ON_DECISIONS}`,
     denied: "was not sent from here: you denied it",
     by_hand: "is still owed, and cannot be sent from here: part of that charge was refunded already, and a charge gets one refund. Refund the rest in Stripe; this is checked again on its own",
     nothing_left: "had already been refunded",

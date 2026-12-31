@@ -28,7 +28,8 @@ import { resolveFirstSubscriptionCharge, chargeFactsOf, type GuaranteeStripe } f
 import { isGuaranteeRefund } from "./correctionKind";
 import { executeRefundRequest, type ExecuteRefundDeps } from "./executeRefund";
 import { GUARANTEE_REFUND_VELOCITY, REFUND_DECISION_SLA_HOURS } from "./refundConfig";
-import { raiseRefundPipelineAlert, raiseRefundQueueAlert, settleByHand } from "./refundAlerts";
+import { ON_DECISIONS, raiseRefundPipelineAlert, raiseRefundQueueAlert } from "./refundAlerts";
+import { refundWords } from "./refundWords";
 
 export interface RefundIntakeOrg {
   id: number;
@@ -109,11 +110,11 @@ export async function pageVelocityTrip(v: VelocityVerdict, nowMs: number): Promi
     await raiseRefundPipelineAlert({
       type: "refund_velocity_brake",
       severity: "critical",
-      title: "Refund automation PAUSED platform-wide (brake B7)",
+      title: "Automatic refunds are PAUSED for everyone",
       message:
         `${v.count} automatic refund(s) totalling $${(v.cents / 100).toFixed(2)} in the last ${GUARANTEE_REFUND_VELOCITY.windowHours}h ` +
         `reached the velocity threshold (${GUARANTEE_REFUND_VELOCITY.maxCount} refunds or $${(GUARANTEE_REFUND_VELOCITY.maxCents / 100).toFixed(2)}). ` +
-        `Eligible requests now queue under B7 until the window clears or you approve them one by one. Look for a signup farm.`,
+        `Requests the guarantee covers now wait for you until the window clears. Approve them one by one ${ON_DECISIONS}. Look for a signup farm.`,
     });
   } catch (err) {
     logger.error("[Refund] could not page the founder about the B7 velocity brake", err instanceof Error ? err : undefined);
@@ -179,7 +180,13 @@ export async function requestGuaranteeRefund(
 
   // E6 facts (this org's own rows).
   const [consumed] = await db
-    .select({ id: refundRequests.id })
+    .select({
+      id: refundRequests.id,
+      status: refundRequests.status,
+      amountCents: refundRequests.amountCents,
+      stripeChargeId: refundRequests.stripeChargeId,
+      eligibility: refundRequests.eligibility,
+    })
     .from(refundRequests)
     .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.status, "processed"), isGuaranteeRefund()))
     .limit(1);
@@ -280,9 +287,8 @@ export async function requestGuaranteeRefund(
     amountCents,
     brake,
     reason: input.reason,
-    note: eligibility.failed.length
-      ? `Failed predicates: ${eligibility.failed.map((id) => `${id} (${eligibility.verdicts[id].detail})`).join("; ")}${eligibility.failed.includes("E4") ? `. ${settleByHand(charge.id, row.id)}` : ""}`
-      : "Guarantee-eligible, held by the platform velocity brake (B7).",
+    // The screen shows the charge beside these words; an alert has to name it.
+    note: `${refundWords(row, org.name, consumed ? [consumed] : []).waiting.replace("on this charge", `on charge ${charge.id}`)} Decide request #${row.id} ${ON_DECISIONS}.`,
   });
   return responseFor({ ...row, brake }, "pending", REFUND_COPY.queued);
 }
