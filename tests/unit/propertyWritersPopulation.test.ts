@@ -59,7 +59,7 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/services/onboarding/sampleSeeder.ts": { kind: "via-repository", note: "static fixtures" },
   "server/routes-subdivisions.ts": { kind: "direct", note: "lot creation takes the parent from the route, after resolving it in the organization; lot edit has no parent field; detach sets null" },
   "server/routes-lot-basis.ts": { kind: "direct", note: "sold status and price only" },
-  "server/routes-lot-pricing.ts": { kind: "direct", note: "list price only" },
+  "server/routes-lot-pricing.ts": { kind: "direct", note: "list price, and what a lot has (dueDiligenceData.pricingFacts); org-scoped, on a lot already under the parcel, never names a parent" },
   "server/routes-bulk.ts": { kind: "direct", note: "status and assignee allow-list" },
   "server/jobs/featureEngineeringJob.ts": { kind: "direct", note: "aiInsights only" },
   "server/services/dueDiligence.ts": { kind: "direct", note: "parcel boundary fields only" },

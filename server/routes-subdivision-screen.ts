@@ -27,6 +27,7 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
+import { livePlan } from "./services/subdivision/planVersions";
 import { Errors } from "./utils/errors";
 import { routeParam } from "./utils/routeParams";
 import { estimateLotYield, reconcileWithDrawnPlans, type DrawnPlan, type LotYieldEstimate, type LotYieldInputs } from "@shared/subdivision/lotYield";
@@ -147,7 +148,7 @@ export function registerSubdivisionScreenRoutes(app: Express): void {
           await db
             .select({ id: subdivisionPlans.id, name: subdivisionPlans.name, lotCount: subdivisionPlans.lotCount })
             .from(subdivisionPlans)
-            .where(and(eq(subdivisionPlans.organizationId, orgId), eq(subdivisionPlans.parentParcelId, parentId)))
+            .where(and(eq(subdivisionPlans.organizationId, orgId), eq(subdivisionPlans.parentParcelId, parentId), livePlan()))
             .orderBy(desc(subdivisionPlans.updatedAt))
         ).map((p) => ({ planId: p.id, name: p.name, lotCount: p.lotCount }));
 
@@ -202,7 +203,7 @@ export function registerSubdivisionScreenRoutes(app: Express): void {
           const plans = await db
             .select({ id: subdivisionPlans.id, name: subdivisionPlans.name, lotCount: subdivisionPlans.lotCount })
             .from(subdivisionPlans)
-            .where(and(eq(subdivisionPlans.organizationId, orgId), eq(subdivisionPlans.parentParcelId, parentId)))
+            .where(and(eq(subdivisionPlans.organizationId, orgId), eq(subdivisionPlans.parentParcelId, parentId), livePlan()))
             .orderBy(desc(subdivisionPlans.updatedAt));
           latestReconciliation = reconcileWithDrawnPlans(
             runs[0].yieldEstimate as unknown as LotYieldEstimate,
