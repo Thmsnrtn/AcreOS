@@ -121,8 +121,6 @@ const REVIEWED_RAW_BODY_SITES: Record<string, string> = {
     "removes org-level keys; the result is merged into the onboardingData jsonb, never into row columns",
   "server/routes-acquisition-radar.ts post /score :: scoreParcel":
     "computes a score from the parcel fields; persists nothing",
-  "server/routes-crm-extras.ts post /api/ai/generate-letter :: generateOfferLetter":
-    "generates text; persists nothing",
   "server/routes-crm-extras.ts post /api/ai/generate-offer :: generateOfferSuggestions":
     "generates suggestions; persists nothing",
   "server/routes-crm-extras.ts post /api/ai/predict-acceptance :: predictAcceptanceProbability":

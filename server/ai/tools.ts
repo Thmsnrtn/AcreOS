@@ -3787,6 +3787,7 @@ export async function executeTool(
         };
 
         const result = await generateOfferLetter({
+          organizationId: org.id,
           property: propertyData,
           offerAmount: args.offer_amount,
           buyerName: args.buyer_name,

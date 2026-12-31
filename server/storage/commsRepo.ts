@@ -4,7 +4,7 @@
 // Methods are merged into DatabaseStorage.prototype at construction time;
 // `this` therefore refers to the full DatabaseStorage instance.
 
-import { and, count, desc, eq, gte, like } from "drizzle-orm";
+import { and, count, desc, eq, gte, like, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -69,6 +69,8 @@ export const commsRepo = {
           eq(leads.organizationId, orgId),
           eq(messages.direction, "inbound"),
           eq(conversations.channel, "sms"),
+          // A row from an uploaded history is the customer's file, not a text we received.
+          sql`coalesce(${messages.metadata}->>'importedFrom', '') = ''`,
           gte(messages.createdAt, since),
           like(leads.phoneNormalized, `%${last10}`),
         ),

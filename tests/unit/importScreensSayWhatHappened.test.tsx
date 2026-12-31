@@ -144,6 +144,14 @@ describe("/import", () => {
     expect(button(/Undo this import/)).toBeUndefined();
   });
 
+  it("says which rows of a message history were left out, and who had said stop", async () => {
+    replies["GET /api/import/jobs"] = { body: { jobs: [job({ kind: "communications", errorCount: 412, result: { optedOut: 2 }, errors: [{ row: 7, error: "The date is empty" }] })] } };
+    await render(<DataImportPage />);
+    await settle(() => /Row 7: The date is empty/.test(text()));
+    expect(text()).toContain("And 411 more.");
+    expect(text()).toContain("2 leads had asked you to stop in these texts and are now marked do not contact.");
+  });
+
   it("offers no undo for a leads import, and says why its rows were skipped", async () => {
     replies["GET /api/import/jobs"] = { body: { jobs: [job({ kind: "leads", errors: [], result: { skipReasons: SKIPPED } })] } };
     await render(<DataImportPage />);

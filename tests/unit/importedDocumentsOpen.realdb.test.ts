@@ -161,6 +161,18 @@ describe.runIf(realDbAvailable)("documents imported through the ZIP", () => {
     expect(events.map((e) => [e.entityType, e.entityId, e.eventType])).toEqual([["property", propertyId, "document_uploaded"]]);
   });
 
+  it("a file damaged in the ZIP is named, and the others are kept", async () => {
+    const zip = await jobs.buildZipArchive([{ name: `lead_ada@${tag}.test.png`, data: Buffer.from("photo ".repeat(60)) }, { name: "property_123-45-678.pdf", data: PDF }]);
+    zip[30 + `lead_ada@${tag}.test.png`.length + 3] ^= 0xff;
+    const [row] = await db.insert(s.importJobs)
+      .values({ organizationId: orgs[0], userId: owner, kind: "documents", status: "running", filename: "docs.zip", payloadBytes: zip, heartbeatAt: new Date() } as never)
+      .returning();
+    await jobs.runImportJob(row);
+    const job = (await jobs.getImportJob(orgs[0], row.id))!;
+    expect(job).toMatchObject({ status: "completed", successCount: 1, errorCount: 1 });
+    expect(job.errors![0].error).toContain(`lead_ada@${tag}.test.png is damaged in the ZIP`);
+  });
+
   it("a lead's file is listed on the lead and opens, as an attachment of the type its bytes are", async () => {
     await both();
     const list = (await json(owner, `/api/leads/${leadId}/documents`)).body;

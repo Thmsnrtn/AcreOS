@@ -82,7 +82,11 @@ export function registerCRMExtrasRoutes(app: Express): void {
         assertFeeSimpleOrThrow(parcel ?? null, "offer-letter");
       }
 
-      const result = await generateOfferLetter(request);
+      const { property, offerAmount, buyerName, buyerCompany, buyerPhone, buyerEmail, tone, terms, sellerName } = request;
+      // The company is the signed-in one, never one the request names.
+      const result = await generateOfferLetter({
+        organizationId: org.id, property, offerAmount, buyerName, buyerCompany, buyerPhone, buyerEmail, tone, terms, sellerName,
+      });
 
       if (!result.success) {
         return Errors.badRequest(res, String(result.error ?? "Bad request"));
