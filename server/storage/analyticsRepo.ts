@@ -6,17 +6,24 @@
 // (the cross-repo self-call this.getActiveNotesValue resolves against the
 // composed prototype — it lives in noteRepo).
 
-import { and, count, eq, gte, inArray, lt, lte, notInArray, sql, sum, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, lte, notInArray, sum, isNull } from "drizzle-orm";
 import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
 import { campaignReplyRate } from "@shared/outreach/campaignReplies";
 import { withLoggedReplies } from "./campaignReplies";
 import {
+  acquiredNotes,
   campaigns,
   deals,
   leads,
   payments,
 } from "@shared/schema";
+import { addDaysIso } from "@shared/dates/calendar";
+import { dayIn, dayStartsAt } from "@shared/dates/periods";
+import { centsFromDecimal } from "@shared/finance/cents";
+import { clock } from "../utils/clock";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
+import { firstCloseByLead, readClosedDeals } from "./closedSales";
 import { countedPayment } from "./countedPayments";
 import type { DatabaseStorage } from "../storage";
 
@@ -26,7 +33,8 @@ export const analyticsRepo = {
   // Analytics & Reporting
   async getExecutiveMetrics(this: DatabaseStorage, orgId: number, dateRange: { startDate: Date; endDate: Date }) {
     const { startDate, endDate } = dateRange;
-    const prevStartDate = new Date(startDate.getTime() - (endDate.getTime() - startDate.getTime()));
+    // The same length again. Both ends of the range are in it, hence the 1 ms.
+    const prevStartDate = new Date(startDate.getTime() - (endDate.getTime() - startDate.getTime()) - 1);
     
     const currentPayments = await db.select({ total: sum(payments.amount) })
       .from(payments)
@@ -44,7 +52,7 @@ export const analyticsRepo = {
         eq(payments.organizationId, orgId),
         countedPayment(),
         gte(payments.paymentDate, prevStartDate),
-        lte(payments.paymentDate, startDate)
+        lt(payments.paymentDate, startDate)
       ));
     const prevRevenue = Number(prevPayments[0]?.total || 0);
     // `: 0` was here. A customer with no revenue in the prior window is not a
@@ -70,50 +78,21 @@ export const analyticsRepo = {
       ));
     const dealsInPipeline = Number(currentDeals[0]?.count || 0);
     
-    const totalLeadsResult = await db.select({ count: count() })
-      .from(leads)
-      .where(and(eq(leads.organizationId, orgId), gte(leads.createdAt, startDate), isNull(leads.deletedAt)));
-    const totalLeads = Number(totalLeadsResult[0]?.count || 0);
-    
-    const convertedLeadsResult = await db.select({ count: count() })
-      .from(leads)
-      .where(and(
-        eq(leads.organizationId, orgId),
-        eq(leads.status, 'closed'),
-        gte(leads.updatedAt, startDate),
-        isNull(leads.deletedAt),
-      ));
-    const convertedLeads = Number(convertedLeadsResult[0]?.count || 0);
-    const leadConversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
+    // One group of leads: the ones added in the period, and how many of THOSE
+    // have a closed deal. It used to divide leads closed in the period by leads
+    // added in it, two different groups, so it could pass 100%. No change from
+    // the period before: those leads have had longer to close.
+    const timeZone = await resolveOrgTimeZone(orgId);
+    const closedLeadIds = [...firstCloseByLead(await readClosedDeals(orgId, timeZone)).keys()];
+    const addedInPeriod = and(gte(leads.createdAt, startDate), lte(leads.createdAt, endDate));
+    const [added] = await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), addedInPeriod));
+    const [closedOfThem] = closedLeadIds.length > 0
+      ? await db.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), addedInPeriod, inArray(leads.id, closedLeadIds)))
+      : [{ count: 0 }];
+    const newLeadCloseRate = added.count > 0 ? Number(((closedOfThem.count / added.count) * 100).toFixed(1)) : null;
 
-    // The prior window's conversion rate, measured exactly the way the current
-    // one is (leads created in the window as the denominator, leads reaching
-    // 'closed' during it as the numerator) so the delta compares like with
-    // like. `conversionChange: 0` used to sit here as a literal.
-    const prevTotalLeadsResult = await db.select({ count: count() })
-      .from(leads)
-      .where(and(
-        eq(leads.organizationId, orgId),
-        gte(leads.createdAt, prevStartDate),
-        lt(leads.createdAt, startDate),
-        isNull(leads.deletedAt),
-      ));
-    const prevTotalLeads = Number(prevTotalLeadsResult[0]?.count || 0);
-    const prevConvertedResult = await db.select({ count: count() })
-      .from(leads)
-      .where(and(
-        eq(leads.organizationId, orgId),
-        eq(leads.status, 'closed'),
-        gte(leads.updatedAt, prevStartDate),
-        lt(leads.updatedAt, startDate),
-        isNull(leads.deletedAt),
-      ));
-    const prevConverted = Number(prevConvertedResult[0]?.count || 0);
-    const prevConversionRate = prevTotalLeads > 0 ? (prevConverted / prevTotalLeads) * 100 : undefined;
-    const conversionChange =
-      prevConversionRate !== undefined && prevConversionRate > 0
-        ? ((leadConversionRate - prevConversionRate) / prevConversionRate) * 100
-        : undefined;
+    // Notes the customer bought keep their own payments, on their own page.
+    const boughtNotes = await db.select({ id: acquiredNotes.id }).from(acquiredNotes).where(eq(acquiredNotes.organizationId, orgId)).limit(1);
 
     const round1 = (n: number | undefined) => (n === undefined ? undefined : Number(n.toFixed(1)));
 
@@ -140,60 +119,63 @@ export const analyticsRepo = {
       notesValueChange: undefined as number | undefined,
       dealsInPipeline,
       dealsChange: undefined as number | undefined,
-      leadConversionRate: Number(leadConversionRate.toFixed(1)),
-      conversionChange: round1(conversionChange),
+      newLeadCloseRate,
+      hasBoughtNotes: boughtNotes.length > 0,
     };
   },
 
   async getRevenueMetrics(this: DatabaseStorage, orgId: number, dateRange: { startDate: Date; endDate: Date }) {
     const { startDate, endDate } = dateRange;
     
-    const paymentResults = await db.select({
-      date: sql<string>`DATE(${payments.paymentDate})`,
-      revenue: sum(payments.amount),
-    })
+    // By the lender's own calendar day, as every other payment report counts.
+    const timeZone = await resolveOrgTimeZone(orgId);
+    const today = dayIn(clock.now(), timeZone);
+    const last30Start = dayStartsAt(addDaysIso(today, -29), timeZone);
+    const last30End = dayStartsAt(addDaysIso(today, 1), timeZone);
+    const received = await db.select({ paidAt: payments.paymentDate, amount: payments.amount })
       .from(payments)
       .where(and(
         eq(payments.organizationId, orgId),
         countedPayment(),
         gte(payments.paymentDate, startDate),
         lte(payments.paymentDate, endDate)
-      ))
-      .groupBy(sql`DATE(${payments.paymentDate})`)
-      .orderBy(sql`DATE(${payments.paymentDate})`);
-    
-    const revenueOverTime = paymentResults.map(r => ({
-      date: r.date,
-      revenue: Number(r.revenue || 0),
-    }));
-    
-    const totalRevenue = revenueOverTime.reduce((sum, r) => sum + r.revenue, 0);
-    
-    const dealCount = await db.select({ count: count() })
-      .from(deals)
-      .where(and(
-        eq(deals.organizationId, orgId),
-        eq(deals.status, 'closed'),
-        gte(deals.closingDate, startDate)
       ));
-    const avgDealSize = Number(dealCount[0]?.count || 0) > 0 
-      ? totalRevenue / Number(dealCount[0].count) 
-      : 0;
-    
+    const centsByDay = new Map<string, number>();
+    for (const p of received) {
+      const day = dayIn(p.paidAt, timeZone);
+      centsByDay.set(day, (centsByDay.get(day) ?? 0) + centsFromDecimal(p.amount));
+    }
+    const revenueOverTime = [...centsByDay]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, cents]) => ({ date, revenue: cents / 100 }));
+    const totalCents = [...centsByDay.values()].reduce((sum, cents) => sum + cents, 0);
+
+    const [last30] = await db.select({ total: sum(payments.amount) })
+      .from(payments)
+      .where(and(
+        eq(payments.organizationId, orgId),
+        countedPayment(),
+        gte(payments.paymentDate, last30Start),
+        lt(payments.paymentDate, last30End)
+      ));
+
     return {
       revenueOverTime,
-      totalRevenue,
-      avgDealSize: Number(avgDealSize.toFixed(2)),
+      totalRevenue: totalCents / 100,
+      // Today and the 29 days before it, whatever range is picked. The page
+      // took the last seven days that HAD a payment for the last seven days,
+      // and called $9,000 "current MRR" on $2,400 a month.
+      receivedLast30Days: Number(last30?.total ?? 0),
+      // `avgDealSize` (note payments divided by closed deals) was here: not the
+      // size of anything.
       // `projectedRevenue: totalRevenue * 1.1` was here and is deleted. A flat
       // 10% growth multiplier is not a projection — it is an assumption wearing
       // one, and it was exported to the customer's CSV as "Projected revenue".
       // The standard already exists 200 lines below in this same file:
       // getConversionRates returns honest-empty with the comment "are NOT
       // tracked, so we return honest-empty rather than fabricating".
-      // The client's ProjectedMRRCard derives its own figure from the observed
-      // revenueOverTime series, which is a defensible method; this field was
-      // reachable only through the export, and a fabricated number in a
-      // downloadable report is still fabricated.
+      // 2026-12-30: the page's own three-month projection went too. It
+      // compounded that same "current MRR".
     };
   },
 

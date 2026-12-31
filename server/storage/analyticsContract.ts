@@ -16,6 +16,7 @@ import type {
 export interface AnalyticsStorageContract {
   // Analytics & Reporting
   getExecutiveMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
+    /** Payments received on the organization's own notes. Nothing else is in it. */
     totalRevenue: number;
     // Optional means NOT MEASURED — see analyticsRepo.getExecutiveMetrics.
     revenueChange?: number;
@@ -23,13 +24,15 @@ export interface AnalyticsStorageContract {
     notesValueChange?: number;
     dealsInPipeline: number;
     dealsChange?: number;
-    leadConversionRate: number;
-    conversionChange?: number;
+    /** % of the leads added in the period with a closed deal; null when none were added. */
+    newLeadCloseRate: number | null;
+    /** The organization bought notes, whose payments are not in these figures. */
+    hasBoughtNotes: boolean;
   }>;
   getRevenueMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
     revenueOverTime: { date: string; revenue: number }[];
     totalRevenue: number;
-    avgDealSize: number;
+    receivedLast30Days: number;
   }>;
   getLeadMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
     totalLeads: number;
