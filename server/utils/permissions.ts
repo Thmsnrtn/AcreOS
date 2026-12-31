@@ -2,25 +2,16 @@ import type { Request, Response, NextFunction } from "express";
 import { storage } from "../storage";
 import type { TeamMember, Organization } from "@shared/schema";
 import { sendError, sendErrorWithFields } from "./errors";
+import { TEAM_ROLES, teamRoleLabel, toTeamRole, type TeamRole } from "@shared/teamRoles";
 
 // Phase 3 Week 14 (Liana §1+§3, Reyna §1): standardized to 4 pragmatic roles
-// + `va`. Legacy values (`acquisitions`, `marketing`, `finance`) are remapped
-// to `member` at read time for safety in case migration 0050 hasn't fully
-// propagated through replicas.
-export type Role = "owner" | "admin" | "member" | "viewer" | "va";
+// + `va`. The names, and what an old saved label (`acquisitions`, `marketing`,
+// `finance`) really is, are in shared/teamRoles.ts; what each role may do is here.
+export type Role = TeamRole;
 
-export const ROLES: Role[] = ["owner", "admin", "member", "viewer", "va"];
+export const ROLES: Role[] = TEAM_ROLES.map((r) => r.value);
 
-const LEGACY_ROLE_REMAP: Record<string, Role> = {
-  acquisitions: "member",
-  marketing: "member",
-  finance: "member",
-};
-
-function normalizeRole(role: string): Role {
-  if (ROLES.includes(role as Role)) return role as Role;
-  return LEGACY_ROLE_REMAP[role] ?? "member";
-}
+const normalizeRole = toTeamRole;
 
 export interface RolePermissions {
   canAccessSettings: boolean;
@@ -220,20 +211,7 @@ export function isOwner(role: string): boolean {
 }
 
 export function getRoleLabel(role: string): string {
-  switch (normalizeRole(role)) {
-    case "owner":
-      return "Owner";
-    case "admin":
-      return "Admin";
-    case "member":
-      return "Member";
-    case "viewer":
-      return "Viewer";
-    case "va":
-      return "VA";
-    default:
-      return "Member";
-  }
+  return teamRoleLabel(role);
 }
 
 export function getRoleColor(role: string): string {

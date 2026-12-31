@@ -41,7 +41,9 @@ const SIGNAL = /confiden(?!tial)/i;
 // FLOORS — the population must look like this repo, or the scan is broken.
 // signalLines 180 -> 179 on 2026-12-18: MRRTrajectory.tsx lost its invented
 // forecast `confidence` (founder MRR fix), so its one signal line is gone.
-const FLOORS = { scannedFiles: 700, signalFiles: 40, signalLines: 179 };
+// signalLines 179 -> 166 on 2026-12-31: the A/B test screens became a read-only
+// list, and their thirteen significance lines went with them.
+const FLOORS = { scannedFiles: 700, signalFiles: 40, signalLines: 166 };
 
 function* walk(dir) {
   for (const e of readdirSync(dir)) {

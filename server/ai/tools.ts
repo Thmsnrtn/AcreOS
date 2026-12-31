@@ -76,6 +76,8 @@ import { finishedARepeat } from "../utils/taskRecurrence";
 
 import { meteredChatCompletion, type AiCallOrigin } from "../services/aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { customerCopyToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
+import { htmlToPlainText } from "../services/mailbox/threadSummary";
 // Tool parameter schemas (OpenAI function calling format)
 export const toolDefinitions = {
   // System Context Tools
@@ -3790,6 +3792,7 @@ export async function executeTool(
         };
 
         const result = await generateOfferLetter({
+          organizationId: org.id,
           property: propertyData,
           offerAmount: args.offer_amount,
           buyerName: args.buyer_name,
@@ -3886,8 +3889,9 @@ export async function executeTool(
           return toolRefusal({ what: "The email was not sent", why: "This account has no email sending identity connected yet", unlock: "Connect your own email account in Settings, then send again" });
         }
 
-        const htmlContent = args.message;
-        const textContent = htmlContent.replace(/<[^>]*>/g, '').trim();
+        // The message is words or HTML (the tool says so); words keep their line breaks.
+        const htmlContent = customerCopyToHtml(args.message);
+        const textContent = isHtmlCopy(args.message) ? htmlToPlainText(args.message) : args.message.trim();
 
         // ── Guarded send — reached ONLY after a human tap ─────────────────────
         // send_email is in APPROVAL_REQUIRED_TOOLS, so the kernel gate at the

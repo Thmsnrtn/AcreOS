@@ -15,6 +15,7 @@ import { answerWriteFailure } from "./utils/writeFailure";
 import { attachPermissionContext, getUserPermissionContext, requirePermission } from "./utils/permissions";
 import { assertAssignedLeadWritable } from "./utils/assignedLeadGate";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
+import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { tallyRunStatuses } from "@shared/workflows/runGaps";
 import { latestRunsByWorkflow } from "./storage/workflowLatestRuns";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
@@ -801,7 +802,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const result = await emailService.sendEmail({
         to,
         subject,
-        html: html || `<p>${text}</p>`,
+        html: html || plainTextToHtml(String(text)),
         text,
         replyTo,
         organizationId: org.id,

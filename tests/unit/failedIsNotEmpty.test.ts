@@ -180,7 +180,8 @@ function deriveRegister(hooks: Map<string, HookInfo>): Row[] {
 const REGISTER: Row[] = [
 { file: "client/src/components/OriginationFactsPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/activity-timeline.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
+  // 3 -> 5 on 2026-12-31: who may delete a field, and how many records use it.
+  { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 5, violations: 0, blind: 0 },
   // 4 -> 1 (2026-12-31): the checklist, its templates and the loan link say they failed. Left: the stage gate, re-read on every stage change.
   { file: "client/src/components/deal-detail-content.tsx", doors: ["Deals"], uses: 5, violations: 1, blind: 0 },
   { file: "client/src/components/deals/DealCoach.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },

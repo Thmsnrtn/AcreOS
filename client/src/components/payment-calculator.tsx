@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { DollarSign, Calculator, Percent, Clock, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import type { PropertyListing } from "@shared/schema";
 
 interface PaymentCalculatorProps {
   listingPrice: number;
@@ -13,8 +12,6 @@ interface PaymentCalculatorProps {
   defaultDownPaymentPercent?: number;
   defaultInterestRate?: number;
   defaultTermMonths?: number;
-  onApply?: () => void;
-  listing?: PropertyListing;
 }
 
 const TERM_OPTIONS = [12, 24, 36, 48, 60, 84, 120];
@@ -34,8 +31,6 @@ export function PaymentCalculator({
   defaultDownPaymentPercent = 10,
   defaultInterestRate = 9.9,
   defaultTermMonths = 60,
-  onApply,
-  listing,
 }: PaymentCalculatorProps) {
   const [downPaymentPercent, setDownPaymentPercent] = useState(defaultDownPaymentPercent);
   const [interestRate, setInterestRate] = useState(defaultInterestRate);
@@ -219,15 +214,6 @@ export function PaymentCalculator({
             </span>
           </div>
         </div>
-
-        <Button
-          data-testid="button-apply-property"
-          className="w-full"
-          size="lg"
-          onClick={onApply}
-        >
-          Apply for This Property
-        </Button>
       </CardContent>
     </Card>
   );
