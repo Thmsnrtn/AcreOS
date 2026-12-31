@@ -49,4 +49,18 @@ describe("the optimizer invents no financing (risk-money audit M11)", () => {
     expect(tabs).not.toContain("capital-stack");
     expect(texts.filter((t) => /capital stack|mezzanine|senior debt|portfolio financing/i.test(t))).toEqual([]);
   });
+
+  // 2026-12-30: each of these rested on a growth, risk, liquidity or cash flow
+  // figure typed into the code, the same for every property.
+  it("shows no tab or figure worked out from a made-up input", () => {
+    expect(tabs).toEqual(["monte-carlo", "diversification", "stress-test", "attribution", "comparison"]);
+    expect(texts.length).toBeGreaterThan(100);
+    const made = /sharpe|calmar|drawdown|value at risk|shortfall|probability of loss|efficient frontier|liquidity|appreciation|cash flow\/yr|annual cash flow|refinance/i;
+    expect(texts.filter((t) => made.test(t))).toEqual([]);
+  });
+
+  it("calls only the routes that exist", () => {
+    const paths = [...new Set(texts.filter((t) => t.startsWith("/api/")))].sort();
+    expect(paths).toEqual(["diversification", "metrics", "simulate", "simulations"].map((p) => `/api/portfolio-optimizer/${p}`));
+  });
 });

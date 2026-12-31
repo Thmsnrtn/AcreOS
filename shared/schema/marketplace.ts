@@ -348,22 +348,22 @@ export const portfolioSimulations = pgTable("portfolio_simulations", {
     marketVolatility?: number;
   }>(),
   
-  // Results. The percentile summary (portfolioValue/totalReturn/cashFlow/riskOfLoss)
-  // is the durable at-a-glance record. The optional scenarios/riskMetrics/timeline
-  // fields carry the full Monte Carlo detail the optimizer UI renders — they are
-  // present on simulations run after this shape was introduced; older rows omit
-  // them and the client reconstructs the scenario summary from the percentile fields.
+  // Results. The percentile summary (portfolioValue/totalReturn) is the durable
+  // at-a-glance record; scenarios/timeline carry the detail the optimizer UI
+  // renders. Rows whose assumptions lack appreciationRate hold wrong figures and
+  // are never shown (portfolioOptimizer.ts, recordsItsGrowthRate).
   results: jsonb("results").$type<{
     portfolioValue: { p10: number; p50: number; p90: number };
     totalReturn: { p10: number; p50: number; p90: number };
-    cashFlow: { p10: number; p50: number; p90: number };
-    riskOfLoss: number; // percentage
+    // Written until 2026-12-30: both rested on assumed inputs.
+    cashFlow?: { p10: number; p50: number; p90: number };
+    riskOfLoss?: number; // percentage
     scenarios?: {
       pessimistic: { value: number; roi: number };
       base: { value: number; roi: number };
       optimistic: { value: number; roi: number };
     };
-    riskMetrics?: {
+    riskMetrics?: { // older rows only
       valueAtRisk95: number;
       expectedShortfall: number;
       probabilityOfLoss: number;
