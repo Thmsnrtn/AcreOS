@@ -21,11 +21,13 @@
 
 import { routeSimpleTask } from "./aiRouter";
 import { REHAB_LINE_CATEGORIES } from "@shared/schema";
+import { formatCents } from "@shared/finance/cents";
 import { logger } from "../utils/logger";
 import { BidEstimateUnreadableError } from "./bidEstimateRefusal";
 
 export interface ExtractedBid {
-  totalCents: number;
+  /** The contractor's own bottom line, or null when the estimate states none. Never a sum worked out here. */
+  totalCents: number | null;
   categoryBreakdown: Partial<Record<typeof REHAB_LINE_CATEGORIES[number], number>>;
   notes?: string;
   /** Confidence 0-1 the LLM assigns to its own extraction. */
@@ -37,7 +39,7 @@ const SYSTEM_PROMPT = `You are a careful contractor-estimate parser for a real-e
 
 Given a free-text contractor estimate (paste of a PDF body, email, or OCR transcript), extract:
 
-1. TOTAL — the bottom-line total in CENTS. If the document gives multiple totals (e.g. "subtotal" then "with tax"), pick the FINAL total the customer would pay. Round to whole cents.
+1. TOTAL — the bottom-line total in CENTS. If the document gives multiple totals (e.g. "subtotal" then "with tax"), pick the FINAL total the customer would pay. Round to whole cents. If the document states no total, return null: do not add one up yourself.
 
 2. CATEGORY BREAKDOWN — a flat object mapping our category keys to cents. Each line item gets bucketed into ONE of these categories:
    demolition, framing, roof, siding, windows, exterior_paint, interior_paint,
@@ -69,12 +71,15 @@ Given a free-text contractor estimate (paste of a PDF body, email, or OCR transc
 
 OUTPUT STRICT JSON, no markdown, no commentary:
 {
-  "totalCents": number,
+  "totalCents": number | null,
   "categoryBreakdown": { "<category>": number, ... },
   "notes": string,
   "confidence": number,
   "warnings": string[]
 }`;
+
+/** How much of an estimate the model is sent. */
+const MAX_ESTIMATE_CHARS = 12_000;
 
 const VALID_CATEGORIES = new Set<string>(REHAB_LINE_CATEGORIES);
 
@@ -83,7 +88,7 @@ export async function extractBidEstimate(rawText: string, orgId?: number): Promi
     throw new BidEstimateUnreadableError("empty", "Empty estimate text");
   }
 
-  const userPrompt = `Contractor estimate text:\n\n${rawText.slice(0, 12_000)}\n\nReturn JSON only.`;
+  const userPrompt = `Contractor estimate text:\n\n${rawText.slice(0, MAX_ESTIMATE_CHARS)}\n\nReturn JSON only.`;
 
   let response;
   try {
@@ -114,27 +119,38 @@ export async function extractBidEstimate(rawText: string, orgId?: number): Promi
   }
 
   // Validate + sanitize.
-  const totalCents = Math.round(Number(parsed.totalCents ?? 0));
-  if (!Number.isFinite(totalCents) || totalCents < 0) {
+  const readTotal = Math.round(Number(parsed.totalCents ?? 0));
+  if (!Number.isFinite(readTotal) || readTotal < 0) {
     throw new BidEstimateUnreadableError("invalid_total", "Extracted total is not a valid non-negative number");
   }
+  // Nothing found, or a $0 the model used to say so: no total, not a $0 bid.
+  const totalCents = readTotal === 0 ? null : readTotal;
 
   const categoryBreakdown: Partial<Record<typeof REHAB_LINE_CATEGORIES[number], number>> = {};
   const rawBreakdown = (parsed.categoryBreakdown ?? {}) as Record<string, unknown>;
-  let breakdownSum = 0;
+  // Amounts the form can't take. They are named, not dropped silently, and not
+  // added to "other": an unknown key can be a subtotal, which would count twice.
+  const leftOut: string[] = [];
   for (const [k, v] of Object.entries(rawBreakdown)) {
     const cents = Math.round(Number(v));
-    if (!VALID_CATEGORIES.has(k)) continue;  // drop unknown categories
-    if (!Number.isFinite(cents) || cents < 0) continue;
-    categoryBreakdown[k as typeof REHAB_LINE_CATEGORIES[number]] = cents;
-    breakdownSum += cents;
+    const readable = Number.isFinite(cents) && cents >= 0;
+    if (VALID_CATEGORIES.has(k) && readable) {
+      categoryBreakdown[k as typeof REHAB_LINE_CATEGORIES[number]] = cents;
+    } else if (cents !== 0) {
+      const amount = Number.isFinite(cents) ? ` (${formatCents(cents)})` : "";
+      leftOut.push(`${k.replace(/_/g, " ").slice(0, 60)}${amount}`);
+    }
   }
 
   const warnings = Array.isArray(parsed.warnings) ? parsed.warnings.map(String).slice(0, 10) : [];
-  // Server-side sanity check: if total and breakdown sum diverge >10%, add a warning.
-  if (totalCents > 0 && Math.abs(breakdownSum - totalCents) > totalCents * 0.10) {
+  // The gap between the total and the categories is not warned on here: the
+  // form works it out as the customer edits, and says any gap at all.
+  if (leftOut.length > 0) {
+    warnings.push(`Not included in the categories below: ${leftOut.slice(0, 10).join(", ")}. Add it to one if it belongs there.`);
+  }
+  if (rawText.length > MAX_ESTIMATE_CHARS) {
     warnings.push(
-      `Server check: line-item sum $${(breakdownSum / 100).toFixed(0)} vs stated total $${(totalCents / 100).toFixed(0)} (>10% gap)`,
+      `Long estimate: only the first ${MAX_ESTIMATE_CHARS.toLocaleString("en-US")} of ${rawText.length.toLocaleString("en-US")} characters were read. Check the total and the amounts against the rest.`,
     );
   }
 

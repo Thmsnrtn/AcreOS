@@ -176,8 +176,9 @@ const createRehabSchema = z.object({
   status: z.enum(REHAB_STATUSES).default("planning"),
   startedAt: z.string().optional(),
   plannedListingDate: z.string().optional(),
-  purchasePriceCents: z.coerce.number().int().nonnegative().optional(),
-  purchaseClosingCents: z.coerce.number().int().nonnegative().optional(),
+  // null puts either back to "not recorded"; coerced on its own it would become $0.
+  purchasePriceCents: z.coerce.number().int().nonnegative().nullable().optional(),
+  purchaseClosingCents: z.coerce.number().int().nonnegative().nullable().optional(),
   budgetTotalCents: z.coerce.number().int().nonnegative().optional(),
   holdingCostMonthlyCents: z.coerce.number().int().nonnegative().optional(),
   arvCents: z.coerce.number().int().nonnegative().optional(),
@@ -187,7 +188,7 @@ const createRehabSchema = z.object({
   lenderRateBps: z.coerce.number().int().nonnegative().optional(),
 });
 
-const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true });
+const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true }).extend({ lenderName: z.string().nullish(), lenderLoanCents: z.coerce.number().int().nonnegative().nullish(), lenderRateBps: z.coerce.number().int().nonnegative().nullish() }); // null clears one: coerced on its own it would become $0
 
 const lineItemSchema = z.object({
   category: z.enum(REHAB_LINE_CATEGORIES),

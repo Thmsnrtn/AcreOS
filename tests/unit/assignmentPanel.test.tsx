@@ -25,10 +25,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { AssignmentPanel } from "../../client/src/components/deals/AssignmentPanel";
 
+// 2026-12-31: the account shape is the real one, onboardingData.businessType. The old
+// fixture put the type in `settings`, where nothing writes it, so the panel passed here
+// while no wholesaler ever saw it.
 const state = {
   businessType: "residential_wholesaler" as string | null,
   assignments: [] as any[],
   docStatus: "draft",
+  /** The assignments read fails. */
+  assignmentsFail: false,
   /** What PATCH answers: null applies the patch, as the server does. */
   patchRefusal: null as string | null,
   writes: [] as Array<{ method: string; url: string; body: any }>,
@@ -52,9 +57,11 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
     }
   }
   if (url.includes("/api/organization")) {
-    return json({ id: 1, name: "Test Org", settings: { businessType: state.businessType } });
+    return json({ id: 1, name: "Test Org", onboardingData: { businessType: state.businessType }, settings: {} });
   }
-  if (url.includes("/assignments")) return json(state.assignments);
+  if (url.includes("/assignments")) {
+    return state.assignmentsFail ? json({ error: "INTERNAL", message: "Something broke", statusCode: 500 }, 500) : json(state.assignments);
+  }
   if (url.includes("/api/generated-documents/")) return json({ id: 9, status: state.docStatus });
   return json([]);
 }
@@ -79,6 +86,7 @@ let root: Root;
 beforeEach(() => {
   state.businessType = "residential_wholesaler";
   state.assignments = [];
+  state.assignmentsFail = false;
   state.docStatus = "draft";
   state.patchRefusal = null;
   state.writes = [];
@@ -124,6 +132,28 @@ describe("AssignmentPanel — persona gate", () => {
     ];
     await mount();
     expect(container.querySelector('[data-testid="assignment-panel"]')).not.toBeNull();
+  });
+});
+
+describe("AssignmentPanel — a failed read is not an unassigned deal", () => {
+  it("says it couldn't load, offers no form, and shows the assignment after a retry", async () => {
+    state.assignmentsFail = true;
+    await mount();
+    expect(container.querySelector('[data-testid="error-state-assignment"]')).not.toBeNull();
+    expect(container.textContent).toContain("Couldn't load this deal's assignment");
+    expect(container.querySelector('[data-testid="button-create-assignment"]')).toBeNull();
+
+    state.assignmentsFail = false;
+    state.assignments = [
+      { id: 1, dealId: 5, endBuyerName: "Cash Buyer LLC", assignmentFeeCents: 750000, status: "draft", generatedDocumentId: null },
+    ];
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="error-state-assignment-retry-button"]')!.click();
+    });
+    await flush();
+    await flush();
+    expect(container.textContent).toContain("Cash Buyer LLC");
+    expect(container.querySelector('[data-testid="error-state-assignment"]')).toBeNull();
   });
 });
 
