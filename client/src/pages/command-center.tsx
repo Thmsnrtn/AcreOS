@@ -97,7 +97,6 @@ interface Suggestion {
   requiredTier?: string;
   available: boolean;
   currentTier: string;
-  canUseTrialToken?: boolean;
 }
 
 interface SuggestionsResponse {
@@ -620,20 +619,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
   };
 
   const handleSuggestionClick = (suggestion: Suggestion) => {
-    if (!suggestion.available && suggestion.category === "action") {
-      // No token talk here: a chat message never spends a trial token.
-      if (suggestion.canUseTrialToken) {
-        setInput(suggestion.label);
-        textareaRef.current?.focus();
-      } else {
-        toast({
-          title: "Upgrade required",
-          description: `This action requires ${suggestion.requiredTier || 'a higher'} tier. Upgrade in Settings to unlock it.`,
-          variant: "default",
-        });
-      }
-      return;
-    }
     setInput(suggestion.label);
     textareaRef.current?.focus();
   };
@@ -796,11 +781,7 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                                 <Button
                                   key={idx}
                                   variant="outline"
-                                  className={`justify-start text-left h-auto py-3 px-4 ${
-                                    !suggestion.available && suggestion.category === "action" && !suggestion.canUseTrialToken
-                                      ? "opacity-60" 
-                                      : ""
-                                  }`}
+                                  className="justify-start text-left h-auto py-3 px-4"
                                   onClick={() => handleSuggestionClick(suggestion)}
                                   data-testid={`button-suggestion-${idx}`}
                                 >
@@ -810,11 +791,6 @@ export default function CommandCenterPage({ composerDock }: { composerDock?: HTM
                                       {suggestion.category === "insight" && (
                                         <Badge variant="secondary" className="text-xs ml-auto">
                                           Free
-                                        </Badge>
-                                      )}
-                                      {suggestion.category === "action" && !suggestion.available && !suggestion.canUseTrialToken && (
-                                        <Badge variant="outline" className="text-xs ml-auto">
-                                          {suggestion.requiredTier}
                                         </Badge>
                                       )}
                                     </div>

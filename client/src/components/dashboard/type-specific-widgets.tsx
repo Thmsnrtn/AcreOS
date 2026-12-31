@@ -252,7 +252,7 @@ export function WholesalerWidgets() {
                 </p>
                 {data.avgAssignmentFee !== null && (
                   <p className="text-xs text-muted-foreground mt-1">
-                    ${data.avgAssignmentFee.toLocaleString()} avg per signed assignment
+                    ${data.avgAssignmentFee.toLocaleString()} avg per assigned deal
                   </p>
                 )}
                 {live.feePerCloseCount !== undefined && (

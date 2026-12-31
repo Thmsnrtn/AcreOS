@@ -8,17 +8,14 @@
  * Replaces WHOLESALER_MOCK in client/src/components/dashboard/
  * type-specific-widgets.tsx with real org-scoped queries:
  *
- *   - assignmentFees: sum(contract_assignments.assignmentFeeCents) where
- *                     status='signed' and the deal is not cancelled or
- *                     deleted; null + source "none" when there is
- *                     no signed assignment (no profit proxy — founder B-6)
- *   - avgAssignmentFee: mean across signed assignments (null likewise)
- *   - feePerClose: mean assignment fee per CLOSED deal (founder ruling
- *                  2026-12-08, wholesale (e)) — one fee per close: the
- *                  disposition-named fee where a disposition outcome
- *                  records one, else the deal's latest signed assignment;
- *                  closes with neither are excluded, never zeroed
- *                  (services/wholesale/feePerClose.ts)
+ *   - assignmentFees: one fee per deal, from the same function Finance reads
+ *                     (server/storage/assignmentFees.ts): the deal's latest
+ *                     signed assignment, on open and closed deals; null +
+ *                     source "none" when there is none (no profit proxy,
+ *                     founder B-6)
+ *   - avgAssignmentFee: mean over those deals (null likewise)
+ *   - feePerClose: mean over the closed ones only. A close without a fee is
+ *                  left out, never counted as zero.
  *   - speedToClose: avg (closingDate - offerDate) in days for closed
  *                   deals — Trey's days-on-contract KPI
  *   - buyerListHealth: total / active (last contact ≤ 90d) / stale (last
@@ -31,7 +28,7 @@
  */
 
 import type { Express, Response } from "express";
-import { and, eq, ne, sql, isNull } from "drizzle-orm";
+import { and, eq, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { deals, leads, buyerProfiles } from "@shared/schema";
 import type { AuthenticatedRequest } from "./types/request";
@@ -41,8 +38,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
-import { liveDeal } from "./storage/liveBook";
-import { computeFeePerClose } from "./services/wholesale/feePerClose";
+import { readAssignmentFees } from "./storage/assignmentFees";
 
 export function registerWholesalerDashboardRoutes(app: Express): void {
   app.get(
@@ -72,35 +68,23 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
             eq(deals.status, "closed"),
           ));
 
-        // Assignment fees are the signed contract_assignments sum — nothing
-        // else. There is no fallback estimate (founder call B-6): a profit
-        // figure is not an assignment fee, and zero is not "none". With no
-        // signed assignment (or no table on a fresh install) the fee fields
-        // are null and the source is "none".
-        let totalAssignmentFeesCents = 0;
-        let signedAssignmentCount = 0;
+        // Assignment fees are what Finance says they are: the latest signed
+        // assignment on each deal (founder decision 2026-12-30, replacing the
+        // 2026-12-08 rule that took the one named on the recorded sale). There
+        // is no fallback estimate (founder call B-6): a profit figure is not an
+        // assignment fee, and zero is not "none".
+        let earnedFees: number[] = [];
+        let pendingFees: number[] = [];
         try {
-          const { contractAssignments } = await import("@shared/schema");
-          const [agg] = await db
-            .select({
-              total: sql<string>`COALESCE(SUM(${contractAssignments.assignmentFeeCents}), 0)`,
-              cnt: sql<number>`COUNT(*)::int`,
-            })
-            .from(contractAssignments)
-            .where(and(
-              eq(contractAssignments.organizationId, orgId),
-              eq(contractAssignments.status, "signed"),
-              // Finance's rule: a signed assignment on a deal that died earns nothing.
-              sql`${contractAssignments.dealId} IN (SELECT ${deals.id} FROM ${deals} WHERE ${and(eq(deals.organizationId, orgId), liveDeal(), ne(deals.status, "cancelled"))})`,
-            ));
-          signedAssignmentCount = Number(agg?.cnt ?? 0);
-          if (signedAssignmentCount > 0) {
-            totalAssignmentFeesCents = Number(agg?.total ?? 0);
-          }
-        } catch {
-          signedAssignmentCount = 0;
-          totalAssignmentFeesCents = 0;
+          const { earned, pending } = await readAssignmentFees(orgId, req.organization?.timezone);
+          earnedFees = earned.map((e) => e.feeCents);
+          pendingFees = pending.map((p) => p.feeCents);
+        } catch (error) {
+          logger.warn("[wholesaler-dashboard] assignment fees could not be read", { error: error instanceof Error ? error.message : String(error) });
         }
+        const sum = (fees: number[]) => fees.reduce((total, fee) => total + fee, 0);
+        const signedAssignmentCount = earnedFees.length + pendingFees.length;
+        const totalAssignmentFeesCents = sum(earnedFees) + sum(pendingFees);
         const assignmentFeeSource: "assignments" | "none" =
           signedAssignmentCount > 0 ? "assignments" : "none";
 
@@ -174,62 +158,9 @@ export function registerWholesalerDashboardRoutes(app: Express): void {
         const inEscrowCount = dealCountsByStatus.find((r) => r.status === "in_escrow")?.count ?? 0;
         const closedCount = closedDeals.length;
 
-        // Fee per close (founder ruling 2026-12-08): one fee per closed
-        // deal — the disposition-named fee where the property's recorded
-        // outcome names one, else the deal's latest signed assignment.
-        // Closes with neither are excluded from the average, never zeroed,
-        // so the figure is null when no close has a countable fee. Same
-        // fresh-install tolerance as the assignments block above: a
-        // missing table reads as "none", never as a proxy.
-        let feePerCloseCents: number | null = null;
-        let feePerCloseCount = 0;
-        try {
-          const { contractAssignments: caTable, outcomes: ocTable } = await import("@shared/schema");
-          const signedRows = await db
-            .select({
-              id: caTable.id,
-              dealId: caTable.dealId,
-              assignmentFeeCents: caTable.assignmentFeeCents,
-            })
-            .from(caTable)
-            .where(and(
-              eq(caTable.organizationId, orgId),
-              eq(caTable.status, "signed"),
-            ));
-          const outcomeRows = await db
-            .select({
-              id: ocTable.id,
-              subjectId: ocTable.subjectId,
-              kind: ocTable.kind,
-              summary: ocTable.summary,
-              actuals: ocTable.actuals,
-              observedAt: ocTable.observedAt,
-            })
-            .from(ocTable)
-            .where(and(
-              eq(ocTable.organizationId, orgId),
-              eq(ocTable.subjectType, "property"),
-              eq(ocTable.kind, "sold"),
-            ));
-          const feePerClose = computeFeePerClose(
-            closedDeals.map((d) => ({
-              id: d.id,
-              propertyId: d.propertyId ?? null,
-              closingDate: d.closingDate ?? null,
-            })),
-            signedRows.map((a) => ({
-              id: a.id,
-              dealId: a.dealId,
-              assignmentFeeCents: Number(a.assignmentFeeCents),
-            })),
-            outcomeRows,
-          );
-          feePerCloseCents = feePerClose.feePerCloseCents;
-          feePerCloseCount = feePerClose.feePerCloseCount;
-        } catch {
-          feePerCloseCents = null;
-          feePerCloseCount = 0;
-        }
+        // Fee per close: only deals that closed, and only those with a fee.
+        const feePerCloseCount = earnedFees.length;
+        const feePerCloseCents = feePerCloseCount > 0 ? Math.round(sum(earnedFees) / feePerCloseCount) : null;
 
         const hasData =
           closedCount > 0 ||
