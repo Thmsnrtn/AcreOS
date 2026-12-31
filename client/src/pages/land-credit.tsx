@@ -303,7 +303,7 @@ export default function LandCreditPage() {
       {/* Standing disclaimer — the score is parcel analysis, not a consumer credit score */}
       <RequiredDisclaimer type="score" />
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <Shield className="w-8 h-8 text-primary" aria-hidden="true" />

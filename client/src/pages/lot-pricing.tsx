@@ -31,6 +31,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { QueryErrorFor } from "@/components/query-error-state";
+import { TableScroll } from "@/components/ui/table";
 
 interface Rule {
   attribute: string;
@@ -429,6 +430,7 @@ export default function LotPricingPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border">
@@ -459,6 +461,7 @@ export default function LotPricingPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           </CardContent>
         </Card>
       )}

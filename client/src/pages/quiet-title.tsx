@@ -182,7 +182,7 @@ function QuietTitleIndex() {
 
   return (
     <PageShell label="Quiet-title cases">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Gavel className="w-6 h-6 text-primary" aria-hidden="true" />

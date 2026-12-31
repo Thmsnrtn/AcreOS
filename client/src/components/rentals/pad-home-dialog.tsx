@@ -38,6 +38,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
 
 /** The pad facts this dialog edits — the units list already returns them. */
 export interface PadHome {
@@ -193,6 +194,7 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
               testId="meter-reads-empty"
             />
           ) : (
+            <TableScroll>
             <table className="w-full text-sm" data-testid="meter-reads-table">
               <caption className="sr-only">Meter reads for {pad.label}</caption>
               <thead>
@@ -214,6 +216,7 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           )}
 
           <div className="grid gap-3 sm:grid-cols-4 sm:items-end">

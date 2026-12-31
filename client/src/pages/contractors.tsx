@@ -22,6 +22,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
 
 interface Contractor {
   id: string;
@@ -107,7 +108,7 @@ export default function ContractorsPage() {
 
   return (
     <PageShell label="Contractors">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Users className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -123,7 +124,7 @@ export default function ContractorsPage() {
             determination that a form is owed.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Button asChild variant="outline">
             <Link href="/contractors/1099-nec">
               <FileText className="w-4 h-4 mr-1" aria-hidden="true" />
@@ -169,6 +170,7 @@ export default function ContractorsPage() {
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.contractors.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -203,6 +205,7 @@ export default function ContractorsPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No contractors yet. Add your sub bench above so YTD totals + 1099-NEC tracking start working.

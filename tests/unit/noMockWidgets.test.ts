@@ -141,7 +141,8 @@ describe("wholesale assignment fees — no profit proxy (founder call B-6)", () 
     expect(routeSrc).not.toContain("net_profit_proxy");
     expect(routeSrc).not.toMatch(/netProfit/);
     // vacuity: the file we read is the route, and it still reads the real source
-    expect(routeSrc).toContain("contractAssignments");
+    // (since 2026-12-30 that is the function Finance reads, not a query of its own)
+    expect(routeSrc).toContain("await readAssignmentFees(orgId");
   });
 
   it("the fee tile is gated on the wire's source, with the 'none' copy and no zero fallback", () => {
