@@ -26,6 +26,49 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Wording = { content: string; variables?: unknown };
+
+/**
+ * Keep the wording a save replaces, and the wording it writes, as numbered
+ * versions: the highest number is always what the document says now. The old
+ * wording is kept only when it is not already the last one on file. Returns the
+ * number of the new wording. Runs inside the save's own transaction, after it
+ * has locked the row.
+ */
+async function keepVersion(
+  tx: Tx,
+  save: {
+    organizationId: number; documentId: number; documentType: "template" | "generated";
+    at: number; before: Wording; after: Wording; savedBy?: string; changes?: string;
+  },
+): Promise<number> {
+  const { organizationId, documentId, documentType } = save;
+  const [last] = await tx.select().from(documentVersions)
+    .where(and(
+      eq(documentVersions.organizationId, organizationId),
+      eq(documentVersions.documentId, documentId),
+      eq(documentVersions.documentType, documentType),
+    ))
+    .orderBy(desc(documentVersions.version), desc(documentVersions.id))
+    .limit(1);
+  const row = (version: number, wording: Wording, changes: string | undefined, createdBy: string | undefined): InsertDocumentVersion => ({
+    organizationId, documentId, documentType, version, content: wording.content,
+    variables: wording.variables as InsertDocumentVersion["variables"], changes, createdBy,
+  });
+  let number = Math.max(save.at, last?.version ?? 0);
+  const rows: InsertDocumentVersion[] = [];
+  if (last?.content !== save.before.content) {
+    if (last && last.version >= number) number += 1;
+    // Who wrote the wording being replaced is not known, so nobody is named.
+    rows.push(row(number, save.before, "Before this change", undefined));
+  }
+  number += 1;
+  rows.push(row(number, save.after, save.changes, save.savedBy));
+  await tx.insert(documentVersions).values(rows);
+  return number;
+}
+
 export const documentsRepo = {
   // Document Templates
   async getDocumentTemplates(this: DatabaseStorage, orgId: number) {
@@ -61,20 +104,28 @@ export const documentsRepo = {
   },
 
   // Tier 1F: organizationId is now REQUIRED — bare-id updates no longer typecheck.
-  async updateDocumentTemplate(this: DatabaseStorage, organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>) {
-    const existing = await this.getDocumentTemplate(organizationId, id);
-    const currentVersion = existing?.version || 1;
-
-    const conditions = [eq(documentTemplates.id, id), eq(documentTemplates.organizationId, organizationId)];
-    const [updated] = await db.update(documentTemplates)
-      .set({
-        ...omitProtectedFields(updates),
-        version: currentVersion + 1,
-        updatedAt: clock.now()
-      })
-      .where(and(...conditions))
-      .returning();
-    return updated;
+  // A save that changes the wording keeps the wording it replaced (keepVersion),
+  // in the same transaction, so there is always something to go back to.
+  async updateDocumentTemplate(this: DatabaseStorage, organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>, savedBy?: string, changes?: string) {
+    return db.transaction(async (tx) => {
+      const mine = and(eq(documentTemplates.id, id), eq(documentTemplates.organizationId, organizationId));
+      const [existing] = await tx.select().from(documentTemplates).where(mine).for("update").limit(1);
+      if (!existing) return undefined as never;
+      const { content, variables } = updates;
+      let version = (existing.version || 1) + 1;
+      if (content !== undefined && content !== existing.content) {
+        version = await keepVersion(tx, {
+          organizationId, documentId: id, documentType: "template", savedBy, changes, at: existing.version || 1,
+          before: { content: existing.content, variables: existing.variables },
+          after: { content, variables: variables === undefined ? existing.variables : variables },
+        });
+      }
+      const [updated] = await tx.update(documentTemplates)
+        .set({ ...omitProtectedFields(updates), version, updatedAt: clock.now() })
+        .where(mine)
+        .returning();
+      return updated;
+    });
   },
 
   async deleteDocumentTemplate(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
@@ -533,14 +584,29 @@ Notary Public</p>
     return created;
   },
 
-  async updateGeneratedDocument(this: DatabaseStorage, id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number) {
+  async updateGeneratedDocument(this: DatabaseStorage, id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string) {
     const conditions = [eq(generatedDocuments.id, id)];
     if (organizationId) conditions.push(eq(generatedDocuments.organizationId, organizationId));
-    const [updated] = await db.update(generatedDocuments)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
+    const { content } = updates;
+    const save = async (on: Pick<Tx, "update">) => {
+      const [updated] = await on.update(generatedDocuments)
+        .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+        .where(and(...conditions))
+        .returning();
+      return updated;
+    };
+    if (content === undefined || content === null) return save(db);
+    // New wording: the wording it replaces is kept first, as for a template.
+    return db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(generatedDocuments).where(and(...conditions)).for("update").limit(1);
+      if (existing && content !== existing.content) {
+        await keepVersion(tx, {
+          organizationId: existing.organizationId, documentId: id, documentType: "generated", savedBy, changes, at: 1,
+          before: { content: existing.content ?? "" }, after: { content },
+        });
+      }
+      return save(tx);
+    });
   },
 
   // Native E-Signatures
@@ -592,63 +658,34 @@ Notary Public</p>
     return await forOrg(organizationId).findById(documentVersions, id);
   },
 
-  async restoreDocumentVersion(this: DatabaseStorage, orgId: number, versionId: number): Promise<{ success: boolean; message: string }> {
+  async restoreDocumentVersion(this: DatabaseStorage, orgId: number, versionId: number, savedBy?: string): Promise<{ success: boolean; message: string }> {
     // Tier 1F: the fetch itself is org-pinned — a cross-org versionId resolves
     // to "not found" by construction.
     const version = await this.getDocumentVersion(orgId, versionId);
     if (!version) {
       return { success: false, message: "Version not found" };
     }
+    // The save keeps what is being replaced, so going back can itself be undone.
+    const changes = `Restored from version ${version.version}`;
+    const done = { success: true, message: `Restored to version ${version.version}` };
 
     if (version.documentType === "template") {
-      const template = await this.getDocumentTemplate(orgId, version.documentId);
-      if (!template) {
-        return { success: false, message: "Template not found" };
-      }
-      
-      const currentVersion = template.version || 1;
-      await this.createDocumentVersion({
-        organizationId: orgId,
-        documentId: template.id,
-        documentType: "template",
-        version: currentVersion,
-        content: template.content,
-        variables: template.variables,
-        changes: `Auto-saved before restoring to version ${version.version}`,
-        createdBy: version.createdBy,
-      });
-      
-      await this.updateDocumentTemplate(orgId, template.id, {
+      const saved = await this.updateDocumentTemplate(orgId, version.documentId, {
         content: version.content,
-        variables: version.variables as any,
-        version: currentVersion + 1,
-      });
-      
-      return { success: true, message: `Restored to version ${version.version}` };
+        ...(version.variables ? { variables: version.variables as InsertDocumentTemplate["variables"] } : {}),
+      }, savedBy, changes);
+      return saved ? done : { success: false, message: "Template not found" };
     } else if (version.documentType === "generated") {
       const doc = await this.getGeneratedDocument(orgId, version.documentId);
       if (!doc) {
         return { success: false, message: "Document not found" };
       }
-      
-      const versions = await this.getDocumentVersions(orgId, doc.id, "generated");
-      const currentVersionNum = versions.length > 0 ? Math.max(...versions.map(v => v.version)) : 0;
-      
-      await this.createDocumentVersion({
-        organizationId: orgId,
-        documentId: doc.id,
-        documentType: "generated",
-        version: currentVersionNum + 1,
-        content: doc.content || "",
-        changes: `Auto-saved before restoring to version ${version.version}`,
-        createdBy: version.createdBy,
-      });
-      
-      await this.updateGeneratedDocument(doc.id, {
-        content: version.content,
-      });
-      
-      return { success: true, message: `Restored to version ${version.version}` };
+      // What people were asked to sign, or signed, is not reworded behind them.
+      if (doc.status !== "draft") {
+        return { success: false, message: "Only a draft can go back to an earlier version. This document has been sent, signed or filed." };
+      }
+      await this.updateGeneratedDocument(doc.id, { content: version.content }, orgId, savedBy, changes);
+      return done;
     }
 
     return { success: false, message: "Invalid document type" };

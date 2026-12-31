@@ -316,7 +316,7 @@ const UPDATERS: Record<string, { keys: string[]; rewritesBody: boolean; note: st
   "server/storage/documentsRepo.ts::restoreDocumentVersion": {
     keys: ["content"],
     rewritesBody: true,
-    note: "restores an earlier version's content (follow-up: not re-gated)",
+    note: "restores an earlier version's content, on a draft only (follow-up: not re-gated)",
   },
 };
 

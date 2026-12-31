@@ -31,6 +31,7 @@ import {
   ResponsiveModalDescription,
 } from "@/components/ui/responsive-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { packageOutcome } from "@/components/documents/what-it-needs";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DealNextAction } from "@/components/deals/DealNextAction";
@@ -253,13 +254,17 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   const originatedNote = carriedNote?.note ?? null;
 
   const generateAllMutation = useMutation({
-    mutationFn: async ({ id, variables }: { id: number; variables?: Record<string, any> }) => {
-      return apiRequest("POST", `/api/document-packages/${id}/generate-all`, { variables });
+    mutationFn: async ({ id }: { id: number }) => {
+      const res = await apiRequest("POST", `/api/document-packages/${id}/generate-all`, {});
+      return res.json() as Promise<{ package: DocumentPackage }>;
     },
-    onSuccess: () => {
+    onSuccess: ({ package: pkg }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/document-packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/documents/overview"] });
-      toast({ title: "Documents generated successfully" });
+      const { made, of } = packageOutcome(pkg);
+      toast(made === of
+        ? { title: "Documents generated successfully" }
+        : { title: `${made} of ${of} documents made`, description: "Open the package to see what the rest still need." });
     },
     onError: (error: any) => {
       toast({ title: "Couldn't generate documents", description: `${error.message} — the document package is unchanged.`, variant: "destructive" });
@@ -842,7 +847,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                                   <span className="sr-only sm:not-sr-only sm:inline">View</span>
                                 </Link>
                               </Button>
-                              {pkg.status === "draft" && docsCount > 0 && (
+                              {generatedCount < docsCount && (
                                 <Button
                                   size="sm"
                                   className="min-h-[44px] min-w-[44px]"
