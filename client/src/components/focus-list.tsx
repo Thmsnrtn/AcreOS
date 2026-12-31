@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Flame, Sun, Snowflake, Skull, Phone, Mail, MessageSquare, Target, Loader2, CheckCircle, ArrowRight, Sparkles } from "lucide-react";
 import { relative } from "@/lib/format";
 import { useToast } from "@/hooks/use-toast";
@@ -169,7 +170,7 @@ function getPriorityStyle(priority: NextAction["priority"]) {
 export function FocusList() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { data: focusLeads, isLoading } = useQuery<LeadWithScore[]>({
+  const { data: focusLeads, isLoading, isLoadingError, error, refetch } = useQuery<LeadWithScore[]>({
     queryKey: ["/api/leads/focus"],
   });
 
@@ -315,6 +316,18 @@ export function FocusList() {
           ))}
         </CardContent>
       </Card>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load today's follow-ups"
+        testId="error-state-focus-list"
+      />
     );
   }
 

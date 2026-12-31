@@ -55,6 +55,9 @@ let lots: Lot[];
 /** "record" answers 201 and changes the lot; "queue" is the service worker's 202. */
 let bidLogMode: "record" | "queue";
 let worksheetDown: boolean;
+/** Reads that answer 500. */
+let broken: RegExp | null;
+let sales: unknown[];
 let wonCertificate: (body: any) => { status: number; body: unknown };
 let wonHandoff: Record<string, unknown>;
 let posts: Array<{ url: string; body: any }>;
@@ -70,6 +73,8 @@ beforeEach(() => {
   lots = [1, 2, 3, 4, 5].map((i) => lot(i));
   bidLogMode = "record";
   worksheetDown = false;
+  broken = null;
+  sales = [];
   wonHandoff = { status: "created", certificateId: "c", redemptionDeadline: "2029-01-05", deadlineSource: "derived_preliminary", deadlineBasis: "b", citation: null, attorneyReviewed: false, caveat: "c" };
   wonCertificate = () => ({ status: 500, body: { message: "not stubbed" } });
   posts = [];
@@ -80,6 +85,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "GET" && broken?.test(url)) return json(500, { message: "down" });
     if (url.startsWith("/api/tax-researcher/auction-worksheet")) {
       worksheetReads++;
       return worksheetDown ? json(403, { message: "down" }) : json(200, { listings: lots.map((l) => ({ ...l })) });
@@ -105,7 +111,7 @@ beforeEach(() => {
       return json(201, { entry: { id: "e" }, certificate: won ? wonHandoff : null });
     }
     if (url.includes("/session-budget")) return json(200, { auctionId: 7, budgetCents: null, committedCents: 0, winsWithUnknownAmount: 0, wonCount: 0, remainingCents: null, overBudget: false, remainingIsUpperBound: false, moneyCustody: "none" });
-    if (url.startsWith("/api/tax-researcher/auctions")) return json(200, { auctions: [], isEmpty: true });
+    if (url === "/api/tax-researcher/auctions") return json(200, { auctions: sales, isEmpty: sales.length === 0 });
     if (url.includes("/bid-log")) return json(200, { entries: [] });
     if (url.startsWith("/api/tax-watches")) return json(200, { watches: [] });
     return json(404, { message: `not stubbed: ${url}` });
@@ -324,5 +330,61 @@ describe("a win with no certificate can be finished", () => {
     await click(document.querySelector<HTMLElement>('[aria-label="Parcel was owner-occupied at the sale"]'));
     await click(q("button-confirm-won-1"));
     expect(posts).toEqual([{ url: "/api/tax-researcher/listings/1/bid-log", body: { action: "won", amountCents: 60_000, ownerOccupiedAtSale: true } }]);
+  });
+});
+
+describe("a read that failed is not an empty figure", () => {
+  const SALE = { id: 7, county: "Synth", state: "TX", auctionDate: "2027-01-05", auctionType: "deed", auctionFormat: "in_person", ruleCoverage: "not_encoded", redemptionMathEncoded: false, attorneyReviewed: false, lotCount: 5, sessionBudgetCents: null, depositRequiredCents: null, venueName: null, status: "scheduled", caveat: "" };
+  const BUDGET = /session-budget/;
+  const asShipped = queryClient.getDefaultOptions();
+  // The app's own pauses between attempts are not what is under test.
+  beforeEach(() => queryClient.setDefaultOptions({ ...asShipped, queries: { ...asShipped.queries, retry: false } }));
+  afterEach(() => queryClient.setDefaultOptions(asShipped));
+
+  it("Courthouse Mode doesn't call an unread budget 'Not set'", async () => {
+    broken = BUDGET;
+    await mount();
+    expect(q("session-budget-compact")!.textContent).toBe("Capital left in this sessionCouldn't load");
+  });
+
+  it("the sale's budget says it couldn't load, and a retry brings it back", async () => {
+    h.mobile = false;
+    sales = [SALE];
+    broken = BUDGET;
+    await mount();
+    expect(q("error-state-session-budget")).not.toBeNull();
+    expect(q("session-budget")).toBeNull();
+    broken = null;
+    await click(q("error-state-session-budget-retry-button"));
+    expect(q("session-budget")!.textContent).toContain("Not set");
+  });
+
+  it("sales that couldn't be read are not an empty list of sales", async () => {
+    h.mobile = false;
+    broken = /tax-researcher\/auctions$/;
+    await mount();
+    expect(q("error-state-sales")).not.toBeNull();
+  });
+
+  it("a lot's bid log and the win form say what they couldn't read", async () => {
+    h.mobile = false;
+    broken = /session-budget|bid-log/;
+    lots = [lot(1)];
+    await mount();
+    await click(host.querySelector<HTMLElement>('button[aria-label="Expand"]'));
+    expect(q("error-state-bid-log")).not.toBeNull();
+    expect(host.textContent).not.toContain("No bid actions logged yet");
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Won") ?? null);
+    expect(q("text-budget-unknown")).not.toBeNull();
+  });
+
+  it("a budget that was read brings no warning to the win form", async () => {
+    h.mobile = false;
+    lots = [lot(1)];
+    await mount();
+    await click(host.querySelector<HTMLElement>('button[aria-label="Expand"]'));
+    expect(host.textContent).toContain("No bid actions logged yet");
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Won") ?? null);
+    expect(q("text-budget-unknown")).toBeNull();
   });
 });

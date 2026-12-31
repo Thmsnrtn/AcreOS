@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -119,7 +120,7 @@ function AuditLogViewer() {
   });
 
   // Someone limited to their assigned leads gets no total (null), only whether there is more.
-  const { data, isLoading, refetch, isFetching } = useQuery<{ logs: AuditLogEntry[]; count: number | null; hasMore?: boolean }>({
+  const { data, isLoading, isLoadingError, error, refetch, isFetching } = useQuery<{ logs: AuditLogEntry[]; count: number | null; hasMore?: boolean }>({
     queryKey: ["/api/audit-log", filters],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -221,6 +222,14 @@ function AuditLogViewer() {
               <Skeleton key={i} className="h-12 w-full" />
             ))}
           </div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load the audit log"
+            testId="error-state-audit-log"
+          />
         ) : data?.logs && data.logs.length > 0 ? (
           <>
             <div className="rounded-md border overflow-x-auto">
@@ -297,13 +306,15 @@ function AuditLogViewer() {
 function TcpaCompliancePanel() {
   const { toast } = useToast();
 
-  const { data: stats, isLoading: statsLoading } = useQuery<TcpaStats>({
+  const statsQuery = useQuery<TcpaStats>({
     queryKey: ["/api/compliance/tcpa/stats"],
   });
+  const stats = statsQuery.data;
 
-  const { data: noConsentLeads, isLoading: noConsentLoading } = useQuery<any[]>({
+  const noConsentQuery = useQuery<any[]>({
     queryKey: ["/api/compliance/tcpa/no-consent"],
   });
+  const noConsentLeads = noConsentQuery.data;
 
   // No rate without leads: 0 of 0 is not 0% (it rendered as "NaN%"), and a
   // rate is not shown before the figures arrive.
@@ -322,12 +333,20 @@ function TcpaCompliancePanel() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {statsLoading ? (
+          {statsQuery.isLoading ? (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[...Array(4)].map((_, i) => (
                 <Skeleton key={i} className="h-20" />
               ))}
             </div>
+          ) : statsQuery.isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={statsQuery.error}
+              onRetry={() => void statsQuery.refetch()}
+              title="Couldn't load your consent counts"
+              testId="error-state-tcpa-stats"
+            />
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="p-4 rounded-card bg-muted/50" data-testid="stat-total-leads">
@@ -381,12 +400,20 @@ function TcpaCompliancePanel() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {noConsentLoading ? (
+          {noConsentQuery.isLoading ? (
             <div className="space-y-2">
               {[...Array(3)].map((_, i) => (
                 <Skeleton key={i} className="h-12 w-full" />
               ))}
             </div>
+          ) : noConsentQuery.isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={noConsentQuery.error}
+              onRetry={() => void noConsentQuery.refetch()}
+              title="Couldn't check which leads need consent"
+              testId="error-state-no-consent"
+            />
           ) : noConsentLeads && noConsentLeads.length > 0 ? (
             <div className="rounded-md border overflow-x-auto">
               <Table>
@@ -445,7 +472,7 @@ function RetentionPoliciesPanel() {
   const mayPurge = permissions?.role === "owner" || permissions?.role === "admin";
   const [purgeDays, setPurgeDays] = useState<number>(365);
 
-  const { data: policies, isLoading } = useQuery<RetentionPolicies>({
+  const { data: policies, isLoading, isLoadingError, error, refetch } = useQuery<RetentionPolicies>({
     queryKey: ["/api/compliance/retention-policies"],
   });
 
@@ -548,6 +575,14 @@ function RetentionPoliciesPanel() {
                 <Skeleton key={i} className="h-16 w-full" />
               ))}
             </div>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load what is set to be deleted"
+              testId="error-state-retention"
+            />
           ) : (
             <div className="space-y-4">
               {policyItems.map((item) => (
