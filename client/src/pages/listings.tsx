@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { refusalMessage } from "@/lib/error-utils";
 import { usePropertiesByIds } from "@/hooks/use-properties";
-import { PropertyCombobox } from "@/components/property-combobox";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { listingFormSchema } from "@shared/forms/entity-forms";
-import { z } from "zod";
 import { queryClient, apiRequest, fetchJsonArray } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { PropertyListing, Property } from "@shared/schema";
@@ -15,26 +13,23 @@ import { QueryErrorFor } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { PaymentCalculator } from "@/components/payment-calculator";
-import { photoUrlsFromText } from "@/lib/listingPhotos";
+import { EditListingDialog } from "@/components/listings/edit-listing-dialog";
+import { EMPTY_LISTING, ListingForm, listingToSend, type ListingFormValues } from "@/components/listings/listing-form";
+import { useStateRuleQuestion } from "@/components/state-rule-question";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd } from "@/lib/format";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { 
-  Plus, DollarSign, Eye, MessageSquare, Trash2, Loader2, 
+  Plus, Trash2, Loader2, 
   Globe, Share2, Edit, Building, MapPin, ImageIcon,
   Calculator
 } from "lucide-react";
@@ -91,8 +86,6 @@ interface PublishResponse {
 }
 
 
-type ListingFormValues = z.infer<typeof listingFormSchema>;
-
 // Status → semantic --acr-* tone (Tier 1 pattern). Re-skins automatically
 // across all five themes; replaces raw green/yellow/blue/red hardcodes.
 // `listed` (on the market on the operator's own word, L-DEF-1 Option C) and
@@ -116,6 +109,8 @@ export default function ListingsPage() {
   const [isPublishOpen, setIsPublishOpen] = useState(false);
   const [publishingId, setPublishingId] = useState<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PropertyListing | null>(null);
+  const [editing, setEditing] = useState<PropertyListing | null>(null);
+  const stateRule = useStateRuleQuestion();
   const [pendingUnpublish, setPendingUnpublish] = useState<PropertyListing | null>(null);
   const [lastPublishResults, setLastPublishResults] = useState<PlatformResult[] | null>(null);
   const [inFlightPlatforms, setInFlightPlatforms] = useState<Set<string>>(new Set());
@@ -136,29 +131,23 @@ export default function ListingsPage() {
 
   const createMutation = useMutation({
     mutationFn: async (data: ListingFormValues) => {
-      const photos = photoUrlsFromText(data.photoUrls);
-      return apiRequest("POST", "/api/listings", {
-        propertyId: data.propertyId,
-        title: data.title,
-        description: data.description || null,
-        askingPrice: data.askingPrice,
-        minimumPrice: data.minimumPrice || null,
-        sellerFinancingAvailable: data.sellerFinancingAvailable,
-        downPaymentMin: data.downPaymentMin || null,
-        monthlyPaymentMin: data.monthlyPaymentMin || null,
-        interestRate: data.interestRate || null,
-        termMonths: data.termMonths || null,
-        photos: photos.length > 0 ? photos : null,
-        status: "draft",
-      });
+      return stateRule.sendAsking((ackComplianceWarning) =>
+        apiRequest("POST", "/api/listings", {
+          propertyId: data.propertyId,
+          ...listingToSend(data),
+          status: "draft",
+          ackComplianceWarning,
+        }));
     },
-    onSuccess: () => {
+    onSuccess: (made) => {
+      if (!made) return; // They read the state's rule and stopped.
       queryClient.invalidateQueries({ queryKey: ["/api/listings"] });
       setIsCreateOpen(false);
+      form.reset(EMPTY_LISTING);
       toast({ title: "Listing created successfully" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't create listing", description: `${refusalMessage(error)} — draft preserved.`, variant: "destructive" });
+      toast({ title: "Couldn't create listing", description: `${refusalMessage(error)} What you typed is still in the form.`, variant: "destructive" });
     },
   });
 
@@ -171,7 +160,7 @@ export default function ListingsPage() {
       toast({ title: "Listing deleted" });
     },
     onError: (error: any) => {
-      toast({ title: "Couldn't delete listing", description: `${error.message} — listing still live.`, variant: "destructive" });
+      toast({ title: "Couldn't delete listing", description: `${refusalMessage(error)} Nothing was deleted.`, variant: "destructive" });
     },
   });
 
@@ -202,10 +191,15 @@ export default function ListingsPage() {
     mutationFn: async ({ id, platforms }: { id: number; platforms: string[] }) => {
       // Track per-platform in-flight state for the dialog spinner
       setInFlightPlatforms(new Set(platforms));
-      const res = await apiRequest("POST", `/api/listings/${id}/publish`, { platforms });
-      return (await res.json()) as PublishResponse;
+      const res = await stateRule.sendAsking((ackComplianceWarning) =>
+        apiRequest("POST", `/api/listings/${id}/publish`, { platforms, ackComplianceWarning }));
+      return res ? ((await res.json()) as PublishResponse) : null;
     },
     onSuccess: (data) => {
+      if (!data) {
+        setInFlightPlatforms(new Set());
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ["/api/listings"] });
       setInFlightPlatforms(new Set());
       setLastPublishResults(data.platforms ?? []);
@@ -252,7 +246,7 @@ export default function ListingsPage() {
       setInFlightPlatforms(new Set());
       toast({
         title: "Couldn't publish listing",
-        description: `${error.message} — no platforms received the listing.`,
+        description: `${refusalMessage(error)} No platform received the listing.`,
         variant: "destructive",
       });
     },
@@ -272,28 +266,24 @@ export default function ListingsPage() {
   // the market (they posted it themselves, wherever they posted it;
   // L-DEF-1 Option C). Recorded as their word: channels still show exactly
   // what RangeMeridian itself posted, and `active` keeps its stricter meaning.
-  const markListedMutation = useOptimisticUpdate<{ id: number; status: string }>({
-    mutationFn: async ({ id }) => apiRequest("POST", `/api/listings/${id}/mark-listed`),
-    listKeys: [["/api/listings"]],
-    getId: ({ id }) => id,
-    successToast: { title: "Marked as listed", description: "On the market on your word." },
+  // A withdrawn listing comes back the same way; the server asks first
+  // whether the land can still be offered.
+  const markListedMutation = useMutation({
+    mutationFn: ({ id }: { id: number }) =>
+      stateRule.sendAsking((ackComplianceWarning) => apiRequest("POST", `/api/listings/${id}/mark-listed`, { ackComplianceWarning })),
+    onSuccess: (marked) => {
+      if (!marked) return;
+      queryClient.invalidateQueries({ queryKey: ["/api/listings"] });
+      toast({ title: "Marked as listed", description: "On the market on your word." });
+    },
+    onError: (error) => {
+      toast({ title: "Couldn't mark it as listed", description: refusalMessage(error), variant: "destructive" });
+    },
   });
 
   const form = useForm<ListingFormValues>({
-    resolver: zodResolver(listingFormSchema) as any,
-    defaultValues: {
-      title: "",
-      description: "",
-      askingPrice: "",
-      minimumPrice: "",
-      sellerFinancingAvailable: false,
-      downPaymentMin: "",
-      monthlyPaymentMin: "",
-      interestRate: "9.9",
-      termMonths: 60,
-      photoUrls: "",
-      syndicationTargets: [],
-    },
+    resolver: zodResolver(listingFormSchema) as Resolver<ListingFormValues>,
+    defaultValues: EMPTY_LISTING,
   });
 
   const onSubmit = (values: ListingFormValues) => {
@@ -361,287 +351,13 @@ export default function ListingsPage() {
                   Create a property listing to market for sale.
                 </DialogDescription>
               </DialogHeader>
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                  <FormField
-                    control={form.control}
-                    name="propertyId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Property</FormLabel>
-                        <FormControl>
-                          <PropertyCombobox
-                            value={field.value ?? null}
-                            onChange={(id) => field.onChange(id)}
-                            placeholder="Select a property"
-                            aria-label="Property"
-                            data-testid="select-property"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="title"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Listing title</FormLabel>
-                        <FormControl>
-                          <Input
-                            data-testid="input-title"
-                            placeholder="e.g., Beautiful 5-acre wooded lot"
-                            autoCapitalize="words"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="description"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Description</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            data-testid="input-description"
-                            placeholder="Describe the property…"
-                            rows={4}
-                            autoCapitalize="sentences"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
-                      name="askingPrice"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Asking price</FormLabel>
-                          <div className="relative">
-                            <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                            <FormControl>
-                              <Input
-                                data-testid="input-asking-price"
-                                type="number"
-                                inputMode="decimal"
-                                className="pl-9 tabular-nums"
-                                placeholder="25000"
-                                {...field}
-                              />
-                            </FormControl>
-                          </div>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    <FormField
-                      control={form.control}
-                      name="minimumPrice"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Minimum price (optional)</FormLabel>
-                          <div className="relative">
-                            <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                            <FormControl>
-                              <Input
-                                data-testid="input-minimum-price"
-                                type="number"
-                                inputMode="decimal"
-                                className="pl-9 tabular-nums"
-                                placeholder="20000"
-                                {...field}
-                              />
-                            </FormControl>
-                          </div>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-
-                  <div className="border rounded-md p-4 space-y-4">
-                    <FormField
-                      control={form.control}
-                      name="sellerFinancingAvailable"
-                      render={({ field }) => (
-                        <FormItem className="flex items-center justify-between gap-4">
-                          <div>
-                            <FormLabel>Seller financing available</FormLabel>
-                            <p className="text-sm text-muted-foreground">
-                              Allow buyers to pay over time.
-                            </p>
-                          </div>
-                          <FormControl>
-                            <Switch
-                              data-testid="switch-seller-financing"
-                              checked={field.value}
-                              onCheckedChange={field.onChange}
-                            />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-
-                    {form.watch("sellerFinancingAvailable") && (
-                      <div className="grid grid-cols-2 gap-4 pt-4 border-t">
-                        <FormField
-                          control={form.control}
-                          name="downPaymentMin"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Min down payment %</FormLabel>
-                              <FormControl>
-                                <Input
-                                  data-testid="input-down-payment"
-                                  type="number"
-                                  inputMode="decimal"
-                                  className="tabular-nums"
-                                  placeholder="10"
-                                  {...field}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="interestRate"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Interest rate %</FormLabel>
-                              <FormControl>
-                                <Input
-                                  data-testid="input-interest-rate"
-                                  type="number"
-                                  inputMode="decimal"
-                                  step="0.1"
-                                  className="tabular-nums"
-                                  placeholder="9.9"
-                                  {...field}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="termMonths"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Term (months)</FormLabel>
-                              <Select
-                                onValueChange={(value) => field.onChange(parseInt(value))}
-                                value={field.value?.toString()}
-                              >
-                                <FormControl>
-                                  <SelectTrigger data-testid="select-term-months">
-                                    <SelectValue placeholder="Select term" />
-                                  </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                  <SelectItem value="12">12 months</SelectItem>
-                                  <SelectItem value="24">24 months</SelectItem>
-                                  <SelectItem value="36">36 months</SelectItem>
-                                  <SelectItem value="48">48 months</SelectItem>
-                                  <SelectItem value="60">60 months</SelectItem>
-                                  <SelectItem value="84">84 months</SelectItem>
-                                  <SelectItem value="120">120 months</SelectItem>
-                                </SelectContent>
-                              </Select>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="monthlyPaymentMin"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Min monthly payment</FormLabel>
-                              <div className="relative">
-                                <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                                <FormControl>
-                                  <Input
-                                    data-testid="input-monthly-payment"
-                                    type="number"
-                                    inputMode="decimal"
-                                    className="pl-9 tabular-nums"
-                                    placeholder="250"
-                                    {...field}
-                                  />
-                                </FormControl>
-                              </div>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <FormField
-                    control={form.control}
-                    name="photoUrls"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Photo URLs (optional, one per line — the first is the cover photo)</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            data-testid="input-photo-urls"
-                            inputMode="url"
-                            autoCapitalize="none"
-                            autoCorrect="off"
-                            spellCheck={false}
-                            rows={4}
-                            placeholder={"https://example.com/photo-1.jpg\nhttps://example.com/photo-2.jpg"}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setIsCreateOpen(false)}
-                      data-testid="button-cancel-create"
-                    >
-                      {Verbs.CANCEL}
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={createMutation.isPending}
-                      data-testid="button-submit-listing"
-                    >
-                      {createMutation.isPending && (
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-                      )}
-                      Create listing
-                    </Button>
-                  </div>
-                </form>
-              </Form>
+              <ListingForm
+                form={form}
+                forNew
+                onSubmit={onSubmit}
+                onCancel={() => setIsCreateOpen(false)}
+                isSaving={createMutation.isPending}
+              />
             </DialogContent>
           </Dialog>
         </div>
@@ -674,8 +390,6 @@ export default function ListingsPage() {
                 {listings.map((listing) => {
                   const property = getProperty(listing.propertyId);
                   const photoUrl = getPrimaryPhoto(listing);
-                  const views = listing.viewCount || 0;
-                  const inquiries = listing.inquiryCount || 0;
                   const statusLabel = listing.status.replace(/_/g, " ");
 
                   return (
@@ -726,22 +440,10 @@ export default function ListingsPage() {
                             </Badge>
                           )}
                         </div>
-                        <dl className="flex items-center gap-4 text-sm text-muted-foreground m-0">
-                          <div className="flex items-center gap-1" data-testid={`text-views-${listing.id}`}>
-                            <Eye className="h-4 w-4" aria-hidden="true" />
-                            <dt className="sr-only">Views</dt>
-                            <dd className="m-0 tabular-nums">{views} view{views === 1 ? "" : "s"}</dd>
-                          </div>
-                          <div className="flex items-center gap-1" data-testid={`text-inquiries-${listing.id}`}>
-                            <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                            <dt className="sr-only">Inquiries</dt>
-                            <dd className="m-0 tabular-nums">{inquiries} {inquiries === 1 ? "inquiry" : "inquiries"}</dd>
-                          </div>
-                        </dl>
                       </CardContent>
                       <CardFooter className="pt-0 flex gap-2 flex-wrap">
-                        {listing.status === "draft" && (
-                          <>
+                        {/* Text for a channel can be made again: after a change, or once a withdrawn listing is back. */}
+                        {["draft", "listed", "withdrawn"].includes(listing.status) && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -752,16 +454,30 @@ export default function ListingsPage() {
                               <Share2 className="h-4 w-4 mr-1" aria-hidden="true" />
                               Publish
                             </Button>
+                        )}
+                        {["draft", "withdrawn"].includes(listing.status) && (
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => markListedMutation.mutate({ id: listing.id, status: "listed" })}
+                              onClick={() => markListedMutation.mutate({ id: listing.id })}
+                              disabled={markListedMutation.isPending}
                               data-testid={`button-mark-listed-${listing.id}`}
-                              aria-label={`Mark ${listing.title} as listed`}
+                              aria-label={listing.status === "withdrawn" ? `Put ${listing.title} back on the market` : `Mark ${listing.title} as listed`}
                             >
-                              Mark as listed
+                              {listing.status === "withdrawn" ? "Put back on the market" : "Mark as listed"}
                             </Button>
-                          </>
+                        )}
+                        {listing.status !== "sold" && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setEditing(listing)}
+                            data-testid={`button-edit-${listing.id}`}
+                            aria-label={`Change ${listing.title}`}
+                          >
+                            <Edit className="h-4 w-4 mr-1" aria-hidden="true" />
+                            {Verbs.EDIT}
+                          </Button>
                         )}
                         {["active", "listed"].includes(listing.status) && (
                           <Button
@@ -807,8 +523,6 @@ export default function ListingsPage() {
               <ul className="space-y-4 list-none p-0 m-0">
                 {listings.map((listing) => {
                   const property = getProperty(listing.propertyId);
-                  const views = listing.viewCount || 0;
-                  const inquiries = listing.inquiryCount || 0;
                   const statusLabel = listing.status.replace(/_/g, " ");
 
                   return (
@@ -841,18 +555,11 @@ export default function ListingsPage() {
                               </p>
                             )}
 
-                            <dl className="flex items-center gap-4 text-sm mb-4 m-0">
-                              <div className="flex items-center gap-1">
-                                <Eye className="h-4 w-4" aria-hidden="true" />
-                                <dt className="sr-only">Views</dt>
-                                <dd className="m-0 tabular-nums">{views} view{views === 1 ? "" : "s"}</dd>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                                <dt className="sr-only">Inquiries</dt>
-                                <dd className="m-0 tabular-nums">{inquiries} {inquiries === 1 ? "inquiry" : "inquiries"}</dd>
-                              </div>
-                            </dl>
+                            {listing.minimumPrice && (
+                              <p className="text-sm text-muted-foreground mb-4" data-testid={`text-minimum-price-${listing.id}`}>
+                                Lowest price you&apos;d take: {formatCurrency(listing.minimumPrice)}. Buyers don&apos;t see this.
+                              </p>
+                            )}
 
                             {listing.syndicationTargets && (listing.syndicationTargets as any[]).length > 0 && (
                               <div className="space-y-2">
@@ -1152,11 +859,14 @@ export default function ListingsPage() {
           </DialogContent>
         </Dialog>
 
+        {editing && <EditListingDialog key={editing.id} listing={editing} onClose={() => setEditing(null)} />}
+        {stateRule.question}
+
         <ConfirmDialog
           open={!!pendingDelete}
           onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
           title={`Delete listing "${pendingDelete?.title}"?`}
-          description="Permanently removes the listing and any pending syndications. Inquiry history is preserved on the property."
+          description="Permanently removes the listing. The property stays. Copies you posted on other sites stay up until you remove them there."
           confirmLabel="Delete listing"
           variant="destructive"
           onConfirm={() => {
@@ -1169,7 +879,7 @@ export default function ListingsPage() {
           open={!!pendingUnpublish}
           onOpenChange={(open) => { if (!open) setPendingUnpublish(null); }}
           title={`Unpublish "${pendingUnpublish?.title}"?`}
-          description="Withdraws the listing in RangeMeridian. It does not by itself remove copies already live on other sites: each channel below then shows if it needs a take-down or manual removal. View counts and inquiries are preserved; you can re-publish later."
+          description="Withdraws the listing in RangeMeridian. It does not by itself remove copies already live on other sites: each channel below then shows if it needs a take-down or manual removal. You can put it back on the market later."
           confirmLabel="Unpublish"
           onConfirm={() => {
             if (pendingUnpublish) unpublishMutation.mutate({ id: pendingUnpublish.id });

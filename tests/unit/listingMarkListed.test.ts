@@ -14,7 +14,9 @@
  *     saying exactly what AcreOS did (manual_posting, needs_credentials, …)
  *     and soldAt is never written;
  *   - no publish run is required first;
- *   - sold/withdrawn listings refuse (off the market);
+ *   - a sold listing refuses (off the market);
+ *   - a withdrawn listing goes back on the market (2026-12-31: the Unpublish
+ *     dialog promised it and nothing allowed it), if the land can be offered;
  *   - an already-`active` listing refuses — downgrading it would understate
  *     a provider-proven fact;
  *   - re-marking a `listed` listing is a no-op (the on-market date stands);
@@ -27,6 +29,7 @@ import request from "supertest";
 
 const h = vi.hoisted(() => ({
   listing: null as null | Record<string, unknown>,
+  property: null as null | Record<string, unknown>,
   updates: [] as Array<Record<string, unknown>>,
 }));
 
@@ -68,6 +71,7 @@ vi.mock("../../server/storage", async () => {
       // Org-scoped: another org's listing is simply not found.
       getPropertyListing: async (orgId: number, id: number) =>
         orgId === 7 && h.listing && h.listing.id === id ? h.listing : undefined,
+      getProperty: async (orgId: number, id: number) => (orgId === 7 && h.property?.id === id ? h.property : undefined),
       updatePropertyListing: async (_id: number, patch: Record<string, unknown>) => {
         h.updates.push(patch);
         return { ...h.listing, ...patch };
@@ -91,6 +95,7 @@ const targets = [
 
 beforeEach(() => {
   h.updates.length = 0;
+  h.property = { id: 3, status: "owned", state: "TX" };
   h.listing = { id: 5, propertyId: 3, status: "draft", publishedAt: null, soldAt: null, syndicationTargets: targets };
 });
 
@@ -115,7 +120,27 @@ describe("POST /api/listings/:id/mark-listed", () => {
     expect(res.body.status).toBe("listed");
   });
 
-  it.each(["sold", "withdrawn"])("a %s listing refuses — it is off the market", async (status) => {
+  it("a withdrawn listing goes back on the market, with a new on-market date", async () => {
+    const before = new Date("2026-11-01T00:00:00.000Z");
+    h.listing = { ...h.listing, status: "withdrawn", publishedAt: before };
+    const res = await request(await appWith()).post("/api/listings/5/mark-listed").send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(h.updates).toHaveLength(1);
+    expect(Object.keys(h.updates[0]).sort()).toEqual(["publishedAt", "status"]);
+    expect(h.updates[0].status).toBe("listed");
+    expect((h.updates[0].publishedAt as Date).getTime()).toBeGreaterThan(before.getTime());
+  });
+
+  it("a withdrawn listing whose land was sold since stays off the market, and says why", async () => {
+    h.listing = { ...h.listing, status: "withdrawn" };
+    h.property = { ...h.property, status: "sold" };
+    const res = await request(await appWith()).post("/api/listings/5/mark-listed").send({});
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/sold/i);
+    expect(h.updates).toHaveLength(0);
+  });
+
+  it.each(["sold"])("a %s listing refuses — it is off the market", async (status) => {
     h.listing = { ...h.listing, status };
     const res = await request(await appWith()).post("/api/listings/5/mark-listed").send({});
     expect(res.status).toBe(400);

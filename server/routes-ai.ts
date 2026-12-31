@@ -1128,11 +1128,15 @@ export function registerAIRoutes(app: Express): void {
       if (existing && existing.type === "pax_prompt") {
         const updates: Partial<InsertScheduledTask> = {};
         if (isActive !== undefined) updates.status = isActive ? "active" : "paused";
-        if (schedule) {
-          updates.schedule = schedule;
-          // The Pax store never persisted a PATCHed timezone — it only
-          // fed the next-run recompute. Preserved.
-          updates.nextRunAt = computeNextPromptRun(schedule, timezone ?? "America/New_York");
+        const zone = timezone ?? existing.config?.timezone ?? "America/New_York";
+        if (schedule) updates.schedule = schedule;
+        // Every later run reads the zone saved with the prompt, so a new one is saved.
+        if (timezone && timezone !== existing.config?.timezone) updates.config = { ...existing.config, timezone };
+        // Resumed: its old due time has passed, and kept, it would run within a
+        // minute of pressing Resume, whatever the hour.
+        const resumed = isActive === true && existing.status !== "active";
+        if (schedule || updates.config || resumed) {
+          updates.nextRunAt = computeNextPromptRun(schedule ?? existing.schedule, zone);
         }
         await storage.updateScheduledTask(taskId, updates, org.id);
       }

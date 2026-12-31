@@ -1068,7 +1068,12 @@ export function registerTeamMessagingRoutes(app: Express): void {
       // Check if listing already exists for this property
       const existing = await storage.getPropertyListingByPropertyId(org.id, parsed.data.propertyId);
       if (existing) {
-        return Errors.badRequest(res, "A listing already exists for this property");
+        return Errors.badRequest(
+          res,
+          existing.status === "withdrawn"
+            ? "This property already has a listing, taken off the market. Open Listings to change it and put it back."
+            : "This property already has a listing. Open Listings to change it.",
+        );
       }
       
       const listing = await storage.createPropertyListing({
@@ -1567,10 +1572,17 @@ export function registerTeamMessagingRoutes(app: Express): void {
   // syndicationTargets keep saying exactly what RangeMeridian itself did
   // (manual_posting, needs_credentials, …), and `active` keeps its strict
   // meaning — a provider accepted a posting through RangeMeridian. No publish run
-  // is required first. Sold/withdrawn listings refuse (off the market);
+  // is required first. A sold listing refuses (off the market);
   // an already-`active` listing refuses too — downgrading it to `listed`
   // would understate a provider-proven fact. Re-marking a `listed` listing
   // is a no-op: the original on-market date stands.
+  //
+  // A WITHDRAWN listing goes back on the market here (2026-12-31): the
+  // Unpublish dialog promises it can, and nothing let it, so a customer whose
+  // buyer fell through had to delete the listing and type it again. It is a
+  // new offer, so it answers the questions publishing asks: is the land still
+  // theirs to offer, and has the state's rule been read. Its on-market date
+  // starts again.
   api.post("/api/listings/:id/mark-listed", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -1578,13 +1590,28 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (isNaN(id)) return Errors.badRequest(res, "Invalid listing ID");
       const listing = await storage.getPropertyListing(org.id, id);
       if (!listing) return Errors.notFound(res, "Listing");
-      if (listing.status === "sold" || listing.status === "withdrawn") {
-        return Errors.badRequest(res, `This listing is ${listing.status}; a listing that is off the market cannot be marked as listed.`);
+      if (listing.status === "sold") {
+        return Errors.badRequest(res, "This listing is sold; a listing that is off the market cannot be marked as listed.");
       }
       if (listing.status === "active") {
         return Errors.badRequest(res, "This listing is already active — a channel accepted its posting through RangeMeridian.");
       }
       if (listing.status === "listed") return res.json(listing);
+      if (listing.status === "withdrawn") {
+        const property = await storage.getProperty(org.id, listing.propertyId);
+        if (!property) return Errors.notFound(res, "Property for listing");
+        const notOfferable = offerabilityRefusal(property.status);
+        if (notOfferable) return Errors.badRequest(res, notOfferable);
+        if (!(await refuseRedeemableDeedSpend(res, org.id, property.id, "Putting this listing back on the market"))) return;
+        const compliance = await offerComplianceGate({
+          organizationId: org.id,
+          userId: req.user?.id ?? null,
+          property: { id: property.id, status: property.status, state: property.state },
+          surface: "listing_publish",
+          acknowledged: (req.body as { ackComplianceWarning?: unknown } | undefined)?.ackComplianceWarning === true,
+        });
+        if (!compliance.ok) return sendComplianceRefusal(res, compliance.status, compliance.body);
+      }
       const updated = await storage.updatePropertyListing(
         id,
         { status: "listed", publishedAt: clock.now() },
