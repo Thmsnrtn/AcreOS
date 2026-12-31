@@ -38,6 +38,37 @@ interface OwnerFinanceDefaults {
   balloon: boolean;
 }
 
+/**
+ * What is in the form. Text, so a cleared box is empty: as numbers, clearing
+ * the rate put a 0 there, and saving stored 0% interest.
+ */
+interface TermsDraft {
+  apr: string;
+  termMonths: string;
+  downPaymentPct: string;
+  balloon: boolean;
+}
+
+const toDraft = (t: OwnerFinanceDefaults): TermsDraft => ({
+  apr: String(t.apr),
+  termMonths: String(t.termMonths),
+  downPaymentPct: String(t.downPaymentPct),
+  balloon: t.balloon,
+});
+
+/** The terms, or null when a box is empty or outside what can be saved. */
+function readDraft(d: TermsDraft): OwnerFinanceDefaults | null {
+  const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
+  const apr = num(d.apr);
+  const termMonths = num(d.termMonths);
+  const downPaymentPct = num(d.downPaymentPct);
+  const ok =
+    apr >= 0 && apr <= 36 &&
+    Number.isInteger(termMonths) && termMonths >= 12 && termMonths <= 480 &&
+    downPaymentPct >= 0 && downPaymentPct <= 100;
+  return ok ? { apr, termMonths, downPaymentPct, balloon: d.balloon } : null;
+}
+
 interface UnderwritingResponse {
   ownerFinance: OwnerFinanceDefaults;
   isCustomised: boolean;
@@ -127,11 +158,11 @@ export default function UnderwritingSettingsPage() {
     },
   });
 
-  const [draft, setDraft] = useState<OwnerFinanceDefaults | null>(null);
+  const [draft, setDraft] = useState<TermsDraft | null>(null);
 
   useEffect(() => {
     if (data?.ownerFinance && !draft) {
-      setDraft(data.ownerFinance);
+      setDraft(toDraft(data.ownerFinance));
     }
   }, [data, draft]);
 
@@ -182,12 +213,10 @@ export default function UnderwritingSettingsPage() {
     );
   }
 
-  const dirty =
-    !!data &&
-    (data.ownerFinance.apr !== draft.apr ||
-      data.ownerFinance.termMonths !== draft.termMonths ||
-      data.ownerFinance.downPaymentPct !== draft.downPaymentPct ||
-      data.ownerFinance.balloon !== draft.balloon);
+  const terms = readDraft(draft);
+  const dirty = !!data && JSON.stringify(toDraft(data.ownerFinance)) !== JSON.stringify(draft);
+  // Suggested terms aren't in use until they are saved, so they can be saved as they are.
+  const canSave = terms !== null && (dirty || !data?.isCustomised);
 
   return (
     <PageShell label="Underwriting defaults">
@@ -196,8 +225,8 @@ export default function UnderwritingSettingsPage() {
           Underwriting defaults
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-          The owner-finance numbers Pax and the blind-offer wizard use
-          when projecting cash flow on a new parcel.
+          The owner-finance terms the blind-offer wizard uses, and the
+          profit suggested offers leave room for.
         </p>
       </header>
       <Card data-testid="underwriting-defaults-card">
@@ -207,8 +236,10 @@ export default function UnderwritingSettingsPage() {
         <CardContent className="space-y-5">
           {!data?.isCustomised && (
             <div className="text-sm text-muted-foreground border border-dashed border-border rounded-md p-3">
-              These are the Texas land standard — adjust to match the
-              paper you actually write.
+              Nothing saved yet, so the blind-offer wizard uses 9% interest over
+              84 months, with the cost of the land as the down payment. The terms
+              below are a suggestion. Change them to match the notes you write,
+              then save.
             </div>
           )}
 
@@ -227,7 +258,7 @@ export default function UnderwritingSettingsPage() {
                 onChange={(e) =>
                   setDraft({
                     ...draft,
-                    apr: Number(e.target.value),
+                    apr: e.target.value,
                   })
                 }
                 data-testid="underwriting-apr"
@@ -248,7 +279,7 @@ export default function UnderwritingSettingsPage() {
                 onChange={(e) =>
                   setDraft({
                     ...draft,
-                    termMonths: Number(e.target.value),
+                    termMonths: e.target.value,
                   })
                 }
                 data-testid="underwriting-term"
@@ -269,7 +300,7 @@ export default function UnderwritingSettingsPage() {
                 onChange={(e) =>
                   setDraft({
                     ...draft,
-                    downPaymentPct: Number(e.target.value),
+                    downPaymentPct: e.target.value,
                   })
                 }
                 data-testid="underwriting-down"
@@ -281,8 +312,8 @@ export default function UnderwritingSettingsPage() {
                 Balloon
               </Label>
               <p className="text-xs text-muted-foreground">
-                On: payments stay low and the remaining balance comes due in one
-                lump at the end of the term. Off: payments fully pay the note off.
+                On: each payment covers interest only, and the whole loan comes due
+                in one lump at the end of the term. Off: payments fully pay the note off.
               </p>
               <div className="flex items-center gap-3 h-10">
                 <Switch
@@ -296,25 +327,31 @@ export default function UnderwritingSettingsPage() {
                 />
                 <span id="uw-balloon-state" className="text-sm text-muted-foreground">
                   {draft.balloon
-                    ? "Balloon due at term end"
-                    : "Fully amortizing"}
+                    ? "Interest only, balloon at term end"
+                    : "Payments pay it off"}
                 </span>
               </div>
             </div>
           </div>
 
+          {terms === null && (
+            <p role="alert" className="text-sm text-destructive" data-testid="underwriting-invalid">
+              Enter an APR from 0 to 36, a term of 12 to 480 whole months and a down payment from 0 to 100%.
+            </p>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button
               variant="outline"
-              onClick={() => data?.ownerFinance && setDraft(data.ownerFinance)}
+              onClick={() => data?.ownerFinance && setDraft(toDraft(data.ownerFinance))}
               disabled={!dirty || save.isPending}
               data-testid="underwriting-reset"
             >
               Reset
             </Button>
             <Button
-              onClick={() => save.mutate(draft)}
-              disabled={!dirty || save.isPending}
+              onClick={() => terms && save.mutate(terms)}
+              disabled={!canSave || save.isPending}
               data-testid="underwriting-save"
             >
               {save.isPending ? "Saving…" : "Save defaults"}

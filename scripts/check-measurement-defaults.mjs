@@ -271,7 +271,6 @@ const BASELINE = new Set([
   "server/routes-data-intelligence.ts::acres * 1.5",
   "server/services/acreOSValuation.ts::estimatedValue * 1.5",
   "server/services/blindOfferCalculator.ts::acres * 1.1",
-  "server/services/blindOfferCalculator.ts::cashFlip.roi * 1.5",
   "server/services/buyerQualificationBot.ts::listPrice * 1.1",
   "server/services/dealUnderwriting.ts::projectedValue * 1.15",
   "server/services/dispositionOptimizer.ts::marketValue * 1.05",
