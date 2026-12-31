@@ -52,6 +52,7 @@ import {
   History,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { okOrThrow } from "@/lib/fetch-honesty";
 
 interface StateProfile {
   code: string;
@@ -377,7 +378,7 @@ export default function RegulatoryIntelPage() {
     refetch: refetchStateDetail,
   } = useQuery<StateFullProfile>({
     queryKey: ["/api/regulatory/states", selectedState],
-    queryFn: () => fetch(`/api/regulatory/states/${selectedState}`, { credentials: "include" }).then(r => r.json()),
+    queryFn: async () => (await okOrThrow(await fetch(`/api/regulatory/states/${selectedState}`, { credentials: "include" }))).json(),
     enabled: !!selectedState,
   });
 
@@ -388,7 +389,7 @@ export default function RegulatoryIntelPage() {
     refetch: refetchChecklist,
   } = useQuery<Checklist>({
     queryKey: ["/api/regulatory/checklist", checklistState],
-    queryFn: () => fetch(`/api/regulatory/checklist/${checklistState}`, { credentials: "include" }).then(r => r.json()),
+    queryFn: async () => (await okOrThrow(await fetch(`/api/regulatory/checklist/${checklistState}`, { credentials: "include" }))).json(),
     enabled: !!checklistState,
   });
 

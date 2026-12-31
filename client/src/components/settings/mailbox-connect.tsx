@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { Mail, Trash2, Plug, ShieldCheck, Loader2 } from "lucide-react";
 import { formatDate } from "@/lib/format";
@@ -61,7 +62,7 @@ export function MailboxConnect() {
   // which address to connect — it answers `choose_account` with the list.
   const [choice, setChoice] = useState<{ provider: string; addresses: string[] } | null>(null);
 
-  const { data, isLoading } = useQuery<MailboxResponse>({
+  const { data, isLoading, isLoadingError, error, refetch, isRefetching } = useQuery<MailboxResponse>({
     queryKey: ["/api/mailbox"],
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/mailbox");
@@ -168,6 +169,16 @@ export function MailboxConnect() {
               <Skeleton key={i} className="h-12 w-full" />
             ))}
           </div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            error={error}
+            onRetry={() => void refetch()}
+            isRetrying={isRefetching}
+            title="Couldn't load your connected inboxes"
+            description="Any inbox you connected is still connected. Try again."
+            compact
+            testId="error-state-mailboxes"
+          />
         ) : (
           <>
             {mailboxes.length > 0 && (

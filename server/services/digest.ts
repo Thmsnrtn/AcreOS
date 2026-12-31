@@ -8,8 +8,7 @@ import { addMonths } from "../utils/dateUtils";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import { countPaxEffects } from "./paxReceiptsReader";
 import { weeklyDigestFigures } from "../storage/weeklyDigestFigures";
-import { withLoggedReplies } from "../storage/campaignReplies";
-import { campaignReplyRate } from "@shared/outreach/campaignReplies";
+import { campaignActivitySince } from "../storage/campaignReplies";
 import { clock } from "../utils/clock";
 import { assertWritablePatch } from "../utils/patch";
 import { assignedLeadScopeForUser } from "../utils/assignedLeadScope";
@@ -33,11 +32,14 @@ export interface DigestData {
    * are below average" tip about a number nobody measured.
    */
   campaigns: {
+    /** Pieces and messages that went out in the period. */
     sent: number;
-    /** Leads with a logged reply (shared/outreach/campaignReplies.ts). Null for a reader who sees only their assigned leads. */
+    /**
+     * Leads whose reply was logged in the period (shared/outreach/campaignReplies.ts),
+     * most of them to something sent before it, so the two make no rate. Null
+     * for a reader who sees only their assigned leads.
+     */
     responded: number | null;
-    /** Null when no reply is logged: that is not a measured 0%. */
-    responseRate: number | null;
   };
   finance: {
     paymentsReceived: number;
@@ -177,14 +179,11 @@ export class DigestService {
     const segmentCounts = book.bySegment;
     const topSources = book.topSources;
 
-    const allCampaigns = await withLoggedReplies(organizationId, await storage.getCampaigns(organizationId));
-    const campaignStats = allCampaigns.reduce(
-      (acc, c) => ({
-        sent: acc.sent + (c.totalSent || 0),
-        responded: acc.responded + (c.totalResponded || 0),
-      }),
-      { sent: 0, responded: 0 }
-    );
+    // The week's own, like every figure beside it. Each campaign's stored total
+    // is everything it has ever sent, and read "Sent 500" in every weekly email
+    // after one mailing.
+    const allCampaigns = await storage.getCampaigns(organizationId);
+    const campaignWeek = await campaignActivitySince(organizationId, start);
 
     // Pax: what is waiting on a tap right now, and what Pax / the org's rules
     // did over the period — every number a query over real rows.
@@ -239,9 +238,8 @@ export class DigestService {
         topSources,
       },
       campaigns: {
-        sent: campaignStats.sent,
-        responded: viewer.scope ? null : campaignStats.responded,
-        responseRate: viewer.scope ? null : campaignReplyRate(campaignStats.responded, campaignStats.sent),
+        sent: campaignWeek.sent,
+        responded: viewer.scope ? null : campaignWeek.responded,
       },
       finance: {
         paymentsReceived: book.paymentsReceived,

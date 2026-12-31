@@ -13,6 +13,7 @@
  * use-pwa must answer it with the sign-in toast, or the message is a dead
  * letter and an auth-blocked queue looks identical to a synced one.
  */
+import { KEPT_NOT_RECORDED } from "../../client/src/hooks/useOfflineSync";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -41,7 +42,12 @@ describe("EL-P6-E §4B items 1–2 — install prompt makes no offline promise",
 describe("EL-P6-E §4B item 3 — offline indicator", () => {
   it("queued changes are 'kept on this device', with the reopen-to-send instruction", () => {
     expect(indicator).toContain("kept on this device. Reconnect and open RangeMeridian to send them.");
-    expect(indicator).toContain("Changes you make now are kept on this device until you reconnect.");
+    // 2026-12-31: "Changes you make now are kept" was true of four saves and
+    // false of every other one, so the sentence names them.
+    expect(indicator).toContain(
+      "Drive stops, courthouse results and logged calls and texts are kept on this device until you reconnect. Other changes won't save.",
+    );
+    expect(indicator).not.toContain("Changes you make now are kept");
     expect(indicator).not.toContain("they'll sync when you're back");
     expect(indicator).not.toContain("Changes will sync when reconnected.");
   });
@@ -58,8 +64,12 @@ describe("EL-P6-E §4B item 4 — DriveMode queued tail", () => {
 
 describe("EL-P6-E §4B item 5 — CourthouseMode", () => {
   it("the queued toast says kept-on-this-phone, not recorded yet", () => {
-    expect(courthouse).toContain('title: "Kept on this phone — not recorded yet"');
-    expect(courthouse).toContain("Reopen RangeMeridian with signal to send it. If it's refused then, you'll be told.");
+    // 2026-12-31: one wording, shared with the auction worksheet's own bid buttons.
+    expect(KEPT_NOT_RECORDED).toEqual({
+      title: "Kept on this phone — not recorded yet",
+      description: "Reopen RangeMeridian with signal to send it. If it's refused then, you'll be told.",
+    });
+    expect(courthouse).toContain("toast(KEPT_NOT_RECORDED)");
   });
 
   it("the completion + status lines use the conformed wording", () => {

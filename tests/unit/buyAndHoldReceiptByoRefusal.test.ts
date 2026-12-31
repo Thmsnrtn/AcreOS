@@ -26,6 +26,8 @@ vi.mock("../../server/storage", () => ({
     createTask: async (t: any) => ({ id: 42, ...t }),
     createNotification: async (n: any) => ({ id: 7, ...n }),
     getTeamMembers: async () => [{ userId: "u-1", email: null, isActive: true }],
+    // 2026-12-31: the engine reads the switch before every step.
+    getWorkflow: async () => ({ id: 1, isActive: true }),
     getActiveWorkflowsByTrigger: async () => [],
   },
 }));

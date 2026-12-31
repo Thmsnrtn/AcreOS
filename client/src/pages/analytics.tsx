@@ -51,7 +51,7 @@ export default function AnalyticsPage() {
     <PageShell>
       <div>
         <h1 className="text-2xl md:text-3xl font-bold" data-testid="text-insights-title">Analytics</h1>
-        <p className="text-muted-foreground text-sm md:text-base">Revenue, pipeline and conversion — plus team performance, activity, cohorts, retention and where your deals came from.</p>
+        <p className="text-muted-foreground text-sm md:text-base">Note payments, pipeline and leads — plus team performance, activity, cohorts, retention and where your deals came from.</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6" data-testid="tabs-insights">

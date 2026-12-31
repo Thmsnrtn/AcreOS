@@ -16,6 +16,7 @@ import {
   Phone
 } from "lucide-react";
 import { CartesianChart } from "@/components/ui/chart";
+import { SALES_MEAN, salesLeftOut, salesText } from "@/lib/sales-figures";
 
 interface MemberMetrics {
   leadsAssigned: number;
@@ -23,7 +24,7 @@ interface MemberMetrics {
   leadsConverted: number;
   conversionRate: number;
   dealsClosed: number;
-  revenue: number;
+  sales: number | null;
   tasksCompleted: number;
   tasksPending: number;
   avgResponseTimeHours: number | null;
@@ -54,7 +55,9 @@ interface TeamPerformanceData {
   teamTotals: {
     totalLeads: number;
     totalDeals: number;
-    totalRevenue: number;
+    totalSales: number | null;
+    salesWithoutPrice: number;
+    salesWithoutMember: number;
     totalTasksCompleted: number;
     avgConversionRate: number;
   };
@@ -97,9 +100,9 @@ export function TeamDashboardContent() {
     );
   }
 
-  const revenueChartData = data?.members.map(m => ({
+  const salesChartData = data?.members.map(m => ({
     name: m.displayName.split(' ')[0],
-    revenue: m.metrics.revenue,
+    sales: m.metrics.sales,
     deals: m.metrics.dealsClosed
   })) || [];
 
@@ -170,14 +173,14 @@ export function TeamDashboardContent() {
               </CardContent>
             </Card>
 
-            <Card data-testid="card-team-total-revenue">
+            <Card data-testid="card-team-total-sales">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
+                <CardTitle className="text-sm font-medium">Sales</CardTitle>
                 <DollarSign className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold" data-testid="text-team-total-revenue">
-                  {formatCurrency(data.teamTotals.totalRevenue)}
+                <div className="text-2xl font-bold" data-testid="text-team-total-sales">
+                  {salesText(data.teamTotals.totalSales, formatCurrency)}
                 </div>
               </CardContent>
             </Card>
@@ -195,6 +198,10 @@ export function TeamDashboardContent() {
             </Card>
           </div>
 
+          <p className="text-sm text-muted-foreground" data-testid="text-team-sales-meaning">
+            {[SALES_MEAN, ...salesLeftOut({ withoutPrice: data.teamTotals.salesWithoutPrice, withoutMember: data.teamTotals.salesWithoutMember })].join(" ")}
+          </p>
+
           <Tabs defaultValue="leaderboard" className="space-y-4">
             <TabsList data-testid="tabs-team-inner">
               <TabsTrigger value="leaderboard" data-testid="tab-team-leaderboard">Leaderboard</TabsTrigger>
@@ -207,7 +214,7 @@ export function TeamDashboardContent() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Trophy className="h-5 w-5 text-acr-warn" />
-                    Revenue Leaderboard
+                    Sales Leaderboard
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -232,8 +239,8 @@ export function TeamDashboardContent() {
                           </div>
                         </div>
                         <div className="text-right">
-                          <p className="text-lg font-bold" data-testid={`text-member-revenue-${member.id}`}>
-                            {formatCurrency(member.metrics.revenue)}
+                          <p className="text-lg font-bold" data-testid={`text-member-sales-${member.id}`}>
+                            {salesText(member.metrics.sales, formatCurrency)}
                           </p>
                           <p className="text-sm text-muted-foreground">
                             {member.metrics.conversionRate}% conversion
@@ -284,7 +291,7 @@ export function TeamDashboardContent() {
                         <div className="space-y-3">
                           <div className="flex items-center gap-2">
                             <DollarSign className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm font-medium">{formatCurrency(member.metrics.revenue)}</span>
+                            <span className="text-sm font-medium">Sales: {salesText(member.metrics.sales, formatCurrency)}</span>
                           </div>
                           <div className="flex items-center gap-2">
                             <CheckCircle className="h-4 w-4 text-muted-foreground" />
@@ -321,24 +328,24 @@ export function TeamDashboardContent() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Revenue by Team Member</CardTitle>
+                    <CardTitle>Sales by Team Member</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div
                       className="h-[300px]"
-                      data-testid="chart-team-revenue"
+                      data-testid="chart-team-sales"
                       role="img"
-                      aria-label={`Revenue by team member across ${revenueChartData.length} members: ${revenueChartData.map(d => `${d.name} ${formatCurrency(d.revenue)}`).join(", ")}`}
+                      aria-label={`Sales by team member across ${salesChartData.length} members: ${salesChartData.map(d => `${d.name} ${salesText(d.sales, formatCurrency)}`).join(", ")}`}
                     >
                       <CartesianChart
-                        data={revenueChartData}
+                        data={salesChartData}
                         xKey="name"
                         grid
                         yTickFormatter={(value) => `$${(value / 1000).toFixed(0)}k`}
                         series={[
                           {
-                            key: "revenue",
-                            label: "Revenue",
+                            key: "sales",
+                            label: "Sales",
                             kind: "bar",
                             color: "hsl(var(--primary))",
                             valueFormatter: (v) => formatCurrency(v),

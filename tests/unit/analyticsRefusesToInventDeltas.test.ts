@@ -90,18 +90,18 @@ describe("the executive KPIs say 'not measured' instead of saying zero", () => {
     }
   });
 
-  it("the two computable deltas come from a real prior-window query", () => {
+  it("the one computable delta comes from a real prior-window query", () => {
     const src = read(REPO);
     // revenueChange: an existing prior-window payments query, and an else that
     // refuses rather than returning 0.
     expect(src).toContain("const prevRevenue = Number(prevPayments[0]?.total || 0);");
     expect(src).toMatch(/prevRevenue > 0\s*\?[\s\S]{0,90}:\s*undefined;/);
-    // conversionChange: its own prior-window lead queries, measured the same
-    // way the current-window rate is so the delta compares like with like.
-    expect(src).toContain("const prevTotalLeads = Number(prevTotalLeadsResult[0]?.count || 0);");
-    expect(src).toContain("const prevConverted = Number(prevConvertedResult[0]?.count || 0);");
-    expect(src).toMatch(/prevConversionRate !== undefined && prevConversionRate > 0/);
-    expect(src).toMatch(/:\s*undefined;\s*$/m);
+    // 2026-12-30: conversionChange is gone. The rate it compared divided leads
+    // closed in the period by leads ADDED in it, two groups, so it could pass
+    // 100%. The rate now follows one group, the leads added in the period, and
+    // the period before had longer to close: comparing them would invent a drop.
+    expect(ret).not.toMatch(/conversionChange|leadConversionRate/);
+    expect(ret).toContain("newLeadCloseRate");
   });
 
   it("the invented projection is gone from the customer path", () => {
@@ -132,7 +132,7 @@ describe("the client renders an absent delta as absent", () => {
   it("the executive fields are optional in the client's own type", () => {
     // A required `number` would have made `undefined` a type error and pushed
     // the next author straight back to 0.
-    for (const field of ["revenueChange", "notesValueChange", "dealsChange", "conversionChange"]) {
+    for (const field of ["revenueChange", "notesValueChange", "dealsChange"]) {
       expect(client, `${field} must be optional`).toMatch(new RegExp(`${field}\\?:\\s*number;`));
     }
   });

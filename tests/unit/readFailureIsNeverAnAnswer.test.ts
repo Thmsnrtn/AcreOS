@@ -47,8 +47,6 @@ const ALLOW: Record<string, { n: number; why: string }> = {
   "client/src/pages/sign-document.tsx#SignDocumentPage#not-ok-branch": { n: 1, why: "E-SIGN consent fails closed: consent is required again" },
   // The literal is a UI flag or an error state, not data.
   "client/src/components/pax-copilot-rail.tsx#PaxCopilotRail#catch-handler": { n: 1, why: "setSessionRestored(true): a flag; the failure is logged and a fresh thread opens" },
-  "client/src/hooks/useOfflineSync.ts#useOfflineSync#try-catch": { n: 1, why: "setSyncStatus('error'): the failure IS the rendered state" },
-  "client/src/hooks/useOfflineSync.ts#useOfflineSync#catch-handler": { n: 1, why: "queued-write replay: `true` classifies an HTTP error for retry; not a read" },
   "client/src/hooks/use-provider-status.ts#useProviderStatus#catch-handler": { n: 1, why: "setFailed(true): callers say 'couldn't check', never 'not configured' (W10.1)" },
   "client/src/components/settings/notification-quiet-hours.tsx#NotificationQuietHours#catch-handler": { n: 1, why: "setLoad('failed'): controls stay disabled behind an alert with Retry (DEFECT-0278)" },
   "client/src/pages/blind-offer-wizard.tsx#autoLoadComps#try-catch":{ n: 1, why: "setAutoLoadState('error'): the failure IS the rendered state" },
