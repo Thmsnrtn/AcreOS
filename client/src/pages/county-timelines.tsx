@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { TableScroll } from "@/components/ui/table";
 
 interface Timeline {
   id: number;
@@ -104,6 +105,7 @@ export default function CountyTimelinesPage() {
               testId="county-timelines-query-error"
             />
           ) : (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border">
@@ -144,6 +146,7 @@ export default function CountyTimelinesPage() {
                 )}
               </tbody>
             </table>
+            </TableScroll>
           )}
         </CardContent>
       </Card>

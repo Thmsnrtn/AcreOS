@@ -190,7 +190,7 @@ export default function EarnestMoneyPage() {
           </div>
         </div>
       </Card>
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Banknote className="w-6 h-6 text-primary" aria-hidden="true" />

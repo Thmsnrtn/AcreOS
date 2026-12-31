@@ -2,7 +2,8 @@
  * Coming back from a plan checkout: Settings said "Your plan is active" the
  * moment the page opened, before Stripe had told us anything, and never looked
  * again, so the page went on showing the old plan. These tests hold the words
- * to what the account says.
+ * to what the account says. A credit pack had the same fault ("Credits added"
+ * before anything was), and the history beside it was never read again.
  */
 // @vitest-environment jsdom
 import React, { act } from "react";
@@ -11,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), org: { subscriptionTier: "free", subscriptionStatus: "active" } as Record<string, unknown>, orgReads: 0 }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), org: { subscriptionTier: "free", subscriptionStatus: "active" } as Record<string, unknown>, orgReads: 0, history: [] as unknown[], historyFails: false, historyReads: 0 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 
 import { queryClient as sharedClient } from "@/lib/queryClient";
@@ -26,9 +27,16 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.toast.mockClear();
   h.orgReads = 0;
+  h.history = [];
+  h.historyFails = false;
+  h.historyReads = 0;
   h.org = { subscriptionTier: "free", subscriptionStatus: "active", effectiveTier: "pro" };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (String(url) === "/api/organization") h.orgReads += 1;
+    if (String(url).startsWith("/api/credits/transactions")) {
+      h.historyReads += 1;
+      return new Response(JSON.stringify(h.historyFails ? { message: "no" } : h.history), { status: h.historyFails ? 403 : 200, headers: { "content-type": "application/json" } });
+    }
     return new Response(JSON.stringify(h.org), { status: 200, headers: { "content-type": "application/json" } });
   }));
   container = document.createElement("div");
@@ -94,5 +102,42 @@ describe("coming back from a plan checkout", () => {
     expect(settings).toContain("<CheckoutReturnHandler />");
     expect(settings).not.toMatch(/Subscription activated|Checkout cancelled/);
     expect(settings).toContain('trackEvent("stripe_checkout_return"');
+  });
+});
+
+describe("coming back from buying a credit pack", () => {
+  const purchase = (stripeCheckoutSessionId: string) => ({ id: 1, type: "purchase", amountCents: 2000, stripeCheckoutSessionId });
+
+  it("says the credits are added only once THIS purchase is in the history the usage page shows", async () => {
+    h.history = [purchase("cs_last_month")];
+    await arrive("?credits=success&checkout=cs_now&tab=usage");
+    expect(titles()).toEqual(["Checkout complete"]);
+    expect(window.location.search).toBe("?tab=usage");
+    await pass(6_000);
+    expect(titles(), "an older purchase is not this one").toEqual(["Checkout complete"]);
+
+    queryClient.setQueryData(["/api/credits/balance"], { balance: 0 });
+    h.history = [purchase("cs_now"), purchase("cs_last_month")];
+    await pass(3_100);
+    expect(titles()).toEqual(["Checkout complete", "Credits added"]);
+    expect(queryClient.getQueryData(["/api/credits/transactions?limit=20"]), "the page's own list is the one refreshed").toEqual(h.history);
+    expect(queryClient.getQueryState(["/api/credits/balance"])?.isInvalidated).toBe(true);
+
+    const reads = h.historyReads;
+    await pass(60_000);
+    expect(h.historyReads).toBe(reads);
+    expect(readFileSync("client/src/components/usage-dashboard.tsx", "utf8")).toContain('queryKey: ["/api/credits/transactions?limit=20"]');
+  });
+
+  it.each([false, true])("says so, and where to write, when they do not arrive (history unreadable: %s)", async (fails) => {
+    h.historyFails = fails;
+    await arrive("?credits=success&checkout=cs_now");
+    await pass(150_000);
+    expect(titles()).toEqual(["Checkout complete", "Your credits aren't here yet"]);
+    expect(h.toast.mock.calls[1][0].description).toMatch(/write to \S+@\S+/);
+  });
+
+  it("the server asks Stripe to name the purchase in the address it returns to", () => {
+    expect(readFileSync("server/routes-billing.ts", "utf8")).toContain("/settings?credits=success&checkout={CHECKOUT_SESSION_ID}`");
   });
 });

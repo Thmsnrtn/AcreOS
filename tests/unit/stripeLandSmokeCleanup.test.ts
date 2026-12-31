@@ -296,6 +296,10 @@ describe("stripe-land-smoke cleanup wiring", () => {
     expect(create).toBeGreaterThan(-1);
     expect(readBack).toBeGreaterThan(create);
     expect(link).toBeGreaterThan(create);
+    // 2026-12-30: a pending note takes no payment, so setup originates it first.
+    const originate = setupBody.search(/\/originate`,\s*\{\s*method: "POST",\s*body: JSON\.stringify\(fixtureOriginateBody\(\)\)/);
+    expect(originate).toBeGreaterThan(create);
+    expect(originate).toBeLessThan(link);
     const writes = [...setupBody.matchAll(/await writeFixture\(([^)]*)\)/g)].map((m) => ({ at: m.index ?? 0, arg: m[1] }));
     // a write carrying noteId happens after the create and before the first later API call
     expect(writes.some((w) => w.arg.includes("noteId") && w.at > create && w.at < readBack && w.at < link)).toBe(true);

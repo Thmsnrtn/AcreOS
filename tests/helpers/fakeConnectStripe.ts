@@ -16,6 +16,8 @@ export class FakeConnectStripe {
   /** Runs before a page is closed: where a borrower pays first. */
   beforeExpire: (id: string) => void = () => undefined;
   down = false;
+  /** Links Stripe answers with an error for. */
+  stuckLinks = new Set<string>();
   private n = 0;
   private tag = Math.random().toString(36).slice(2, 8);
   private prices = new Map<string, number>();
@@ -64,6 +66,7 @@ export class FakeConnectStripe {
         },
         update: async (id: string, p: Obj, o: Obj) => {
           self.ask(o);
+          if (self.stuckLinks.has(id)) throw new Error("stripe could not do that");
           const link = self.links.get(id);
           if (!link) throw missing();
           return Object.assign(link, p);

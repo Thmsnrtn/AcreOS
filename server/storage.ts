@@ -143,8 +143,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getOrganizationByStripeCustomerId(customerId: string): Promise<Organization | undefined>;
   createOrganization(org: InsertOrganization): Promise<Organization>;
   updateOrganization(id: number, updates: Partial<InsertOrganization>): Promise<Organization>;
-  consumeTrialToken(orgId: number): Promise<{ success: boolean; remaining: number }>;
-  getTrialTokens(orgId: number): Promise<number>;
   
   // Team Members
   getTeamMembers(orgId: number): Promise<TeamMember[]>;
@@ -417,7 +415,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // System Alerts
   createSystemAlert(alert: InsertSystemAlert): Promise<SystemAlert>;
   getSystemAlerts(orgId?: number, status?: string): Promise<SystemAlert[]>;
-  updateSystemAlert(organizationId: number, id: number, updates: Partial<InsertSystemAlert>): Promise<SystemAlert>;
 
   // Payment Reminders (Finance Agent)
   getDelinquentNotes(orgId: number): Promise<Note[]>;
@@ -812,7 +809,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
 }
 
 export class DatabaseStorage implements IStorage {
-  // Organizations + trial tokens — moved to server/storage/orgRepo.ts.
+  // Organizations — moved to server/storage/orgRepo.ts.
   // Methods are merged into DatabaseStorage.prototype below.
 
   // Team members + org co-owners — moved to server/storage/teamRepo.ts.

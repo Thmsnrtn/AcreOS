@@ -22,6 +22,7 @@ import { dollars, formatDate, formatDateTime } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { useToast } from "@/hooks/use-toast";
 import type { EscalationBundle, LadderView } from "@shared/notes/delinquencyLadderView";
+import { TableScroll } from "@/components/ui/table";
 
 const MUTED = "text-xs text-muted-foreground";
 const human = (x: string): string => x.replace(/_/g, " ");
@@ -70,6 +71,7 @@ function Bundle({ noteId }: { noteId: string }) {
         {b.paymentHistory.payments.length === 0 ? (
           <p className={MUTED}>No payments recorded on this note.</p>
         ) : (
+          <TableScroll>
           <table className="w-full text-xs tabular-nums">
             <caption className="sr-only">Recorded payments</caption>
             <thead><tr className="text-left text-muted-foreground"><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Principal</th><th scope="col">Interest</th><th scope="col">Unapplied</th></tr></thead>
@@ -79,6 +81,7 @@ function Bundle({ noteId }: { noteId: string }) {
               ))}
             </tbody>
           </table>
+          </TableScroll>
         )}
       </section>
       <section>

@@ -165,6 +165,7 @@ const TABLE_REGISTER: Record<string, { reads: number; why: string }> = {
   "server/routes-onboarding.ts :: GET /checklist-status": { reads: 1, why: "asks whether any payment was ever recorded, not how much" },
   "server/services/borrower/notePaymentLink.ts :: recordedAlready": { reads: 1, why: "asks whether one card payment is already in the ledger, by its processor id" },
   "server/services/borrower/portalPaymentPosting.ts :: postServicedNoteAchReversal": { reads: 2, why: "the one payment being returned, by its id: once to lock its note, once for the row" },
+  "server/services/borrower/portalPaymentPosting.ts :: postServicedNoteCardRefundReversals": { reads: 1, why: "what refunds and a lost dispute already took off this one payment, by its transaction id" },
   "server/services/borrower/portalPaymentPosting.ts :: postServicedNotePayment": { reads: 2, why: "the note's ledger, handed to openInstallmentCredit, which applies the rule; and a replay's own row" },
   "server/services/borrower/lostDispute.ts :: bookLostDispute": { reads: 2, why: "the one disputed payment, and the reversals already posted against it" },
   "server/services/borrower/portalPaymentPosting.ts :: postServicedNoteSettlement": { reads: 2, why: "the note's ledger, handed to openInstallmentCredit, which applies the rule; and a replay's own row" },
