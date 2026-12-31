@@ -148,7 +148,9 @@ describe("landing copy names only systems that exist here", () => {
     // And the extractor really is reaching rendered copy, not just imports.
     // 2026-12-22: this used our own name, which is two plain words now and no
     // longer has the joined-capitals shape this gate looks for.
-    expect([...names.keys()]).toContain("SendGrid");
+    // 2026-12-31: the page names Amazon SES where it named SendGrid, so this
+    // looks for the other company's product it still names.
+    expect([...names.keys()]).toContain("PropStream");
   });
 
   it("every product-shaped name in rendered copy exists elsewhere in the codebase", () => {
