@@ -9,6 +9,7 @@
  * routes. SYNTHETIC data only.
  */
 import express from "express";
+import rateLimit from "express-rate-limit";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { addDaysIso } from "../../shared/dates/calendar";
@@ -83,7 +84,7 @@ describe.runIf(realDbAvailable)("Finance > Analytics says what it counts — rea
     const { getOrCreateOrg } = await import("../../server/middleware/getOrCreateOrg");
     app = express();
     app.use(express.json());
-    app.use("/api/analytics/cohorts", isAuthenticated as never, getOrCreateOrg as never, (await import("../../server/routes-cohort-analysis")).default);
+    app.use("/api/analytics/cohorts", rateLimit({ windowMs: 60_000, limit: 10_000 }), isAuthenticated as never, getOrCreateOrg as never, (await import("../../server/routes-cohort-analysis")).default);
     (await import("../../server/routes-analytics")).registerAnalyticsRoutes(app);
     (await import("../../server/routes-organization")).registerOrganizationRoutes(app);
   });
