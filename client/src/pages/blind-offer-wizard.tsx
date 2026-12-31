@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
@@ -20,7 +21,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { parseSnapshotPrefill, type SnapshotPrefill } from "@shared/blindOfferPrefill";
 import { STATES } from "@shared/us-states";
 import { findStateWarning } from "@/lib/upl-gating";
-import { compExclusion, describeCompExclusion } from "@shared/blindOfferComps";
+import { compExclusion, describeCompExclusion, type OfferTierKey } from "@shared/blindOfferComps";
 import { StateUplBanner } from "@/components/upl-gating-banner";
 import {
   ChevronRight, ChevronLeft, MapPin, BarChart2, Calculator, FileText,
@@ -65,7 +66,7 @@ interface Comp {
   notes?: string;
 }
 
-interface OfferReport {
+interface OfferReport extends OfferExits {
   status: "ok";
   state: string;
   county: string;
@@ -85,9 +86,24 @@ interface OfferReport {
     standard: { offerTotal: number; pctOfLowestComp: number; acceptanceRateForecast: string | null };
     competitive: { offerTotal: number; pctOfLowestComp: number; acceptanceRateForecast: string | null };
   };
-  recommendedTier: "aggressive" | "standard" | "competitive";
+  recommendedTier: OfferTierKey;
   recommendedOfferTotal: number;
   recommendationReason: string;
+  /** The exits and letter for each tier. The ones on the report itself are the recommended tier's. */
+  exitsByTier: Record<OfferTierKey, OfferExits>;
+  marketContext: {
+    /** null unless NASS measured a county pasture value. */
+    usdaLandValuePerAcre: number | null;
+    /** null unless every trend year was measured by NASS (never the estimate). */
+    usdaCagr5Year: number | null;
+    marketCondition: string;
+    ebayValidationNote: string;
+  };
+  warnings: string[];
+}
+
+/** What follows from the amount offered. */
+interface OfferExits {
   cashFlipScenario: {
     salePrice: number;
     netProfit: number;
@@ -95,7 +111,8 @@ interface OfferReport {
     roi: number | null;
     holdingPeriodDays: number;
     annualizedROI: number | null;
-    breakevenSale: number;
+    /** null when no sale price would cover the costs. */
+    breakevenSale: number | null;
     /** Which cost rules this rests on, and whether the operator set them. */
     assumptions: Array<{
       key: string;
@@ -117,10 +134,12 @@ interface OfferReport {
     breakEvenMonth: number;
     monthlyPayment: number;
     totalCollected: number;
-    roi: number;
+    netProfit: number;
+    /** On total cost, like the cash flip's. null when there is no cost. */
+    roi: number | null;
     passiveIncomeYears: number;
   };
-  hybridRecommendation: string;
+  exitComparison: string;
   letterVariables: {
     offerAmount: number;
     offerAmountWords: string;
@@ -129,16 +148,18 @@ interface OfferReport {
     urgencyLanguage: string;
     closingTimeline: string;
   };
-  marketContext: {
-    /** null unless NASS measured a county pasture value. */
-    usdaLandValuePerAcre: number | null;
-    /** null unless every trend year was measured by NASS (never the estimate). */
-    usdaCagr5Year: number | null;
-    marketCondition: string;
-    ebayValidationNote: string;
-  };
-  warnings: string[];
 }
+
+/** The report as it stands at the tier the customer picked. */
+interface PickedOffer extends OfferReport {
+  tier: OfferTierKey;
+}
+
+const TIER_LABEL: Record<OfferTierKey, string> = {
+  aggressive: "Low (20%)",
+  standard: "Standard (25%)",
+  competitive: "Hot market (33%)",
+};
 
 /**
  * The server's honest refusal (`BlindOfferRefusal`): there is no offer
@@ -276,7 +297,7 @@ interface StepCompsProps {
 function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: StepCompsProps) {
   const [newComp, setNewComp] = useState({ pricePerAcre: "", acres: "", saleDate: "", source: "county_records", notes: "" });
   const [autoLoadState, setAutoLoadState] = useState<"idle" | "loading" | "loaded" | "empty" | "error">("idle");
-  const [autoLoadMeta, setAutoLoadMeta] = useState<{ count: number; source: string; fallback: string | null } | null>(null);
+  const [autoLoadMeta, setAutoLoadMeta] = useState<{ count: number; found: number; source: string; fallback: string | null } | null>(null);
   const autoLoadAttempted = useRef(false);
   const ppaId = useId();
   const acreageId = useId();
@@ -300,7 +321,7 @@ function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: St
       if (!resp.ok) throw new Error(String(resp.status));
       const data = await resp.json();
       const pulled = Array.isArray(data?.comps) ? data.comps : [];
-      setAutoLoadMeta({ count: pulled.length, source: data?.source || "unknown", fallback: data?.fallback ?? null });
+      setAutoLoadMeta({ count: pulled.length, found: Number(data?.salesFound) || pulled.length, source: data?.source || "unknown", fallback: data?.fallback ?? null });
       if (pulled.length === 0) {
         setAutoLoadState("empty");
         return;
@@ -377,6 +398,12 @@ function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: St
             <Sparkles className="w-4 h-4 mt-0.5 text-acr-pos flex-shrink-0" aria-hidden="true" />
             <div className="text-sm flex-1">
               <p className="font-semibold text-acr-pos">Loaded {autoLoadMeta.count} comps from {county} County</p>
+              {autoLoadMeta.found > autoLoadMeta.count && (
+                <p data-testid="blind-offer-comps-shown">
+                  Showing {autoLoadMeta.count} of {autoLoadMeta.found} sales:{" "}
+                  {acres > 0 ? `the closest in size to your ${acres} acres` : "the most recent"}, plus the lowest price per acre.
+                </p>
+              )}
               <p className="text-muted-foreground">Source: ATTOM Data recent sales (last 18 months, ±50% acreage). Add or remove any below.</p>
             </div>
             <Button variant="ghost" size="sm" className="min-h-11 pointer-fine:sm:min-h-9" onClick={() => autoLoadComps(true)} aria-label="Refresh comps from county">
@@ -541,7 +568,8 @@ function StepComps({ state, county, acres, comps, setComps, onNext, onBack }: St
 }
 
 interface StepCalculateProps {
-  report: OfferReport | null;
+  report: PickedOffer | null;
+  onPickTier: (tier: OfferTierKey) => void;
   refusal: OfferRefusal | null;
   isLoading: boolean;
   error: string | null;
@@ -590,7 +618,8 @@ function CalculateSkeleton() {
   );
 }
 
-function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onBack }: StepCalculateProps) {
+function StepCalculate({ report, onPickTier, refusal, isLoading, error, onRetry, onNext, onBack }: StepCalculateProps) {
+  const tiersId = useId();
   if (isLoading) {
     return <CalculateSkeleton />;
   }
@@ -663,9 +692,9 @@ function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onB
   }
 
   const tiers = [
-    { key: "aggressive", label: "Low (20%)", color: "border-acr-warn bg-acr-warn-soft dark:border-acr-warn-soft dark:bg-acr-warn-soft/10" },
-    { key: "standard", label: "Standard (25%)", color: "border-acr-accent bg-acr-accent/10 dark:border-acr-accent dark:bg-acr-accent/10" },
-    { key: "competitive", label: "Hot market (33%)", color: "border-acr-brand bg-acr-brand-soft dark:border-acr-brand-soft dark:bg-acr-brand-soft/10" },
+    { key: "aggressive", color: "border-acr-warn bg-acr-warn-soft dark:border-acr-warn-soft dark:bg-acr-warn-soft/10" },
+    { key: "standard", color: "border-acr-accent bg-acr-accent/10 dark:border-acr-accent dark:bg-acr-accent/10" },
+    { key: "competitive", color: "border-acr-brand bg-acr-brand-soft dark:border-acr-brand-soft dark:bg-acr-brand-soft/10" },
   ] as const;
 
   return (
@@ -723,34 +752,49 @@ function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onB
       </Card>
 
       {/* Three tiers */}
-      <ul className="grid grid-cols-1 md:grid-cols-3 gap-4 list-none p-0 m-0" aria-label="Offer tiers">
-        {tiers.map(({ key, label, color }) => {
-          const tier = report.offerTiers[key];
-          const isRecommended = report.recommendedTier === key;
-          return (
-            <li
-              key={key}
-              className={`rounded-xl border p-4 relative ${color} ${isRecommended ? "ring-2 ring-primary" : ""}`}
-              aria-current={isRecommended ? "true" : undefined}
-              aria-label={`${label} offer ${fmt(tier.offerTotal)}${isRecommended ? " (recommended)" : ""}`}
-            >
-              {isRecommended && (
-                <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground">Recommended</Badge>
-              )}
-              <p className="font-semibold text-sm mb-3">{label}</p>
-              <p className="text-2xl font-black tabular-nums mb-1">{fmt(tier.offerTotal)}</p>
-              <p className="text-xs text-muted-foreground mb-2 tabular-nums">{fmt(report.compAnalysis.lowestSalePerAcre * tier.pctOfLowestComp / 100)}/ac × {report.targetAcres} acres</p>
-              {tier.acceptanceRateForecast !== null && (
-                <p className="text-xs text-muted-foreground">{tier.acceptanceRateForecast}</p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div>
+        <h3 id={tiersId} className="font-semibold text-sm mb-1">Choose your offer</h3>
+        <p className="text-sm text-muted-foreground mb-5">The exit figures and the letter use the one you pick.</p>
+        <RadioGroup
+          value={report.tier}
+          onValueChange={(v) => onPickTier(v as OfferTierKey)}
+          aria-labelledby={tiersId}
+          className="grid-cols-1 md:grid-cols-3 gap-4"
+          data-testid="blind-offer-tiers"
+        >
+          {tiers.map(({ key, color }) => {
+            const tier = report.offerTiers[key];
+            return (
+              <Label
+                key={key}
+                htmlFor={`${tiersId}-${key}`}
+                className={`block cursor-pointer font-normal leading-normal rounded-xl border p-4 relative ${color} ${report.tier === key ? "ring-2 ring-primary" : ""}`}
+              >
+                {report.recommendedTier === key && (
+                  <Badge className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground">Recommended</Badge>
+                )}
+                <span className="flex items-center justify-between gap-2 font-semibold text-sm mb-3">
+                  {TIER_LABEL[key]}
+                  <RadioGroupItem
+                    id={`${tiersId}-${key}`}
+                    value={key}
+                    aria-label={`${TIER_LABEL[key]}, offer ${usd(tier.offerTotal, { noCents: true })}${report.recommendedTier === key ? ", recommended" : ""}`}
+                  />
+                </span>
+                <span className="block text-2xl font-black tabular-nums mb-1">{fmt(tier.offerTotal)}</span>
+                <span className="block text-xs text-muted-foreground tabular-nums">{fmt(report.compAnalysis.lowestSalePerAcre * tier.pctOfLowestComp / 100)}/ac × {report.targetAcres} acres</span>
+                {tier.acceptanceRateForecast !== null && (
+                  <span className="block text-xs text-muted-foreground mt-2">{tier.acceptanceRateForecast}</span>
+                )}
+              </Label>
+            );
+          })}
+        </RadioGroup>
+      </div>
 
       {/* Recommendation reason */}
       <div className="p-4 rounded-xl border border-primary/20 bg-primary/5">
-        <p className="text-sm font-semibold mb-1">Why this offer?</p>
+        <p className="text-sm font-semibold mb-1">Why we recommend {TIER_LABEL[report.recommendedTier]}</p>
         <p className="text-sm text-muted-foreground">{report.recommendationReason}</p>
       </div>
 
@@ -771,7 +815,7 @@ function StepCalculate({ report, refusal, isLoading, error, onRetry, onNext, onB
 }
 
 interface StepExitProps {
-  report: OfferReport | null;
+  report: PickedOffer | null;
   onNext: () => void;
   onBack: () => void;
   onGoToComps: () => void;
@@ -801,6 +845,9 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
       <div>
         <h2 className="text-xl font-bold mb-1">Step 4: Exit strategy</h2>
         <p className="text-sm text-muted-foreground">Compare cash flip vs. owner financing. Most land investors start with cash flips, then build to a note portfolio.</p>
+        <p className="text-sm mt-1" data-testid="blind-offer-exit-basis">
+          Worked out on your {TIER_LABEL[report.tier]} offer of {usd(report.letterVariables.offerAmount, { noCents: true })}.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -808,7 +855,7 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Cash flip</CardTitle>
-            <CardDescription>Buy, list, and sell within 30-45 days.</CardDescription>
+            <CardDescription>Buy, list and sell, worked out on a {cf.holdingPeriodDays}-day hold.</CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="space-y-3 m-0">
@@ -838,7 +885,7 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
               </div>
               <div className="flex justify-between text-sm">
                 <dt className="text-muted-foreground">Breakeven sale</dt>
-                <dd className="font-semibold tabular-nums m-0">{fmt(cf.breakevenSale)}</dd>
+                <dd className="font-semibold tabular-nums m-0">{cf.breakevenSale === null ? "Not applicable" : fmt(cf.breakevenSale)}</dd>
               </div>
             </dl>
 
@@ -881,7 +928,20 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
               <CardTitle className="text-base">Owner financing</CardTitle>
               <Badge className="bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink">Monthly payments</Badge>
             </div>
-            <CardDescription>{of_.interestRate}% interest, {of_.termMonths}-month note{of_.balloon ? ", balloon at the end" : ""}. These figures assume the buyer makes every payment.</CardDescription>
+            <CardDescription>{of_.interestRate}% interest, {of_.termMonths}-month note{of_.balloon ? ", interest-only payments, balloon at the end" : ""}. These figures assume the buyer makes every payment.</CardDescription>
+            {/* A new tab: leaving this page would lose the comps typed in step 2. */}
+            <p className="text-xs text-muted-foreground">
+              <a
+                href="/settings/underwriting"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid="blind-offer-change-terms"
+              >
+                Change these terms
+              </a>
+              {" "}(opens in a new tab). After you save, go back to step 2 and calculate again.
+            </p>
           </CardHeader>
           <CardContent>
             <dl className="space-y-3 m-0">
@@ -908,21 +968,28 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
                 <dd className="font-bold tabular-nums m-0">{fmt(of_.totalCollected)}</dd>
               </div>
               <div className="flex justify-between text-sm">
-                <dt className="text-muted-foreground">Total ROI</dt>
-                <dd className="font-bold tabular-nums text-acr-pos m-0">{of_.roi}%</dd>
+                <dt className="text-muted-foreground">Net profit</dt>
+                <dd className="font-bold tabular-nums text-acr-pos m-0">{fmt(of_.netProfit)}</dd>
+              </div>
+              <div className="flex justify-between text-sm">
+                <dt className="text-muted-foreground">ROI on total cost</dt>
+                <dd className="font-bold tabular-nums m-0">{of_.roi === null ? "Not applicable" : `${of_.roi}%`}</dd>
               </div>
             </dl>
+            <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
+              Net profit takes off the same buying, holding and resale costs as the cash flip.
+            </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Hybrid recommendation */}
+      {/* The two exits side by side */}
       <div className="p-4 rounded-xl border border-acr-warn-soft bg-acr-warn-soft dark:border-acr-warn-soft/50 dark:bg-acr-warn-soft/10">
         <div className="flex gap-3">
           <Star className="w-4 h-4 text-acr-warn mt-0.5 flex-shrink-0" aria-hidden="true" />
           <div className="text-sm">
-            <p className="font-semibold text-acr-warn dark:text-acr-warn mb-1">Strategic recommendation</p>
-            <p className="text-acr-warn dark:text-acr-warn">{report.hybridRecommendation}</p>
+            <p className="font-semibold text-acr-warn dark:text-acr-warn mb-1">How the two compare</p>
+            <p className="text-acr-warn dark:text-acr-warn">{report.exitComparison}</p>
           </div>
         </div>
       </div>
@@ -938,7 +1005,7 @@ function StepExit({ report, onNext, onBack, onGoToComps }: StepExitProps) {
 }
 
 interface StepLetterProps {
-  report: OfferReport | null;
+  report: PickedOffer | null;
   /**
    * The parcel this offer is about, when the operator arrived from one.
    * `maps.tsx` and `parcel-detail.tsx` have always linked in with it; until
@@ -980,6 +1047,7 @@ function StepLetter({ report, propertyId, onBack, onGoToComps }: StepLetterProps
     );
   }
   const lv = report.letterVariables;
+  const recorded = `an offer of ${usd(lv.offerAmount, { noCents: true })}, ${TIER_LABEL[report.tier]}`;
   const warning = findStateWarning(report.state);
 
   // Carla Mendoza fix: in disclosure-required states (TX, NC, FL, CA) the
@@ -1046,18 +1114,18 @@ Private Real Estate Investor`;
    * number becomes a document — this is that moment for land.
    *
    * The two tiers NOT taken are sent as alternatives, because they are: the
-   * wizard showed three and the operator picked one.
+   * wizard offered three and the customer picked one in step 3.
    */
   async function commitDecision() {
     if (!report || !propertyId || reviewInDays === undefined) return;
     setCommitting(true);
     try {
       const tiers = ["aggressive", "standard", "competitive"] as const;
-      const chosen = report.recommendedTier;
+      const chosen = report.tier;
       const alternatives = tiers
         .filter((t) => t !== chosen)
         .map((t) => ({
-          choice: `${t} — ${fmt(report.offerTiers[t].offerTotal)}`,
+          choice: `${TIER_LABEL[t]}: ${usd(report.offerTiers[t].offerTotal, { noCents: true })}`,
           reason: report.offerTiers[t].acceptanceRateForecast
             ? `Not taken. ${report.offerTiers[t].acceptanceRateForecast}`
             : "Not taken.",
@@ -1078,7 +1146,7 @@ Private Real Estate Investor`;
       toast({
         title: "Decision recorded",
         description:
-          "The offer, the exit you underwrote it to, and the rules behind it are frozen against this parcel.",
+          `Saved to this parcel: ${recorded}, the exit you worked it out on, and the rules behind it.`,
       });
     } catch (err) {
       toast({
@@ -1122,9 +1190,9 @@ Private Real Estate Investor`;
       <dl className="grid grid-cols-3 gap-4 m-0">
         <Card>
           <CardContent className="p-4 text-center">
-            <dt className="text-xs text-muted-foreground">Recommended offer</dt>
-            <dd className="text-2xl font-black tabular-nums text-acr-pos m-0">{fmt(report.recommendedOfferTotal)}</dd>
-            <p className="text-xs text-muted-foreground capitalize">{report.recommendedTier} strategy</p>
+            <dt className="text-xs text-muted-foreground">Your offer</dt>
+            <dd className="text-2xl font-black tabular-nums text-acr-pos m-0">{fmt(lv.offerAmount)}</dd>
+            <p className="text-xs text-muted-foreground">{TIER_LABEL[report.tier]}</p>
           </CardContent>
         </Card>
         <Card>
@@ -1204,10 +1272,15 @@ Private Real Estate Investor`;
           </div>
           {committed ? (
             <p className="text-sm text-acr-pos m-0" data-testid="blind-offer-commit-done">
-              Recorded. Decision #{committed.decisionSnapshotId}.
+              Recorded: {recorded}. Decision #{committed.decisionSnapshotId}. If the letter you mail
+              gives another amount, this record doesn't show it.
             </p>
           ) : propertyId ? (
             <>
+              <p className="text-sm m-0" data-testid="blind-offer-commit-amount">
+                This records {recorded}, the amount in the letter above. To record another amount,
+                go back to step 3 and pick it. Changing the letter after you copy it doesn't change the record.
+              </p>
               <ReviewDateChoice
                 value={reviewInDays}
                 onChange={setReviewInDays}
@@ -1261,9 +1334,13 @@ export default function BlindOfferWizardPage() {
   const [acres, setAcres] = useState(prefill.acres ?? 0);
   const [comps, setComps] = useState<Comp[]>([]);
   const [outcome, setOutcome] = useState<OfferOutcome | null>(null);
+  /** The tier the customer picked; null: they haven't, so the recommended one. */
+  const [pickedTier, setPickedTier] = useState<OfferTierKey | null>(null);
   // Only an "ok" outcome is an offer. A refusal never reaches the exit or
   // letter steps as a report (DEFECT-0107).
-  const report = outcome?.status === "ok" ? outcome : null;
+  const tier = pickedTier ?? (outcome?.status === "ok" ? outcome.recommendedTier : "standard");
+  const report: PickedOffer | null =
+    outcome?.status === "ok" ? { ...outcome, ...outcome.exitsByTier[tier], tier } : null;
   const refusal = outcome?.status === "insufficient_data" ? outcome : null;
   const [isCalculating, setIsCalculating] = useState(false);
   const [calcError, setCalcError] = useState<string | null>(null);
@@ -1393,6 +1470,7 @@ export default function BlindOfferWizardPage() {
         {currentStep === "calculate" && (
           <StepCalculate
             report={report}
+            onPickTier={setPickedTier}
             refusal={refusal}
             isLoading={isCalculating}
             error={calcError}

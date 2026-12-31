@@ -137,6 +137,8 @@ export interface LandDealEngineInputs {
   marketingCents: number;
   salePriceCents: number;
   closingAtSaleCents: number;
+  /** Carry over the hold plus resale costs, as a percent of the sale price. */
+  saleCostsPct: number;
 }
 
 export function landDealEngineInputs(
@@ -153,6 +155,10 @@ export function landDealEngineInputs(
     marketingCents: 0,
     salePriceCents: toCents(salePriceDollars),
     closingAtSaleCents: toCents(salePriceDollars * (values.dispositionCostPct / 100)),
+    // Rounded only to drop float noise (0.1 × 3).
+    saleCostsPct: Number(
+      (values.dispositionCostPct + values.monthlyHoldingPctOfSale * Math.max(0, Math.floor(values.holdMonths))).toFixed(6),
+    ),
   };
 }
 

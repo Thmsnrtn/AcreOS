@@ -17,6 +17,10 @@
  * Pure and browser-safe: no Node or server imports.
  */
 
+/** What each offer tier pays, as a percent of the lowest comparable sale. */
+export const OFFER_TIER_PCT = { aggressive: 20, standard: 25, competitive: 33 } as const;
+export type OfferTierKey = keyof typeof OFFER_TIER_PCT;
+
 /** 18 months, the outer edge of the formula's window. */
 const COMP_WINDOW_DAYS = 548;
 
@@ -54,4 +58,40 @@ const EXCLUSION_LABEL: Record<CompExclusion, string> = {
 
 export function describeCompExclusion(reason: CompExclusion): string {
   return EXCLUSION_LABEL[reason];
+}
+
+/** How many pulled sales the wizard lists: more than this is hard to go through on a phone. */
+const MAX_PULLED_COMPS = 25;
+
+/**
+ * Which pulled sales to keep when there are more than fit.
+ *
+ * It used to be the 25 cheapest, so the middle price of 60 sales came out as
+ * the 13th cheapest and every exit figure was too low (2026-12-30). Now: the
+ * ones closest in size to the subject, or the most recent when its size isn't
+ * known. The lowest sale that counts is always kept, because the offer is
+ * priced from it. Rows that don't count as sales (no date) only fill space
+ * left over. Returned cheapest first, the order the wizard lists them in.
+ */
+export function pickPulledComps<T extends CompCandidate & { acres: number }>(
+  pulled: readonly T[],
+  subjectAcres: number | null,
+  now: Date,
+): T[] {
+  const byPrice = [...pulled].sort((a, b) => a.pricePerAcre - b.pricePerAcre);
+  const counts = new Map(byPrice.map((c) => [c, compExclusion(c, now) === null]));
+  const soldAt = (c: T) => (c.saleDate && Number.isFinite(Date.parse(c.saleDate)) ? Date.parse(c.saleDate) : 0);
+  const ranked = [...byPrice].sort(
+    (a, b) =>
+      Number(counts.get(b)) - Number(counts.get(a)) ||
+      (subjectAcres === null ? 0 : Math.abs(a.acres - subjectAcres) - Math.abs(b.acres - subjectAcres)) ||
+      soldAt(b) - soldAt(a),
+  );
+  const lowest = byPrice.find((c) => counts.get(c));
+  const kept = new Set<T>(lowest ? [lowest] : []);
+  for (const c of ranked) {
+    if (kept.size >= MAX_PULLED_COMPS) break;
+    kept.add(c);
+  }
+  return byPrice.filter((c) => kept.has(c));
 }
