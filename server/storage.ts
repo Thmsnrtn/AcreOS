@@ -186,7 +186,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Lead Scoring & Nurturing
   getLeadsNeedingScoring(orgId: number, limit?: number): Promise<Lead[]>;
   getLeadsDueForFollowUp(orgId: number): Promise<Lead[]>;
-  createLeadActivity(activity: InsertLeadActivity): Promise<LeadActivity>;
+  createLeadActivity(activity: InsertLeadActivity & { createdAt?: Date }): Promise<LeadActivity>;
   getLeadActivities(organizationId: number, leadId: number, limit?: number): Promise<LeadActivity[]>;
   updateLeadScore(leadId: number, score: number, scoreFactors: Lead["scoreFactors"]): Promise<Lead>;
   

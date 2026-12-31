@@ -705,7 +705,7 @@ export const leadRepo = {
       .limit(100);
   },
 
-  async createLeadActivity(this: DatabaseStorage, activity: InsertLeadActivity): Promise<LeadActivity> {
+  async createLeadActivity(this: DatabaseStorage, activity: InsertLeadActivity & { createdAt?: Date }): Promise<LeadActivity> {
     const [newActivity] = await db.insert(leadActivities).values(activity).returning();
     return newActivity;
   },

@@ -123,6 +123,7 @@ function makeSw(opts: {
     JSON,
     Object,
     Set,
+    Request,
     indexedDB,
     caches: {},
     self: {
@@ -133,9 +134,10 @@ function makeSw(opts: {
       clients: { claim() {}, matchAll: async () => opts.noWindow ? [] : [{ postMessage: (m: any) => { if (m.type === "OFFLINE_QUEUE_CHANGED") recounts++; else posted.push(m); } }] },
       crypto: { randomUUID: () => "minted-key" },
     },
-    fetch: async (url: string, o: any) => {
-      const headers = Object.fromEntries(new Headers(o?.headers || {}).entries());
-      fetches.push({ url, headers, body: o?.body });
+    fetch: async (to: string | Request, o: any) => {
+      const url = typeof to === "string" ? to : to.url;
+      const headers = Object.fromEntries(new Headers((typeof to === "string" ? o?.headers : to.headers) || {}).entries());
+      fetches.push({ url, headers, body: typeof to === "string" ? o?.body : await to.clone().text() });
       opts.onFetch?.(fetches.length, headers);
       const r = responses.shift();
       if (r === "throw" || r === undefined) throw new TypeError("network down");
@@ -180,12 +182,7 @@ function makeSw(opts: {
 // which the worker no longer keeps (see "only four saves are kept" below).
 async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Record<string, string>, method = "POST", path = "/api/field-scout/quick-add") {
   let resp: Promise<any> | undefined;
-  const request: any = {
-    method,
-    url: `https://x.test${path}`,
-    headers: new Headers(headers),
-    clone: () => ({ text: async () => '{"a":1}' }),
-  };
+  const request = new Request(`https://x.test${path}`, { method, headers, body: '{"a":1}' });
   // the handler's own fetch(request) must fail so the row is queued
   sw.handlers.fetch({ request, respondWith: (p: Promise<any>) => (resp = p) });
   return resp!;
@@ -270,6 +267,38 @@ describe("the list is asked again before anything is sent", () => {
     await sw.replay();
     expect(sw.fetches).toEqual([]);
     expect(sw.posted).toEqual([{ type: "OFFLINE_NOT_SENT", texts: 0, changes: 1 }]);
+  });
+});
+
+describe("one save is one record, dated when it was made", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  it("the first try carries the key the later one is sent under", async () => {
+    const sw = makeSw({ responses: ["throw", 201] }); // the answer is lost, then a retry
+    expect((await queueViaFetchHandler(sw, { ...JSON_TYPE, "x-csrf-token": "t" })).status).toBe(202);
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.headers["idempotency-key"])).toEqual(["minted-key", "minted-key"]);
+    expect(sw.fetches[0].headers).toMatchObject({ "content-type": "application/json", "x-csrf-token": "t" });
+    expect(sw.fetches.map((f) => f.body)).toEqual(['{"a":1}', '{"a":1}']);
+  });
+
+  it("a screen's own key is the one used", async () => {
+    const sw = makeSw({ responses: ["throw", 201] });
+    await queueViaFetchHandler(sw, { ...JSON_TYPE, "Idempotency-Key": "TAP-1" });
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.headers["idempotency-key"])).toEqual(["TAP-1", "TAP-1"]);
+  });
+
+  it("the later one says how long it waited; the first says nothing", async () => {
+    const sw = makeSw({ responses: ["throw", 201, 201] });
+    await queueViaFetchHandler(sw, JSON_TYPE);
+    for (const row of sw.store.values()) row.queuedAt = Date.now() - 5_400_000;
+    sw.seed(sw.row({ queuedAt: Date.now() + 60_000 })); // the clock was set back meanwhile
+    await sw.replay();
+    expect(sw.fetches[0].headers["x-kept-for-seconds"]).toBeUndefined();
+    expect(Number(sw.fetches[1].headers["x-kept-for-seconds"])).toBeGreaterThanOrEqual(5400);
+    expect(Number(sw.fetches[1].headers["x-kept-for-seconds"])).toBeLessThan(5405);
+    expect(sw.fetches[2].headers["x-kept-for-seconds"]).toBe("0");
   });
 });
 
@@ -530,8 +559,9 @@ describe("remaining disposition table", () => {
     expect(sw.types()).toEqual(["OFFLINE_SYNC_DEFERRED"]);
   });
 
+  // 2026-12-31: this said `code`, which the server has never sent; it says `error`.
   it("409 IDEMPOTENCY_IN_PROGRESS: retained, no FAILED", async () => {
-    const sw = makeSw({ responses: [{ status: 409, body: { code: "IDEMPOTENCY_IN_PROGRESS" } }] });
+    const sw = makeSw({ responses: [{ status: 409, body: { error: "IDEMPOTENCY_IN_PROGRESS" } }] });
     sw.seed(sw.row());
     await sw.replay();
     expect(sw.store.size).toBe(1);
@@ -547,7 +577,7 @@ describe("remaining disposition table", () => {
   });
 
   it("D4: after the fresh-header retry, 409 body code decides (IN_PROGRESS retained, other dropped)", async () => {
-    const a = makeSw({ responses: [403, { status: 409, body: { code: "IDEMPOTENCY_IN_PROGRESS" } }] });
+    const a = makeSw({ responses: [403, { status: 409, body: { error: "IDEMPOTENCY_IN_PROGRESS" } }] });
     a.seed(a.row());
     await a.replay();
     expect(a.store.size).toBe(1);
