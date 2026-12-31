@@ -33,7 +33,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { taskFormSchema } from "@shared/forms/entity-forms";
+import { TASK_STATUSES, taskFormSchema } from "@shared/forms/entity-forms";
 import { z } from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -74,6 +74,13 @@ const statusIcons = {
   in_progress: Loader2,
   completed: CheckCircle2,
   cancelled: AlertCircle,
+};
+
+const statusLabels: Record<(typeof TASK_STATUSES)[number], string> = {
+  pending: "Pending",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
 };
 
 type FilterTab = "all" | "my" | "overdue" | "today" | "week";
@@ -275,10 +282,13 @@ export default function TasksPage() {
     setIsEditOpen(true);
   };
 
-  const TaskFormContent = ({ form, onSubmit, isPending }: { 
+  // Called, not rendered as a component: a component made inside the page is a new
+  // one each time the page draws, which rebuilt the form and shut the open list.
+  const taskForm = ({ form, onSubmit, isPending, withStatus = false }: { 
     form: typeof createForm; 
     onSubmit: (data: TaskFormValues) => void;
     isPending: boolean;
+    withStatus?: boolean;
   }) => (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -309,6 +319,31 @@ export default function TasksPage() {
             </FormItem>
           )}
         />
+
+        {withStatus && (
+          <FormField
+            control={form.control}
+            name="status"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Status</FormLabel>
+                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                  <FormControl>
+                    <SelectTrigger data-testid="select-task-status">
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {TASK_STATUSES.map((status) => (
+                      <SelectItem key={status} value={status}>{statusLabels[status]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
 
         <div className="grid grid-cols-2 gap-4">
           <FormField
@@ -510,11 +545,7 @@ export default function TasksPage() {
                     Add a new task with title, priority, and optional due date.
                   </ResponsiveModalDescription>
                 </ResponsiveModalHeader>
-                <TaskFormContent
-                  form={createForm}
-                  onSubmit={onCreateSubmit}
-                  isPending={createMutation.isPending}
-                />
+                {taskForm({ form: createForm, onSubmit: onCreateSubmit, isPending: createMutation.isPending })}
               </ResponsiveModalContent>
             </ResponsiveModal>
           </div>
@@ -564,10 +595,9 @@ export default function TasksPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All statuses</SelectItem>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="in_progress">In progress</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
-                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                      {TASK_STATUSES.map((status) => (
+                        <SelectItem key={status} value={status}>{statusLabels[status]}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -747,18 +777,14 @@ export default function TasksPage() {
           </Card>
 
       <ResponsiveModal open={isEditOpen} onOpenChange={setIsEditOpen}>
-        <ResponsiveModalContent className="max-w-lg">
+        <ResponsiveModalContent key={selectedTask?.id} className="max-w-lg">
           <ResponsiveModalHeader>
             <ResponsiveModalTitle>Edit task</ResponsiveModalTitle>
             <ResponsiveModalDescription>
               Update the task details, status, or priority.
             </ResponsiveModalDescription>
           </ResponsiveModalHeader>
-          <TaskFormContent
-            form={editForm}
-            onSubmit={onEditSubmit}
-            isPending={updateMutation.isPending}
-          />
+          {taskForm({ form: editForm, onSubmit: onEditSubmit, isPending: updateMutation.isPending, withStatus: true })}
         </ResponsiveModalContent>
       </ResponsiveModal>
 

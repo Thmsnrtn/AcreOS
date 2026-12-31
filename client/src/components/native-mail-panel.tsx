@@ -32,6 +32,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useDrafts } from "@/hooks/use-drafts";
 import { Mail, Send, Loader2, ArrowLeft, Search, Settings2, RefreshCw, Sparkles } from "lucide-react";
 import { relative } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
@@ -166,18 +167,26 @@ function escapeHtml(t: string): string {
 
 // ── Reading pane + reply composer ───────────────────────────────────────────
 
+/** An unsent reply to one message. */
+type MailReplyDraft = { text: string; open: boolean; sending: boolean };
+const EMPTY_MAIL_REPLY: MailReplyDraft = { text: "", open: false, sending: false };
+
 function MessageReader({
   mailboxId,
   selected,
+  draft,
+  changeDraft,
   onBack,
 }: {
   mailboxId: number;
   selected: NormalizedMessage;
+  /** This message's own unsent reply. Held by the panel, never by the reader. */
+  draft: MailReplyDraft;
+  changeDraft: (update: (draft: MailReplyDraft) => MailReplyDraft) => void;
   onBack: () => void;
 }) {
   const { toast } = useToast();
-  const [replyText, setReplyText] = useState("");
-  const [showReply, setShowReply] = useState(false);
+  const { text: replyText, open: showReply } = draft;
 
   const { data, isLoading, isError } = useQuery<{ message: FullMessage }>({
     queryKey: ["/api/mailbox", mailboxId, "messages", selected.id],
@@ -198,7 +207,6 @@ function MessageReader({
   // than something that happens on open (quality directive 2026-09-29). The
   // server holds nothing; a blank summary just renders no chip.
   const [wantSummary, setWantSummary] = useState(false);
-  useEffect(() => setWantSummary(false), [selected.id]);
   const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: string }>({
     queryKey: ["/api/mailbox", mailboxId, "messages", selected.id, "summary"],
     enabled: wantSummary,
@@ -235,6 +243,7 @@ function MessageReader({
       }
       return res.json() as Promise<{ provider?: string; from?: string }>;
     },
+    onMutate: () => changeDraft((d) => ({ ...d, sending: true })),
     onSuccess: (result) => {
       // Accepted by the provider is what we know — not delivered. Microsoft's
       // 202 means "accepted for processing".
@@ -242,10 +251,10 @@ function MessageReader({
         title: result?.provider === "outlook" ? "Accepted by Microsoft" : "Accepted by Gmail",
         description: `Sent from ${result?.from ?? "your own mailbox"}. Delivery isn't confirmed here — check your Sent folder if in doubt.`,
       });
-      setReplyText("");
-      setShowReply(false);
+      changeDraft(() => EMPTY_MAIL_REPLY);
     },
     onError: (err) => {
+      changeDraft((d) => ({ ...d, sending: false }));
       // The draft stays in the box either way. When the outcome is unknown
       // the message may already be sent — say so instead of inviting a retry.
       const unknown = err instanceof ApiError && err.body?.error === "send_outcome_unknown";
@@ -287,7 +296,7 @@ function MessageReader({
         </div>
         <Button
           size="sm"
-          onClick={() => setShowReply((v) => !v)}
+          onClick={() => changeDraft((d) => ({ ...d, open: !d.open }))}
           data-testid="button-mail-reply"
           aria-expanded={showReply}
         >
@@ -358,7 +367,7 @@ function MessageReader({
                 id="mail-reply"
                 placeholder="Type your reply…"
                 value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
+                onChange={(e) => { const text = e.target.value; changeDraft((d) => ({ ...d, text })); }}
                 rows={5}
                 autoCapitalize="sentences"
                 data-testid="input-mail-reply"
@@ -366,20 +375,17 @@ function MessageReader({
               <div className="flex justify-end gap-2">
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setShowReply(false);
-                    setReplyText("");
-                  }}
+                  onClick={() => changeDraft((d) => ({ ...EMPTY_MAIL_REPLY, sending: d.sending }))}
                   data-testid="button-mail-cancel-reply"
                 >
                   {Verbs.CANCEL}
                 </Button>
                 <Button
                   onClick={() => send.mutate()}
-                  disabled={!replyText.trim() || send.isPending}
+                  disabled={!replyText.trim() || draft.sending}
                   data-testid="button-mail-send-reply"
                 >
-                  {send.isPending ? (
+                  {draft.sending ? (
                     <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
                   ) : (
                     <Send className="h-4 w-4 mr-1" aria-hidden="true" />
@@ -400,6 +406,8 @@ function MessageReader({
 export function NativeMailPanel() {
   const [activeMailboxId, setActiveMailboxId] = useState<number | null>(null);
   const [selected, setSelected] = useState<NormalizedMessage | null>(null);
+  const drafts = useDrafts(EMPTY_MAIL_REPLY);
+  const openKey = `${activeMailboxId}:${selected?.id}`;
   const [search, setSearch] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
 
@@ -618,8 +626,12 @@ export function NativeMailPanel() {
       <div className={`${selected ? "flex" : "hidden md:flex"} flex-1 flex-col min-w-0`}>
         {selected && activeMailboxId !== null ? (
           <MessageReader
+            // One reader per message: a reply is only ever for the one it is under.
+            key={openKey}
             mailboxId={activeMailboxId}
             selected={selected}
+            draft={drafts.read(openKey)}
+            changeDraft={(update) => drafts.change(openKey, update)}
             onBack={() => setSelected(null)}
           />
         ) : (

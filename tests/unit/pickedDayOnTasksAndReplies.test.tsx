@@ -110,6 +110,53 @@ describe("a task's due date", () => {
   });
 });
 
+describe("editing a task", () => {
+  const status = () => must("select-task-status");
+  const choose = async (label: string) => {
+    await click("select-task-status");
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((o) => o.textContent)).toEqual(["Pending", "In progress", "Completed", "Cancelled"]);
+    const option = options.find((o) => o.textContent === label)!;
+    await act(async () => { option.click(); });
+    await settle();
+  };
+  const was = { ...task };
+  afterEach(() => { Object.assign(task, was); });
+
+  it("a task with no due date can be saved, with no date", async () => {
+    Object.assign(task, { dueDate: null });
+    await mount(<TasksPage />);
+    await click("button-edit-task-3");
+    expect(must<HTMLInputElement>("input-task-due-date").value).toBe("");
+    await click("button-submit-task");
+    expect(writes).toMatchObject([{ method: "PUT", url: "/api/tasks/3", body: { title: "Call the county" } }]);
+    expect(writes[0].body.dueDate || null).toBeNull();
+  });
+
+  it("typing does not rebuild the form under the person typing", async () => {
+    await mount(<TasksPage />);
+    await click("button-edit-task-3");
+    const title = must<HTMLInputElement>("input-task-title");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Call the clerk");
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(must("input-task-title")).toBe(title);
+  });
+
+  it("a completed task can be reopened, and one started can say so", async () => {
+    Object.assign(task, { status: "completed" });
+    await mount(<TasksPage />);
+    await click("button-edit-task-3");
+    expect(status().textContent).toBe("Completed");
+    expect(document.querySelector(`label[for="${status().id}"]`)?.textContent).toBe("Status");
+    await choose("In progress");
+    await click("button-submit-task");
+    expect(writes).toMatchObject([{ method: "PUT", url: "/api/tasks/3", body: { status: "in_progress" } }]);
+  });
+});
+
 describe("a reply from the Inbox", () => {
   const reply = async () => {
     await mount(<InboxPage />);

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { useDrafts } from "@/hooks/use-drafts";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtime } from "@/hooks/use-realtime";
 import {
@@ -226,7 +227,9 @@ export function TeamChatPanel() {
   const { on } = useRealtime();
 
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
+  // What is typed in one channel stays in that channel.
+  const drafts = useDrafts("");
+  const draft = activeConvId ? drafts.read(activeConvId) : "";
   const bottomRef = useRef<HTMLDivElement>(null);
   const draftId = useId();
 
@@ -331,27 +334,29 @@ export function TeamChatPanel() {
     if (activeConvId) {
       const channel = channels.find(c => c.id === activeConvId);
       if (channel && !channel.isDirect && !channel.participantIds?.includes(myUserId)) {
+        // unchecked-mutation: joining only adds this person to the member list. Nothing here says they joined, and it is tried again on the next visit.
         fetch(`/api/team-messaging/channels/${activeConvId}/join`, { method: "POST" });
       }
     }
   }, [activeConvId, channels, myUserId]);
 
   const sendMessage = useMutation({
-    mutationFn: () =>
-      fetch(`/api/team-messaging/conversations/${activeConvId}/messages`, {
+    // The channel travels with the message: another may be open when it lands.
+    mutationFn: ({ convId, body }: { convId: number; body: string }) =>
+      fetch(`/api/team-messaging/conversations/${convId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body: draft.trim() }),
+        body: JSON.stringify({ body }),
       }).then(r => {
         if (!r.ok) return r.json().then(e => Promise.reject(e));
         return r.json();
       }),
-    onSuccess: (newMsg: TeamMessage & { notNotified?: string[] }) => {
-      setDraft("");
+    onSuccess: (newMsg: TeamMessage & { notNotified?: string[] }, { convId }) => {
+      drafts.change(convId, () => "");
       const notice = mentionNotice(newMsg.notNotified, "conversation");
       if (notice) toast(notice);
       qc.setQueryData(
-        ["/api/team-messaging/messages", activeConvId],
+        ["/api/team-messaging/messages", convId],
         (old: MessagesResponse | undefined) =>
           old ? { ...old, messages: [...old.messages, newMsg] } : old,
       );
@@ -371,7 +376,7 @@ export function TeamChatPanel() {
 
   function handleSend() {
     if (!draft.trim() || !activeConvId || sendMessage.isPending) return;
-    sendMessage.mutate();
+    sendMessage.mutate({ convId: activeConvId, body: draft.trim() });
   }
 
   function handleSendSubmit(e: FormEvent<HTMLFormElement>) {
@@ -552,7 +557,7 @@ export function TeamChatPanel() {
                 className="flex-1 resize-none"
                 placeholder={`Message ${activeConv?.name ?? "…"} — @mention teammates`}
                 value={draft}
-                onChange={e => setDraft(e.target.value)}
+                onChange={e => { const text = e.target.value; drafts.change(activeConvId, () => text); }}
                 disabled={sendMessage.isPending}
                 autoComplete="off"
               />
