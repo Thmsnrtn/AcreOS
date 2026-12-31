@@ -66,11 +66,13 @@ const LOOSE_METHODS = new Set(["passthrough", "loose", "catchall", "looseObject"
  * schema members, 266 local schema references). A drop means the extractor
  * stopped reading something; lower a floor only in the commit that really
  * removes routes, and say so here.
+ * 2026-12-31: 34 -> 33 shared members. The A/B test routes no longer create a
+ * test (they refuse and say so), so insertAbTestSchema is parsed by no handler.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const ROUTE_FILE_FLOOR = 218;
 const WRITE_REGISTRATION_FLOOR = 1175;
-const SHARED_SCHEMA_MEMBER_FLOOR = 34;
+const SHARED_SCHEMA_MEMBER_FLOOR = 33;
 const LOCAL_SCHEMA_MEMBER_FLOOR = 266;
 
 /**
