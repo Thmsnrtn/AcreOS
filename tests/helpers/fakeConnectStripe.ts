@@ -5,6 +5,8 @@
  */
 type Obj = Record<string, any>;
 
+const noAccess = (account: string) =>
+  Object.assign(new Error(`The provided key does not have access to account '${account}' (or that account does not exist).`), { code: "account_invalid", statusCode: 403 });
 const missing = () => Object.assign(new Error("No such object"), { code: "resource_missing", statusCode: 404 });
 
 export class FakeConnectStripe {
@@ -24,6 +26,7 @@ export class FakeConnectStripe {
 
   private ask(options?: { stripeAccount?: string }) {
     if (this.down) throw new Error("stripe is down");
+    if (options?.stripeAccount && this.accountSays.get(options.stripeAccount) === "gone") throw noAccess(options.stripeAccount);
     this.accountsAsked.push(options?.stripeAccount);
   }
   private id(prefix: string) {
@@ -44,7 +47,7 @@ export class FakeConnectStripe {
       const says = this.accountSays.get(id);
       if (this.down || says === "down") throw new Error("stripe is down");
       // Stripe answers the same for a closed account and one that took back access.
-      if (says === "gone") throw Object.assign(new Error(`The provided key does not have access to account '${id}' (or that account does not exist).`), { code: "account_invalid", statusCode: 403 });
+      if (says === "gone") throw noAccess(id);
       return {
         id, charges_enabled: true, payouts_enabled: true, details_submitted: true,
         capabilities: { card_payments: "active", transfers: "active" }, ...says,

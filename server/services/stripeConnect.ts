@@ -35,7 +35,7 @@ import {
   type CustomerMoneyRefusal,
 } from "./customerMoneyRouting";
 import { clock } from "../utils/clock";
-import { StripeNotConfiguredError } from "./billing/billingRefusals";
+import { OtherStripeAccountConnectedError, StripeNotConfiguredError } from "./billing/billingRefusals";
 import type { PaymentLinksWithdrawn } from "./borrower/notePaymentLink";
 import { isResourceMissing } from "./borrower/cardCheckoutGuard";
 
@@ -126,7 +126,19 @@ export interface StripeConnectStatus {
     name?: string;
     url?: string;
   };
+  /**
+   * An account is connected here, and Stripe says it's gone ("gone") or could
+   * not be asked ("unknown"). `isConnected` is false: nothing can be charged on it.
+   */
+  problem?: "gone" | "unknown";
 }
+
+const NOT_CONNECTED: Readonly<StripeConnectStatus> = {
+  isConnected: false,
+  chargesEnabled: false,
+  payoutsEnabled: false,
+  detailsSubmitted: false,
+};
 
 type StripeAccountLookup =
   | { found: "yes"; name: string | null; status: StripeConnectStatus }
@@ -201,7 +213,8 @@ export class StripeConnectService {
     // and we did not hear it, get the same one back. Connecting a different
     // account after a disconnect counts one more, so it gets a new one. Only
     // disconnected accounts count: the first click may have saved its account
-    // by the time the second one gets here.
+    // by the time the second one gets here. Reconnecting one doesn't change the
+    // count, so an account made and not kept is the one they get next time.
     const had = (await storage.getFormerStripeAccounts(organizationId)).length;
     const asked = createHash("sha256").update(JSON.stringify([email, businessName ?? null])).digest("hex").slice(0, 16);
     const account = await stripe.accounts.create(
@@ -213,7 +226,12 @@ export class StripeConnectService {
       { idempotencyKey: `connect-account:${organizationId}:${had}:${asked}` },
     );
 
-    await this.saveConnectedAccount(organizationId, account.id);
+    if (!(await storage.connectNewStripeAccount(organizationId, account.id))) {
+      logger.warn("A new Stripe account was not connected: another was connected while it was being made", {
+        metadata: { organizationId, accountId: account.id },
+      });
+      throw new OtherStripeAccountConnectedError();
+    }
 
     const accountLink = await this.createOnboardingLink(account.id);
 
@@ -242,24 +260,14 @@ export class StripeConnectService {
   async getAccountStatus(accountId: string): Promise<StripeConnectStatus> {
     const stripe = getStripeClient();
     if (!stripe) {
-      return {
-        isConnected: false,
-        chargesEnabled: false,
-        payoutsEnabled: false,
-        detailsSubmitted: false,
-      };
+      return NOT_CONNECTED;
     }
     
     try {
       return statusOf(await stripe.accounts.retrieve(accountId));
     } catch (error) {
       logger.error("Error retrieving Stripe account", error);
-      return {
-        isConnected: false,
-        chargesEnabled: false,
-        payoutsEnabled: false,
-        detailsSubmitted: false,
-      };
+      return NOT_CONNECTED;
     }
   }
 
@@ -292,93 +300,56 @@ export class StripeConnectService {
   async getOrganizationConnectStatus(organizationId: number): Promise<StripeConnectStatus> {
     const integration = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
     
-    if (!integration || !integration.credentials?.stripeConnectAccountId) {
-      return {
-        isConnected: false,
-        chargesEnabled: false,
-        payoutsEnabled: false,
-        detailsSubmitted: false,
-      };
-    }
+    const accountId = integration?.credentials?.stripeConnectAccountId;
+    if (!accountId) return NOT_CONNECTED;
 
-    return this.getAccountStatus(integration.credentials.stripeConnectAccountId);
-  }
-
-  async saveConnectedAccount(organizationId: number, accountId: string): Promise<void> {
-    const existing = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
-    
-    await storage.upsertOrganizationIntegration({
-      organizationId,
-      provider: "stripe_connect",
-      isEnabled: true,
-      credentials: {
-        ...(existing?.credentials || {}),
-        stripeConnectAccountId: accountId,
-      },
-      // No `stripeApplicationFeePercent`. AcreOS takes no cut of customer
-      // money (founder ruling 2026-07-29) — storing a fee percent here is
-      // what made the old 2.5% destination charge look sanctioned.
-      settings: existing?.settings || {
-        stripeConnectOnboardingComplete: false,
-      },
-      lastValidatedAt: clock.now(),
-    });
+    const said = await this.lookUpAccount(accountId);
+    return said.found === "yes" ? said.status : { ...NOT_CONNECTED, accountId, problem: said.found };
   }
 
   /** `seen` is what Stripe has just said about it, when the caller already asked. */
   async updateAccountStatus(organizationId: number, accountId: string, seen?: StripeConnectStatus): Promise<void> {
-    const status = seen ?? (await this.getAccountStatus(accountId));
-    const integration = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
+    let status = seen;
+    if (!status) {
+      const said = await this.lookUpAccount(accountId);
+      // No answer is not "Stripe turned it off": what we knew stands.
+      if (said.found === "unknown") return;
+      status = said.found === "yes" ? said.status : NOT_CONNECTED;
+    }
+    const { isConnected, requirements, ...now } = status;
+    const { computeStallObservation } = await import("./connectOnboardingStalls");
+    const seenAt = clock.now();
 
-    if (integration) {
+    await storage.updateStripeConnection(organizationId, accountId, (before) => {
+      const settings: Record<string, unknown> = {
+        ...before,
+        stripeConnectOnboardingComplete: now.detailsSubmitted,
+        stripeConnectPayoutsEnabled: now.payoutsEnabled,
+        stripeConnectChargesEnabled: now.chargesEnabled,
+        stripeConnectCapabilities: {
+          cardPayments: now.capabilities?.cardPayments === "active",
+          transfers: now.capabilities?.transfers === "active",
+          achPayments: now.capabilities?.usBankAccountAchPayments === "active",
+        },
+      };
       // B-7: advance the onboarding-stall clock on every live observation.
       // Only when Stripe was actually read (isConnected + requirements
       // present) — an unreadable account neither seeds nor clears a stall.
       // The daily sweep's live read is the second observation point, so a
       // stall is clocked even if account.updated delivery stops.
-      const now = clock.now();
-      let stallPatch: Record<string, unknown> = {};
-      if (status.isConnected && status.requirements) {
-        const { computeStallObservation } = await import("./connectOnboardingStalls");
-        const observation = computeStallObservation(
-          (integration.settings ?? {}) as Record<string, unknown>,
-          status.requirements.currentlyDue,
-          now,
-        );
-        if (observation?.changed) {
-          stallPatch = { ...observation.patch };
-        }
-      }
-      const settings = {
-        ...integration.settings,
-        stripeConnectOnboardingComplete: status.detailsSubmitted,
-        stripeConnectPayoutsEnabled: status.payoutsEnabled,
-        stripeConnectChargesEnabled: status.chargesEnabled,
-        stripeConnectCapabilities: {
-          cardPayments: status.capabilities?.cardPayments === "active",
-          transfers: status.capabilities?.transfers === "active",
-          achPayments: status.capabilities?.usBankAccountAchPayments === "active",
-        },
-      };
+      const observation = isConnected && requirements ? computeStallObservation(settings, requirements.currentlyDue, seenAt) : null;
       // A resolve patch carries undefined for the cleared keys — delete
       // them rather than writing undefined into the settings JSONB.
-      const settingsRecord = settings as Record<string, unknown>;
-      for (const [key, value] of Object.entries(stallPatch)) {
-        if (value === undefined) delete settingsRecord[key];
-        else settingsRecord[key] = value;
+      for (const [key, value] of Object.entries(observation?.changed ? observation.patch : {})) {
+        if (value === undefined) delete settings[key];
+        else settings[key] = value;
       }
-      await storage.upsertOrganizationIntegration({
-        organizationId,
-        provider: "stripe_connect",
-        isEnabled: integration.isEnabled ?? true,
-        credentials: integration.credentials,
-        settings,
-        lastValidatedAt: now,
-        validationError: status.requirements?.currentlyDue?.length
-          ? `Pending requirements: ${status.requirements.currentlyDue.join(", ")}`
-          : undefined,
-      });
-    }
+      return {
+        settings: settings as typeof before,
+        lastValidatedAt: seenAt,
+        validationError: requirements?.currentlyDue.length ? `Pending requirements: ${requirements.currentlyDue.join(", ")}` : undefined,
+      };
+    });
   }
 
   /**

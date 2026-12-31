@@ -55,7 +55,6 @@
  * defaults are the production seams.
  */
 
-import type { InsertOrganizationIntegration } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -299,20 +298,16 @@ async function defaultSaveStallObservation(
   patch: OnboardingStallSettings,
 ): Promise<void> {
   const { storage } = await import("../storage");
-  type IntegrationSettings = InsertOrganizationIntegration["settings"];
-  // Merge over the row's own settings and write settings only — the
-  // partial upsert leaves credentials, flags and validation columns
-  // exactly as they were. Undefined values drop out of the merge, which
-  // is how a resolved stall's keys are removed.
-  const merged: Record<string, unknown> = { ...(integration.settings ?? {}) };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) delete merged[key];
-    else merged[key] = value;
-  }
-  await storage.upsertOrganizationIntegration({
-    organizationId: integration.organizationId,
-    provider: "stripe_connect",
-    settings: merged as IntegrationSettings,
+  // The stall keys only, onto the settings as they are now. Nothing is written
+  // when the lender disconnected, or connected another account, since the sweep
+  // read them. A resolved stall's keys are undefined, and are removed.
+  await storage.updateStripeConnection(integration.organizationId, integration.accountId, (settings) => {
+    const merged: Record<string, unknown> = { ...settings };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete merged[key];
+      else merged[key] = value;
+    }
+    return { settings: merged as typeof settings };
   });
 }
 

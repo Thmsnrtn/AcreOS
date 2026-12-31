@@ -411,7 +411,8 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
     const disconnect = () => as(request(app).post("/api/stripe/connect/disconnect").send({}));
     beforeEach(async () => {
       await db.update(schema.notes).set({ paymentLinkId: null }).where(orm.eq(schema.notes.organizationId, orgId));
-      return () => service.saveConnectedAccount(orgId, account);
+      const { storage } = await import("../../server/storage");
+      return () => storage.connectNewStripeAccount(orgId, account);
     });
 
     it("every link a borrower was sent stops working, on that account, and a page already open is closed", async () => {

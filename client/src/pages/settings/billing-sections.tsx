@@ -78,6 +78,8 @@ interface StripeConnectStatusResponse {
     name?: string;
     url?: string;
   };
+  /** An account is connected here, but Stripe says it's gone, or couldn't be asked. */
+  problem?: "gone" | "unknown";
 }
 
 export function StripeConnectSettings() {
@@ -110,7 +112,8 @@ export function StripeConnectSettings() {
       }
     },
     onError: (error: any) => {
-      // Refused because there is an account to offer back: show it.
+      // Refused because there is an account to offer back, or another one was connected meanwhile: show it.
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/connect/status"] });
       queryClient.invalidateQueries({ queryKey: FORMER_STRIPE_ACCOUNTS_KEY });
       toast({
         title: "Couldn't start Stripe onboarding",
@@ -124,10 +127,18 @@ export function StripeConnectSettings() {
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/stripe/connect/refresh", {}, { idempotent: true });
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
-      return res.json();
+      return (await res.json()) as StripeConnectStatusResponse;
     },
-    onSuccess: () => {
+    onSuccess: ({ problem }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/stripe/connect/status"] });
+      if (problem === "unknown") {
+        toast({
+          title: "Couldn't reach Stripe",
+          description: "Nothing was changed. Try again in a few minutes.",
+          variant: "destructive",
+        });
+        return;
+      }
       toast({
         title: "Status refreshed",
         description: "Your Stripe account status has been updated.",
@@ -156,7 +167,7 @@ export function StripeConnectSettings() {
       toast({
         title: "Stripe disconnected",
         description: !paymentLinksChecked
-          ? "We couldn't reach Stripe to turn off every payment link you sent borrowers, so some can still be paid. Turn them off under Payment Links in your Stripe account."
+          ? "We couldn't check every payment link you sent borrowers, so some may still work. Turn them off under Payment Links in your Stripe account."
           : left
           ? `${left === 1 ? "1 payment link you sent a borrower" : `${left} payment links you sent borrowers`} couldn't be turned off and can still be paid. Turn ${left === 1 ? "it" : "them"} off under Payment Links in your Stripe account.`
           : "Your Stripe account has been disconnected.",
@@ -174,6 +185,14 @@ export function StripeConnectSettings() {
   const getStatusDisplay = () => {
     if (!connectStatus) return { label: "Not connected", icon: AlertCircle, color: "text-muted-foreground" };
 
+    if (connectStatus.problem === "gone") {
+      return { label: "Stripe says this account is gone", icon: AlertCircle, color: "text-acr-warn" };
+    }
+
+    if (connectStatus.problem === "unknown") {
+      return { label: "Couldn't check with Stripe", icon: AlertCircle, color: "text-acr-warn" };
+    }
+
     if (!connectStatus.isConnected) {
       return { label: "Not connected", icon: AlertCircle, color: "text-muted-foreground" };
     }
@@ -189,6 +208,9 @@ export function StripeConnectSettings() {
     return { label: "Active", icon: CheckCircle2, color: "text-acr-pos" };
   };
 
+  const problem = connectStatus?.problem;
+  /** An account is connected here, whether or not Stripe lets us use it. */
+  const held = !!connectStatus?.isConnected || !!problem;
   const status = getStatusDisplay();
   const StatusIcon = status.icon;
 
@@ -278,7 +300,7 @@ export function StripeConnectSettings() {
             </div>
           </div>
 
-          {connectStatus?.isConnected && connectStatus.accountId && (
+          {held && connectStatus?.accountId && (
             <div className="text-right">
               <p className="text-sm text-muted-foreground">Account ID</p>
               <p className="text-sm tabular-nums" data-testid="text-stripe-account-id">
@@ -332,6 +354,16 @@ export function StripeConnectSettings() {
           </dl>
         )}
 
+        {problem && (
+          <div className="p-4 rounded-md bg-acr-warn/10 border border-acr-warn/20" role="status" data-testid="notice-stripe-problem">
+            <p className="text-sm">
+              {problem === "gone"
+                ? "Stripe says this account no longer exists, or no longer lets RangeMeridian use it. No payment can be taken on it from here. Disconnect it, then connect a different Stripe account."
+                : "Your Stripe account is still connected, but we couldn't reach Stripe to check it. This is usually temporary. Choose “Refresh status” in a few minutes."}
+            </p>
+          </div>
+        )}
+
         {connectStatus?.isConnected && reconnected && <StripeReconnectedNotice {...reconnected} />}
 
         {connectStatus?.requirements && connectStatus.requirements.currentlyDue.length > 0 && (
@@ -351,7 +383,7 @@ export function StripeConnectSettings() {
         )}
 
         <div className="flex flex-wrap gap-3 pt-4 border-t">
-          {!connectStatus?.isConnected ? (
+          {!held ? (
             <StripeAccountChoice
               onConnect={(different) => connectMutation.mutate(different)}
               isConnecting={connectMutation.isPending}
@@ -359,7 +391,7 @@ export function StripeConnectSettings() {
             />
           ) : (
             <>
-              {(!connectStatus.detailsSubmitted || !!connectStatus.requirements?.currentlyDue.length) && (
+              {connectStatus?.isConnected && (!connectStatus.detailsSubmitted || !!connectStatus.requirements?.currentlyDue.length) && (
                 <Button
                   onClick={() => connectMutation.mutate(false)}
                   disabled={connectMutation.isPending}
@@ -432,7 +464,9 @@ export function StripeConnectSettings() {
         open={showDisconnectConfirm}
         onOpenChange={setShowDisconnectConfirm}
         title="Disconnect your Stripe account?"
-        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too, and payment links you've sent them are turned off. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. You can reconnect the same Stripe account later: autopay then starts again for the borrowers who authorized it. If you connect a different one, they will have to authorize autopay again."
+        description={problem === "gone"
+          ? "Stripe no longer lets RangeMeridian use this account, so nothing can be collected on it from here. After you disconnect it, you can connect a different one, and borrowers on autopay will have to authorize it again. Payments already recorded here stay. If you still have the account, turn off the payment links you sent under Payment Links in Stripe."
+          : "Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too, and payment links you've sent them are turned off. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. You can reconnect the same Stripe account later: autopay then starts again for the borrowers who authorized it. If you connect a different one, they will have to authorize autopay again."}
         confirmLabel="Disconnect Stripe"
         cancelLabel="Keep connected"
         variant="destructive"

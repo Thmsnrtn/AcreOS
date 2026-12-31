@@ -72,6 +72,8 @@ interface StripeConnectStatus {
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** An account is connected, but Stripe says it's gone, or couldn't be asked. */
+  problem?: "gone" | "unknown";
 }
 
 type NoteWithDetails = Note & {
@@ -1314,8 +1316,16 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       — settings.tsx reads only the hash, so `?tab=payments`
                       (what this was) silently landed on the Account tab. */}
                   <p className="text-sm text-muted-foreground mb-3">
-                    Connect your own Stripe account to accept card payments here. Until you do, there&rsquo;s
-                    nowhere for a borrower payment to land &mdash; RangeMeridian won&rsquo;t collect it for you.
+                    {stripeConnectStatus?.problem === "unknown" ? (
+                      <>We couldn&rsquo;t reach Stripe to check your account, so a payment link can&rsquo;t be made right now. Try again in a few minutes.</>
+                    ) : stripeConnectStatus?.problem === "gone" ? (
+                      <>Stripe says your account no longer exists, or no longer lets RangeMeridian use it, so card payments can&rsquo;t be taken here. Disconnect it in Settings, then connect a different one.</>
+                    ) : (
+                      <>
+                        Connect your own Stripe account to accept card payments here. Until you do, there&rsquo;s
+                        nowhere for a borrower payment to land &mdash; RangeMeridian won&rsquo;t collect it for you.
+                      </>
+                    )}
                   </p>
                   <Button asChild variant="outline" size="sm">
                     <Link href="/settings#billing">

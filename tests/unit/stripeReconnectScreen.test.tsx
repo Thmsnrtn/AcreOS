@@ -22,6 +22,7 @@ const STATUS = "GET /api/stripe/connect/status";
 const FORMER = "GET /api/stripe/connect/former";
 const RECONNECT = "POST /api/stripe/connect/reconnect";
 const LINK = "POST /api/stripe/connect/link";
+const DISCONNECT = "POST /api/stripe/connect/disconnect";
 const OFF = { isConnected: false, chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false };
 const ON = { isConnected: true, accountId: "acct_1wxyz", chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true };
 const account = (over: object = {}) => ({
@@ -40,6 +41,11 @@ async function flush() {
 async function click(id: string) {
   expect(byId(id), id).not.toBeNull();
   await act(async () => byId(id)!.click());
+  await flush();
+}
+async function confirmDisconnect() {
+  const confirm = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Disconnect Stripe")!;
+  await act(async () => confirm.click());
   await flush();
 }
 async function render() {
@@ -166,16 +172,66 @@ describe("connecting Stripe in Settings", () => {
 
   it("right after a disconnect the account is on offer", async () => {
     answers[STATUS] = { body: ON };
-    answers["POST /api/stripe/connect/disconnect"] = { body: { success: true, paymentLinksStillOn: 0 } };
+    answers[DISCONNECT] = { body: { success: true, paymentLinksStillOn: 0 } };
     queryClient.setQueryData(["/api/stripe/connect/former"], { accounts: [] }); // read earlier, before there was one
     await render();
     await click("button-disconnect-stripe");
     expect(document.body.textContent).toContain("You can reconnect the same Stripe account later: autopay then starts again");
     answers[STATUS] = { body: OFF };
     answers[FORMER] = { body: { accounts: [account()] } };
-    const confirm = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Disconnect Stripe")!;
-    await act(async () => confirm.click());
-    await flush();
+    await confirmDisconnect();
     expect(byId("button-reconnect-stripe-7")).not.toBeNull();
+  });
+
+  it("refused because another account was connected meanwhile: says so, and shows the connected one", async () => {
+    answers[FORMER] = { body: { accounts: [account()] } };
+    answers[LINK] = { status: 409, body: { error: "CONFLICT", message: "Another Stripe account was connected here while the new one was being made.", details: { reason: "other_account_connected" } } };
+    await render();
+    answers[STATUS] = { body: ON };
+    await click("button-connect-different-stripe");
+    expect(said[0]?.description).toContain("Another Stripe account was connected here");
+    expect(byId("text-stripe-status")?.textContent).toBe("Active");
+    expect(byId("button-disconnect-stripe")).not.toBeNull();
+  });
+
+  it("an account Stripe says is gone is shown as that, and can be disconnected", async () => {
+    answers[STATUS] = { body: { ...OFF, accountId: "acct_1wxyz", problem: "gone" } };
+    answers[DISCONNECT] = { body: { success: true, paymentLinksStillOn: 0, paymentLinksChecked: false } };
+    await render();
+    expect(byId("text-stripe-status")?.textContent).toBe("Stripe says this account is gone");
+    expect(byId("text-stripe-account-id")?.textContent).toBe("acct_1wxyz");
+    expect(byId("notice-stripe-problem")?.textContent).toContain("no longer exists, or no longer lets RangeMeridian use it");
+    expect(byId("button-connect-stripe")).toBeNull();
+    expect(byId("button-complete-onboarding")).toBeNull();
+    await click("button-disconnect-stripe");
+    expect(document.body.textContent).toContain("Stripe no longer lets RangeMeridian use this account");
+    expect(document.body.textContent).not.toContain("You can reconnect the same Stripe account later");
+    answers[STATUS] = { body: OFF };
+    answers[FORMER] = { body: { accounts: [account({ state: "gone", name: null })] } };
+    await confirmDisconnect();
+    expect(sent.map((x) => x.key)).toEqual([DISCONNECT]);
+    expect(said[0]?.description).toContain("couldn't check every payment link");
+    expect(byId("notice-stripe-problem")).toBeNull();
+    expect(byId("button-connect-different-stripe")).not.toBeNull();
+  });
+
+  it("Stripe not answering is a temporary problem, not a disconnect", async () => {
+    const unknown = { ...OFF, accountId: "acct_1wxyz", problem: "unknown" };
+    answers[STATUS] = { body: unknown };
+    answers["POST /api/stripe/connect/refresh"] = { body: unknown };
+    await render();
+    expect(byId("text-stripe-status")?.textContent).toBe("Couldn't check with Stripe");
+    expect(byId("notice-stripe-problem")?.textContent).toContain("still connected, but we couldn't reach Stripe");
+    expect(words()).not.toContain("Not connected");
+    expect(byId("button-connect-stripe")).toBeNull();
+    expect(byId("button-disconnect-stripe")).not.toBeNull();
+    await click("button-refresh-stripe-status");
+    expect(said.map((t) => t.title)).toEqual(["Couldn't reach Stripe"]);
+    answers[STATUS] = { body: ON };
+    answers["POST /api/stripe/connect/refresh"] = { body: ON };
+    await click("button-refresh-stripe-status");
+    expect(said[1]?.title).toBe("Status refreshed");
+    expect(byId("text-stripe-status")?.textContent).toBe("Active");
+    expect(byId("notice-stripe-problem")).toBeNull();
   });
 });

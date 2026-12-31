@@ -22,6 +22,8 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { countActiveServicedNotes } from "./services/billing/activeServicedNotes";
 import {
+  OtherStripeAccountConnectedError,
+  OTHER_STRIPE_ACCOUNT_CONNECTED_COPY,
   StripeNotConfiguredError,
   STRIPE_NOT_CONFIGURED_COPY,
   TrialAlreadyUsedError,
@@ -30,12 +32,16 @@ import {
 
 /**
  * The one answer for a failed Stripe Connect call. RangeMeridian's own Stripe key not
- * being set is a 503 with fixed copy; anything else is a logged 500. No
+ * being set is a 503 with fixed copy, another account connected meanwhile is a
+ * 409 with fixed copy; anything else is a logged 500. No
  * caught error's own text reaches the caller (census slice 43).
  */
 function answerStripeConnectFailure(res: Response, err: unknown): void {
   if (err instanceof StripeNotConfiguredError) {
     return Errors.serviceUnavailable(res, STRIPE_NOT_CONFIGURED_COPY);
+  }
+  if (err instanceof OtherStripeAccountConnectedError) {
+    return Errors.conflict(res, OTHER_STRIPE_ACCOUNT_CONNECTED_COPY, { reason: "other_account_connected" });
   }
   Errors.internal(res, err);
 }
