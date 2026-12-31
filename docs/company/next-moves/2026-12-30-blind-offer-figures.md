@@ -20,7 +20,7 @@
 - The owner-finance card has a "Change these terms" link. It opens a new tab so the sales typed into the wizard aren't lost.
 - The terms page says what the wizard uses until something is saved, lets the suggested terms be saved as they are, and refuses an empty or out-of-range box. Its balloon switch now says each payment covers interest only and the whole loan is due at the end, which is what the figures do.
 
-**Proof.** The figures are checked against amounts worked out by hand, through the real calculator, the real county-sales route and the engine that keeps a recorded decision; the wizard and the terms page are read as the customer sees them, with the offer picked by click and by arrow key. Twenty-six deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** The figures are checked against amounts worked out by hand, through the real calculator, the real county-sales route and the engine that keeps a recorded decision; the wizard and the terms page are read as the customer sees them, with the offer picked by click and by arrow key. Twenty-six deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. With main merged in, the 2,661 tests around it pass. CI runs the rest.
 
 **Left open.**
 
