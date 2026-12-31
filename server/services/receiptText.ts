@@ -7,7 +7,8 @@
  * around the blank instead. It runs on the stored template at send time because
  * an installed workflow keeps its own copy of the text.
  *
- * `undefined` is left alone: an unknown variable still shows its placeholder.
+ * `undefined` is left alone: a name nothing supplies stays in the text, and the
+ * engine then refuses to send it, naming the field.
  */
 const PERIOD_FIELDS = ["rentPeriodLabel", "periodLabel"];
 

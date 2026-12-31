@@ -14,6 +14,7 @@ import {
   Store,
   Workflow,
   Inbox,
+  LogOut,
   PieChart
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
+import { useSignOut } from "@/components/sign-out";
 import { useAuth } from "@/hooks/use-auth";
 import { useHiddenRoutes } from "@/hooks/use-hidden-routes";
 import { isRouteHidden } from "@/lib/sidebar-hidden-routes-runtime";
@@ -58,7 +60,8 @@ const moreItems = [
 export function MobileCommandDrawer({ open, onOpenChange }: MobileCommandDrawerProps) {
   const [location] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
-  const { isFounder } = useAuth();
+  const { isFounder, logout } = useAuth();
+  const { signOut, signOutDialog } = useSignOut(logout);
   // Same persona gating as the desktop rail: a route the persona hides (a
   // note-investor org's land Marketing/Outreach) is not offered here either.
   const hidden = useHiddenRoutes();
@@ -82,7 +85,11 @@ export function MobileCommandDrawer({ open, onOpenChange }: MobileCommandDrawerP
     item.label.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  // The sidebar's Sign Out button is not on a phone, so this is the only one.
+  const showSignOut = "sign out".includes(searchQuery.toLowerCase().trim());
+
   return (
+    <>
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
       <DrawerContent
         className="max-h-[85vh]"
@@ -180,7 +187,22 @@ export function MobileCommandDrawer({ open, onOpenChange }: MobileCommandDrawerP
             </section>
           )}
 
-          {filteredQuickActions.length === 0 && filteredMoreItems.length === 0 && (
+          {showSignOut && (
+            <button
+              type="button"
+              onClick={() => {
+                handleNavigate();
+                void signOut();
+              }}
+              className="mt-1 flex w-full items-center gap-3 px-4 py-3 rounded-xl transition-all active:scale-[0.98] active:bg-muted/50 min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              data-testid="mobile-drawer-sign-out"
+            >
+              <LogOut className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
+              <span className="font-medium text-sm">Sign out</span>
+            </button>
+          )}
+
+          {filteredQuickActions.length === 0 && filteredMoreItems.length === 0 && !showSignOut && (
             <p role="status" aria-live="polite" className="text-center py-8 text-muted-foreground">
               No actions found for "{searchQuery}"
             </p>
@@ -188,5 +210,7 @@ export function MobileCommandDrawer({ open, onOpenChange }: MobileCommandDrawerP
         </div>
       </DrawerContent>
     </Drawer>
+    {signOutDialog}
+    </>
   );
 }

@@ -23,10 +23,17 @@ function makeSw(opts: {
   cookie?: () => string | null;
   noCookieStore?: boolean;
   onFetch?: (n: number, h: Record<string, string>) => void;
+  /** No window is open: a BackgroundSync replay after the app was closed. */
+  noWindow?: boolean;
 }) {
   const store = new Map<number, any>();
+  // The 'cache' store, keyed by the row's own `key`.
+  const cache = new Map<string, any>();
   let seq = 0;
   const posted: any[] = [];
+  // OFFLINE_QUEUE_CHANGED only says "count again"; it is kept apart so the
+  // assertions on `posted` still read as "what the user is told".
+  let recounts = 0;
   const fetches: { url: string; headers: Record<string, string>; body: unknown }[] = [];
   const handlers: Record<string, (e: any) => void> = {};
   let opens = 0;
@@ -43,9 +50,22 @@ function makeSw(opts: {
         close() {
           closes++;
         },
-        transaction() {
+        transaction(name: string) {
           const tx: any = {};
           const done = () => setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+          if (name === "cache") {
+            tx.objectStore = () => ({
+              get(k: string) {
+                const r: any = { result: cache.get(k) };
+                setTimeout(() => { r.onsuccess?.(); done(); }, 0);
+                return r;
+              },
+              put(e: any) {
+                cache.set(e.key, clone(e));
+              },
+            });
+            return tx;
+          }
           tx.objectStore = () => ({
             add(e: any) {
               const k = ++seq;
@@ -103,6 +123,7 @@ function makeSw(opts: {
     JSON,
     Object,
     Set,
+    Request,
     indexedDB,
     caches: {},
     self: {
@@ -110,12 +131,13 @@ function makeSw(opts: {
         handlers[t] = h;
       },
       skipWaiting() {},
-      clients: { claim() {}, matchAll: async () => [{ postMessage: (m: any) => posted.push(m) }] },
+      clients: { claim() {}, matchAll: async () => opts.noWindow ? [] : [{ postMessage: (m: any) => { if (m.type === "OFFLINE_QUEUE_CHANGED") recounts++; else posted.push(m); } }] },
       crypto: { randomUUID: () => "minted-key" },
     },
-    fetch: async (url: string, o: any) => {
-      const headers = Object.fromEntries(new Headers(o?.headers || {}).entries());
-      fetches.push({ url, headers, body: o?.body });
+    fetch: async (to: string | Request, o: any) => {
+      const url = typeof to === "string" ? to : to.url;
+      const headers = Object.fromEntries(new Headers((typeof to === "string" ? o?.headers : to.headers) || {}).entries());
+      fetches.push({ url, headers, body: typeof to === "string" ? o?.body : await to.clone().text() });
       opts.onFetch?.(fetches.length, headers);
       const r = responses.shift();
       if (r === "throw" || r === undefined) throw new TypeError("network down");
@@ -143,31 +165,169 @@ function makeSw(opts: {
     return k;
   };
   const row = (over: any = {}) => ({
-    url: "/api/leads",
+    url: "https://x.test/api/field-scout/quick-add",
     method: "POST",
     headers: { "content-type": "application/json", "x-csrf-token": "stale" },
     body: "{}",
     idempotencyKey: "K1",
     retries: 0,
-    data: { pathname: "/api/leads" },
+    data: { pathname: "/api/field-scout/quick-add" },
     ...over,
   });
   const types = () => posted.map((m) => m.type);
-  return { store, posted, fetches, handlers, replay, seed, row, types, stats: () => ({ opens, closes }) };
+  return { store, cache, posted, recounts: () => recounts, fetches, handlers, replay, seed, row, types, stats: () => ({ opens, closes }) };
 }
 
-async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Record<string, string>) {
+// 2026-12-31: the default path is Drive Mode's save. It was POST /api/leads,
+// which the worker no longer keeps (see "only four saves are kept" below).
+async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Record<string, string>, method = "POST", path = "/api/field-scout/quick-add") {
   let resp: Promise<any> | undefined;
-  const request: any = {
-    method: "POST",
-    url: "https://x.test/api/leads",
-    headers: new Headers(headers),
-    clone: () => ({ text: async () => '{"a":1}' }),
-  };
+  const request = new Request(`https://x.test${path}`, { method, headers, body: '{"a":1}' });
   // the handler's own fetch(request) must fail so the row is queued
   sw.handlers.fetch({ request, respondWith: (p: Promise<any>) => (resp = p) });
   return resp!;
 }
+
+describe("only four saves are kept", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  it.each([
+    ["POST", "/api/field-scout/quick-add"],
+    ["POST", "/api/tax-researcher/listings/42/bid-log"],
+    ["POST", "/api/leads/5/contact-event"],
+    ["PATCH", "/api/conversations/9"],
+  ])("%s %s is kept, and the banner is told to count again", async (method, path) => {
+    const sw = makeSw({ responses: [] });
+    const resp = await queueViaFetchHandler(sw, JSON_TYPE, method, path);
+    expect(resp.status).toBe(202);
+    expect([...sw.store.values()].map((r) => [r.method, r.data.pathname])).toEqual([[method, path]]);
+    expect(sw.recounts()).toBe(1);
+  });
+
+  // Before: every one of these was answered "202 OK" without a connection,
+  // shown as sent or saved, and carried out later.
+  it.each([
+    ["POST", "/api/leads/5/sms"],
+    ["POST", "/api/leads/5/call"],
+    ["POST", "/api/leads/5/emails/reply"],
+    ["POST", "/api/leads/bulk-delete"],
+    ["POST", "/api/leads/permanent-delete"],
+    ["POST", "/api/leads/merge"],
+    ["POST", "/api/leads"],
+    ["PUT", "/api/leads/5"],
+    ["PATCH", "/api/leads/5/consent"],
+    ["POST", "/api/leads/5/contact-event/again"],
+    ["POST", "/api/conversations/9/messages"],
+    ["POST", "/api/conversations/9"],
+    ["PUT", "/api/field-scout/quick-add"],
+    ["POST", "/api/activity-feed"],
+  ])("%s %s is left alone: it fails, and its screen says so", async (method, path) => {
+    const sw = makeSw({ responses: [201] });
+    expect(await queueViaFetchHandler(sw, JSON_TYPE, method, path)).toBeUndefined();
+    await sw.replay();
+    expect(sw.store.size).toBe(0);
+    expect(sw.fetches).toEqual([]);
+  });
+});
+
+// 2026-12-31: the list was asked only when a save was kept, so what an earlier
+// version had already kept on a phone still went out.
+describe("the list is asked again before anything is sent", () => {
+  const old = (method: string, path: string, over = {}) => ({ method, url: `https://x.test${path}`, data: { pathname: path }, ...over });
+
+  it("texts, calls, deletes and edits from an earlier version are dropped, and said once", async () => {
+    const sw = makeSw({ responses: [201] });
+    sw.seed(sw.row(old("POST", "/api/leads/5/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/6/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/5/call")));
+    sw.seed(sw.row(old("POST", "/api/leads/bulk-delete")));
+    sw.seed(sw.row(old("PUT", "/api/leads/5")));
+    sw.seed(sw.row(old("POST", "/api/leads/5/contact-event")));
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.url)).toEqual(["https://x.test/api/leads/5/contact-event"]);
+    expect(sw.store.size).toBe(0);
+    expect(sw.posted).toEqual([{ type: "OFFLINE_NOT_SENT", texts: 2, changes: 3 }, { type: "OFFLINE_SYNC_COMPLETE", count: 1 }]);
+    expect(sw.cache.size).toBe(0);
+  });
+
+  it("with the app closed they are counted for the next visit, added to any count already there", async () => {
+    const sw = makeSw({ responses: [], noWindow: true });
+    sw.cache.set("unsent-texts", { key: "unsent-texts", value: 1 });
+    sw.seed(sw.row(old("POST", "/api/leads/5/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/6/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/merge")));
+    await sw.replay();
+    expect(sw.fetches).toEqual([]);
+    expect([...sw.cache.values()]).toEqual([{ key: "unsent-texts", value: 3 }, { key: "unsent-changes", value: 1 }]);
+  });
+
+  it("a kept form with a file in it is not sent either, whatever case its header is in", async () => {
+    const sw = makeSw({ responses: [] });
+    sw.seed(sw.row({ headers: { "Content-Type": "multipart/form-data; boundary=x" } }));
+    await sw.replay();
+    expect(sw.fetches).toEqual([]);
+    expect(sw.posted).toEqual([{ type: "OFFLINE_NOT_SENT", texts: 0, changes: 1 }]);
+  });
+});
+
+describe("one save is one record, dated when it was made", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  it("the first try carries the key the later one is sent under", async () => {
+    const sw = makeSw({ responses: ["throw", 201] }); // the answer is lost, then a retry
+    expect((await queueViaFetchHandler(sw, { ...JSON_TYPE, "x-csrf-token": "t" })).status).toBe(202);
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.headers["idempotency-key"])).toEqual(["minted-key", "minted-key"]);
+    expect(sw.fetches[0].headers).toMatchObject({ "content-type": "application/json", "x-csrf-token": "t" });
+    expect(sw.fetches.map((f) => f.body)).toEqual(['{"a":1}', '{"a":1}']);
+  });
+
+  it("a screen's own key is the one used", async () => {
+    const sw = makeSw({ responses: ["throw", 201] });
+    await queueViaFetchHandler(sw, { ...JSON_TYPE, "Idempotency-Key": "TAP-1" });
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.headers["idempotency-key"])).toEqual(["TAP-1", "TAP-1"]);
+  });
+
+  it("the later one says how long it waited; the first says nothing", async () => {
+    const sw = makeSw({ responses: ["throw", 201, 201] });
+    await queueViaFetchHandler(sw, JSON_TYPE);
+    for (const row of sw.store.values()) row.queuedAt = Date.now() - 5_400_000;
+    sw.seed(sw.row({ queuedAt: Date.now() + 60_000 })); // the clock was set back meanwhile
+    await sw.replay();
+    expect(sw.fetches[0].headers["x-kept-for-seconds"]).toBeUndefined();
+    expect(Number(sw.fetches[1].headers["x-kept-for-seconds"])).toBeGreaterThanOrEqual(5400);
+    expect(Number(sw.fetches[1].headers["x-kept-for-seconds"])).toBeLessThan(5405);
+    expect(sw.fetches[2].headers["x-kept-for-seconds"]).toBe("0");
+  });
+});
+
+describe("the app hears about every change to the queue", () => {
+  it("a finished replay asks for a new count, even when nothing could be sent", async () => {
+    const sw = makeSw({ responses: [503] });
+    sw.seed(sw.row());
+    await sw.replay();
+    expect(sw.posted).toEqual([]);
+    expect(sw.recounts()).toBe(1);
+  });
+
+  it("saves refused while no window is open are counted for the next visit", async () => {
+    const sw = makeSw({ responses: [422, 404], noWindow: true });
+    sw.seed(sw.row());
+    sw.seed(sw.row({ idempotencyKey: "K2" }));
+    await sw.replay();
+    expect(sw.store.size).toBe(0);
+    expect(sw.cache.get("refused")).toEqual({ key: "refused", value: 2 });
+  });
+
+  it("a refusal an open window was told about is not kept for later too", async () => {
+    const sw = makeSw({ responses: [422] });
+    sw.seed(sw.row());
+    await sw.replay();
+    expect(sw.types()).toEqual(["OFFLINE_SYNC_FAILED"]);
+    expect(sw.cache.size).toBe(0);
+  });
+});
 
 describe("single-flight (OFF-DEF-1 §2A)", () => {
   it("coalesces a sync trigger and a message trigger into one drain", async () => {
@@ -399,8 +559,9 @@ describe("remaining disposition table", () => {
     expect(sw.types()).toEqual(["OFFLINE_SYNC_DEFERRED"]);
   });
 
+  // 2026-12-31: this said `code`, which the server has never sent; it says `error`.
   it("409 IDEMPOTENCY_IN_PROGRESS: retained, no FAILED", async () => {
-    const sw = makeSw({ responses: [{ status: 409, body: { code: "IDEMPOTENCY_IN_PROGRESS" } }] });
+    const sw = makeSw({ responses: [{ status: 409, body: { error: "IDEMPOTENCY_IN_PROGRESS" } }] });
     sw.seed(sw.row());
     await sw.replay();
     expect(sw.store.size).toBe(1);
@@ -416,7 +577,7 @@ describe("remaining disposition table", () => {
   });
 
   it("D4: after the fresh-header retry, 409 body code decides (IN_PROGRESS retained, other dropped)", async () => {
-    const a = makeSw({ responses: [403, { status: 409, body: { code: "IDEMPOTENCY_IN_PROGRESS" } }] });
+    const a = makeSw({ responses: [403, { status: 409, body: { error: "IDEMPOTENCY_IN_PROGRESS" } }] });
     a.seed(a.row());
     await a.replay();
     expect(a.store.size).toBe(1);

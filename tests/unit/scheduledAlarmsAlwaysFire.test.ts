@@ -12,7 +12,7 @@
  * step then FAILS and the job goes on), and each alarm runs after a failure.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
 vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
-interface Step { name?: string; id?: string; if?: string | boolean; run?: string; with?: { script?: string }; "timeout-minutes"?: number }
+interface Step { name?: string; id?: string; if?: string | boolean; run?: string; with?: { script?: string }; env?: Record<string, string>; "timeout-minutes"?: number }
 interface Job { steps?: Step[]; "timeout-minutes"?: number }
 
 const DIR = path.resolve(process.cwd(), ".github/workflows");
@@ -83,8 +83,19 @@ describe("scheduled checks that raise an alarm", () => {
 });
 
 describe.each(["run-customer-journey-audit.mjs", "run-desktop-feel-audit.mjs"])("%s", (script) => {
+  /**
+   * How Playwright 1.65 reports each ending (read off a real run cut short,
+   * 2026-12-31). A test never reached is filed under "skipped" too: with no
+   * result when time ran out, or, after a failed test it depended on, with a
+   * "skipped" result while still expected to pass.
+   */
+  const shape = (status: string) =>
+    status === "never-ran" ? { status: "skipped", expectedStatus: "passed", results: [] }
+      : status === "never-ran-after-a-failure" ? { status: "skipped", expectedStatus: "passed", results: [{ status: "skipped", duration: 0 }] }
+      : { status: "skipped", expectedStatus: status === "skipped" ? "skipped" : "passed", results: [{ status, duration: 1 }] };
+
   /** Runs the real script in an empty folder, with a stand-in for Playwright. */
-  function run(statuses: string[], playwrightExit: number) {
+  function go(statuses: string[], playwrightExit: number) {
     const root = mkdtempSync(path.join(tmpdir(), "audit-"));
     const bin = path.join(root, "bin");
     const suite = script === "run-customer-journey-audit.mjs" ? "e2e-customer-journey" : "e2e-desktop-feel";
@@ -94,16 +105,24 @@ describe.each(["run-customer-journey-audit.mjs", "run-desktop-feel-audit.mjs"])(
     writeFileSync(path.join(results, "playwright-report.json"), JSON.stringify({
       suites: [{ specs: statuses.map((status, i) => ({
         title: `t${i}`, file: "x.spec.ts",
-        tests: [{ projectName: `p${i}`, status: "skipped", results: status === "never-ran" ? [] : [{ status, duration: 1 }] }],
+        tests: [{ projectName: `p${i}`, ...shape(status) }],
       })) }],
     }));
     writeFileSync(path.join(bin, "npx"), `#!/bin/sh\nexit ${playwrightExit}\n`);
     chmodSync(path.join(bin, "npx"), 0o755);
-    const r = spawnSync(process.execPath, [path.join(root, "scripts", script), "--no-write"], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TARGET_URL: "http://localhost:1" }, encoding: "utf8",
+    const r = spawnSync(process.execPath, [path.join(root, "scripts", script)], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TARGET_URL: "http://localhost:1", GITHUB_OUTPUT: path.join(root, "output") }, encoding: "utf8",
     });
-    return r.status;
+    const docs = path.join(root, "docs", "internal");
+    const output = path.join(root, "output");
+    return {
+      exit: r.status,
+      log: r.stdout,
+      summary: readFileSync(path.join(docs, readdirSync(docs)[0]), "utf8"),
+      reason: existsSync(output) ? readFileSync(output, "utf8") : "",
+    };
   }
+  const run = (statuses: string[], playwrightExit: number) => go(statuses, playwrightExit).exit;
 
   it("passes a run where everything passed, and fails one with a failed test", () => {
     expect(run(["passed", "passed"], 0)).toBe(0);
@@ -117,5 +136,46 @@ describe.each(["run-customer-journey-audit.mjs", "run-desktop-feel-audit.mjs"])(
 
   it("counts a test the limit stopped part-way as red when only the report is read", () => {
     expect(run(["passed", "interrupted"], 0)).toBe(2);
+  });
+
+  // 2026-12-31: three runs the time limit stopped were read as "0 red, 6 amber",
+  // because the checks nobody reached were counted as skipped on purpose.
+  it("says how many checks it never reached, in the log, the summary and the issue", () => {
+    const words = "The run stopped before it finished: 2 of 4 checks never ran";
+    const r = go(["passed", "skipped", "never-ran", "never-ran"], 1);
+    expect(r.exit).toBe(2);
+    expect(r.log).toContain(`exiting 2 — ${words}`);
+    expect(r.log).toContain("red=0 unfinished=2 amber=1 green=1");
+    expect(r.summary).toContain(`**Why this run failed:** ${words}`);
+    expect(r.reason).toBe(`reason=${words}\n`);
+  });
+
+  it("names both when a check failed and the ones after it never ran", () => {
+    const r = go(["failed", "never-ran-after-a-failure", "passed"], 1);
+    expect(r.exit).toBe(2);
+    expect(r.reason).toMatch(/^reason=1 (project|viewport)\(s\) RED, 1 of 3 checks never ran\n$/);
+  });
+
+  it("says so when Playwright failed with nothing red and nothing missed", () => {
+    const r = go(["passed"], 1);
+    expect(r.exit).toBe(2);
+    expect(r.reason).toContain("Playwright failed with no red check");
+  });
+
+  it("gives no reason when checks were only skipped on purpose", () => {
+    const r = go(["passed", "skipped"], 0);
+    expect(r.exit).toBe(0);
+    expect(r.reason).toBe("");
+    expect(r.summary).not.toContain("Why this run failed");
+  });
+
+  it("the workflow puts the reason in the issue it opens, its follow-up comment and its last line", () => {
+    const { steps } = members.find((m) => m.file === script.replace(/^run-|\.mjs$/g, "") + ".yml")!;
+    expect(steps.find((s) => s.run?.includes(script))!.id).toBe("audit");
+    const issue = steps.find((s) => s.with?.script?.includes("issues.create("))!;
+    const last = steps.find((s) => s.name === "Re-emit audit exit code")!;
+    for (const s of [issue, last]) expect(s.env?.REASON).toContain("steps.audit.outputs.reason");
+    expect(issue.with!.script!.match(/process\.env\.REASON/g)).toHaveLength(2);
+    expect(last.run).toContain("$REASON");
   });
 });

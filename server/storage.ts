@@ -127,6 +127,7 @@ import {
   type FieldScoutPhoto, type InsertFieldScoutPhoto,
 } from "@shared/schema";
 import type { AssignedLeadScope } from "./storage/leadScope";
+import { readTeamDeals, type TeamDeals } from "./storage/closedSales";
 
 // Amortization helpers now live in server/storage/noteRepo.ts (co-located
 // with note creation, the only caller). Re-exported here so the public
@@ -185,7 +186,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Lead Scoring & Nurturing
   getLeadsNeedingScoring(orgId: number, limit?: number): Promise<Lead[]>;
   getLeadsDueForFollowUp(orgId: number): Promise<Lead[]>;
-  createLeadActivity(activity: InsertLeadActivity): Promise<LeadActivity>;
+  createLeadActivity(activity: InsertLeadActivity & { createdAt?: Date }): Promise<LeadActivity>;
   getLeadActivities(organizationId: number, leadId: number, limit?: number): Promise<LeadActivity[]>;
   updateLeadScore(leadId: number, score: number, scoreFactors: Lead["scoreFactors"]): Promise<Lead>;
   
@@ -528,7 +529,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteTask(id: number): Promise<void>;
   completeTask(id: number): Promise<Task>;
   getRecurringTasksDue(organizationId: number): Promise<Task[]>;
-  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task>;
+  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task | undefined>;
 
   // Audit Log (20.1)
   createAuditLogEntry(entry: InsertAuditLog): Promise<AuditLogEntry>;
@@ -610,7 +611,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getDocumentTemplates(orgId: number): Promise<DocumentTemplate[]>;
   getDocumentTemplate(organizationId: number, id: number): Promise<DocumentTemplate | undefined>;
   createDocumentTemplate(template: InsertDocumentTemplate): Promise<DocumentTemplate>;
-  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>): Promise<DocumentTemplate>;
+  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>, savedBy?: string, changes?: string): Promise<DocumentTemplate>;
   deleteDocumentTemplate(id: number): Promise<void>;
   seedSystemTemplates(): Promise<void>;
 
@@ -618,7 +619,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getGeneratedDocuments(orgId: number, filters?: { dealId?: number; propertyId?: number; status?: string }): Promise<GeneratedDocument[]>;
   getGeneratedDocument(orgId: number, id: number): Promise<GeneratedDocument | undefined>;
   createGeneratedDocument(doc: InsertGeneratedDocument): Promise<GeneratedDocument>;
-  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>): Promise<GeneratedDocument>;
+  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string): Promise<GeneratedDocument>;
 
   // Native E-Signatures
   getSignatures(orgId: number, documentId?: number): Promise<Signature[]>;
@@ -630,7 +631,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   createDocumentVersion(version: InsertDocumentVersion): Promise<DocumentVersion>;
   getDocumentVersions(orgId: number, documentId: number, documentType: string): Promise<DocumentVersion[]>;
   getDocumentVersion(organizationId: number, id: number): Promise<DocumentVersion | undefined>;
-  restoreDocumentVersion(orgId: number, versionId: number): Promise<{ success: boolean; message: string }>;
+  restoreDocumentVersion(orgId: number, versionId: number, savedBy?: string): Promise<{ success: boolean; message: string }>;
 
   // Automation Rules (8.1) — REMOVED (Wave A "Nothing lies", 2026-07-29):
   // dead parallel /automation surface; rules could never run (no engine).
@@ -948,28 +949,8 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async getTeamDealMetrics(orgId: number, periodStart: Date): Promise<Array<{
-    assignedTo: number | null;
-    dealsClosed: number;
-    revenue: number;
-    avgDaysToClose: number;
-  }>> {
-    const result = await db.select({
-      assignedTo: deals.assignedTo,
-      dealsClosed: sql<number>`COUNT(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} THEN 1 END)`,
-      revenue: sql<number>`COALESCE(SUM(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} THEN CAST(COALESCE(${deals.acceptedAmount}, ${deals.offerAmount}, '0') AS NUMERIC) END), 0)`,
-      avgDaysToClose: sql<number>`COALESCE(AVG(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} AND ${deals.createdAt} IS NOT NULL THEN EXTRACT(EPOCH FROM (${deals.closingDate} - ${deals.createdAt})) / 86400 END), 0)`,
-    })
-    .from(deals)
-    .where(eq(deals.organizationId, orgId))
-    .groupBy(deals.assignedTo);
-    
-    return result.map(r => ({
-      assignedTo: r.assignedTo,
-      dealsClosed: Number(r.dealsClosed) || 0,
-      revenue: Number(r.revenue) || 0,
-      avgDaysToClose: Number(r.avgDaysToClose) || 0,
-    }));
+  async getTeamDealMetrics(orgId: number, periodStart: Date): Promise<TeamDeals[]> {
+    return readTeamDeals(orgId, periodStart);
   }
 
   async getTeamTaskMetrics(orgId: number, periodStart: Date): Promise<Array<{

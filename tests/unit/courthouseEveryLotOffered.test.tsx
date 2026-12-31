@@ -38,6 +38,8 @@ vi.mock("framer-motion", async (original) => ({
 import AuctionWorksheetPage from "../../client/src/pages/auction-worksheet";
 import CourthouseModePage from "../../client/src/pages/courthouse-mode";
 import { queryClient } from "../../client/src/lib/queryClient";
+import { Toaster } from "../../client/src/components/ui/toaster";
+import { toast } from "../../client/src/hooks/use-toast";
 
 const golden = JSON.parse(readFileSync(path.join(__dirname, "../../shared/tax/golden/max-bid-golden.json"), "utf8")) as { cases: Array<{ input: RightsStackInput }> };
 const derived = deriveMaxBid(golden.cases[0].input);
@@ -330,6 +332,56 @@ describe("a win with no certificate can be finished", () => {
     await click(document.querySelector<HTMLElement>('[aria-label="Parcel was owner-occupied at the sale"]'));
     await click(q("button-confirm-won-1"));
     expect(posts).toEqual([{ url: "/api/tax-researcher/listings/1/bid-log", body: { action: "won", amountCents: 60_000, ownerOccupiedAtSale: true } }]);
+  });
+});
+
+// 2026-12-31: a save made with no signal is kept, not recorded, and only the
+// phone's one-lot screen said so. These buttons said "logged" and "recorded".
+describe("the worksheet's own bid buttons, with no signal", () => {
+  const Page = () => React.createElement(React.Fragment, null, React.createElement(AuctionWorksheetPage), React.createElement(Toaster));
+  const kept = () => {
+    expect(document.body.textContent).toContain("Kept on this phone — not recorded yet");
+    expect(document.body.textContent).not.toMatch(/Bid of \$[\d,.]+ logged|Win recorded|needs one more detail/);
+  };
+  beforeEach(() => {
+    h.mobile = false;
+    bidLogMode = "queue";
+    toast({ title: "(nothing said yet)" }); // one message shows at a time, and the last test's would still be up
+  });
+
+  it("a bid is said to be kept, and its box closes", async () => {
+    await mount(Page);
+    await click(q("button-bid-1"));
+    await type('[data-testid="input-bid-amount-1"]', "1200");
+    await click(q("button-confirm-bid-1"));
+    expect(posts).toEqual([{ url: "/api/tax-researcher/listings/1/bid-log", body: { action: "bid", amountCents: 120_000 } }]);
+    kept();
+    expect(q("input-bid-amount-1")).toBeNull();
+  });
+
+  it("a win is said to be kept, with nothing asked about a certificate", async () => {
+    await mount(Page);
+    await click(q("button-won-1"));
+    await type('[data-testid="input-won-amount-1"]', "600");
+    await click(q("button-confirm-won-1"));
+    kept();
+    expect(q("input-won-amount-1")).toBeNull();
+  });
+
+  it.each(["Pass", "Outbid"])("%s is said to be kept", async (label) => {
+    await mount(Page);
+    await click([...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent!.trim() === label)!);
+    expect(posts).toHaveLength(1);
+    kept();
+  });
+
+  it("with signal, a bid says it is logged", async () => {
+    bidLogMode = "record";
+    await mount(Page);
+    await click(q("button-bid-1"));
+    await type('[data-testid="input-bid-amount-1"]', "1200");
+    await click(q("button-confirm-bid-1"));
+    expect(document.body.textContent).toMatch(/Bid of \$1,200(\.00)? logged/);
   });
 });
 

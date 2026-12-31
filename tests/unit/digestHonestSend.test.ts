@@ -67,6 +67,11 @@ vi.mock("../../server/storage/weeklyDigestFigures", () => ({
   })),
 }));
 
+// 2026-12-31: the campaign counts are the week's own, read in SQL too.
+vi.mock("../../server/storage/campaignReplies", () => ({
+  campaignActivitySince: vi.fn(async () => ({ sent: 0, responded: 0 })),
+}));
+
 const sendEmailMock = vi.hoisted(() => vi.fn());
 vi.mock("../../server/services/emailService", () => ({
   emailService: { sendEmail: sendEmailMock },

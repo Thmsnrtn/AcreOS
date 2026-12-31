@@ -31,6 +31,7 @@ import { financeAgentService } from "./services/financeAgent";
 import { originateBodySchema } from "./services/notes/originateBody";
 import { deriveServicedDelinquency } from "./services/notes/servicedDelinquency";
 import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
+import { LONGEST_NOTE_MONTHS, upcomingInstallments } from "./services/notes/upcomingInstallments";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
 import { checkUsury } from "./services/usury";
@@ -39,6 +40,7 @@ import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizati
 import { scheduledDueDate } from "./services/notes/scheduleAnchor";
 import { markInstallmentsPaid } from "./services/notes/installmentAdvance";
 import { decimalDollarsToCents } from "./services/notePaymentMath";
+import { sumCents } from "@shared/finance/cents";
 import { receivedAtFor } from "./services/notes/paymentReceivedDate";
 import { noteAroundPayment } from "./services/notes/noteAroundPayment";
 import { HAND_REVERSAL_REASONS, handPaymentTransactionId } from "@shared/notes/handRecordedPayment";
@@ -1383,83 +1385,68 @@ export function registerFinanceRoutes(app: Express): void {
 
       // Founder ruling 2026-12-20, item 5: the open notes, as portfolio-summary.
       const activeNotes = openNotes(allNotes, clock.now());
-      const completedPayments = allPayments.filter(paymentCounts);
+      // Amount lent and what came back on it, over the same loans: a pending
+      // loan has not been made, and a deleted one is out of the amount lent.
+      // Principal and interest only; escrow and fees are not a return on it.
+      const lentNotes = allNotes.filter((n) => n.status !== "pending");
+      const lentIds = new Set(lentNotes.map((n) => n.id));
+      const lentCents = sumCents(lentNotes.map((n) => n.originalPrincipal));
+      const collected = allPayments.filter((p) => paymentCounts(p) && lentIds.has(p.noteId));
+      const collectedCents = sumCents(collected.flatMap((p) => [p.principalAmount, p.interestAmount]));
 
-      const totalInvested = allNotes.reduce((sum, n) => sum + Number(n.originalPrincipal || 0), 0);
-      const totalCollected = completedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      const totalInterestEarned = completedPayments.reduce((sum, p) => sum + Number(p.interestAmount || 0), 0);
+      const today = zoneToday(org.timezone);
+      const projected = Array.from({ length: 12 }, (_, i) => {
+        const at = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + i + 1, 1));
+        return {
+          month: at.toISOString().slice(0, 7),
+          label: at.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
+          principalCents: 0,
+          interestCents: 0,
+        };
+      });
+      const byMonth = new Map(projected.map((m) => [m.month, m]));
+      const lastMonth = projected[projected.length - 1].month;
 
-      const firstPaymentDate = completedPayments.length > 0
-        // A loop, not Math.min(...spread): the spread overflows the call
-        // stack near 130k payments now that the whole book is read.
-        ? new Date(completedPayments.reduce((min, p) => Math.min(min, new Date(p.paymentDate).getTime()), Infinity))
-        : null;
-
-      let annualYield = 0;
-      let cashOnCashReturn = 0;
-
-      if (firstPaymentDate && totalInvested > 0) {
-        const yearsActive = Math.max(0.083, (clock.nowMs() - firstPaymentDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
-        annualYield = (totalInterestEarned / totalInvested / yearsActive) * 100;
-        cashOnCashReturn = (totalCollected / totalInvested) * 100;
+      let paymentsRemaining = 0;
+      let interestRemainingCents = 0;
+      let neverPaidOff = 0;
+      const dueAtMaturity = { notes: 0, cents: 0 };
+      for (const note of activeNotes) {
+        const plan = upcomingInstallments(note, today, LONGEST_NOTE_MONTHS);
+        paymentsRemaining += plan.installments.length;
+        for (const due of plan.installments) {
+          interestRemainingCents += due.interestCents;
+          const month = byMonth.get(due.month);
+          if (!month) continue;
+          month.principalCents += due.principalCents;
+          month.interestCents += due.interestCents;
+        }
+        if (plan.atMaturity === null) {
+          if (plan.balanceCents > 0) neverPaidOff += 1;
+        } else if (plan.atMaturity.month <= lastMonth) {
+          dueAtMaturity.notes += 1;
+          dueAtMaturity.cents += plan.atMaturity.cents;
+        }
       }
-
-      const projectedIncome: { month: string; expectedPayments: number; principal: number; interest: number }[] = [];
-      const now = zoneToday(org.timezone);
-
-      for (let i = 0; i < 12; i++) {
-        const projMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i + 1, 1));
-        const monthName = projMonth.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
-
-        let monthlyPrincipal = 0;
-        let monthlyInterest = 0;
-        let activeForMonth = 0;
-
-        activeNotes.forEach(note => {
-          const maturityDate = note.maturityDate ? new Date(note.maturityDate) : null;
-          if (maturityDate && projMonth > maturityDate) return;
-
-          activeForMonth++;
-          const monthlyPayment = Number(note.monthlyPayment || 0);
-          const interestRate = Number(note.interestRate || 0) / 100 / 12;
-          const balance = Number(note.currentBalance || 0);
-
-          const monthInterest = balance * interestRate;
-          const monthPrincipal = monthlyPayment - monthInterest;
-
-          monthlyInterest += Math.max(0, monthInterest);
-          monthlyPrincipal += Math.max(0, monthPrincipal);
-        });
-
-        projectedIncome.push({
-          month: monthName,
-          expectedPayments: monthlyPrincipal + monthlyInterest,
-          principal: monthlyPrincipal,
-          interest: monthlyInterest,
-        });
-      }
-
-      const totalExpectedInterest = activeNotes.reduce((sum, note) => {
-        const schedule = note.amortizationSchedule || [];
-        const pendingPayments = schedule.filter((p: any) => p.status === 'pending' || p.status === 'late');
-        return sum + pendingPayments.reduce((s: number, p: any) => s + Number(p.interest || 0), 0);
-      }, 0);
-
-      const totalPaymentsRemaining = activeNotes.reduce((sum, note) => {
-        const schedule = note.amortizationSchedule || [];
-        return sum + schedule.filter((p: any) => p.status === 'pending' || p.status === 'late').length;
-      }, 0);
 
       res.json({
-        totalInvested,
-        totalCollected,
-        totalInterestEarned,
-        annualYield,
-        cashOnCashReturn,
-        projectedIncome,
+        totalLent: lentCents / 100,
+        totalCollected: collectedCents / 100,
+        // null with nothing lent: a share of nothing does not exist.
+        collectedPctOfLent: lentCents > 0 ? Math.round((collectedCents / lentCents) * 1000) / 10 : null,
+        projectedIncome: projected.map((m) => ({
+          month: m.label,
+          expectedPayments: (m.principalCents + m.interestCents) / 100,
+          principal: m.principalCents / 100,
+          interest: m.interestCents / 100,
+        })),
+        // Lump sums the notes' maturity brings due by the last month above, or
+        // already has. Owed, and not in the monthly figures.
+        dueAtMaturity: { notes: dueAtMaturity.notes, amount: dueAtMaturity.cents / 100 },
         amortizationSummary: {
-          totalExpectedInterest,
-          totalPaymentsRemaining,
+          // null when a note's payment never pays it off and it has no maturity date.
+          totalExpectedInterest: neverPaidOff > 0 ? null : interestRemainingCents / 100,
+          totalPaymentsRemaining: neverPaidOff > 0 ? null : paymentsRemaining,
           activeNotes: activeNotes.length,
         },
       });
