@@ -71,6 +71,11 @@ vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
     return { leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000, creditAppliedCents: 0 };
   }),
 }));
+// 2026-12-30: the answer also says when a lease is on a sold property (rentStopsWhenSold.realdb.test.ts).
+vi.mock("../../server/services/rental/leaseDirectory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/rental/leaseDirectory")>()),
+  leasesOnSoldProperty: vi.fn(async () => new Map()),
+}));
 vi.mock("../../server/services/rentalEvents", () => ({
   emitRentPaymentReceived: vi.fn(() => { H.emits.push("payment.received"); }),
   emitRentReceived: vi.fn(() => { H.emits.push("rent.received"); }),
