@@ -61,6 +61,7 @@ interface Rehab {
   startedAt: string | null;
   plannedListingDate: string | null;
   purchasePriceCents: number | null;
+  purchaseClosingCents: number | null;
   budgetTotalCents: number | null;
   spentTotalCents: number | null;
   holdingCostMonthlyCents: number | null;
@@ -439,13 +440,19 @@ export default function RehabDetailPage() {
     },
   });
 
+  /** This page's queries, and the two Finance cards that count what is recorded here. */
+  const readsThisRehab = {
+    predicate: ({ queryKey: [path, key] }: { queryKey: readonly unknown[] }) =>
+      (path === "/api/rehabs" && key === id) || path === "/api/finance/portfolio-summary" || path === "/api/finance/outcome",
+  };
+
   const updateRehab = useMutation({
     mutationFn: async (updates: Partial<Rehab>) => {
       const res = await fetch(`/api/rehabs/${id}`, { method: "PATCH", credentials: "include", headers: csrfHeader(), body: JSON.stringify(updates) });
       if (!res.ok) throw new Error(await serverMessage(res));
       return res.json();
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] }),
+    onSuccess: () => queryClient.invalidateQueries(readsThisRehab),
     onError: (error) => {
       const title = getErrorTitle(error);
       const description = getErrorMessage(error);
@@ -467,7 +474,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setNewScope(""); setNewBudget("");
     },
     onError: (error) => {
@@ -486,7 +493,7 @@ export default function RehabDetailPage() {
       if (!res.ok) throw new Error(await serverMessage(res));
       return res.json();
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] }),
+    onSuccess: () => queryClient.invalidateQueries(readsThisRehab),
     onError: (error) => {
       const title = getErrorTitle(error);
       const description = getErrorMessage(error);
@@ -502,7 +509,7 @@ export default function RehabDetailPage() {
       if (!res.ok) throw new Error(await serverMessage(res));
       return res.json();
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] }),
+    onSuccess: () => queryClient.invalidateQueries(readsThisRehab),
     onError: (error) => {
       const title = getErrorTitle(error);
       const description = getErrorMessage(error);
@@ -521,7 +528,7 @@ export default function RehabDetailPage() {
     },
     onSuccess: (r: any) => {
       toast({ title: `${r.inserted} line items added`, description: "Budgets start at $0 — enter your cost for each line." });
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
     },
     onError: (error) => {
       const title = getErrorTitle(error);
@@ -550,7 +557,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setBaselineStart("");
       setBaselineListing("");
       setBaselineHoldMonths("");
@@ -584,7 +591,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setEntryAmount("");
       setEntryNote("");
     },
@@ -617,7 +624,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setCoDescription("");
       setCoAmount("");
       setCoDays("0");
@@ -636,7 +643,7 @@ export default function RehabDetailPage() {
       if (!res.ok) throw new Error(await serverMessage(res));
       return res.json();
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] }),
+    onSuccess: () => queryClient.invalidateQueries(readsThisRehab),
     onError: (error) => {
       toast({ title: getErrorTitle(error), description: getErrorMessage(error), variant: "destructive" });
     },
@@ -662,7 +669,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setExitPrice("");
       setExitRationale("");
       setExitReviewMode("none");
@@ -692,7 +699,7 @@ export default function RehabDetailPage() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", id] });
+      queryClient.invalidateQueries(readsThisRehab);
       setRealSale("");
       setRealCosts("");
       setRealClosing("");
@@ -825,6 +832,13 @@ export default function RehabDetailPage() {
           <div className="text-xs text-muted-foreground mt-1">ARV − basis − budget</div>
         </Card>
       </div>
+
+      <PurchaseCosts
+        key={`${rehab.purchasePriceCents}/${rehab.purchaseClosingCents}`}
+        rehab={rehab}
+        saving={updateRehab.isPending}
+        onSave={(updates) => updateRehab.mutate(updates)}
+      />
 
       {/* Seed template */}
       {items.length === 0 && (
@@ -1403,7 +1417,12 @@ export default function RehabDetailPage() {
                         </div>
                       </>
                     ) : (
-                      <div>A realized net is not computed — {grading.netMissing.join(", ")} not recorded.</div>
+                      <div>
+                        A realized net is not computed — {grading.netMissing.join(", ")} not recorded.
+                        {grading.netMissing.some((m) => m.startsWith("purchase")) ? (
+                          <span> What the purchase cost goes under “What you paid” at the top of this page.</span>
+                        ) : null}
+                      </div>
                     )}
                     {grading.realizedRoiRatio !== null ? <div>Realized ROI {fmtPct1(grading.realizedRoiRatio)}</div> : null}
                     {grading.deltas.saleVsArvCents !== null ? (
@@ -1592,6 +1611,45 @@ export default function RehabDetailPage() {
         </CardContent>
       </Card>
     </PageShell>
+  );
+}
+
+const dollarsText = (cents: number | null | undefined) => (cents == null ? "" : String(cents / 100));
+
+/** What the property cost to buy. Blank is not recorded; 0 is an answer. */
+function PurchaseCosts({ rehab, saving, onSave }: { rehab: Rehab; saving: boolean; onSave: (updates: Partial<Rehab>) => void }) {
+  const saved = { price: dollarsText(rehab.purchasePriceCents), closing: dollarsText(rehab.purchaseClosingCents) };
+  const [price, setPrice] = useState(saved.price);
+  const [closing, setClosing] = useState(saved.closing);
+  const cents = (text: string) => (text.trim() === "" ? null : Math.round(Number(text) * 100));
+  const changes: Partial<Rehab> = {};
+  if (price !== saved.price) changes.purchasePriceCents = cents(price);
+  if (closing !== saved.closing) changes.purchaseClosingCents = cents(closing);
+  return (
+    <Card className="mb-6" data-testid="rehab-purchase-costs">
+      <CardHeader>
+        <CardTitle className="text-base">What you paid</CardTitle>
+        <CardDescription>
+          Both are taken off when this project's profit is worked out. Leave one blank if you don't know it yet; enter 0 if there was none.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => { e.preventDefault(); onSave(changes); }}
+        >
+          <Field label="Purchase price ($)" htmlFor="purchase-price">
+            <Input id="purchase-price" type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Not recorded" className="h-9 w-40" />
+          </Field>
+          <Field label="Purchase closing costs ($)" htmlFor="purchase-closing">
+            <Input id="purchase-closing" type="number" min={0} step="0.01" value={closing} onChange={(e) => setClosing(e.target.value)} placeholder="Not recorded" className="h-9 w-40" />
+          </Field>
+          <Button type="submit" size="sm" disabled={saving || Object.keys(changes).length === 0}>
+            Save what you paid
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 

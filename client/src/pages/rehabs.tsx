@@ -71,6 +71,7 @@ export default function RehabsPage() {
   const [name, setName] = useState("");
   const [propertyId, setPropertyId] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [purchaseClosing, setPurchaseClosing] = useState("");
   const [budgetTotal, setBudgetTotal] = useState("");
   const [arv, setArv] = useState("");
   const [holdingMonthly, setHoldingMonthly] = useState("");
@@ -94,6 +95,7 @@ export default function RehabsPage() {
           propertyId: parseInt(propertyId, 10),
           name,
           purchasePriceCents: purchasePrice ? Math.round(parseFloat(purchasePrice) * 100) : undefined,
+          purchaseClosingCents: purchaseClosing ? Math.round(parseFloat(purchaseClosing) * 100) : undefined,
           budgetTotalCents: budgetTotal ? Math.round(parseFloat(budgetTotal) * 100) : undefined,
           arvCents: arv ? Math.round(parseFloat(arv) * 100) : undefined,
           holdingCostMonthlyCents: holdingMonthly ? Math.round(parseFloat(holdingMonthly) * 100) : undefined,
@@ -110,7 +112,7 @@ export default function RehabsPage() {
       toast({ title: "Rehab created" });
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs"] });
       setShowCreate(false);
-      setName(""); setPropertyId(""); setPurchasePrice(""); setBudgetTotal(""); setArv(""); setHoldingMonthly("");
+      setName(""); setPropertyId(""); setPurchasePrice(""); setPurchaseClosing(""); setBudgetTotal(""); setArv(""); setHoldingMonthly("");
     },
     onError: (err: any) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
   });
@@ -171,6 +173,10 @@ export default function RehabsPage() {
             <div>
               <Label htmlFor="rehab-purchase-price" className="text-xs">Purchase price ($)</Label>
               <Input id="rehab-purchase-price" type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} className="h-9" placeholder="120000" />
+            </div>
+            <div>
+              <Label htmlFor="rehab-purchase-closing" className="text-xs">Purchase closing costs ($)</Label>
+              <Input id="rehab-purchase-closing" type="number" min={0} value={purchaseClosing} onChange={(e) => setPurchaseClosing(e.target.value)} className="h-9" placeholder="Blank if not known yet" />
             </div>
             <div>
               <Label htmlFor="rehab-budget-total" className="text-xs">Budget total, your estimate ($)</Label>
