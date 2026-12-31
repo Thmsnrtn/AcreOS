@@ -134,11 +134,13 @@ export function PhoneNumbersSettings() {
   const deleteMutation = useMutation({
     mutationFn: async (phoneId: number) => {
       const res = await apiRequest("DELETE", `/api/phone-numbers/${phoneId}`);
-      return res.json();
+      return res.json() as Promise<{ released: boolean }>;
     },
-    onSuccess: () => {
+    onSuccess: ({ released }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/phone-numbers"] });
-      toast({ title: "Phone number released" });
+      toast(released
+        ? { title: "Phone number released" }
+        : { title: "Number taken off your list", description: "It isn't on the Twilio account you have connected. If you have another Twilio account, look for it there: you may still be paying for it." });
     },
     onSettled: () => setToRelease(null),
     onError: (err: any) => {

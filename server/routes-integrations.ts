@@ -1066,7 +1066,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
       
-      const { inboundSmsWebhook } = await import("./services/sms/orgPhoneNumbers");
+      const { inboundSmsWebhook, whyNotBought } = await import("./services/sms/orgPhoneNumbers");
       const purchaseResponse = await fetch(
         twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers.json"),
         {
@@ -1089,7 +1089,7 @@ export function registerIntegrationRoutes(app: Express): void {
       if (!purchaseResponse.ok) {
         const errText = await purchaseResponse.text();
         logger.error("[Twilio] Phone purchase failed", { detail: errText });
-        return Errors.badRequest(res, "Twilio didn't sell us this number, so nothing was bought. It may have just been taken: search again.");
+        return Errors.badRequest(res, whyNotBought(purchaseResponse.status));
       }
       
       const purchaseData = await purchaseResponse.json();
@@ -1184,10 +1184,12 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Phone number");
       }
 
+      let released = false;
       if (phoneRecord.twilioSid) {
         const { releaseFromTwilio, PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
         const refused = await refusedOr(PhoneNumberRefused, releaseFromTwilio(await resolveTwilioTuple(org.id), phoneRecord.twilioSid));
         if (refused instanceof PhoneNumberRefused) return Errors.badRequest(res, refused.message);
+        released = refused;
       }
 
       await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
@@ -1207,7 +1209,7 @@ export function registerIntegrationRoutes(app: Express): void {
         });
       } catch (e) { /* non-fatal */ }
 
-      res.json({ success: true });
+      res.json({ success: true, released });
     } catch (err) {
       logger.error("Delete phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);

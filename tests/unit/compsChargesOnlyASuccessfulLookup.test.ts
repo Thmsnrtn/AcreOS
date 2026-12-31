@@ -29,6 +29,7 @@ import { compsQueryIsBillable, type CompsSearchResult } from "../../server/servi
 
 const h = vi.hoisted(() => ({
   outcome: null as unknown,
+  radii: [] as number[],
   recordUsage: vi.fn(async () => undefined),
   storage: {
     logApiUsage: vi.fn(async () => undefined),
@@ -73,7 +74,7 @@ async function app() {
   }));
   vi.doMock("../../server/services/comps", async () => {
     const actual = await vi.importActual<typeof import("../../server/services/comps")>("../../server/services/comps");
-    return { ...actual, getPropertyComps: async () => h.outcome };
+    return { ...actual, getPropertyComps: async (_lat: number, _lng: number, _acres: number, radius: number) => { h.radii.push(radius); return h.outcome; } };
   });
   const { registerPropertyRoutes } = await import("../../server/routes-properties");
   const a = express();
@@ -103,6 +104,16 @@ const ROUTES = [
     call: async () => request(await app()).post("/api/comps/search").send({ lat: 35.1, lng: -106.6, subjectAcreage: 10 }),
   },
 ];
+
+describe("the comps routes search no further than Regrid does", () => {
+  it.each([[10, 5], [3, 3]])("a radius of %s miles is searched, and kept, as %s", async (asked, searched) => {
+    h.outcome = { ...OK };
+    h.radii.length = 0;
+    expect((await request(await app()).get(`/api/properties/3/comps?radius=${asked}`)).status).toBe(200);
+    expect((await request(await app()).post("/api/comps/search").send({ lat: 35.1, lng: -106.6, subjectAcreage: 10, radius: asked })).status).toBe(200);
+    expect(h.radii).toEqual([searched, searched]);
+  });
+});
 
 describe("the comps routes charge only a lookup that succeeded", () => {
   beforeEach(() => {

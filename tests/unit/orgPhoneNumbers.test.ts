@@ -57,8 +57,8 @@ beforeEach(() => {
   answer = { status: 200, body: {} };
   h.key = `${SID}:tok:+15125550100`;
   h.numbers = [
-    { id: 1, organizationId: 7, phoneNumber: "+15125550100", twilioSid: PN, friendlyName: "Old", isDefault: false },
-    { id: 2, organizationId: 7, phoneNumber: "+15125550222", twilioSid: PN.replace(/b/g, "c"), friendlyName: "New", isDefault: true },
+    { id: 1, organizationId: 7, phoneNumber: "+15125550100", twilioSid: PN, friendlyName: "Old", status: "active", isDefault: false },
+    { id: 2, organizationId: 7, phoneNumber: "+15125550222", twilioSid: PN.replace(/b/g, "c"), friendlyName: "New", status: "active", isDefault: true },
   ];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     calls.push({ url, method: init.method ?? "GET", body: String(init.body ?? "") });
@@ -116,19 +116,29 @@ describe("a bought number", () => {
     expect(new URLSearchParams(calls[0].body).get("SmsUrl")).toBe("https://app.example.test/api/webhooks/twilio/sms");
   });
 
-  it("that Twilio would not sell is not added", async () => {
-    answer = { status: 400 };
+  it.each([
+    [400, /nothing was bought. It may have just been taken/],
+    [401, /didn't accept the saved login, so nothing was bought/],
+    // These settle nothing: Twilio may have sold it before the answer was lost.
+    [408, /may have been bought. Check your Twilio account/],
+    [500, /may have been bought. Check your Twilio account/],
+    [502, /may have been bought. Check your Twilio account/],
+    [504, /may have been bought. Check your Twilio account/],
+  ])("that Twilio answers %s to is not added, and says what is known", async (status, words) => {
+    answer = { status };
     const res = await request(app).post("/api/phone-numbers").send({ phoneNumber: "+15125550333" });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/nothing was bought/);
+    expect(res.body.message).toMatch(words);
     expect(h.numbers).toHaveLength(2);
   });
 });
 
 describe("releasing a number", () => {
-  it.each([204, 404])("takes it off the list when Twilio answers %s", async (status) => {
+  it.each([[204, true], [404, false]])("takes it off the list when Twilio answers %s, called released: %s", async (status, released) => {
     answer = { status };
-    expect((await request(app).delete("/api/phone-numbers/2")).status).toBe(200);
+    const res = await request(app).delete("/api/phone-numbers/2");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, released });
     expect(h.numbers.map((n) => n.id)).toEqual([1]);
   });
 

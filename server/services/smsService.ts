@@ -962,13 +962,9 @@ export async function saveTwilioCredentials(
   // P9-2d: the verified credential persists ONLY in the canonical byok
   // vault, as the tuple "<accountSid>:<authToken>:<phoneNumber>" every
   // twilio reader parses — never again sealed into the legacy
-  // organizationIntegrations bag.
-  const { setByokCredential } = await import("./byok/key-vault");
-  await setByokCredential({
-    organizationId,
-    channel: "twilio",
-    plaintext: `${accountSid}:${authToken}:${fromPhoneNumber}`,
-  });
+  // organizationIntegrations bag. A number it replaces stays the customer's.
+  const { saveTwilioLogin } = await import("./sms/orgPhoneNumbers");
+  await saveTwilioLogin(organizationId, { accountSid, authToken, phoneNumber: fromPhoneNumber });
 
   // The legacy row's NON-credential state is preserved exactly as before
   // (enabled + validation stamps — status surfaces read them); only the

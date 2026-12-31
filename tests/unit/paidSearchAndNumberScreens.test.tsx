@@ -96,7 +96,7 @@ describe("releasing a phone number", () => {
   const deletes = () => asked.filter((a) => a.method === "DELETE");
 
   it("asks first, and says texts go out from it", async () => {
-    answer = (method) => ({ body: method === "GET" ? [number] : { success: true } });
+    answer = (method) => ({ body: method === "GET" ? [number] : { success: true, released: true } });
     await render(<PhoneNumbersSettings />);
     await settle(() => !!by("button-delete-phone-4"));
     await click("button-delete-phone-4");
@@ -111,6 +111,16 @@ describe("releasing a phone number", () => {
     await settle(() => toast.mock.calls.length === 1);
     expect(deletes()).toHaveLength(1);
     expect(toast.mock.calls[0][0]).toMatchObject({ title: "Phone number released" });
+  });
+
+  it("doesn't call it released when the connected account never had it", async () => {
+    answer = (method) => ({ body: method === "GET" ? [number] : { success: true, released: false } });
+    await render(<PhoneNumbersSettings />);
+    await settle(() => !!by("button-delete-phone-4"));
+    await click("button-delete-phone-4");
+    await click("button-confirm-action");
+    await settle(() => toast.mock.calls.length > 0);
+    expect(toast.mock.calls[0][0]).toMatchObject({ title: "Number taken off your list", description: expect.stringMatching(/may still be paying for it/) });
   });
 
   it("says in Twilio's place why it was not released", async () => {

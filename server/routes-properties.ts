@@ -1172,10 +1172,10 @@ export function registerPropertyRoutes(app: Express): void {
         logger.info(`[CompsSearch] Skipping credit pre-check for org ${org.id} - ${isResidentialOrg ? 'residential org (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
 
-      const radiusMiles = radius || 5;
+      const { getPropertyComps, compsQueryIsBillable, COMPS_MAX_RADIUS_MILES } = await import("./services/comps");
+      const radiusMiles = Math.min(radius || COMPS_MAX_RADIUS_MILES, COMPS_MAX_RADIUS_MILES);
       const acreage = subjectAcreage || 0;
 
-      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       const result = await getPropertyComps(lat, lng, acreage, radiusMiles, filters || {}, undefined, org.id);
 
       // Same rule as /api/properties/:id/comps above (compsQueryIsBillable).

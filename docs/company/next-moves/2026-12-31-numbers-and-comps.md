@@ -4,18 +4,20 @@
 
 **What changed.**
 - Set default makes the number the sender for texts and calls, and points replies to it at the Inbox. Twilio is asked first; if it refuses, the old number stays and the message says why.
+- The number being replaced stays on the customer's list, so replies and STOPs to it still arrive and it can be chosen again. This holds for all three ways to change it: Set default, the key form and the texting form. If Twilio can't say whether the old number is still on the account, nothing changes.
 - The "Default" badge is on the number texts really leave from.
 - A bought number is set up to receive replies when it is bought.
-- Releasing a number asks first, and says so when texts go out from it. The number leaves the list only once Twilio has let it go, or no longer has it. Otherwise the message says why, and that Twilio still bills for it.
-- If a purchase ends without a clear answer, the customer is told to check Twilio before trying again. It used to say no charge was made, which nobody had checked.
+- Releasing a number asks first, and says so when texts go out from it. If Twilio won't let it go, it stays on the list, and the message says why and that Twilio still bills for it. If the connected account doesn't have the number, it comes off the list, but it isn't called released: the customer is told they may be paying for it on another account.
+- If a purchase ends without a clear answer, or Twilio has a fault, the customer is told to check Twilio before trying again. It used to say no charge was made, which nobody had checked.
 - Comparables searches when Search is pressed. The same search within the hour is free, and so is an empty answer the second time.
-- The radius box, the badge and the search all stop at 5 miles.
+- The radius box, the badge and both searches stop at 5 miles.
 
-**Proof.** `orgPhoneNumbers.test.ts` drives the real routes and the real sender lookup with Twilio's answers stubbed; `paidSearchAndNumberScreens.test.tsx` uses both screens; `compsChargesOnlyASuccessfulLookup.test.ts` runs the real search twice. Fifteen deliberate breaks were each caught. The tests around it: 1946 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `orgPhoneNumbers.test.ts` drives the real routes and the real sender lookup with Twilio's answers stubbed; `paidSearchAndNumberScreens.test.tsx` uses both screens; `compsChargesOnlyASuccessfulLookup.test.ts` runs the real search twice. Fifteen deliberate breaks were each caught. The tests around it: 1946 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest. After the audit, `oldNumberStillTakesReplies.realdb.test.ts` changes the number each of the three ways on a real database, then sends a signed STOP to the old number. Fifteen more deliberate breaks were each caught. The tests around the audit's fixes: 2499 passed.
 
 **Left open.**
 - Not tried against a real Twilio account.
 - A new sending number needs its own text-message registration before US texts go out. The screen says where to check; nothing registers it.
+- After connecting a different Twilio account, or disconnecting before connecting a new number, texts to the old number are still refused, as before.
 - Calls to a bought number are not answered or forwarded.
 - Numbers bought before this change get their reply address when they are next set as default.
 - The other buttons in the property window that look up comparables still charge each time they run a new search.

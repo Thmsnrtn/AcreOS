@@ -51,6 +51,7 @@ const CREDENTIAL_WRITERS: Record<string, string> = {
   revokeByokCredential: "server/services/byok/key-vault.ts",
   saveTwilioCredentials: "server/services/smsService.ts",
   sendFromNumber: "server/services/sms/orgPhoneNumbers.ts",
+  saveTwilioLogin: "server/services/sms/orgPhoneNumbers.ts",
 };
 
 /** Files that call a writer and register no route: each is read, and why it is not a request path. */
@@ -61,7 +62,7 @@ const NON_ROUTE_CALLERS: Record<string, string> = {
   "server/storage.ts": "the storage interface and its delegations",
   "server/services/byok/key-vault.ts": "defines the BYOK writers",
   "server/services/smsService.ts": "defines saveTwilioCredentials, which writes through setByokCredential; its one route caller is gated",
-  "server/services/sms/orgPhoneNumbers.ts": "defines sendFromNumber, which writes the Twilio number through setByokCredential; its one route caller is gated (2026-12-31)",
+  "server/services/sms/orgPhoneNumbers.ts": "defines sendFromNumber and saveTwilioLogin, which write the Twilio login through setByokCredential; every route caller is gated (2026-12-31)",
   "server/services/stripeConnect.ts": "records the Stripe Connect account; reached from /api/stripe/connect/* (requirePermission canManageBilling) and the signed Connect webhook",
   "server/services/connectOnboardingStalls.ts": "a background job updating Connect onboarding status, no request input",
   "server/services/providers/lobBackfill.ts": "one-time migration of stored integration rows into BYOK, no request input",
