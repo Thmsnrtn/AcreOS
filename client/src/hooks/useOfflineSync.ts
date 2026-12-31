@@ -25,8 +25,15 @@ const RECHECK_MS = 5 * 60 * 1000;
 /** The longest the "Sync now" button waits for the worker to answer. */
 const SYNC_ANSWER_MS = 30_000;
 
-/** BackgroundSync tag the service worker listens for (A11-02). */
-export const OFFLINE_SYNC_TAG = 'acreos-offline-replay';
+/**
+ * What the worker is asked by, in a message and as a BackgroundSync tag (A11-02).
+ *
+ * Renamed 2026-12-31 on purpose. On the first opening after an update the old
+ * worker is still in charge until the new one has loaded, and it would send
+ * what it kept, an old text included. It doesn't know this name, so it does
+ * nothing; the page reloads when the new worker takes over, and asks again.
+ */
+export const SEND_KEPT_SAVES = 'SEND_KEPT_SAVES';
 
 /**
  * True when a response is the service worker's offline-queue receipt
@@ -81,12 +88,12 @@ export function requestServiceWorkerReplay(): void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   try {
     const sw = navigator.serviceWorker;
-    sw.controller?.postMessage({ type: 'REPLAY_OFFLINE_QUEUE' });
+    sw.controller?.postMessage({ type: SEND_KEPT_SAVES });
     // BackgroundSync unsupported → this rejects / sync is undefined and
     // the postMessage above remains the trigger. Best effort throughout:
     // the next 'online'/mount retries.
     void sw.ready
-      .then((registration) => (registration as RegistrationWithSync).sync?.register(OFFLINE_SYNC_TAG))
+      .then((registration) => (registration as RegistrationWithSync).sync?.register(SEND_KEPT_SAVES))
       .catch(() => undefined);
   } catch {
     /* best effort */

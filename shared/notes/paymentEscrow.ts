@@ -37,6 +37,15 @@ export function boughtPaymentsDueCents(
   return installmentsDueCents(terms, count) + Math.min(note.paymentEscrowCents ?? 0, note.paymentAmountCents) * count;
 }
 
+/**
+ * Escrow in a bought note's recorded payments. Every `note_payments` row counts:
+ * a bounced payment is backed out by its own negative row, so the two net to
+ * nothing. This is what came in, not what is still held.
+ */
+export function escrowInPaymentsCents(payments: ReadonlyArray<{ escrowCents: number }>): number {
+  return payments.reduce((sum, p) => sum + p.escrowCents, 0);
+}
+
 export const ESCROW_OVER_PAYMENT = "The escrow in the payment can't be more than the monthly payment.";
 
 /** The escrow is part of the payment, so it can't be larger than it. */

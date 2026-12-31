@@ -37,6 +37,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Pencil, Trash2, MoreVertical, GripVertical, Type, Hash, Calendar, List, CheckSquare } from "lucide-react";
 import type { CustomFieldDefinition, CustomFieldValue, CustomFieldEntityType, CustomFieldType } from "@shared/schema";
@@ -94,7 +95,7 @@ export function CustomFieldsManager() {
   const [newOption, setNewOption] = useState("");
   const [filterEntityType, setFilterEntityType] = useState<CustomFieldEntityType | "all">("all");
 
-  const { data: definitions = [], isLoading } = useQuery<CustomFieldDefinition[]>({
+  const { data: definitions = [], isLoading, isLoadingError, error, refetch } = useQuery<CustomFieldDefinition[]>({
     queryKey: ["/api/custom-fields/definitions"],
   });
 
@@ -382,6 +383,14 @@ export function CustomFieldsManager() {
       <CardContent>
         {isLoading ? (
           <div className="text-center py-8 text-muted-foreground" role="status" aria-busy="true" aria-label="Loading custom fields">Loading custom fields…</div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load your custom fields"
+            testId="error-state-custom-fields"
+          />
         ) : filteredDefinitions.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground" role="status">
             No custom fields defined yet. Click "Add field" to create one.
@@ -478,7 +487,7 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
   // Unsaved drafts only. A field with no draft shows its stored value.
   const [editingValues, setEditingValues] = useState<Record<number, string>>({});
 
-  const { data: definitions = [] } = useQuery<CustomFieldDefinition[]>({
+  const { data: definitions = [], ...definitionsQuery } = useQuery<CustomFieldDefinition[]>({
     queryKey: ["/api/custom-fields/definitions", entityType],
     queryFn: async () => {
       const res = await fetch(`/api/custom-fields/definitions?entityType=${entityType}`);
@@ -487,7 +496,7 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
     },
   });
 
-  const { data: values = [], refetch: refetchValues } = useQuery<StoredFieldValue[]>({
+  const { data: values = [], refetch: refetchValues, ...valuesQuery } = useQuery<StoredFieldValue[]>({
     queryKey: valuesKey,
     queryFn: async () => {
       const res = await fetch(`/api/custom-fields/values/${entityType}/${entityId}`);
@@ -545,6 +554,22 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
     const fieldValue = values.find((v) => v.definitionId === definitionId);
     return fieldValue?.value || "";
   };
+
+  // Blank boxes over values that couldn't be read would invite typing over them.
+  if (definitionsQuery.isLoadingError || valuesQuery.isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={definitionsQuery.error ?? valuesQuery.error}
+        onRetry={() => {
+          if (definitionsQuery.isLoadingError) void definitionsQuery.refetch();
+          if (valuesQuery.isLoadingError) void refetchValues();
+        }}
+        title="Couldn't load the custom fields"
+        testId="error-state-custom-field-values"
+      />
+    );
+  }
 
   if (definitions.length === 0) {
     return null;

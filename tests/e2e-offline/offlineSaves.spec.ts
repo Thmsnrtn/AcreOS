@@ -33,7 +33,7 @@ test("offline, only the named saves are kept, and only they are sent on reconnec
   for (const save of REFUSED) expect(answers[save], save).toBe("failed");
 
   await context.setOffline(false);
-  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ type: "REPLAY_OFFLINE_QUEUE" }));
+  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ type: "SEND_KEPT_SAVES" }));
   const received = () => page.evaluate(async () => (await fetch("/__saves")).json() as Promise<string[]>);
   await expect.poll(async () => (await received()).length).toBe(KEPT.length);
   expect(await received()).toEqual(KEPT);

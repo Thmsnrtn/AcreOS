@@ -20,7 +20,9 @@ that every change they made offline was kept.
   Mode's lead, the courthouse bid result, the "you called or texted" record, and
   the phone inbox's "handled" swipe. Anything else fails and its screen says so.
 - Texts and changes the old worker had already kept on a phone are dropped, not
-  sent, and the app says how many and what to do.
+  sent, and the app says how many and what to do. The app asks for waiting saves
+  to be sent by a new name the old worker doesn't know, so the old worker can't
+  send them either while the new one is still loading.
 - The auction worksheet's own Bid, Won, Pass and Outbid buttons say a result was
   kept on the phone, not recorded yet. They said "logged" and "recorded", and a
   win went on to ask about a certificate that did not exist.

@@ -30,6 +30,7 @@ import { clock } from "./utils/clock";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { tasksVisibleTo } from "./services/recordsForViewer";
 import { assertParentParcelInOrganization } from "./utils/parentParcel";
+import { lotsBeingSold } from "./services/subdivision/lotCosts";
 
 const router = Router();
 const MAX_BATCH = 100;
@@ -155,6 +156,7 @@ router.post("/properties/update", async (req: AuthenticatedRequest, res: Respons
     // a reference outside it refuses the whole write.
     await assertParentParcelInOrganization(allowedUpdates, orgId);
 
+    const keepSaleCosts = await lotsBeingSold(orgId, parsedIds, allowedUpdates.status);
     const updatedRows = await db.update(properties)
       .set(allowedUpdates)
       .where(and(
@@ -162,6 +164,7 @@ router.post("/properties/update", async (req: AuthenticatedRequest, res: Respons
         inArray(properties.id, parsedIds)
       ))
       .returning({ id: properties.id, status: properties.status });
+    await keepSaleCosts();
     // Land that is no longer held comes off the market (DEFECT-0181 audit).
     if (allowedUpdates.status !== undefined) {
       for (const p of updatedRows) await withdrawListingsForUnheldProperty(orgId, p.id, p.status);

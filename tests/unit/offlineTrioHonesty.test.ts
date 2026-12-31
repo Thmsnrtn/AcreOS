@@ -13,8 +13,8 @@
  *
  *  A11-02 — SW replay was bound to `self.addEventListener('online', …)`,
  *    an event service workers never receive. Cure: replay is triggered
- *    by a BackgroundSync 'sync' event and by a 'REPLAY_OFFLINE_QUEUE'
- *    postMessage sent from the app's window 'online' handler.
+ *    by a BackgroundSync 'sync' event and by a postMessage
+ *    sent from the app's window 'online' handler.
  *
  *  A11-03 — DriveMode treated the SW's 202 {offline:true, queued:true}
  *    queue receipt as a save, toasting "Lead saved" over an undefined
@@ -31,6 +31,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isOfflineQueuedResponse } from "../../client/src/hooks/useOfflineSync";
+import { stripComments } from "../helpers/stripComments";
 
 const repoRoot = resolve(__dirname, "..", "..");
 const read = (rel: string) => readFileSync(resolve(repoRoot, rel), "utf8");
@@ -85,13 +86,23 @@ describe("A11-02 — replay has a trigger that can actually fire", () => {
 
   it("the SW replays on BackgroundSync and on the app's postMessage", () => {
     expect(sw).toMatch(/addEventListener\('sync'/);
-    expect(sw).toContain("acreos-offline-replay");
-    expect(sw).toContain("REPLAY_OFFLINE_QUEUE");
-    expect(sw).toMatch(/REPLAY_OFFLINE_QUEUE'\) \{[\s\S]{0,300}?event\.waitUntil\(replayOfflineQueue\(\)\)/);
+    // 2026-12-31: the request has a new name; the two older ones still work here.
+    expect(sw).toContain("const SEND_KEPT_SAVES = ['SEND_KEPT_SAVES', 'REPLAY_OFFLINE_QUEUE', 'acreos-offline-replay'];");
+    expect(sw).toMatch(/SEND_KEPT_SAVES\.includes\(event\.data\?\.type\)\) \{[\s\S]{0,300}?event\.waitUntil\(replayOfflineQueue\(\)\)/);
+    expect(sw).toMatch(/SEND_KEPT_SAVES\.includes\(event\.tag\)\) \{[\s\S]{0,300}?event\.waitUntil\(replayOfflineQueue\(\)\)/);
+  });
+
+  // The worker from before 2026-12-31 sends everything it kept, a text included,
+  // to whoever asks by a name it knows. It is still in charge when the app first
+  // opens after the update.
+  it("the app never asks by a name the old worker answers to", () => {
+    const code = stripComments(hook);
+    expect(code).toContain("postMessage({ type: SEND_KEPT_SAVES })");
+    expect(code).toContain("register(SEND_KEPT_SAVES)");
+    expect(code).not.toMatch(/REPLAY_OFFLINE_QUEUE|acreos-offline-replay/);
   });
 
   it("the app sends the replay trigger from its window 'online' handler", () => {
-    expect(hook).toContain("REPLAY_OFFLINE_QUEUE");
     expect(hook).toMatch(/addEventListener\('online', onOnline\)|window\.addEventListener\('online'/);
     // onOnline must call the SW-replay helper, not only drain its own queue.
     const onOnlineBody = hook.slice(hook.indexOf("const onOnline"), hook.indexOf("const onOffline"));

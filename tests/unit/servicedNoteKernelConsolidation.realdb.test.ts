@@ -261,6 +261,45 @@ describeReal("serviced-note kernel consolidation (real DB)", () => {
     expect(Number(await noteBalance(noteId))).toBe(120000);
   });
 
+  it("two refunds posted together take off no more than the payment", async () => {
+    const noteId = await insertNote(orgA, leadA);
+    const session = `cs_p1_two_${suffix}`;
+    const [original] = await db
+      .insert(schema.payments)
+      .values({
+        organizationId: orgA,
+        noteId,
+        amount: "800.00",
+        principalAmount: "200.00",
+        interestAmount: "600.00",
+        feeAmount: "0",
+        lateFeeAmount: "0",
+        paymentDate: new Date("2099-02-15T12:00:00Z"),
+        dueDate: new Date("2099-02-15T12:00:00Z"),
+        paymentMethod: "card",
+        transactionId: session,
+        status: "completed",
+      } as any)
+      .returning();
+    await db.update(schema.notes).set({ currentBalance: "119800.00" }).where(drizzle.eq(schema.notes.id, noteId));
+
+    // Each fits the payment by itself; together they are $1,000 of an $800 payment.
+    const refund = (refundId: string) => ({
+      refundId, postedAt: new Date("2099-02-20T12:00:00Z"),
+      amountCents: -50000, principalCents: -12500, interestCents: -37500, feeCents: 0, lateFeeCents: 0,
+    });
+    const { restoredPrincipalCents } = await kernel.postServicedNoteCardRefundReversals({
+      original,
+      chargeId: `ch_p1_two_${suffix}`,
+      reversals: [refund("re_1"), refund("re_2")],
+      reversalTransactionIdFor: (refundId) => `${session}::refund::${refundId}`,
+    });
+    expect(restoredPrincipalCents).toBe(20000);
+    const booked = [await paymentByTxn(`${session}::refund::re_1`), await paymentByTxn(`${session}::refund::re_2`)];
+    expect(booked.map((r) => Number(r.amount))).toEqual([-500, -300]);
+    expect(Number(await noteBalance(noteId))).toBe(120000);
+  });
+
   it("the dispute flagger touches only dispute_* columns, org-scoped", async () => {
     const noteId = await insertNote(orgA, leadA);
     const [row] = await db

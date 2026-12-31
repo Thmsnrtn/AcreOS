@@ -92,7 +92,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
-import { QueryErrorFor } from "@/components/query-error-state";
+import { QueryErrorFor, QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { isOfflineQueuedResponse, KEPT_NOT_RECORDED } from "@/hooks/useOfflineSync";
@@ -1107,6 +1107,11 @@ function WonBidDialog({
                 . RangeMeridian will still record what actually happened.
               </p>
             )}
+            {budget.isLoadingError && (
+              <p className="text-xs text-acr-warn" role="status" data-testid="text-budget-unknown">
+                Couldn't load this session's budget, so this amount isn't checked against it.
+              </p>
+            )}
             {remaining !== null && !overBudget && (
               <p className="text-xs text-muted-foreground">
                 Session budget remaining: {centsExact(remaining)}.
@@ -1306,9 +1311,13 @@ function SaleBar({
               budget.data?.overBudget ? "text-acr-neg" : ""
             }`}
           >
-            {budget.data?.remainingCents === null || budget.data === undefined
-              ? "Not set"
-              : centsExact(budget.data.remainingCents)}
+            {budget.isLoadingError
+              ? "Couldn't load"
+              : budget.isLoading
+                ? "Loading…"
+                : budget.data?.remainingCents === null || budget.data === undefined
+                  ? "Not set"
+                  : centsExact(budget.data.remainingCents)}
           </span>
         </div>
       </Card>
@@ -1349,6 +1358,16 @@ function SaleBar({
         </Button>
       </div>
 
+      {auctions.isLoadingError && (
+        <QueryErrorState
+          compact
+          error={auctions.error}
+          onRetry={() => void auctions.refetch()}
+          title="Couldn't load your sales"
+          testId="error-state-sales"
+        />
+      )}
+
       {creating && (
         <NewSaleForm
           onDone={(id) => {
@@ -1373,6 +1392,14 @@ function SaleBar({
             </div>
             {budget.isLoading ? (
               <Skeleton className="h-14 w-64" />
+            ) : budget.isLoadingError ? (
+              <QueryErrorState
+                compact
+                error={budget.error}
+                onRetry={() => void budget.refetch()}
+                title="Couldn't load this session's budget"
+                testId="error-state-session-budget"
+              />
             ) : (
               <div className="grid grid-cols-3 gap-4 text-right" data-testid="session-budget">
                 <div>
@@ -2066,7 +2093,7 @@ function RejectedRows({
 }
 
 function BidLogPanel({ listingId }: { listingId: number }) {
-  const { data } = useQuery<{ entries: BidLogEntry[] }>({
+  const { data, isLoadingError, error, refetch } = useQuery<{ entries: BidLogEntry[] }>({
     queryKey: ["/api/tax-researcher/listings", listingId, "bid-log"],
     queryFn: async () => {
       const res = await fetch(`/api/tax-researcher/listings/${listingId}/bid-log`, { credentials: "include" });
@@ -2075,6 +2102,17 @@ function BidLogPanel({ listingId }: { listingId: number }) {
     },
   });
   const entries = data?.entries ?? [];
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load the bid log"
+        testId="error-state-bid-log"
+      />
+    );
+  }
   if (entries.length === 0) {
     return <p className="text-xs text-muted-foreground italic">No bid actions logged yet.</p>;
   }

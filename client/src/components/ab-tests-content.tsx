@@ -22,6 +22,7 @@ import { format } from "date-fns";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/empty-state";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { QueryErrorState } from "@/components/query-error-state";
 import type { AbTest, AbTestVariant, Campaign } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
 
@@ -75,7 +76,7 @@ export function AbTestsContent() {
   // one returns a bare array, the other { tests: [...] } (2026-07 audit:
   // the object shape reached the client and `.filter` threw, crashing the
   // whole tab). Normalize to an array here so either shape is safe.
-  const { data: abTestsRaw, isLoading } = useQuery<
+  const { data: abTestsRaw, isLoading, isLoadingError, error, refetch } = useQuery<
     AbTestWithVariants[] | { tests: AbTestWithVariants[] }
   >({
     queryKey: ["/api/ab-tests"],
@@ -459,6 +460,14 @@ export function AbTestsContent() {
         <TabsContent value="all" className="space-y-4">
           {isLoading ? (
             <PageSkeleton variant="table" statCards={0} announceText="Loading A/B tests" />
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load your A/B tests"
+              testId="error-state-ab-tests"
+            />
           ) : abTests?.length === 0 ? (
             <EmptyState
               framed

@@ -77,7 +77,6 @@ const REMAINING: Readonly<Record<string, string>> = {
   "welcome-back.tsx": "Standalone full-screen page outside the app shell; its failure state offers Home / dashboard links but no retry. Needs a layout decision, not a drop-in branch.",
   "command-center.tsx": "Only ancillary reads (suggestions, conversation list, current conversation) behind a chat shell; no primary list whose failure reads as an empty state. The Pax needs-you strip handles its own failure.",
   "pax.tsx": "Ancillary reads only (greeting message, usage limits, health, conversations); no primary data load.",
-  "privacy-settings.tsx": "Status read and the data-sharing toggle are ancillary to the request forms; a failed read leaves the controls in their defaults and needs a design decision on gating them.",
   "onboarding-v2.tsx": "Wizard: reads are ancillary (import-job polling, AI-disclosure status, org name); a failure must not block onboarding and needs a flow decision.",
   "outreach/mail/eddm.tsx": "The target-counties read feeds a picker inside a larger composer; failure needs a decision on whether the composer should still open.",
 };

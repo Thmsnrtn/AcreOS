@@ -40,7 +40,11 @@ const OFFLINE_STORE = 'pending-requests';
 // matter who opens it first, and existing v2 databases gain the
 // missing stores on the v3 upgrade.
 const OFFLINE_DB_VERSION = 3;
-const OFFLINE_SYNC_TAG = 'acreos-offline-replay';
+// How the app asks for the queue to be sent: a message, and a BackgroundSync tag.
+// The older two names still come from a page that has not reloaded yet. A worker
+// from before 2026-12-31 knows only those, which is why the app no longer uses
+// them (see SEND_KEPT_SAVES in client/src/hooks/useOfflineSync.ts).
+const SEND_KEPT_SAVES = ['SEND_KEPT_SAVES', 'REPLAY_OFFLINE_QUEUE', 'acreos-offline-replay'];
 
 // Offline field maps (W5b). Saved by client/src/lib/offline-map-store.ts;
 // named WITHOUT the `acreos-` prefix so the activate step below (which clears
@@ -589,14 +593,14 @@ self.addEventListener('activate', (event) => {
 // previous replay trigger, an 'online' listener registered on `self`,
 // was dead code and queued requests only ever replayed by accident. Replay is
 // now driven by two real triggers:
-//   1. BackgroundSync: the app registers the 'acreos-offline-replay'
+//   1. BackgroundSync: the app registers the 'SEND_KEPT_SAVES'
 //      sync tag when it queues/goes online (where the browser supports
 //      it), and the browser fires this 'sync' event on reconnect.
-//   2. A 'REPLAY_OFFLINE_QUEUE' postMessage from the app, sent from the
+//   2. A 'SEND_KEPT_SAVES' postMessage from the app, sent from the
 //      window 'online' handler in useOfflineSync.ts — the fallback that
 //      works everywhere a window is open.
 self.addEventListener('sync', (event) => {
-  if (event.tag === OFFLINE_SYNC_TAG) {
+  if (SEND_KEPT_SAVES.includes(event.tag)) {
     event.waitUntil(replayOfflineQueue());
   }
 });
@@ -771,7 +775,7 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
-  if (event.data?.type === 'REPLAY_OFFLINE_QUEUE') {
+  if (SEND_KEPT_SAVES.includes(event.data?.type)) {
     // A11-02: the app's window 'online' handler asks us to drain the
     // queue — service workers get no 'online' event of their own.
     event.waitUntil(replayOfflineQueue());

@@ -112,7 +112,7 @@ describe("the banner", () => {
 
     sent.length = 0;
     await act(async () => { q("button-force-sync")!.click(); });
-    expect(sent).toEqual(["REPLAY_OFFLINE_QUEUE"]);
+    expect(sent).toEqual(["SEND_KEPT_SAVES"]);
     expect(q("button-force-sync")!.disabled).toBe(true);
 
     stores["pending-requests"].delete(1);
@@ -139,7 +139,7 @@ describe("the banner", () => {
     await mount();
     await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(text()).toBe("Back online.");
-    expect(sent).toContain("REPLAY_OFFLINE_QUEUE");
+    expect(sent).toContain("SEND_KEPT_SAVES");
   });
 
   it("downloads nothing: the lists it used to fetch every five minutes were never read", async () => {
