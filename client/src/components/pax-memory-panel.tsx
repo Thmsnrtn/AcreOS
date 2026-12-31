@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/query-error-state";
 import { BrainCircuit, X, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { relative } from "@/lib/format";
@@ -185,7 +186,7 @@ export function PaxMemoryPanel({ isOpen, open, onClose, orgId }: PaxMemoryPanelP
   const panelOpen = isOpen ?? open ?? false;
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery<MemoryResponse>({
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery<MemoryResponse>({
     queryKey: ["/api/ai/memory"],
     enabled: panelOpen,
     staleTime: 30_000,
@@ -278,6 +279,14 @@ export function PaxMemoryPanel({ isOpen, open, onClose, orgId }: PaxMemoryPanelP
                 <Skeleton key={i} className="h-14 w-full rounded-md" />
               ))}
             </div>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load what Pax remembers"
+              testId="error-state-pax-memory"
+            />
           ) : memories.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
               <BrainCircuit className="w-10 h-10 text-muted-foreground/25" />
