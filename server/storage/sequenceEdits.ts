@@ -96,6 +96,20 @@ async function changeSteps(
   });
 }
 
+/**
+ * A new sequence and its whole list of steps, in one transaction. The dialog
+ * used to send the sequence and then one request per step: a failure part-way
+ * left a short sequence that was already on, and trying again made a second.
+ */
+export function createSequenceWithSteps(fields: InsertCampaignSequence, steps: SequenceStepDraft[]): Promise<CampaignSequence> {
+  return db.transaction(async (tx) => {
+    const [sequence] = await tx.insert(campaignSequences).values(fields).returning();
+    await tx.insert(sequenceSteps)
+      .values(steps.map(({ id: _notSavedYet, ...words }, i) => ({ ...words, sequenceId: sequence.id, stepNumber: i + 1 })));
+    return sequence;
+  });
+}
+
 /** One save of the edit dialog: the sequence's own fields and its whole list of steps. */
 export function saveSequenceWithSteps(
   organizationId: number,

@@ -196,6 +196,40 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+// 2026-12-31: the last tab was "Completed", a status no code ever writes, so it
+// could never hold anything.
+describe("the campaign tabs", () => {
+  const show = async () => {
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><CampaignsContent /></QueryClientProvider>));
+    await settle(() => el("card-campaign-9") !== null);
+  };
+  async function tab(name: string) {
+    const t = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((x) => x.textContent === name);
+    expect(t, name).toBeDefined();
+    await act(async () => { t!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    await settle(() => t!.getAttribute("data-state") === "active");
+  }
+  it.each([
+    ["mail that went out and stays active", { type: "direct_mail", status: "active", totalSent: 3 }],
+    ["a finished email send", { status: "sent", totalSent: 12 }],
+  ])("Sent holds %s, which is no longer Planned", async (_n, over) => {
+    S.campaign = { ...S.campaign, scheduledDate: "2026-12-01T00:00:00Z", ...over };
+    await show();
+    await tab("Sent");
+    expect(el("card-campaign-9")).not.toBeNull();
+    await tab("Planned");
+    expect(el("card-campaign-9")).toBeNull();
+  });
+  it("a campaign nobody has received is not in Sent, and the tab says so", async () => {
+    S.campaign = { ...S.campaign, status: "active", totalSent: 0 };
+    await show();
+    await tab("Sent");
+    expect(el("card-campaign-9")).toBeNull();
+    expect(text("text-no-sent-campaigns")).toContain("Nothing sent yet.");
+    expect([...document.querySelectorAll('[role="tab"]')].map((x) => x.textContent)).not.toContain("Completed");
+  });
+});
+
 describe("the campaign's own page reaches the send", () => {
   async function openCampaign() {
     await act(async () => root.render(<QueryClientProvider client={queryClient}><CampaignsContent /></QueryClientProvider>));

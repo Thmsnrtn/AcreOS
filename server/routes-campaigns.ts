@@ -29,7 +29,7 @@ const sequenceStepDraftsSchema = z.array(
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
-import { saveSequenceWithSteps, StepRemovalRefused } from "./storage/sequenceEdits";
+import { createSequenceWithSteps, saveSequenceWithSteps, StepRemovalRefused } from "./storage/sequenceEdits";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
 import { refuseCreditShortage } from "./utils/firstRunRefusals";
 import { getOrganizationId, type AuthenticatedRequest } from "./types/request";
@@ -493,15 +493,18 @@ export function registerCampaignRoutes(app: Express): void {
   // the same act as sending a campaign, so they take the same gate
   // (canCreateCampaign: owner, admin). Pausing and cancelling an enrollment
   // stay open to every role: stopping a send is always allowed.
-  // Create a new sequence
-  api.post("/api/sequences", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
+  // Create a new sequence. With `steps`, the sequence and every step are saved
+  // together or not at all.
+  api.post("/api/sequences", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), idempotencyMiddleware, async (req, res) => {
     try {
       const org = req.organization;
       const input = insertCampaignSequenceSchema.parse({
         ...req.body,
         organizationId: org.id,
       });
-      const sequence = await storage.createSequence(input);
+      const sequence = req.body.steps === undefined
+        ? await storage.createSequence(input)
+        : await createSequenceWithSteps(input, sequenceStepDraftsSchema.parse(req.body.steps));
       res.status(201).json(sequence);
     } catch (err) {
       if (err instanceof z.ZodError) {
