@@ -22,15 +22,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../server/db", () => {
-  const select = () => {
+  const select = (fields?: Record<string, unknown>) => {
     let table = "";
     const q: Record<string, unknown> = {};
     q.from = (t: Parameters<typeof getTableName>[0]) => {
       table = getTableName(t);
       return q;
     };
+    // `parcelId` asks which of them are lots of a parcel (lotCosts.ts); none is here.
     q.where = async () =>
-      table === "property_listings" ? h.listings : table === "properties" ? h.ownedIds.map((id) => ({ id })) : [];
+      table === "property_listings" ? h.listings : table === "properties" && !(fields && "parcelId" in fields) ? h.ownedIds.map((id) => ({ id })) : [];
     return q;
   };
   const update = (t: Parameters<typeof getTableName>[0]) => ({

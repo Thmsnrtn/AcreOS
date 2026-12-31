@@ -485,12 +485,14 @@ describe("BD-7 slice 4 — migrated surface contracts", () => {
     expect(src).toContain("Lead sources pie chart:");
   });
 
-  it("attribution-analytics renders its channel pie from the kit", () => {
+  it("attribution-analytics renders its lead-source pie from the kit", () => {
     const src = read("client/src/components/attribution-analytics.tsx");
     expect(src).toContain('from "@/components/ui/chart"');
     expect(src).not.toMatch(/<Pie[\s>]/);
     expect(src).not.toMatch(/<Cell[\s>]/);
-    expect(src).toContain("Conversions by channel:");
+    // 2026-12-30: was "Conversions by channel:". The channel was never recorded
+    // on a conversion; the pie is by the lead's source.
+    expect(src).toContain("Leads closed by source:");
   });
 
   it("portfolio-optimizer renders its by-state pie from the kit (bar Cells stay recharts)", () => {

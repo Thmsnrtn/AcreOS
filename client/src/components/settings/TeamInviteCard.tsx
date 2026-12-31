@@ -34,6 +34,7 @@ import type { TeamInviteDeliveryStatus } from "@shared/teamInviteDelivery";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, ApiError } from "@/lib/queryClient";
 import { CopyButton } from "@/components/ui/copy-button";
+import { QueryErrorState } from "@/components/query-error-state";
 import { shortDate } from "@/lib/format";
 
 interface Invitation {
@@ -91,7 +92,7 @@ export function TeamInviteCard() {
   const inviteFormId = useId();
   const bulkTextareaId = useId();
 
-  const { data: invitationsData } = useQuery<{ invitations: Invitation[] }>({
+  const { data: invitationsData, isLoadingError: invitationsFailed, error: invitationsError, refetch: refetchInvitations, isRefetching: invitationsRetrying } = useQuery<{ invitations: Invitation[] }>({
     queryKey: ["/api/organization/invitations"],
   });
   const pending = (invitationsData?.invitations ?? []).filter(
@@ -370,6 +371,17 @@ export function TeamInviteCard() {
               These links are shown now only. If you lose one, use New link on the pending invitation.
             </p>
           </div>
+        )}
+
+        {invitationsFailed && (
+          <QueryErrorState
+            error={invitationsError}
+            onRetry={() => void refetchInvitations()}
+            isRetrying={invitationsRetrying}
+            title="Couldn't load your pending invitations"
+            compact
+            testId="error-state-invitations"
+          />
         )}
 
         {pending.length > 0 && (

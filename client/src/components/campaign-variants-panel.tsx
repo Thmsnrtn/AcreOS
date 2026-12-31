@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { TestTube, Trophy, Sparkles, AlertTriangle, CheckCircle, Plus, Loader2 } from "lucide-react";
 import { Verbs } from "@/lib/labels";
@@ -62,7 +63,7 @@ export function CampaignVariantsPanel({ campaign }: CampaignVariantsPanelProps) 
   const trafficId = useId();
   const trafficHintId = useId();
 
-  const { data: variants, isLoading } = useQuery<CampaignVariant[]>({
+  const { data: variants, isLoading, isLoadingError, error, refetch } = useQuery<CampaignVariant[]>({
     queryKey: [`/api/campaigns/${campaign.id}/variants`],
   });
 
@@ -130,6 +131,18 @@ export function CampaignVariantsPanel({ campaign }: CampaignVariantsPanelProps) 
         <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
         <span className="text-sm">Loading variants…</span>
       </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load this campaign's variants"
+        testId="error-state-campaign-variants"
+      />
     );
   }
 

@@ -79,7 +79,7 @@ describe.runIf(realDbAvailable)("lot sales reach Finance (real database)", () =>
     for (const lot of lots.slice(0, 3)) await markSold(org, lot, "30000");
 
     expect(await finance(org)).toEqual({
-      plansCount: 0, lotsAllocated: 10, basisAllocatedCents: 10_000_000,
+      plansCount: 0, lotsAllocated: 10, basisAllocatedCents: 10_000_000, keptLandCostCents: 0,
       lotsSold: 3, lotsSoldWithoutPrice: 0, lotsSoldWithoutCost: 0,
       realizedSaleProceedsCents: 9_000_000, lotsWithGain: 3, realizedGainCents: 6_000_000,
       sampleExcluded: { properties: 0 },
@@ -92,7 +92,7 @@ describe.runIf(realDbAvailable)("lot sales reach Finance (real database)", () =>
 
   it("no price is not $0, no allocated cost is not full profit, and a $0 price is a price", async () => {
     const org = await newOrg();
-    const parent = await parcel(org, { purchasePrice: "40000" });
+    const parent = await parcel(org, { purchasePrice: "40000", sizeAcres: "4" });
     const [priced, unpriced, free] = await lotsOn(org, parent, 3);
     const [blank] = await lotsOn(org, parent, 1, { sizeAcres: "0" });
     await allocate(org, parent);
@@ -101,22 +101,22 @@ describe.runIf(realDbAvailable)("lot sales reach Finance (real database)", () =>
     await markSold(org, unpriced, null);
     await markSold(org, free, "0");
     await markSold(org, blank, "5000"); // its acreage was blank: a zero share of the cost
-    await markSold(org, late, "7000"); // added after the cost was split: no share at all
+    await markSold(org, late, "7000"); // added after the cost was split: it has its share all the same (2026-12-30)
 
     expect(await finance(org)).toMatchObject({
-      lotsAllocated: 4, lotsSold: 5, lotsSoldWithoutPrice: 1, lotsSoldWithoutCost: 2,
-      realizedSaleProceedsCents: 4_200_000, lotsWithGain: 2, realizedGainCents: 3_000_000 - 2 * 1_333_333,
+      lotsAllocated: 4, lotsSold: 5, lotsSoldWithoutPrice: 1, lotsSoldWithoutCost: 1,
+      realizedSaleProceedsCents: 4_200_000, lotsWithGain: 3, realizedGainCents: 3_000_000 + 700_000 - 3 * 1_000_000,
     });
     const body = await tab(org, parent);
     expect(body.metrics).toMatchObject({ soldChildCount: 5, soldWithoutPriceCount: 1, soldProceedsCents: 4_200_000 });
     expect(saleOf(body, unpriced)).toMatchObject({ priceCents: null, gainCents: null });
     expect(saleOf(body, blank)).toEqual({ priceCents: 500_000, costCents: null, gainCents: null });
-    expect(saleOf(body, late)).toEqual({ priceCents: 700_000, costCents: null, gainCents: null });
+    expect(saleOf(body, late)).toEqual({ priceCents: 700_000, costCents: 1_000_000, gainCents: -300_000 });
   });
 
   it("a sale recorded through the route still counts, a later correction wins, and an undone sale stops counting", async () => {
     const org = await newOrg();
-    const parent = await parcel(org, { purchasePrice: "20000" });
+    const parent = await parcel(org, { purchasePrice: "20000", sizeAcres: "2" });
     const [a, b] = await lotsOn(org, parent, 2);
     await allocate(org, parent);
     const api = await app(org);
@@ -143,7 +143,7 @@ describe.runIf(realDbAvailable)("lot sales reach Finance (real database)", () =>
   it("deleted lots, a deleted parcel's lots, the sample book and other organizations stay out", async () => {
     const org = await newOrg();
     const other = await newOrg();
-    const parent = await parcel(org, { purchasePrice: "20000" });
+    const parent = await parcel(org, { purchasePrice: "20000", sizeAcres: "2" });
     const [kept, dropped] = await lotsOn(org, parent, 2);
     const gone = await parcel(org, { purchasePrice: "20000" });
     const [orphan] = await lotsOn(org, gone, 1);
@@ -161,7 +161,8 @@ describe.runIf(realDbAvailable)("lot sales reach Finance (real database)", () =>
     await storage.deleteProperty(gone, org);
 
     expect(await finance(org)).toEqual({
-      plansCount: 1, lotsAllocated: 1, basisAllocatedCents: 1_000_000,
+      // 2026-12-30: the deleted lot's acre is land not in a lot again.
+      plansCount: 1, lotsAllocated: 1, basisAllocatedCents: 1_000_000, keptLandCostCents: 1_000_000,
       lotsSold: 1, lotsSoldWithoutPrice: 0, lotsSoldWithoutCost: 0,
       realizedSaleProceedsCents: 3_000_000, lotsWithGain: 1, realizedGainCents: 2_000_000,
       sampleExcluded: { properties: 1 },

@@ -69,11 +69,13 @@ it("asks first, removes the one that was picked, and the table follows", async (
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
-it("says to run the basis allocation again when costs were already split", async () => {
+// 2026-12-30: this used to tell the person to run the allocation again. The split now
+// follows the lots, and a removed lot's acres go back to the land not in a lot.
+it("says the cost is split again when costs were already split", async () => {
   children = [lot(11, "1", "owned", 500_00), lot(12, "2", "owned", 500_00)];
   await show();
   await press(removeButtons()[0]);
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("Run the basis allocation again");
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("Its acres go back to the land not in a lot, and the cost is split again.");
 });
 
 it("a refused removal leaves the lot in the table", async () => {
