@@ -1611,7 +1611,7 @@ export function registerOrganizationRoutes(app: Express): void {
       const memberPerformance = teamMembers.map((member) => {
         const memberId = member.id;
         const lm = leadMetricsMap.get(memberId) || { leadsAssigned: 0, leadsContacted: 0, leadsConverted: 0 };
-        const dm = dealMetricsMap.get(memberId) || { dealsClosed: 0, revenue: 0, avgDaysToClose: 0 };
+        const dm = dealMetricsMap.get(memberId) || { dealsClosed: 0, sales: 0, avgDaysToClose: 0 };
         const tm = taskMetricsMap.get(memberId) || { tasksCompleted: 0, tasksPending: 0 };
         const trends = trendsMap.get(memberId) || [];
         const avgResponseTimeHours = responseTimeMap.get(memberId) ?? null;
@@ -1645,7 +1645,7 @@ export function registerOrganizationRoutes(app: Express): void {
             leadsConverted: lm.leadsConverted,
             conversionRate: Math.round(conversionRate * 10) / 10,
             dealsClosed: dm.dealsClosed,
-            revenue: dm.revenue,
+            sales: dm.sales,
             tasksCompleted: tm.tasksCompleted,
             tasksPending: tm.tasksPending,
             avgResponseTimeHours,
@@ -1657,11 +1657,16 @@ export function registerOrganizationRoutes(app: Express): void {
       
       const totalLeads = leadMetrics.reduce((sum, m) => sum + m.leadsAssigned, 0);
       const totalDeals = dealMetrics.reduce((sum, m) => sum + m.dealsClosed, 0);
+      const withSales = dealMetrics.filter((m) => m.salesCount > 0);
       
       const teamTotals = {
         totalLeads,
         totalDeals,
-        totalRevenue: memberPerformance.reduce((sum, m) => sum + m.metrics.revenue, 0),
+        // Every sale, as totalDeals is every deal: one with no team member on it is
+        // in the total and on nobody's line, and the page says how many there are.
+        totalSales: withSales.length > 0 && withSales.every((m) => m.sales === null) ? null : withSales.reduce((sum, m) => sum + (m.sales ?? 0), 0),
+        salesWithoutPrice: withSales.reduce((sum, m) => sum + m.salesWithoutPrice, 0),
+        salesWithoutMember: withSales.reduce((sum, m) => (teamMembers.some((t) => t.id === m.assignedTo) ? sum : sum + m.salesCount), 0),
         totalTasksCompleted: memberPerformance.reduce((sum, m) => sum + m.metrics.tasksCompleted, 0),
         avgConversionRate: memberPerformance.length > 0
           ? memberPerformance.reduce((sum, m) => sum + m.metrics.conversionRate, 0) / memberPerformance.length
@@ -1669,7 +1674,7 @@ export function registerOrganizationRoutes(app: Express): void {
       };
       
       const leaderboard = [...memberPerformance]
-        .sort((a, b) => b.metrics.revenue - a.metrics.revenue)
+        .sort((a, b) => (b.metrics.sales ?? 0) - (a.metrics.sales ?? 0))
         .map((member, index) => ({
           rank: index + 1,
           ...member
