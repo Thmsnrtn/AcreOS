@@ -96,7 +96,7 @@ import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from 
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { yearIn } from "@shared/dates/periods";
-import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
+import { propertySales, scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
 import {
@@ -289,8 +289,9 @@ function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
  */
 async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
   try {
-    const [tracked, posted, [prop]] = await Promise.all([
+    const [tracked, sales, posted, [prop]] = await Promise.all([
       trackedFromMonths(orgId, [lease]),
+      propertySales(orgId, [lease.propertyId]),
       db.select({ month: rentCharges.chargedForMonth }).from(rentCharges)
         .where(and(eq(rentCharges.organizationId, orgId), eq(rentCharges.leaseId, lease.id))),
       db.select({ yearBuilt: properties.yearBuilt, requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure })
@@ -299,7 +300,7 @@ async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSele
     ]);
     return {
       earlierStartNotice: earlierStartNotice({
-        lease: scheduleInput(lease),
+        lease: scheduleInput(lease, sales.get(lease.propertyId) ?? null),
         existingMonths: posted.map((p) => p.month),
         trackedFromMonth: tracked.get(lease.id)!,
         running: lease.status !== "draft",

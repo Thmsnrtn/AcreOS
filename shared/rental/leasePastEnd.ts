@@ -30,15 +30,24 @@ export function pastEndFact({ endDate, rentPostedThrough }: LeasePastEnd): strin
 export const PAST_END_CHOICES =
   "If the tenant stayed, renew it (month to month is fine). If they moved out, end it.";
 
-/** An active lease still charging rent on a property the operator marked sold. */
+/** A lease still running on a property marked sold. */
 export interface LeaseOnSoldProperty {
   /** YYYY-MM-DD, when a sale date is on the property. */
   soldOn: string | null;
   endDate: string | null;
+  propertyId: number;
 }
 
-/** What is happening, and what ending the lease would do. The choice is the operator's. */
-export function soldPropertyFact({ soldOn }: LeaseOnSoldProperty): string {
-  return `This property is marked sold${soldOn ? ` (${soldOn})` : ""}, and this lease is still active, so its rent keeps being posted here. ` +
-    "If the rent is no longer yours, end the lease. That also starts the deposit deadline, as for a move-out: if the deposit went to the buyer, record that yourself.";
+/** What the sale did to rent, by itself. */
+export function soldRentFact({ soldOn }: Pick<LeaseOnSoldProperty, "soldOn">): string {
+  return soldOn
+    ? `This property was sold on ${soldOn}, so new rent charges have stopped: none is made for a month that starts after that day.`
+    : "This property is marked sold with no sold date, so new rent charges have stopped. Add the sold date, and any rent due up to that day is charged.";
+}
+
+/** What happened, and what is asked of the landlord. Ending the lease is theirs to do. */
+export function soldPropertyFact(sold: Pick<LeaseOnSoldProperty, "soldOn">): string {
+  return `${soldRentFact(sold)} Rent already charged is still owed and can still be paid. ` +
+    `${sold.soldOn ? "End" : "Then end"} the lease. That also starts the deposit deadline, as for a move-out: if the deposit went to the buyer, record that yourself. ` +
+    "Not sold? Change the property's status, and the missed months are charged.";
 }

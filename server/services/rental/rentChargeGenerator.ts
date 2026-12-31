@@ -25,13 +25,15 @@
 
 import { and, eq, inArray, isNotNull, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { properties, rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { organizations, properties, rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
 import { realLease } from "../onboarding/sampleFilters";
 import {
   monthsBeforeLedger,
   planRentCharges,
+  propertySaleOf,
   type LeaseScheduleInput,
   type PlannedRentCharge,
+  type PropertySale,
   type SkippedRentPeriod,
 } from "@shared/rental/rentSchedule";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
@@ -122,6 +124,24 @@ export async function trackedFromMonths(
       parentId = parent.parentLeaseId;
     }
     return [lease.id, months.sort()[0]];
+  }));
+}
+
+/** Which of these properties are marked sold, and on what day. Asked for by everything that plans rent. */
+export async function propertySales(
+  organizationId: number,
+  propertyIds: readonly number[],
+  reader: Pick<typeof db, "select"> = db,
+): Promise<Map<number, PropertySale>> {
+  if (propertyIds.length === 0) return new Map();
+  const rows = await reader
+    .select({ id: properties.id, status: properties.status, soldDate: properties.soldDate, timeZone: organizations.timezone })
+    .from(properties)
+    .innerJoin(organizations, eq(organizations.id, properties.organizationId))
+    .where(and(eq(properties.organizationId, organizationId), inArray(properties.id, [...new Set(propertyIds)]), eq(properties.status, "sold")));
+  return new Map(rows.flatMap((p) => {
+    const sale = propertySaleOf(p, p.timeZone);
+    return sale ? [[p.id, sale] as const] : [];
   }));
 }
 
@@ -228,11 +248,12 @@ export async function previewScheduledCharges(args: {
     stepsByLease.set(row.leaseId, list);
   }
 
+  const sales = await propertySales(args.organizationId, leases.map((l) => l.propertyId));
   const trackedFrom = args.fromTrackedMonth ? await trackedFromMonths(args.organizationId, leases) : null;
 
   const views: LeaseChargePlanView[] = [];
   for (const lease of leases) {
-    const schedule = scheduleInput(lease, stepsByLease.get(lease.id) ?? []);
+    const schedule = scheduleInput(lease, sales.get(lease.propertyId) ?? null, stepsByLease.get(lease.id) ?? []);
     const existingMonths = existingByLease.get(lease.id) ?? [];
     const plan = planRentCharges({
       lease: schedule,
@@ -264,9 +285,10 @@ export async function previewScheduledCharges(args: {
   };
 }
 
-/** A lease row in the shape the planner reads. */
+/** A lease row in the shape the planner reads. The sale is asked for, so no caller can forget it. */
 export function scheduleInput(
   lease: typeof rentalLeases.$inferSelect,
+  propertySale: PropertySale | null,
   scheduleSteps: readonly RentScheduleStepInput[] = [],
 ): LeaseScheduleInput {
   return {
@@ -275,6 +297,7 @@ export function scheduleInput(
     rentDueDayOfMonth: lease.rentDueDayOfMonth,
     monthlyRentCents: lease.monthlyRentCents,
     scheduleSteps,
+    propertySale,
     isSection8: lease.isSection8,
     hapPortionCents: lease.hapPortionCents,
     tenantPortionCents: lease.tenantPortionCents,

@@ -161,6 +161,8 @@ vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
     leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000, creditAppliedCents: 0,
   })),
 }));
+// Asked before rent is generated since 2026-12-30; no property here is sold (rentStopsWhenSold.realdb.test.ts).
+vi.mock("../../server/services/rental/leaseDirectory", () => ({ leasesOnSoldProperty: vi.fn(async () => new Map()) }));
 vi.mock("../../server/services/rentalEvents", () => ({
   emitRentPaymentReceived: vi.fn(),
   emitRentReceived: vi.fn(),

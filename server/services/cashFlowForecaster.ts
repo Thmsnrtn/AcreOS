@@ -18,6 +18,8 @@ import { addMonths } from "../utils/dateUtils";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { clock } from "../utils/clock";
 import { orgToday } from "../utils/orgToday";
+import { propertySales } from "./rental/rentChargeGenerator";
+import { withheldBySale } from "@shared/rental/rentSchedule";
 
 import { meteredChatCompletion } from "./aiSpendGuard";
 import {
@@ -348,10 +350,13 @@ class CashFlowForecasterService {
           eq(rentalLeases.status, "active"),
         ),
       );
+    // Rent the ledger will not be charged after a sale is not income to come.
+    const sale = (await propertySales(organizationId, [property.id])).get(property.id);
     for (let i = 0; i < months; i++) {
       const monthStart = new Date(today.getFullYear(), today.getMonth() + i, 1);
       const monthEnd = new Date(today.getFullYear(), today.getMonth() + i + 1, 0);
       const month = monthStart.toISOString().slice(0, 7);
+      if (withheldBySale(`${month}-01`, sale)) continue;
       for (const lease of leases) {
         const start = new Date(lease.startDate);
         const end = lease.endDate ? new Date(lease.endDate) : null;

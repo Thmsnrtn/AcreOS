@@ -43,6 +43,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { emitRehabStatusChange } from "./services/rehabEvents";
 import { logger } from "./utils/logger";
+import { NEC_THRESHOLD_CENTS } from "./services/form1099NecPayer";
 import { clock } from "./utils/clock";
 import { zoneTodayIso } from "./utils/orgToday";
 import {
@@ -949,7 +950,7 @@ export function registerRehabRoutes(app: Express): void {
       `);
       const stalledDraws = Number((stalledRows.rows?.[0]?.c) ?? 0);
 
-      // YTD-eligible 1099 contractors (over $600 paid this year, not excluded).
+      // YTD-eligible 1099 contractors (at or over the threshold this year, not excluded).
       const taxYear = Number(today.slice(0, 4));
       const necRows = await db.execute(sql`
         SELECT COUNT(*) AS c FROM (
@@ -959,7 +960,7 @@ export function registerRehabRoutes(app: Express): void {
             AND tax_year = ${taxYear}
             AND excluded_from_1099 = false
           GROUP BY contractor_id
-          HAVING SUM(amount_cents) >= 60000
+          HAVING SUM(amount_cents) >= ${NEC_THRESHOLD_CENTS}
         ) t
       `);
       const necEligible = Number((necRows.rows?.[0]?.c) ?? 0);
