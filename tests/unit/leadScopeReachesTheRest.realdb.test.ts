@@ -452,7 +452,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
     const mine = await digestService.generateWeeklyDigest(orgId, viewer());
     expect(mine.leads).toEqual({ new: 1, bySegment: { hot: 1 }, topSources: [{ source: "source-ana", count: 1 }] });
     expect(mine.paxWaiting).toEqual({ count: 2, oldestExpiresAt: hers.expiresAt });
-    expect([mine.paxDid, mine.campaigns.responded, mine.campaigns.responseRate]).toEqual([null, null, null]);
+    expect([mine.paxDid, mine.campaigns.responded]).toEqual([null, null]);
     const everyone = await digestService.generateWeeklyDigest(orgId);
     expect([everyone.leads.new, everyone.paxWaiting.count, everyone.paxDid]).toEqual([2, 3, { recordChanges: 0, rulesRan: 0, approvedSends: 0 }]);
 

@@ -452,3 +452,19 @@ describe("a lease on a property marked sold", () => {
     expect(document.querySelector('a[aria-label^="Add sold date"]')).toBeNull();
   });
 });
+
+it("a payment typed on one lease's ledger is not on the next one opened", async () => {
+  const due = (id: string, lease: string, label: string) => ({
+    id, lease_id: lease, lease_label: label, charged_for_month: "2026-11-01", due_date: "2026-11-01",
+    amount_cents: 140_000, balance_cents: 140_000, late_fee_cents: 0, legal_posture: "late", days_overdue: 50,
+  });
+  answers["GET /api/rent/aging"] = { body: { asOf: "2026-12-21", totalsByBucket: {}, charges: [due("c1", RUN, RUN_NAME), due("c2", LEFT, "9 Elm Ave")] } };
+  answers[`GET /api/leases/${LEFT}/ledger`] = { body: { lease: leases[1], charges: [charge({ id: "c2" })], unappliedPayments: [], totals: { totalDueCents: 0, totalPaidCents: 0, totalBalanceCents: 0, totalLateFeesCents: 0 } } };
+  await openLedger();
+  await click(byId("button-open-ledger-c2"));
+  await click(byId("button-open-ledger-c1")); // both ledgers are now held, so the next switch is instant
+  await type("input-payment-amount", "900");
+  await click(byId("button-open-ledger-c2"));
+  expect(byId("ledger-charge-c2"), "the other lease's ledger").not.toBeNull();
+  expect((byId("input-payment-amount") as HTMLInputElement).value).toBe("");
+});

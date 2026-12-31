@@ -72,6 +72,7 @@ import { emitLeadCreated, emitLeadUpdated } from "../services/leadEvents";
 import { emitDealCreated, emitDealStageChanged } from "../services/dealEvents";
 import { emitPropertyCreated, emitPropertyStatusChanged } from "../services/propertyEvents";
 import { clock } from "../utils/clock";
+import { finishedARepeat } from "../utils/taskRecurrence";
 
 import { meteredChatCompletion, type AiCallOrigin } from "../services/aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
@@ -3512,6 +3513,7 @@ export async function executeTool(
         if (args.dueDate) taskUpdates.dueDate = new Date(args.dueDate);
 
         const task = await storage.updateTask(args.task_id, taskUpdates, org.id);
+        if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(org.id, task);
         invalidateContextCache(org.id);
         return { success: true, data: { message: "Task updated successfully", task } };
       }
@@ -3523,6 +3525,7 @@ export async function executeTool(
           return toolRefusal({ what: "No task with that number is in this account", why: "It may have been completed and cleared, or the number came from another list", unlock: "Open Today to see your open tasks and pick the one you mean" });
         }
         const task = await storage.updateTask(args.task_id, { status: "completed" }, org.id);
+        if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(org.id, task);
         invalidateContextCache(org.id);
         return { success: true, data: { message: "Task marked as completed", task } };
       }

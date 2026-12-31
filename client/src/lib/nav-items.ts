@@ -111,7 +111,7 @@ export const ALL_NAV_ITEMS: MasterNavItem[] = [
   { id: "sequences",     label: "Sequences",       icon: Layers,      href: "/sequences",      description: "Follow-up sequences" },
   { id: "help",          label: "Help",            icon: HelpCircle,  href: "/help",           description: "Help and support" },
   // T76-T90 New Feature Pages
-  { id: "goals",         label: "Goals & OKRs",    icon: Target,      href: "/goals",          description: "Track organizational goals and KPIs" },
+  { id: "goals",         label: "Goals",           icon: Target,      href: "/goals",          description: "Targets for deals, notes, payments and leads" },
   { id: "tax-optimizer", label: "Tax Optimizer",   icon: Receipt,     href: "/tax-optimizer",  description: "Capital gains and year-end tax planning" },
   { id: "webhooks",      label: "Webhooks",        icon: Webhook,     href: "/webhooks",       description: "Outbound webhook management" },
   { id: "syndication",   label: "Syndication",     icon: Share2,      href: "/syndication",    description: "Listing copy per channel — posting runs on your own channel accounts, which can't be connected yet; Craigslist gets ready-to-paste text" },

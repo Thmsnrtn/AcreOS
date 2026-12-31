@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
+import { CommaListInput } from "@/components/comma-list-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -466,12 +467,13 @@ function ClerkProfileEditor({
     <div className="space-y-3">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div className="space-y-1">
-          <Label htmlFor="cp-pmt" className="text-xs">Payment methods (comma-separated)</Label>
-          <Input
+          <CommaListInput
             id="cp-pmt"
+            label="Payment methods (comma-separated)"
+            labelClassName="text-xs"
             placeholder="wires_only, certified_check"
-            value={profile.acceptedPaymentMethods?.join(", ") ?? ""}
-            onChange={(e) => set({ acceptedPaymentMethods: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
+            items={profile.acceptedPaymentMethods ?? []}
+            onItems={(acceptedPaymentMethods) => set({ acceptedPaymentMethods })}
             className="h-8"
           />
         </div>

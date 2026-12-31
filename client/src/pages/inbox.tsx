@@ -10,6 +10,7 @@ import { refusalMessage } from "@/lib/error-utils";
 import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useToast } from "@/hooks/use-toast";
+import { useDrafts } from "@/hooks/use-drafts";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useScrollRestoration } from "@/hooks/use-scroll-restoration";
@@ -68,6 +69,23 @@ type UnifiedItem = {
   data: Conversation;
   timestamp: Date;
 };
+
+/** An unsent email reply, and what is still being done for it. */
+type ReplyDraft = {
+  text: string;
+  open: boolean;
+  /** Shown above the text while it is Pax's own words; null once edited. */
+  attribution: string | null;
+  error: string | null;
+  autoDrafted: boolean;
+  drafting: boolean;
+  sending: boolean;
+};
+const EMPTY_REPLY: ReplyDraft = { text: "", open: false, attribution: null, error: null, autoDrafted: false, drafting: false, sending: false };
+
+/** An unsent text message. */
+type TextDraft = { text: string; sending: boolean };
+const EMPTY_TEXT: TextDraft = { text: "", sending: false };
 
 function getInitials(name?: string | null, email?: string | null): string {
   if (name) {
@@ -365,27 +383,27 @@ function SMSConversationRow({
 function EmailMessageDetail({ 
   message,
   lead,
+  draft,
+  changeDraft,
   onBack
 }: { 
   message: InboxMessage;
   lead?: Lead;
+  /** This message's own unsent reply. Held by the page, never by the pane. */
+  draft: ReplyDraft;
+  changeDraft: (update: (draft: ReplyDraft) => ReplyDraft) => void;
   onBack: () => void;
 }) {
   const { toast } = useToast();
-  const [replyText, setReplyText] = useState("");
-  const [showReply, setShowReply] = useState(false);
+  const { text: replyText, open: showReply, attribution: paxAttribution, error: draftError } = draft;
   const [pendingArchive, setPendingArchive] = useState(false);
-  // Pax draft state (product-call #10). attribution shown above the
-  // textarea once a draft lands; null when the user is composing manually.
-  const [paxAttribution, setPaxAttribution] = useState<string | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
 
-  // allow-no-invalidation: AI draft lands in the reply textarea's local state
+  // allow-no-invalidation: the AI draft lands in this message's own unsent reply
   const draftReplyMutation = useMutation({
-    mutationFn: async (priorDraft?: string) => {
+    mutationFn: async (textThen: string) => {
       const res = await apiRequest("POST", "/api/ai/draft-reply", {
         messageId: message.id,
-        priorDraft,
+        priorDraft: textThen || undefined,
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -393,26 +411,29 @@ function EmailMessageDetail({
       }
       return res.json() as Promise<{ draft: string; attribution: string; model: string }>;
     },
-    onSuccess: (data) => {
-      setReplyText(data.draft);
-      setPaxAttribution(data.attribution);
-      setDraftError(null);
-    },
-    onError: (err) => {
-      setDraftError(err instanceof Error ? err.message : "Couldn't draft a reply");
-    },
+    onMutate: () => changeDraft((d) => ({ ...d, drafting: true, error: null })),
+    onSuccess: (data, textThen) => changeDraft((d) => ({
+      ...d,
+      drafting: false,
+      // Words typed while Pax was writing are the person's: they stay.
+      ...(d.text === textThen ? { text: data.draft, attribution: data.attribution } : {}),
+    })),
+    onError: (err) => changeDraft((d) => ({
+      ...d,
+      drafting: false,
+      error: err instanceof Error ? err.message : "Couldn't draft a reply",
+    })),
   });
 
   // Auto-trigger a draft the first time the user opens the reply panel.
   // Subsequent opens (e.g. after Cancel + Reply) don't re-trigger so the
   // user's prior draft is preserved.
-  const [hasAutoDrafted, setHasAutoDrafted] = useState(false);
   useEffect(() => {
-    if (showReply && !hasAutoDrafted && !replyText) {
-      setHasAutoDrafted(true);
-      draftReplyMutation.mutate(undefined);
+    if (draft.open && !draft.autoDrafted && !draft.text && !draft.drafting) {
+      changeDraft((d) => ({ ...d, autoDrafted: true }));
+      draftReplyMutation.mutate("");
     }
-  }, [showReply, hasAutoDrafted, replyText, draftReplyMutation]);
+  }, [draft, changeDraft, draftReplyMutation]);
 
   // Mark-read / mark-unread / star / archive on a single message — all
   // four are pure optimistic flips. Factory snapshots every cached inbox
@@ -481,16 +502,17 @@ function EmailMessageDetail({
       });
       return res.json();
     },
+    onMutate: () => changeDraft((d) => ({ ...d, sending: true })),
     onSuccess: () => {
       if (message.leadId) queryClient.invalidateQueries({ queryKey: [`/api/leads/${message.leadId}/emails`] });
       toast({
         title: "Reply sent",
         description: "Your reply has been sent successfully.",
       });
-      setReplyText("");
-      setShowReply(false);
+      changeDraft(() => ({ ...EMPTY_REPLY, autoDrafted: true }));
     },
     onError: (error: Error) => {
+      changeDraft((d) => ({ ...d, sending: false }));
       toast({
         title: "Couldn't send reply",
         description: `${refusalMessage(error)} Your draft is still here.`,
@@ -582,7 +604,7 @@ function EmailMessageDetail({
 
           <Button
             size="sm"
-            onClick={() => setShowReply(!showReply)}
+            onClick={() => changeDraft((d) => ({ ...d, open: !d.open }))}
             data-testid="button-reply"
             aria-expanded={showReply}
             aria-controls="inbox-reply-panel"
@@ -674,7 +696,7 @@ function EmailMessageDetail({
 
                 {/* Pax draft attribution — only shown after the autodraft
                     lands. User can keep the draft, edit it, or regenerate. */}
-                {paxAttribution && !draftReplyMutation.isPending && (
+                {paxAttribution && !draft.drafting && (
                   <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-acr-brand-soft text-acr-brand-soft-ink text-xs">
                     <span className="flex items-center gap-1.5 font-medium">
                       <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -685,8 +707,8 @@ function EmailMessageDetail({
                       variant="ghost"
                       size="sm"
                       className="h-7 px-2 text-xs hover:bg-acr-brand/15"
-                      onClick={() => draftReplyMutation.mutate(replyText || undefined)}
-                      disabled={draftReplyMutation.isPending}
+                      onClick={() => draftReplyMutation.mutate(replyText)}
+                      disabled={draft.drafting}
                       data-testid="button-regenerate-draft"
                       aria-label="Regenerate Pax draft"
                     >
@@ -698,7 +720,7 @@ function EmailMessageDetail({
 
                 {paxAttribution && <RequiredDisclaimer type="ai" />}
 
-                {draftReplyMutation.isPending && !replyText && (
+                {draft.drafting && !replyText && (
                   <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted text-muted-foreground text-xs">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                     Pax is drafting a reply…
@@ -716,11 +738,11 @@ function EmailMessageDetail({
                   aria-label="Reply message"
                   value={replyText}
                   onChange={(e) => {
-                    setReplyText(e.target.value);
                     // Once the user edits, the draft is theirs — drop the Pax
                     // attribution so they don't feel like they're sending an
                     // AI reply when in fact they reshaped it.
-                    if (paxAttribution) setPaxAttribution(null);
+                    const text = e.target.value;
+                    changeDraft((d) => ({ ...d, text, attribution: null }));
                   }}
                   rows={5}
                   autoCapitalize="sentences"
@@ -729,22 +751,17 @@ function EmailMessageDetail({
                 <div className="flex justify-end gap-2">
                   <Button
                     variant="outline"
-                    onClick={() => {
-                      setShowReply(false);
-                      setPaxAttribution(null);
-                      setHasAutoDrafted(false);
-                      setReplyText("");
-                    }}
+                    onClick={() => changeDraft((d) => ({ ...EMPTY_REPLY, drafting: d.drafting, sending: d.sending }))}
                     data-testid="button-cancel-reply"
                   >
                     {Verbs.CANCEL}
                   </Button>
                   <Button
                     onClick={() => sendReplyMutation.mutate()}
-                    disabled={!replyText.trim() || sendReplyMutation.isPending}
+                    disabled={!replyText.trim() || draft.sending}
                     data-testid="button-send-reply"
                   >
-                    {sendReplyMutation.isPending ? (
+                    {draft.sending ? (
                       <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
                     ) : (
                       <Send className="h-4 w-4 mr-1" aria-hidden="true" />
@@ -777,14 +794,19 @@ function EmailMessageDetail({
 function SMSConversationDetail({ 
   conversation,
   lead,
+  draft,
+  changeDraft,
   onBack
 }: { 
   conversation: Conversation;
   lead?: Lead;
+  /** This conversation's own unsent text. Held by the page, never by the pane. */
+  draft: TextDraft;
+  changeDraft: (update: (draft: TextDraft) => TextDraft) => void;
   onBack: () => void;
 }) {
   const { toast } = useToast();
-  const [newMessage, setNewMessage] = useState("");
+  const newMessage = draft.text;
 
   const { data: messages = [], isLoading: isLoadingMessages, isError: isMessagesError, error: messagesError, isFetching: isMessagesFetching, refetch: refetchMessages } = useQuery<Message[]>({
     queryKey: ["/api/conversations", conversation.id, "messages"],
@@ -808,17 +830,19 @@ function SMSConversationDetail({
       });
       return res.json();
     },
+    onMutate: () => changeDraft((d) => ({ ...d, sending: true })),
     onSuccess: () => {
       toast({
         title: "SMS sent",
         description: "Your message has been sent successfully.",
       });
-      setNewMessage("");
+      changeDraft(() => EMPTY_TEXT);
       queryClient.invalidateQueries({ queryKey: ["/api/conversations", conversation.id, "messages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/conversations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/inbox/unified"] });
     },
     onError: (error: any) => {
+      changeDraft((d) => ({ ...d, sending: false }));
       toast({
         title: "Couldn't send SMS",
         description: `${error.message || "Network error"} — your message draft is preserved. Try again or check the SMS provider status.`,
@@ -957,7 +981,7 @@ function SMSConversationDetail({
             placeholder="Type your message…"
             aria-label="SMS message"
             value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
+            onChange={(e) => { const text = e.target.value; changeDraft((d) => ({ ...d, text })); }}
             rows={2}
             className="resize-none"
             autoCapitalize="sentences"
@@ -965,11 +989,11 @@ function SMSConversationDetail({
           />
           <Button
             onClick={() => sendSmsMutation.mutate()}
-            disabled={!newMessage.trim() || sendSmsMutation.isPending || !lead?.id}
+            disabled={!newMessage.trim() || draft.sending || !lead?.id}
             data-testid="button-send-sms"
             aria-label="Send SMS"
           >
-            {sendSmsMutation.isPending ? (
+            {draft.sending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
               <Send className="h-4 w-4" aria-hidden="true" />
@@ -1019,6 +1043,16 @@ export default function InboxPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState<UnifiedItem | null>(null);
+  const replyDrafts = useDrafts(EMPTY_REPLY);
+  const textDrafts = useDrafts(EMPTY_TEXT);
+  const openEmailId = selectedItem?.type === "email" ? selectedItem.data.id : null;
+  // The open email as it is now, not as it was when it was clicked: it can
+  // leave the list it was opened from (a read one leaves Unread). Opening it
+  // seeds this read, and starring or marking it refreshes it.
+  const { data: openEmailNow, isError: openEmailFailed, error: openEmailError, refetch: refetchOpenEmail, isFetching: openEmailFetching } = useQuery<InboxMessage>({
+    queryKey: ["/api/inbox", openEmailId],
+    enabled: openEmailId !== null,
+  });
 
   const emailQueryParams = useMemo(() => {
     const params: Record<string, string> = {};
@@ -1214,6 +1248,8 @@ export default function InboxPage() {
           queryClient.setQueryData(key, value.map((m: any) =>
             m?.id === id ? { ...m, isRead: true } : m
           ));
+        } else if ((value as { id?: number } | undefined)?.id === id) {
+          queryClient.setQueryData(key, { ...(value as object), isRead: true });
         }
       }
       const prevCount = queryClient.getQueryData<{ count: number }>(["/api/inbox/unread-count"]);
@@ -1247,6 +1283,8 @@ export default function InboxPage() {
 
   const handleSelectItem = (item: UnifiedItem) => {
     setSelectedItem(item);
+    // Shown at once, and dated 0 so the server is asked for the current one.
+    if (item.type === "email") queryClient.setQueryData(["/api/inbox", item.data.id], item.data, { updatedAt: 0 });
     if (item.type === "email" && !item.data.isRead) {
       markReadMutation.mutate(item.data.id);
     }
@@ -1256,13 +1294,15 @@ export default function InboxPage() {
     if (channelFilter === "sms") {
       return { headline: "No SMS conversations", subtitle: "SMS conversations will appear here." };
     }
+    // These three are states an email has and a text conversation does not.
+    const textsAreUnderAll = channelFilter === "all" ? " Texts are listed under All." : "";
     switch (statusFilter) {
       case "unread":
-        return { headline: "No unread messages", subtitle: "You're all caught up!" };
+        return { headline: "No unread emails", subtitle: `You're caught up on email.${textsAreUnderAll}` };
       case "starred":
-        return { headline: "No starred messages", subtitle: "Star messages to find them quickly." };
+        return { headline: "No starred emails", subtitle: `Star an email to find it quickly.${textsAreUnderAll}` };
       case "archived":
-        return { headline: "No archived messages", subtitle: "Archived messages will appear here." };
+        return { headline: "No archived emails", subtitle: `Emails you archive appear here.${textsAreUnderAll}` };
       default:
         return { headline: "No messages", subtitle: "Your inbox is empty." };
     }
@@ -1536,7 +1576,7 @@ export default function InboxPage() {
                     icon={channelFilter === "sms" ? Phone : Mail}
                     {...getEmptyMessage()}
                     cta={
-                      statusFilter === "archived"
+                      statusFilter !== "all" && channelFilter !== "sms"
                         ? {
                             label: "View all messages",
                             onClick: () => setStatusFilter("all"),
@@ -1621,17 +1661,36 @@ export default function InboxPage() {
           </div>
 
           <div className={`${selectedItem ? "" : "hidden md:flex"} flex-1 flex flex-col`}>
+            {openEmailFailed && (
+              <QueryErrorState
+                error={openEmailError}
+                onRetry={() => refetchOpenEmail()}
+                isRetrying={openEmailFetching}
+                compact
+                title="Couldn't check this email for changes"
+                description="Its star and its read mark may be out of date."
+                testId="open-email-error"
+              />
+            )}
             {selectedItem ? (
               selectedItem.type === "email" ? (
+                // The key matters: without it one pane serves every message, and
+                // a reply typed for one person is still in the box for the next.
                 <EmailMessageDetail
-                  message={selectedItem.data}
+                  key={selectedItem.data.id}
+                  message={openEmailNow?.id === selectedItem.data.id ? openEmailNow : selectedItem.data}
                   lead={selectedLead}
+                  draft={replyDrafts.read(selectedItem.data.id)}
+                  changeDraft={(update) => replyDrafts.change(selectedItem.data.id, update)}
                   onBack={() => setSelectedItem(null)}
                 />
               ) : (
                 <SMSConversationDetail
+                  key={selectedItem.data.id}
                   conversation={selectedItem.data}
                   lead={selectedLead}
+                  draft={textDrafts.read(selectedItem.data.id)}
+                  changeDraft={(update) => textDrafts.change(selectedItem.data.id, update)}
                   onBack={() => setSelectedItem(null)}
                 />
               )

@@ -43,7 +43,7 @@ const CATALOG: SettingsEntry[] = [
   { label: "Company contact details", description: "Phone, email and address printed on your documents", tab: "organization", keywords: "company contact phone number email address letterhead statement offer letter contract flyer" },
   { label: "Lead routing", description: "Who gets a lead added from the Leads list", tab: "organization", keywords: "lead routing assignment assign rules round robin take turns territory location distribute va rep teammate", href: LEAD_ROUTING_PATH },
   { label: "Co-owners", description: "Org co-owner / shared workspace", tab: "organization", keywords: "co-owner co owner shared organization owner ownership" },
-  { label: "Org goals", description: "Set revenue / lead targets", tab: "organization", keywords: "goals revenue targets lead deal metrics okr" },
+  { label: "Org goals", description: "Targets for deals, notes, payments and leads", tab: "organization", keywords: "goals revenue targets lead deal metrics okr" },
   { label: "Org profile", description: "Company name, branding", tab: "organization", keywords: "company organization brand logo name" },
   { label: "Subscription", description: "Plan, seats, upgrade", tab: "billing", keywords: "subscription plan upgrade downgrade tier pro scale starter price" },
   { label: "Payment method", description: "Card on file, Stripe portal", tab: "billing", keywords: "payment card credit billing stripe portal invoice receipt" },
