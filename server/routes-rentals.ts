@@ -60,6 +60,7 @@ import {
 import type { RentalUnitKind } from "@shared/schema";
 import { computeNoticeWindow } from "@shared/regulatory/leaseNoticeRules";
 import { computeDepositDeadline } from "@shared/regulatory/depositReturnRules";
+import { phoneLast10 } from "@shared/phone/sameNumber";
 import { evaluateLeaseActivation, LEASE_ACTIVATABLE_FROM_STATUSES, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
 import {
   ENDABLE_LEASE_STATUSES,
@@ -848,10 +849,18 @@ export function registerRentalRoutes(app: Express): void {
       // The day consent was given: stamped when the tick goes on, kept while it
       // stays on, gone when it comes off. Decided by the row itself, so an edit
       // of something else can't move it.
+      // It was given for one number: a new number starts without it, unless the
+      // same edit says they agreed to texts there too.
+      const sameNumber = parsed.data.phone === undefined
+        ? sql`TRUE`
+        : sql`right(regexp_replace(coalesce(${tenants.phone}, ''), '[^0-9]', '', 'g'), 10) = ${phoneLast10(parsed.data.phone)}`;
       if (parsed.data.smsConsent === true) {
-        updates.smsConsentAt = sql`CASE WHEN ${tenants.smsConsent} THEN ${tenants.smsConsentAt} ELSE ${clock.now()} END`;
+        updates.smsConsentAt = sql`CASE WHEN ${tenants.smsConsent} AND ${sameNumber} THEN ${tenants.smsConsentAt} ELSE ${clock.now()} END`;
       } else if (parsed.data.smsConsent === false) {
         updates.smsConsentAt = null;
+      } else if (parsed.data.phone !== undefined) {
+        updates.smsConsent = sql`(${tenants.smsConsent} AND ${sameNumber})`;
+        updates.smsConsentAt = sql`CASE WHEN ${sameNumber} THEN ${tenants.smsConsentAt} END`;
       }
       const [updated] = await db.update(tenants).set(updates)
         .where(mine)
@@ -1391,53 +1400,67 @@ export function registerRentalRoutes(app: Express): void {
       }).safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const [existing] = await db.select().from(rentalLeases)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!existing) return Errors.notFound(res, "Lease");
+      const result = await db.transaction(async (tx) => {
+        // Locked before the tenants are counted, as taking a tenant off locks it:
+        // both at once let a lease start with nobody on it.
+        const [existing] = await tx.select().from(rentalLeases)
+          .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!existing) return { kind: "not_found" as const };
 
-      const links = await db.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
-        .where(and(eq(leaseTenants.leaseId, existing.id), eq(leaseTenants.organizationId, orgId)));
-      const decision = evaluateLeaseActivation({ status: existing.status, tenantCount: links.length });
-      if (!decision.ok) {
+        const links = await tx.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
+          .where(and(eq(leaseTenants.leaseId, existing.id), eq(leaseTenants.organizationId, orgId)));
+        const decision = evaluateLeaseActivation({ status: existing.status, tenantCount: links.length });
+        if (!decision.ok) return { kind: "refused" as const, decision, existing };
+
+        // Lead-paint gate — same test PATCH applies to a move into `active`.
+        const attached =
+          existing.leadPaintDisclosureAttachedAt !== null ||
+          parsed.data.leadPaintDisclosureConfirmed === true;
+        if (!attached) {
+          const [prop] = await tx.select({
+            id: properties.id,
+            yearBuilt: properties.yearBuilt,
+            requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure,
+          }).from(properties)
+            .where(and(eq(properties.id, existing.propertyId), eq(properties.organizationId, orgId)));
+          if (prop && propertyNeedsLeadPaintDisclosure(prop)) {
+            return { kind: "lead_paint" as const, prop, leaseId: existing.id };
+          }
+        }
+
+        const [updated] = await tx.update(rentalLeases).set({
+          status: LEASE_ACTIVATION_TARGET,
+          updatedAt: clock.now(),
+          ...(parsed.data.leadPaintDisclosureConfirmed === true
+            ? { leadPaintDisclosureAttachedAt: clock.now() }
+            : {}),
+        })
+          .where(and(eq(rentalLeases.id, existing.id), eq(rentalLeases.organizationId, orgId)))
+          .returning();
+        if (!updated) return { kind: "not_found" as const };
+        // The Tenants page says applicants "convert to active when a lease
+        // starts", and nothing did it. A denied or eviction status is left alone.
+        await tx.update(tenants).set({ status: "active", updatedAt: clock.now() })
+          .where(and(
+            eq(tenants.organizationId, orgId),
+            inArray(tenants.status, ["applicant", "approved"]),
+            inArray(tenants.id, links.map((l) => l.tenantId)),
+          ));
+        return { kind: "activated" as const, updated, fromStatus: decision.fromStatus };
+      });
+
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        const { decision, existing } = result;
         return Errors.unprocessable(res, decision.reason, { code: decision.code, leaseId: existing.id, status: existing.status });
       }
-
-      // Lead-paint gate — same test PATCH applies to a move into `active`.
-      const attached =
-        existing.leadPaintDisclosureAttachedAt !== null ||
-        parsed.data.leadPaintDisclosureConfirmed === true;
-      if (!attached) {
-        const [prop] = await db.select({
-          id: properties.id,
-          yearBuilt: properties.yearBuilt,
-          requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure,
-        }).from(properties)
-          .where(and(eq(properties.id, existing.propertyId), eq(properties.organizationId, orgId)));
-        if (prop && propertyNeedsLeadPaintDisclosure(prop)) {
-          return leadPaintBlocked(res, { propertyId: prop.id, yearBuilt: prop.yearBuilt, leaseId: existing.id });
-        }
+      if (result.kind === "lead_paint") {
+        return leadPaintBlocked(res, { propertyId: result.prop.id, yearBuilt: result.prop.yearBuilt, leaseId: result.leaseId });
       }
-
-      const [updated] = await db.update(rentalLeases).set({
-        status: LEASE_ACTIVATION_TARGET,
-        updatedAt: clock.now(),
-        ...(parsed.data.leadPaintDisclosureConfirmed === true
-          ? { leadPaintDisclosureAttachedAt: clock.now() }
-          : {}),
-      })
-        .where(and(eq(rentalLeases.id, existing.id), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      // The Tenants page says applicants "convert to active when a lease
-      // starts", and nothing did it. A denied or eviction status is left alone.
-      await db.update(tenants).set({ status: "active", updatedAt: clock.now() })
-        .where(and(
-          eq(tenants.organizationId, orgId),
-          inArray(tenants.status, ["applicant", "approved"]),
-          inArray(tenants.id, links.map((l) => l.tenantId)),
-        ));
+      const { updated } = result;
       logger.info("[BH-2] lease activated", {
-        orgId, userId, leaseId: updated.id, fromStatus: decision.fromStatus,
+        orgId, userId, leaseId: updated.id, fromStatus: result.fromStatus,
         leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
       });
       return res.json({ lease: updated, ...(await leaseNotices(orgId, updated)) });
