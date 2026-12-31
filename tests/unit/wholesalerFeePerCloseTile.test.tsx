@@ -55,7 +55,7 @@ describe("fee-per-close line on the Assignment Fees tile", () => {
     const text = await mount({ feePerCloseCents: 900_000, feePerCloseCount: 2 });
     expect(text).toContain("$9,000 avg fee per close");
     expect(container.querySelector('[data-testid="fee-per-close-value"]')).not.toBeNull();
-    expect(text).toContain("$10,500 avg per signed assignment"); // the older line is untouched
+    expect(text).toContain("$10,500 avg per assigned deal"); // one fee per deal since 2026-12-30
   });
 
   it("closes without a recorded fee → the plain none line, no invented figure", async () => {

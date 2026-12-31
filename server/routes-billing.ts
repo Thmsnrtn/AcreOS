@@ -1056,7 +1056,7 @@ export function registerBillingRoutes(app: Express): void {
       const { stripeConnectService } = await import("./services/stripeConnect");
       const org = req.organization;
 
-      await stripeConnectService.disconnectAccount(org.id);
+      const { paymentLinksStillOn, paymentLinksChecked } = await stripeConnectService.disconnectAccount(org.id);
 
       try {
         const user = req.user;
@@ -1073,7 +1073,7 @@ export function registerBillingRoutes(app: Express): void {
         });
       } catch (e) { /* non-fatal */ }
 
-      res.json({ success: true });
+      res.json({ success: true, paymentLinksStillOn, paymentLinksChecked });
     } catch (err: any) {
       logger.error("Stripe Connect disconnect error", err instanceof Error ? err : undefined);
       answerStripeConnectFailure(res, err);
