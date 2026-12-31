@@ -20,6 +20,7 @@ import { usageLimitGate, refusePlanLimit, aiByokThresholdGate } from "./middlewa
 import { requireScope } from "./middleware/roleScope";
 import { leadNurturerService } from "./services/leadNurturer";
 import { leadScoringService } from "./services/leadScoring";
+import { tellTeamOfBigLeads } from "./services/leads/bigLeadAlert";
 import { skipTracingService, type SkipTraceResult } from "./services/skipTracingService";
 import { attachPermissionContext, type UserPermissionContext } from "./utils/permissions";
 import { refuseUnpermittedAssignment } from "./utils/leadAssignmentGate";
@@ -700,28 +701,6 @@ export function registerLeadRoutes(app: Express): void {
           });
         }
       })();
-
-      // Phase 5 §5 Part D (team readiness) — fire big_lead_arrived event
-      // when score >= 80. Non-blocking; failures are swallowed inside the
-      // dispatcher.
-      const leadScore = (lead as any).score ?? null;
-      if (leadScore != null && leadScore >= 80) {
-        void (async () => {
-          try {
-            const { dispatchTeamEvent } = await import("./services/teamWebhookDispatcher");
-            await dispatchTeamEvent(org.id, "big_lead_arrived", {
-              title: "High-score lead arrived",
-              body: `Lead #${lead.id} (${(lead as any).firstName ?? ""} ${(lead as any).lastName ?? ""}) scored ${leadScore}.`,
-              context: {
-                leadId: lead.id,
-                score: leadScore,
-                source: (lead as any).source ?? null,
-                state: (lead as any).state ?? null,
-              },
-            });
-          } catch { /* non-fatal */ }
-        })();
-      }
 
       // T3-3E Phase 3 — contract response validation. dev/test throws on a
       // drift between this handler and the contract; prod warns + sends the
@@ -1475,6 +1454,7 @@ export function registerLeadRoutes(app: Express): void {
     }
 
     const scoredLead = await leadNurturerService.scoreLead(lead);
+    void tellTeamOfBigLeads(org.id, [{ lead, before: lead.score ?? null, after: scoredLead.score ?? 0 }]);
     res.json({
       lead: scoredLead,
       score: scoredLead.score,
@@ -1494,6 +1474,7 @@ export function registerLeadRoutes(app: Express): void {
     
     try {
       const result = await leadScoringService.scoreLead(leadId, org.id, triggerSource);
+      void tellTeamOfBigLeads(org.id, [result.saved]);
       res.json({
         success: true,
         score: result.score,

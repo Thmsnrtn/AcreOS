@@ -38,6 +38,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { useToast } from "@/hooks/use-toast";
+import { QueryErrorState } from "@/components/query-error-state";
 import { apiRequest } from "@/lib/queryClient";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import {
@@ -469,6 +470,18 @@ export default function EddmTab() {
           </div>
         )}
 
+        {routesQuery.isError && !routesQuery.data && (
+          <div className="absolute inset-x-3 top-16 z-raised rounded-card bg-surface-chrome shadow-lg">
+            <QueryErrorState
+              error={routesQuery.error}
+              onRetry={() => routesQuery.refetch()}
+              title="Couldn't load the carrier routes"
+              compact
+              testId="eddm-routes-error"
+            />
+          </div>
+        )}
+
         {/* Side panel — layer toggles + filters */}
         {panelOpen && (
           <aside
@@ -514,9 +527,13 @@ export default function EddmTab() {
                   data-testid="slider-acreage"
                 />
                 <p className="text-xs text-muted-foreground" data-testid="parcels-count">
-                  {parcelsQuery.isLoading
-                    ? "Counting parcels…"
-                    : `${parcelsQuery.data?.total ?? 0} parcels match`}
+                  {parcelsQuery.isError
+                    ? "Couldn't count the parcels. Move the map to try again."
+                    : parcelsQuery.data
+                      ? `${parcelsQuery.data.total.toLocaleString()} parcels match`
+                      : bbox === null
+                        ? "Move the map to count parcels."
+                        : "Counting parcels…"}
                 </p>
               </div>
             )}
