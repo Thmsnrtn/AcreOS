@@ -281,7 +281,7 @@ export default function OffersPage() {
   
   // Queries — fetchJsonArray handles both raw [] and {data:[...]} envelopes
   // so all four queries are safe even though some endpoints wrap in envelopes.
-  const { data: offerLetters, isLoading: offersLoading } = useQuery<OfferLetter[]>({
+  const { data: offerLetters, isLoading: offersLoading, ...offersQuery } = useQuery<OfferLetter[]>({
     queryKey: ['/api/offer-letters'],
     queryFn: () => fetchJsonArray<OfferLetter>('/api/offer-letters'),
     // The worker empties the queue on its own schedule: keep looking while a
@@ -289,7 +289,7 @@ export default function OffersPage() {
     refetchInterval: (query) => query.state.data?.some((o) => o.status === "queued") ? 60_000 : false,
   });
 
-  const { data: templates, isLoading: templatesLoading } = useQuery<OfferTemplate[]>({
+  const { data: templates, isLoading: templatesLoading, ...templatesQuery } = useQuery<OfferTemplate[]>({
     queryKey: ['/api/offer-templates'],
     queryFn: () => fetchJsonArray<OfferTemplate>('/api/offer-templates'),
   });
@@ -713,6 +713,14 @@ export default function OffersPage() {
               
               {offersLoading ? (
                 <ListSkeleton count={5} />
+              ) : offersQuery.isLoadingError ? (
+                <QueryErrorState
+                  compact
+                  error={offersQuery.error}
+                  onRetry={() => void offersQuery.refetch()}
+                  title="Couldn't load your offer letters"
+                  testId="error-state-offer-letters"
+                />
               ) : filteredOffers.length === 0 ? (
                 <EmptyState
                   icon={Mail}
@@ -1285,6 +1293,14 @@ export default function OffersPage() {
               
               {templatesLoading ? (
                 <ListSkeleton count={3} />
+              ) : templatesQuery.isLoadingError ? (
+                <QueryErrorState
+                  compact
+                  error={templatesQuery.error}
+                  onRetry={() => void templatesQuery.refetch()}
+                  title="Couldn't load your offer templates"
+                  testId="error-state-offer-templates"
+                />
               ) : !templates || templates.length === 0 ? (
                 <EmptyState
                   icon={FileText}

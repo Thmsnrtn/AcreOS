@@ -3,15 +3,19 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
-import { deals, leads } from "@shared/schema";
+import { leads } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, gte, count, sql, isNull } from "drizzle-orm";
+import { eq, and, gte, count, inArray, sql, isNull } from "drizzle-orm";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { getOrganization } from "./types/request";
 import { Errors } from "./utils/errors";
 import { omitServerOwnedFields } from "./utils/updatePayload";
 import { logger } from "./utils/logger";
 import { addMonths } from "./utils/dateUtils";
+import { zoneTodayIso } from "./utils/orgToday";
+import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
+import { dayIn, dayStartsAt } from "@shared/dates/periods";
+import { firstCloseByLead, readClosedDeals, totalSales, type ClosedDeal } from "./storage/closedSales";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -24,28 +28,14 @@ export function registerAnalyticsRoutes(app: Express): void {
   // ANALYTICS & REPORTING (Phase 7)
   // ============================================
 
-  function parseDateRange(range: string): { startDate: Date; endDate: Date } {
-    const endDate = clock.now();
-    let startDate = clock.now();
-    
-    switch (range) {
-      case '7d':
-        startDate.setDate(endDate.getDate() - 7);
-        break;
-      case '30d':
-        startDate.setDate(endDate.getDate() - 30);
-        break;
-      case '90d':
-        startDate.setDate(endDate.getDate() - 90);
-        break;
-      case '1y':
-        startDate.setFullYear(endDate.getFullYear() - 1);
-        break;
-      default:
-        startDate.setDate(endDate.getDate() - 30);
-    }
-    
-    return { startDate, endDate };
+  /** The last N calendar days where the organization is, today included. */
+  function parseDateRange(range: string, timeZone: string | null | undefined): { startDate: Date; endDate: Date } {
+    const days = new Map([["7d", 7], ["90d", 90], ["1y", 365]]).get(range) ?? 30;
+    const today = zoneTodayIso(timeZone);
+    return {
+      startDate: dayStartsAt(addDaysIso(today, 1 - days), timeZone),
+      endDate: new Date(dayStartsAt(addDaysIso(today, 1), timeZone).getTime() - 1),
+    };
   }
 
   // GET /api/analytics/executive - Executive metrics
@@ -53,7 +43,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getExecutiveMetrics(org.id, dateRange);
       res.json(metrics);
@@ -68,7 +58,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getRevenueMetrics(org.id, dateRange);
       res.json(metrics);
@@ -83,7 +73,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getLeadMetrics(org.id, dateRange);
       res.json(metrics);
@@ -98,7 +88,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getDealMetrics(org.id, dateRange);
       res.json(metrics);
@@ -113,7 +103,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getCampaignMetrics(org.id, dateRange);
       res.json(metrics);
@@ -141,7 +131,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getDealVelocity(org.id, dateRange);
       res.json(metrics);
@@ -156,7 +146,7 @@ export function registerAnalyticsRoutes(app: Express): void {
     try {
       const org = req.organization;
       const range = (req.query.range as string) || '30d';
-      const dateRange = parseDateRange(range);
+      const dateRange = parseDateRange(range, org.timezone);
       
       const metrics = await storage.getConversionRates(org.id, dateRange);
       res.json(metrics);
@@ -432,28 +422,24 @@ export function registerAnalyticsRoutes(app: Express): void {
         .groupBy(sql`cohort`, sql`weeks_after`)
         .orderBy(sql`cohort`, sql`weeks_after`);
 
-      // 3. Revenue per cohort: sum deals closed value grouped by the lead cohort period
-      // Since deals don't directly link to leads, we use deal creation date mapped to the same cohort periods
-      const dealTruncExpr = granularity === "month"
-        ? sql`date_trunc('month', ${deals.createdAt})`
-        : sql`date_trunc('week', ${deals.createdAt})`;
-
-      const revenueByCohort = await db
-        .select({
-          cohort: dealTruncExpr.as("cohort"),
-          totalRevenue: sql<string>`COALESCE(SUM(CAST(${deals.acceptedAmount} AS numeric)), 0)`.as("total_revenue"),
-          closedDeals: count().as("closed_deals"),
-        })
-        .from(deals)
-        .where(
-          and(
-            eq(deals.organizationId, org.id),
-            eq(deals.status, "closed"),
-            gte(deals.createdAt, cutoff)
-          )
-        )
-        .groupBy(sql`cohort`)
-        .orderBy(sql`cohort`);
+      // 3. Closed deals and sales, by the lead the parcel was bought from. They
+      // used to be every deal, purchases included, that was CREATED in the same
+      // week, whoever it was with.
+      const closed = await readClosedDeals(org.id, org.timezone);
+      const closeByLead = firstCloseByLead(closed);
+      const cohortOfLead = new Map<number, string>();
+      if (closeByLead.size > 0) {
+        const closedLeads = await db
+          .select({ id: leads.id, cohort: truncExpr.as("cohort") })
+          .from(leads)
+          .where(and(
+            eq(leads.organizationId, org.id),
+            gte(leads.createdAt, cutoff),
+            isNull(leads.deletedAt),
+            inArray(leads.id, [...closeByLead.keys()]),
+          ));
+        for (const l of closedLeads) cohortOfLead.set(l.id, String(l.cohort));
+      }
 
       // 4. Lead conversion rates by cohort
       const conversionByCohort = await db
@@ -461,7 +447,6 @@ export function registerAnalyticsRoutes(app: Express): void {
           cohort: truncExpr.as("cohort"),
           totalLeads: count().as("total_leads"),
           contacted: sql<number>`COUNT(CASE WHEN ${leads.status} != 'new' THEN 1 END)`.as("contacted"),
-          converted: sql<number>`COUNT(CASE WHEN ${leads.status} = 'closed' THEN 1 END)`.as("converted"),
         })
         .from(leads)
         .where(
@@ -488,8 +473,9 @@ export function registerAnalyticsRoutes(app: Express): void {
           cohortDate: row.cohort,
           signups: Number(row.total),
           retention: [] as { week: number; active: number; rate: number }[],
-          revenue: 0,
-          closedDeals: 0,
+          sales: 0 as number | null,
+          salesCount: 0,
+          salesWithoutPrice: 0,
           totalLeads: 0,
           contacted: 0,
           converted: 0,
@@ -513,14 +499,13 @@ export function registerAnalyticsRoutes(app: Express): void {
         }
       }
 
-      // Merge revenue data
-      for (const row of revenueByCohort) {
-        const cohort = cohortMap.get(String(row.cohort));
-        if (cohort) {
-          cohort.revenue = Number(row.totalRevenue);
-          cohort.closedDeals = Number(row.closedDeals);
-        }
+      // Merge sales
+      const salesOf = new Map<string, ClosedDeal[]>();
+      for (const d of closed) {
+        const cohort = d.leadId === null ? undefined : cohortOfLead.get(d.leadId);
+        if (cohort) salesOf.set(cohort, [...(salesOf.get(cohort) ?? []), d]);
       }
+      for (const [cohort, sales] of salesOf) Object.assign(cohortMap.get(cohort) ?? {}, totalSales(sales));
 
       // Merge conversion data
       for (const row of conversionByCohort) {
@@ -528,7 +513,7 @@ export function registerAnalyticsRoutes(app: Express): void {
         if (cohort) {
           cohort.totalLeads = Number(row.totalLeads);
           cohort.contacted = Number(row.contacted);
-          cohort.converted = Number(row.converted);
+          cohort.converted = [...cohortOfLead.values()].filter((c) => c === String(row.cohort)).length;
           cohort.contactRate = cohort.totalLeads > 0 ? cohort.contacted / cohort.totalLeads : 0;
           cohort.conversionRate = cohort.totalLeads > 0 ? cohort.converted / cohort.totalLeads : 0;
         }
@@ -540,6 +525,8 @@ export function registerAnalyticsRoutes(app: Express): void {
         granularity,
         weeksBack,
         cohorts,
+        // On a parcel with no seller lead recorded, so in no cohort.
+        salesWithoutLead: closed.filter((d) => d.sale && d.leadId === null).length,
         generatedAt: clock.now().toISOString(),
       });
     } catch (error) {
@@ -550,18 +537,27 @@ export function registerAnalyticsRoutes(app: Express): void {
 
   // ============================================
   // T92 — ATTRIBUTION ANALYTICS
-  // Which campaigns, channels, and touch numbers convert leads?
-  // Provides ROI scoring per campaign and channel.
+  // Which campaigns and lead sources the closed deals and sales came from.
+  // `from` and `to` are the first and last DAY counted: the page sends plain
+  // days, and reading `to` as an instant dropped everything that closed on it.
   // ============================================
 
   api.get("/api/analytics/attribution", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
-      const from = req.query.from ? new Date(req.query.from as string) : new Date(clock.nowMs() - 90 * 86400000);
-      const to = req.query.to ? new Date(req.query.to as string) : clock.now();
+      const org = getOrganization(req as AuthenticatedRequest);
+      const today = zoneTodayIso(org.timezone);
+      const day = (value: unknown, fallback: string) => {
+        if (value === undefined) return fallback;
+        const text = String(value);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return isCalendarDate(text) ? text : null;
+        const at = new Date(text);
+        return Number.isNaN(at.getTime()) ? null : dayIn(at, org.timezone);
+      };
+      const from = day(req.query.from, addDaysIso(today, -90));
+      const to = day(req.query.to, today);
+      if (!from || !to) return Errors.badRequest(res, "from and to must be dates");
       const { getAttributionReport } = await import("./services/attributionService");
-      const report = await getAttributionReport(org.id, from, to);
-      res.json(report);
+      res.json(await getAttributionReport(org.id, from, to, org.timezone));
     } catch (err) {
       Errors.internal(res, err);
     }

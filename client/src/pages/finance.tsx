@@ -954,7 +954,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             "Authorized signer",
         }
       : null;
-  const { data: payments, isLoading: paymentsLoading } = usePayments(note.id);
+  const { data: payments, isLoading: paymentsLoading, isLoadingError: paymentsFailed, error: paymentsError, refetch: refetchPayments, isFetching: paymentsFetching } = usePayments(note.id);
   const [showRecordPayment, setShowRecordPayment] = useState(false);
   // Held here, not in the modal: closing and reopening the modal to retry a
   // timed-out payment must keep the same Idempotency-Key.
@@ -1284,7 +1284,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                 aria-label={`Loan progress: ${progress.toFixed(0)} percent complete, ${paidPayments} of ${totalPayments} payments made`}
               />
               <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-                <span>Total paid: <span className="tabular-nums">{usd(totalPaid)}</span></span>
+                {/* Payments that didn't load are not payments of $0. */}
+                <span data-testid="text-total-paid">Total paid: <span className="tabular-nums">{payments ? usd(totalPaid) : "—"}</span></span>
                 <span>Remaining: <span className="tabular-nums">{usd(note.currentBalance)}</span></span>
               </div>
             </CardContent>
@@ -1358,6 +1359,19 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             <TabsContent value="payments" className="mt-4">
               <Card>
                 <CardContent className="p-0">
+                  {paymentsFailed ? (
+                    <div className="p-4">
+                      <QueryErrorState
+                        compact
+                        error={paymentsError}
+                        onRetry={() => void refetchPayments()}
+                        isRetrying={paymentsFetching}
+                        title="Couldn't load the payments"
+                        testId="error-state-note-payments"
+                      />
+                    </div>
+                  ) : (
+                  <>
                   {/* Mobile: stacked payment cards — the 5-column table forces a
                       side-scroll at phone widths. md+ renders the full table below. */}
                   <div className="md:hidden" data-testid="list-payments-mobile">
@@ -1457,6 +1471,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       </TableBody>
                     </Table>
                   </div>
+                  </>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>

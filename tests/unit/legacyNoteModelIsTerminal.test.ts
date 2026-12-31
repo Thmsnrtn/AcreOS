@@ -326,19 +326,23 @@ describe("the house rule the ruling follows is still written down", () => {
     // splitPaymentCents for the ordinary installment. Both posters call it, and
     // the operator route's own copy of the guard is gone: the poster measures
     // it under the row lock.
+    //
+    // Re-measured 2026-12-30: two. notes/upcomingInstallments.ts, the pay-down
+    // behind Finance > Portfolio and Forecast, splits each future installment
+    // the way a posted one is split. It records nothing.
     const poster = stripComments(
       fs.readFileSync(path.join(ROOT, "server/services/borrower/portalPaymentPosting.ts"), "utf8"),
     );
     expect([...poster.matchAll(/\ballocateServicedPayment\s*\(/g)]).toHaveLength(2);
     expect(
       callSites,
-      "the splitPaymentCents call-site count moved from the measured 1 — a " +
+      "the splitPaymentCents call-site count moved from the measured 2 — a " +
         "payment recorder went back to doing its own float math, or a new " +
         "recorder legitimately adopted the shared split (re-measure and " +
         "rewrite this pin in the same commit). The house rule in " +
         "shared/finance/cents.ts is that money is summed and compared in " +
         "integer cents, never in JS floats.",
-    ).toBe(1);
+    ).toBe(2);
 
     const application = fs.readFileSync(
       path.join(ROOT, "server/services/paymentApplication/index.ts"),

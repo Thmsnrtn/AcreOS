@@ -66,7 +66,7 @@ export function registerPlatformFeatureRoutes(app: Express): void {
         totalEquity: Math.max(0, portfolioValue - totalAcquired),
         notesReceivableBalance: totalOutstanding,
         monthlyNoteIncome: monthlyIncome,
-        avgCocReturn: avgRate,
+        avgNoteRate: avgRate,
         topMarkets: [],
         pipelineByStage: [],
       };

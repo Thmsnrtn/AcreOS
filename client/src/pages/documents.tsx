@@ -213,7 +213,7 @@ export default function DocumentsPage() {
     if (dealsError) toast({ title: "Couldn't load deals", description: "Linking to a deal is unavailable right now.", variant: "destructive" });
   }, [dealsError, toast]);
 
-  const { data: versions, isLoading: versionsLoading, refetch: refetchVersions } = useQuery<DocumentVersion[]>({
+  const { data: versions, isLoading: versionsLoading, isLoadingError: versionsFailed, error: versionsError, refetch: refetchVersions } = useQuery<DocumentVersion[]>({
     queryKey: versionHistoryTarget
       ? [versionHistoryTarget.type === "template" ? "/api/document-templates" : "/api/generated-documents", versionHistoryTarget.id, "versions"]
       : ["__disabled__"],
@@ -1273,6 +1273,14 @@ export default function DocumentsPage() {
                 <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-hidden="true" />
                 <span className="sr-only">Loading version history</span>
               </div>
+            ) : versionsFailed ? (
+              <QueryErrorState
+                compact
+                error={versionsError}
+                onRetry={() => void refetchVersions()}
+                title="Couldn't load the version history"
+                testId="error-state-versions"
+              />
             ) : !versions || versions.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground" data-testid="text-no-versions">
                 <History className="w-12 h-12 mx-auto mb-3 opacity-50" aria-hidden="true" />

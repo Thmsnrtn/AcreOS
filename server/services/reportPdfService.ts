@@ -86,7 +86,7 @@ export interface PortfolioSummaryData {
   totalEquity: number;
   notesReceivableBalance: number;
   monthlyNoteIncome: number;
-  avgCocReturn: number;
+  avgNoteRate: number;
   topMarkets: { name: string; count: number; value: number }[];
   pipelineByStage: { stage: string; count: number; value: number }[];
 }
@@ -115,7 +115,7 @@ export async function generatePortfolioPdf(data: PortfolioSummaryData): Promise<
   y = addSection(doc, "NOTES RECEIVABLE", y, margin);
   y = addKVRow(doc, "Outstanding Balance", fmt$(data.notesReceivableBalance), y, margin);
   y = addKVRow(doc, "Monthly Note Income", fmt$(data.monthlyNoteIncome), y, margin);
-  y = addKVRow(doc, "Avg Cash-on-Cash Return", fmtPct(data.avgCocReturn), y, margin);
+  y = addKVRow(doc, "Avg Note Interest Rate", fmtPct(data.avgNoteRate), y, margin);
   y += 0.1;
 
   // Pipeline by stage
