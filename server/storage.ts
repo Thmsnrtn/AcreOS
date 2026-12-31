@@ -99,7 +99,7 @@ import {
   type JobLock, type InsertJobLock,
   type EmailSenderIdentity, type InsertEmailSenderIdentity,
   type InboxMessage, type InsertInboxMessage,
-  type MailSenderIdentity, type InsertMailSenderIdentity,
+  type MailSenderIdentity, type InsertMailSenderIdentity, type EditMailSenderIdentity,
   type MailingOrder, type InsertMailingOrder,
   type MailingOrderPiece, type InsertMailingOrderPiece,
   type FeatureRequest, type InsertFeatureRequest,
@@ -661,7 +661,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getMailSenderIdentity(organizationId: number, id: number): Promise<MailSenderIdentity | undefined>;
   getDefaultMailSenderIdentity(orgId: number): Promise<MailSenderIdentity | undefined>;
   createMailSenderIdentity(data: InsertMailSenderIdentity): Promise<MailSenderIdentity>;
-  updateMailSenderIdentity(id: number, data: Partial<MailSenderIdentity>): Promise<MailSenderIdentity>;
+  updateMailSenderIdentity(id: number, data: EditMailSenderIdentity): Promise<MailSenderIdentity>;
   setDefaultMailSenderIdentity(orgId: number, id: number): Promise<void>;
   deleteMailSenderIdentity(id: number): Promise<void>;
 

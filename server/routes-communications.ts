@@ -3,7 +3,7 @@ import { storage, db } from "./storage";
 import { z } from "zod";
 import { eq, and, desc, isNull } from "drizzle-orm";
 import {
-  insertMailSenderIdentitySchema, insertMailingOrderSchema,
+  insertMailSenderIdentitySchema, editMailSenderIdentitySchema, insertMailingOrderSchema,
   insertWorkflowSchema, WORKFLOW_TRIGGER_EVENTS, WORKFLOW_ACTION_TYPES,
   workflows, workflowRuns, leads,
 } from "@shared/schema";
@@ -318,7 +318,11 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body), org.id);
+      // Only the address itself, the nickname and the default / active ticks:
+      // whether it is verified is decided by the check, never sent in.
+      const parsed = editMailSenderIdentitySchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const identity = await storage.updateMailSenderIdentity(id, parsed.data, org.id);
 
       try {
         const user = req.user;
@@ -328,7 +332,7 @@ export function registerCommunicationRoutes(app: Express): void {
           action: "update",
           entityType: "mail_identity",
           entityId: id,
-          changes: { after: req.body, fields: Object.keys(req.body) },
+          changes: { after: parsed.data, fields: Object.keys(parsed.data) },
           ipAddress: req.ip || null,
           userAgent: req.headers["user-agent"] || null,
           metadata: {},
@@ -416,10 +420,8 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Mail identity");
       }
 
-      // Set status to pending_verification
-      await storage.updateMailSenderIdentity(id, {
-        status: "pending_verification",
-      }, org.id);
+      const { recordReturnAddressCheck } = await import("./services/mail/returnAddress");
+      await recordReturnAddressCheck(org.id, identity, { status: "pending_verification" });
       
       // Call Lob address verification
       const { verifyAddress } = await import("./services/directMailService");
@@ -435,7 +437,7 @@ export function registerCommunicationRoutes(app: Express): void {
       
       let updated;
       if (verificationResult.isValid) {
-        updated = await storage.updateMailSenderIdentity(id, {
+        updated = await recordReturnAddressCheck(org.id, identity, {
           status: "verified",
           verifiedAt: clock.now(),
           lobAddressId: verificationResult.details.lobAddressId || null,
@@ -444,19 +446,24 @@ export function registerCommunicationRoutes(app: Express): void {
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
           },
-        }, org.id);
+        });
       } else {
-        updated = await storage.updateMailSenderIdentity(id, {
+        updated = await recordReturnAddressCheck(org.id, identity, {
           status: "failed",
+          verifiedAt: null,
+          lobAddressId: null,
           verificationDetails: {
             deliverability: verificationResult.deliverability,
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
             errorMessage: verificationResult.errorMessage || "Address verification failed",
           },
-        }, org.id);
+        });
       }
-      
+      if (!updated) {
+        return Errors.conflict(res, "This address was changed while it was being checked. Verify it again.");
+      }
+
       res.json(updated);
     } catch (error: any) {
       logger.error("Verify mail identity error", error instanceof Error ? error : undefined);

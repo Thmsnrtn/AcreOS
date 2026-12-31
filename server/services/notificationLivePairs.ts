@@ -39,6 +39,8 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   { eventId: "lead.imported", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamLeadsImported" },
   { eventId: "lead.responded", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamSellerReplied" },
 
+  { eventId: "campaign.mail_failed", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamMailingFailed" },
+
   { eventId: "finance.payment_missed", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamPaymentsMissed" },
   {
     eventId: "finance.payment_missed",
