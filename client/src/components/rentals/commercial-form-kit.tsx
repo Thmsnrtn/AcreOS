@@ -69,11 +69,11 @@ export function plainSentence(raw: string): string {
 export const msg = (e: unknown) => plainSentence(e instanceof Error ? e.message : String(e));
 
 /** A labelled input — every input on this tab has its own label. */
-export function Field(p: { id: string; label: string; value: string; onChange: (v: string) => void; type?: string }) {
+export function Field(p: { id: string; label: string; value: string; onChange: (v: string) => void; type?: string; describedBy?: string }) {
   return (
     <div>
       <Label htmlFor={p.id} className="text-xs">{p.label}</Label>
-      <Input id={p.id} type={p.type ?? "number"} value={p.value} onChange={(e) => p.onChange(e.target.value)} className="h-9 mt-1" />
+      <Input id={p.id} type={p.type ?? "number"} value={p.value} onChange={(e) => p.onChange(e.target.value)} className="h-9 mt-1" aria-describedby={p.describedBy} />
     </div>
   );
 }

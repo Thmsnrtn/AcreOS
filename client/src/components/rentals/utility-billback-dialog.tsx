@@ -65,6 +65,18 @@ function toHundredths(raw: string): number | null {
   return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
 }
 
+/**
+ * "0.125" → 12.5 — a dollar rate to cents, keeping the part of a cent. Moved by
+ * its digits, not multiplied, so what is sent is exactly what was typed. Up to
+ * six decimals; anything else is null.
+ */
+function rateToCents(raw: string): number | null {
+  const m = /^(\d*)(?:\.(\d{1,6}))?$/.exec(raw.trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  const frac = (m[2] ?? "").padEnd(2, "0");
+  return Number(`${m[1]}${frac.slice(0, 2)}.${frac.slice(2)}`);
+}
+
 /** The server's own words for a refusal; the generic message only when it said nothing. */
 function serverWords(e: unknown): string {
   if (e instanceof ApiError && typeof e.body?.message === "string" && e.body.message) return e.body.message;
@@ -89,18 +101,29 @@ export function UtilityBillbackDialog({
   const [shares, setShares] = useState<Record<string, string>>({});
 
   const billCents = toHundredths(bill);
-  const rateCents = toHundredths(rate);
+  const rateCents = rateToCents(rate);
   const shareBps = pads.map((p) => toHundredths(shares[p.id] ?? ""));
   const allShares = shareBps.every((b) => b != null);
   const shareTotal = shareBps.reduce<number>((s, b) => s + (b ?? 0), 0);
 
-  const ready =
-    utility !== "" &&
-    periodStart !== "" &&
-    periodEnd !== "" &&
-    periodEnd >= periodStart &&
-    (method === "submeter" ? rateCents != null : billCents != null) &&
-    (method !== "fixed_share" || allShares);
+  /** The first thing still missing or unreadable, or null when the split can be worked out. */
+  const notReady = (): string | null => {
+    if (utility === "") return "Choose the utility.";
+    if (periodStart === "" || periodEnd === "") return "Enter the period's start and end dates.";
+    if (periodEnd < periodStart) return "The period ends before it starts.";
+    if (method === "submeter") {
+      if (rate.trim() === "") return "Enter your rate per meter unit.";
+      return rateCents == null ? "Enter the rate in dollars with six decimals or fewer, like 0.125." : null;
+    }
+    if (bill.trim() === "") return "Enter the master bill.";
+    if (billCents == null) return "Enter the master bill as dollars and cents, like 1480.75.";
+    if (method === "fixed_share" && !allShares) {
+      const missing = pads.filter((_, i) => shareBps[i] == null).map((p) => p.label);
+      return `Enter a share for ${missing[0]}${missing.length > 1 ? ` and ${missing.length - 1} more` : ""}, with two decimals or fewer.`;
+    }
+    return null;
+  };
+  const why = notReady();
 
   const generate = useMutation({
     mutationFn: async (): Promise<GenerateResult> => {
@@ -180,7 +203,10 @@ export function UtilityBillbackDialog({
               {method === "submeter" ? (
                 <div>
                   <Label htmlFor="billback-rate" className="text-xs">Your rate per meter unit ($)</Label>
-                  <Input id="billback-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 mt-1" placeholder="e.g. 0.05" />
+                  <Input id="billback-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 mt-1" placeholder="e.g. 0.125" aria-describedby="billback-rate-help" />
+                  <p id="billback-rate-help" className="mt-1 text-micro text-muted-foreground">
+                    Up to six decimals. Each pad's amount is rounded to the cent once.
+                  </p>
                 </div>
               ) : (
                 <div>
@@ -214,8 +240,10 @@ export function UtilityBillbackDialog({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-micro text-muted-foreground">A statement is saved for each billed pad. Nothing is posted.</p>
-              <Button size="sm" disabled={!ready || generate.isPending} onClick={() => generate.mutate()} data-testid="billback-generate">
+              <p id="billback-why" role="status" className="text-micro text-muted-foreground" data-testid="billback-why">
+                {why ?? "A statement is saved for each billed pad. Nothing is posted."}
+              </p>
+              <Button size="sm" disabled={why !== null || generate.isPending} onClick={() => generate.mutate()} aria-describedby="billback-why" data-testid="billback-generate">
                 Work out the split
               </Button>
             </div>

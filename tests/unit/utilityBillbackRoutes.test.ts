@@ -179,6 +179,19 @@ describe("tenancy — every query is org-scoped in the SQL itself", () => {
     for (const s of reads) expect(sqlOf(s.where).sql).toMatch(/"organization_id" = \$\d/);
   });
 
+  it("submeter: takes a rate below a cent, end to end, and refuses one too fine to bill", async () => {
+    h.rowsByTable.set(meterReads, [{ reading: "100", readOn: "2026-01-02" }, { reading: "1100.5", readOn: "2026-01-30" }]);
+    const res = await run({ method: "submeter", ratePerUnitCents: 12.5 });
+    expect(res.statusCode).toBe(200);
+    const pad1 = (res.body.proposedLines as Array<Record<string, any>>).find((l) => l.label === "Pad 1")!;
+    expect(pad1).toMatchObject({ basisAmount: 1000.5, allocatedCents: 12_506 }); // 12,506.25¢
+    expect(h.inserts.every((i) => i.values.allocatedCents === 12_506)).toBe(true);
+    expect(res.body.statementMarkdown).toContain("Rate: $0.125 per meter unit");
+    for (const ratePerUnitCents of [0.00001, -1, 1_000_001]) {
+      expect((await run({ method: "submeter", ratePerUnitCents })).statusCode, String(ratePerUnitCents)).toBe(422);
+    }
+  });
+
   it("submeter: every meter-read lookup is bounded on BOTH sides by the period (read-period rule, 2026-12-20)", async () => {
     // Founder ruling #1043 7888612269 item 1. The lookup used to bind only
     // read_on <= periodEnd, so a read from an earlier month opened the period.

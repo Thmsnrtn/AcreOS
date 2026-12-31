@@ -225,6 +225,82 @@ describe.runIf(realDbAvailable)("a rent payment link", () => {
     expect(again.body.details.reason).toBe("nothing_owed");
   });
 
+  describe("when a housing authority pays part of the rent", () => {
+    const AUTHORITY = 70_000;
+    const section8 = async (split: { hapPortionCents: number | null; tenantPortionCents: number | null } = { hapPortionCents: AUTHORITY, tenantPortionCents: 30_000 }) => {
+      const id = await makeLease();
+      await db.update(schema.rentalLeases).set({ isSection8: true }).where(orm.eq(schema.rentalLeases.id, id));
+      await db.update(schema.rentCharges).set(split).where(orm.eq(schema.rentCharges.leaseId, id));
+      return id;
+    };
+    const fromAuthority = (id: string, amountCents: number) =>
+      as(request(app).post(`/api/leases/${id}/payments`)).set("Idempotency-Key", `${tag}-${++n}`).send({ amountCents, receivedAt: "2026-01-05", method: "ach", payorType: "hap" });
+    const shareShown = async (id: string) => (await as(request(app).get(`/api/leases/${id}/ledger`))).body.tenantShare;
+
+    it("asks for the tenant's share, and the ledger says whose the rest is", async () => {
+      const id = await section8();
+      expect(await shareShown(id)).toMatchObject({ tenantCents: 30_000, housingAuthorityCents: AUTHORITY, unassignedCents: 0 });
+      const res = await getLink(id);
+      expect(res.body).toMatchObject({ amountCents: 30_000, outstandingCents: 100_000 });
+      expect(stripe.sessions.get(res.body.sessionId)!.amount_total).toBe(30_000);
+    });
+
+    it("still asks for the tenant's share after the housing authority has paid, and after part of it is in", async () => {
+      const id = await section8();
+      expect((await fromAuthority(id, AUTHORITY)).status).toBe(201);
+      expect((await getLink(id)).body.amountCents).toBe(30_000);
+      expect(await shareShown(id), "the screen suggests what the link asks for").toMatchObject({ tenantCents: 30_000, housingAuthorityCents: 0 });
+      expect((await record(id, 10_000)).status).toBe(201);
+      expect((await getLink(id)).body.amountCents).toBe(20_000);
+    });
+
+    it("makes no link once the tenant's share is paid, unless the landlord names an amount up to the balance", async () => {
+      const id = await section8();
+      await record(id, 30_000);
+      const none = await getLink(id);
+      expect(none.status).toBe(400);
+      expect(none.body.details).toMatchObject({ reason: "tenant_share_paid", outstandingCents: AUTHORITY });
+      expect(none.body.message).toContain("The $700.00 still owed is the housing authority's.");
+      expect(stripe.sessions.size).toBe(0);
+      expect((await getLink(id, { amountCents: AUTHORITY + 1 })).body.details.reason).toBe("amount_exceeds_outstanding");
+      expect((await getLink(id, { amountCents: 5_000 })).body.amountCents).toBe(5_000);
+    });
+
+    it("asks the landlord for an amount when the split was never recorded", async () => {
+      const id = await section8({ hapPortionCents: null, tenantPortionCents: null });
+      const res = await getLink(id);
+      expect(res.status).toBe(400);
+      expect(res.body.details.reason).toBe("tenant_share_unknown");
+      expect(res.body.message).toMatch(/Enter the amount to ask the tenant for/);
+      expect((await getLink(id, { amountCents: 100_000 })).body.amountCents).toBe(100_000);
+    });
+
+    it("voiding the housing authority's payment does not put its share on the tenant", async () => {
+      const id = await section8();
+      const paidBy = await fromAuthority(id, AUTHORITY);
+      expect((await as(request(app).post(`/api/rent-payments/${paidBy.body.payment.id}/void`)).send({ reason: "typed twice" })).status).toBe(200);
+      expect(await shareShown(id)).toMatchObject({ tenantCents: 30_000, housingAuthorityCents: AUTHORITY });
+      expect((await getLink(id)).body.amountCents).toBe(30_000);
+    });
+
+    it("says nothing about shares on a lease with no subsidy", async () => {
+      expect(await shareShown(await makeLease())).toBeNull();
+    });
+  });
+
+  it("money held as credit is voided by the same route as any payment", async () => {
+    const id = await makeLease();
+    await record(id, 100_000);
+    const extra = await record(id, 25_000);
+    const ledger = async () => (await as(request(app).get(`/api/leases/${id}/ledger`))).body;
+    const before = await ledger();
+    expect(before.unappliedPayments.map((p: { id: string; unappliedCents: number }) => [p.id, p.unappliedCents])).toEqual([[extra.body.payment.id, 25_000]]);
+    expect((await as(request(app).post(`/api/rent-payments/${extra.body.payment.id}/void`)).send({ reason: "typed for the wrong tenant" })).status).toBe(200);
+    const after = await ledger();
+    expect(after.unappliedPayments).toEqual([]);
+    expect(after.totals).toMatchObject({ totalUnappliedCreditCents: 0, totalPaidCents: 100_000 });
+  });
+
   describe("where the tenant lands afterwards", () => {
     const pages = async () => {
       const id = await makeLease();
