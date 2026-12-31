@@ -303,7 +303,7 @@ export function registerFounderCollabRoutes(app: Express): void {
         const { resolveUncertainRefundRequest } = await import("./services/refunds/refundQueue");
         const outcome = await resolveUncertainRefundRequest(id, getUserId(req), { outcome: outcomeFinding, note, stripeRefundId });
         if (!outcome.found) return Errors.notFound(res, "Refund request");
-        if (!outcome.resolved) return sendError(res, 409, "Conflict", `Refund request is ${outcome.status}; only an uncertain request can be resolved`);
+        if (!outcome.resolved) return sendError(res, 409, "Conflict", `Refund request is ${outcome.status}; only a request whose outcome is unknown can be resolved`);
         return res.json({ ok: true, status: outcome.status, followUpErrors: outcome.followUpErrors ?? [] });
       } catch (err) {
         return Errors.internal(res, err);

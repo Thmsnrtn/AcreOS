@@ -9,6 +9,10 @@ import type { RefundBrakeCode } from "./guaranteeEligibility";
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+/** What to do with a request the executor will not send, also when the founder approves it. */
+export const settleByHand = (chargeId: string | null, requestId: number): string =>
+  `Approving it cannot send this. If money is still owed, refund it on charge ${chargeId ?? "(not recorded)"} in Stripe, then close this request: POST /api/founder/refund-requests/${requestId}/deny.`;
+
 /** The "a request is waiting for the founder" notification. Never throws. */
 export async function raiseRefundQueueAlert(args: {
   organizationId: number;
