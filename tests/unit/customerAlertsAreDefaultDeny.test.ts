@@ -68,6 +68,8 @@ const FORWARDERS: Record<string, { arg: number; keys: string[] | null; onlyIn?: 
   raiseRefundPipelineAlert: { arg: 0, keys: ["type"] },
   createAlertIfNotExists: { arg: 1, keys: null, onlyIn: "server/services/proactiveMonitor.ts" },
   createGlobalAlert: { arg: 0, keys: null, onlyIn: "server/services/proactiveMonitor.ts" },
+  // 2026-12-30: a lease past its end, and a lease on a sold property.
+  raiseLeaseAlert: { arg: 0, keys: ["type"], onlyIn: "server/services/leaseExpiryDetector.ts" },
   // The four portfolio conditions are raised into a map, then inserted.
   raise: { arg: 0, keys: ["type"], onlyIn: "server/services/portfolioHealth.ts" },
 };

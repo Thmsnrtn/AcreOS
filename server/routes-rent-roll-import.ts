@@ -62,7 +62,7 @@ import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
-import { IMPORTED_LEASE_NOTE, planRentCharges, type PlannedRentCharge } from "@shared/rental/rentSchedule";
+import { IMPORTED_LEASE_NOTE, planRentCharges, propertySaleOf, withheldBySale, type PlannedRentCharge } from "@shared/rental/rentSchedule";
 
 /**
  * A lease date is a real calendar day (YYYY-MM-DD) or absent. A blank cell
@@ -339,6 +339,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
       if (!prop) return Errors.notFound(res, "Parcel");
 
+      const sale = propertySaleOf(prop, req.organization?.timezone);
       const summary = await db.transaction(async (tx) => {
         let createdUnits = 0;
         let existingUnits = 0;
@@ -349,6 +350,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         let futureStartLeases = 0;
         let partialPeriodLeases = 0;
         let endedLeases = 0;
+        let soldPropertyLeases = 0;
         let vacantRows = 0;
         const skippedRows: SkippedRow[] = [];
         const activeLeasesCreated: Array<{ leaseId: string; unit: string }> = [];
@@ -602,6 +604,11 @@ export function registerRentRollImportRoutes(app: Express): void {
             else if (planned.skip === "partial") partialPeriodLeases++;
             else if (planned.skip === "ended") endedLeases++;
           }
+          if (seed && withheldBySale(currentMonth, sale)) {
+            // The property is marked sold: no new rent, here as in the daily job.
+            seed = null;
+            soldPropertyLeases++;
+          }
           if (seed) {
             await tx.insert(rentCharges).values({
               organizationId: orgId,
@@ -626,6 +633,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           futureStartLeases,
           partialPeriodLeases,
           endedLeases,
+          soldPropertyLeases,
           vacantRows,
           skippedRowCount: skippedRows.length,
           skippedRows,
@@ -652,6 +660,7 @@ export function registerRentRollImportRoutes(app: Express): void {
         futureStartLeases: summary.futureStartLeases,
         partialPeriodLeases: summary.partialPeriodLeases,
         endedLeases: summary.endedLeases,
+        soldPropertyLeases: summary.soldPropertyLeases,
         vacantRows: summary.vacantRows,
         skippedRowCount: summary.skippedRowCount,
         leadPaint: summary.leadPaint?.status ?? null,
