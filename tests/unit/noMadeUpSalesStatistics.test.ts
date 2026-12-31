@@ -206,18 +206,15 @@ describe("no made-up sales statistics", () => {
   it("a forecast built from fixed inputs says on the screen that it is an assumption", () => {
     const words = (file: string) =>
       (population().find((f) => f.file === file)?.texts ?? []).map((t) => t.text.replace(/\s+/g, " ")).join("\n");
-    // getPortfolioHoldings gives every property the same growth; the screen must
-    // state the same figure, so changing one without the other goes red.
-    const growth = population()
-      .find((f) => f.file === "server/services/portfolioOptimizer.ts")!
-      .source.match(/^\s*annualAppreciation: (\d+),/m)?.[1];
-    expect(growth).toBeDefined();
-    const optimizer = words("client/src/pages/portfolio-optimizer.tsx");
-    expect(optimizer).toMatch(/rest on assumptions, not on your market/);
-    // The card itself says it, beside the figure, not only the paragraph above it.
-    const page = population().find((f) => f.file === "client/src/pages/portfolio-optimizer.tsx")!.source;
-    expect(page).toMatch(/label="Avg appreciation"\s+value=\{[^\n]+\}\s+sub="Assumed, not measured"/);
-    expect(optimizer).toContain(`assumed to gain about ${growth}% a year`);
+    // The growth rate nobody measured is one constant, and the page states the
+    // rate the saved run used (2026-12-30: it had been typed on both sides, and
+    // a card also showed it as the customer's own "Avg appreciation").
+    const source = (file: string) => population().find((f) => f.file === file)!.source;
+    expect(source("server/services/portfolioOptimizer.ts")).toMatch(/^const ASSUMED_GROWTH_PCT = \d+;/m);
+    const page = source("client/src/pages/portfolio-optimizer.tsx");
+    expect(words("client/src/pages/portfolio-optimizer.tsx")).toMatch(/rest on assumptions, not on your market/);
+    expect(page).toContain("assumed to gain about {latestSim.assumptions.appreciationRate.likely}% a year");
+    expect(page).not.toMatch(/label="Avg appreciation"/);
     expect(words("client/src/components/ai-offer-generator.tsx")).toMatch(/percentage is an assumption, not a measurement/);
   });
 

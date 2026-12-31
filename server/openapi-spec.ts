@@ -129,13 +129,12 @@ export function generateOpenAPISpec(): Record<string, any> {
         PortfolioMetrics: {
           type: 'object',
           properties: {
-            totalValue: { type: 'number' },
+            totalValue: { type: 'number', nullable: true },
             totalProperties: { type: 'integer' },
+            propertiesWithoutValue: { type: 'integer' },
+            propertiesAtPurchasePrice: { type: 'integer' },
             totalAcres: { type: 'number' },
-            totalCashFlow: { type: 'number' },
-            avgAppreciation: { type: 'number' },
-            sharpeRatio: { type: 'number' },
-            diversificationScore: { type: 'number' },
+            propertiesWithoutAcres: { type: 'integer' },
           },
         },
         Error: {
@@ -356,15 +355,6 @@ export function generateOpenAPISpec(): Record<string, any> {
           operationId: 'getPortfolioMetrics',
           tags: ['Portfolio'],
           responses: { '200': { description: 'Portfolio metrics', content: { 'application/json': { schema: { '$ref': '#/components/schemas/PortfolioMetrics' } } } } },
-        },
-      },
-      '/portfolio-optimizer/analyze': {
-        post: {
-          summary: 'Run full portfolio analysis',
-          operationId: 'analyzePortfolio',
-          tags: ['Portfolio'],
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { yearsForward: { type: 'integer', default: 5 } } } } } },
-          responses: { '200': { description: 'Analysis complete' } },
         },
       },
       '/portfolio-optimizer/simulate': {

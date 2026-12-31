@@ -1477,6 +1477,21 @@
       "reason": "APPEND-ONLY RECEIPT TRAIL, CG-1 (2026-11-22). Published quarter reports are never edited in place \u2014 corrections append here (spec \u00a72), written by CG-1's appendReportCorrection from the start so no correction can predate its reader. The reader is the CG-5 living report page, a later slice. REVOCATION: when a production query reads it, remove this entry."
     },
     {
+      "kind": "export",
+      "id": "shared/schema/marketplace.ts::optimizationRecommendations",
+      "reason": "OPTIMIZER ADVICE RETIREMENT (2026-12-30). The table definition behind the two optimization_recommendations entries below; it stays so the schema matches the table customers' rows are still in. REVOCATION: goes with those entries."
+    },
+    {
+      "kind": "table-writer",
+      "id": "optimization_recommendations",
+      "reason": "OPTIMIZER ADVICE RETIREMENT (2026-12-30). The portfolio optimizer's recommendations were worked out from made-up growth, risk and cash flow, so server/services/portfolioOptimizer.ts no longer writes optimization_recommendations. The rows customers already have are kept and the table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production writer is built, remove this entry; if the founder authorises the drop, the migration lands and this entry goes with the table."
+    },
+    {
+      "kind": "table-reader",
+      "id": "optimization_recommendations",
+      "reason": "OPTIMIZER ADVICE RETIREMENT (2026-12-30). The portfolio optimizer's recommendations were worked out from made-up growth, risk and cash flow, so server/services/portfolioOptimizer.ts no longer reads optimization_recommendations. The rows customers already have are kept and the table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list). REVOCATION: if a production reader is built, remove this entry; if the founder authorises the drop, the migration lands and this entry goes with the table."
+    },
+    {
       "kind": "table-writer",
       "id": "price_trends",
       "reason": "Q5 PREDICTIONS RETIREMENT (2026-11-30). The Q5 executing slice retired the market-prediction engine (server/services/marketPrediction.ts), the only writer of price_trends; server/routes-data-api.ts still READS the table, so it stays live-read over its existing rows. The table is NOT dropped here: dropping a table is a founder-only decision (CLAUDE.md DO-NOT-DO list) and the market-prediction table family was explicitly out of the Q5 slice's scope. REVOCATION: if a production writer for price_trends is built, remove this entry; if the founder authorises the drop, the migration lands and this entry goes with the table."

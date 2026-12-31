@@ -1976,7 +1976,6 @@ const RULE3_BASELINE = new Set([
   "server/services/paymentApplication/index.ts::applyPayment::suspenseBalances",
   "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::periodicStatements",
   "server/services/periodicStatements/index.ts::generateOneStatement::periodicStatements",
-  "server/services/portfolioOptimizer.ts::analyzeDiversification::properties",
   "server/services/portfolioSentinel.ts::checkCompetitorActivity::marketMetrics",
   "server/services/portfolioSentinel.ts::checkMarketChanges::marketMetrics",
   // PKG-1 DSAR gate (2026-11-09) — founder-plane by design, NOT a tenant read.

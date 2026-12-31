@@ -84,7 +84,7 @@ describe("cash-on-cash return", () => {
 });
 
 // ── HHI Diversification Score ─────────────────────────────────────────────────
-// Replicates the hhiScore arrow function from portfolioOptimizer.ts
+// The formula alone; portfolioOptimizer.test.ts covers the optimizer's own score.
 
 function hhiScore(dist: Record<string, number>, totalValue: number): number {
   const entries = Object.values(dist).filter(v => v > 0);
@@ -460,141 +460,10 @@ describe("cashFlowForecaster — default probability calculation", () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PORTFOLIO OPTIMIZER — pure math helpers
-// Replicates the arithmetic from portfolioOptimizer.ts calculatePortfolioMetrics
-// and analyzeDiversification without touching the database.
-// ═══════════════════════════════════════════════════════════════════════════════
-
-interface TestHolding {
-  currentValue: number;
-  cashFlow: number;
-  acres: number;
-  annualAppreciation: number;
-  marketRisk: number; // 0–100
-}
-
-/**
- * Pure version of PortfolioOptimizer.calculatePortfolioMetrics.
- */
-function calcPortfolioMetrics(holdings: TestHolding[]) {
-  const totalValue     = holdings.reduce((s, h) => s + h.currentValue, 0);
-  const totalCashFlow  = holdings.reduce((s, h) => s + h.cashFlow, 0);
-  const totalAcres     = holdings.reduce((s, h) => s + h.acres, 0);
-
-  const avgAppreciation = totalValue > 0
-    ? holdings.reduce((s, h) => s + h.annualAppreciation * h.currentValue / totalValue, 0)
-    : 0;
-
-  const portfolioReturn = totalValue > 0 ? (totalCashFlow / totalValue) * 100 : 0;
-  const avgRisk = totalValue > 0
-    ? holdings.reduce((s, h) => s + (h.marketRisk / 100) * h.currentValue / totalValue, 0)
-    : 0;
-  const riskFreeRate = 4.5;
-  const sharpeRatio = avgRisk > 0 ? (portfolioReturn - riskFreeRate) / (avgRisk * 100) : 0;
-
-  const hhi = totalValue > 0
-    ? holdings.reduce((s, h) => s + Math.pow(h.currentValue / totalValue, 2), 0)
-    : 0;
-  const concentrationRisk  = hhi * 100;
-  const diversificationScore = Math.max(0, 100 - concentrationRisk);
-
-  return {
-    totalValue,
-    totalCashFlow,
-    totalAcres,
-    avgAppreciation,
-    sharpeRatio,
-    concentrationRisk,
-    diversificationScore,
-    totalProperties: holdings.length,
-  };
-}
-
-describe("portfolioOptimizer — basic optimization metrics", () => {
-  const holdings: TestHolding[] = [
-    { currentValue: 200_000, cashFlow: 12_000, acres: 30, annualAppreciation: 4, marketRisk: 40 },
-    { currentValue: 300_000, cashFlow: 18_000, acres: 50, annualAppreciation: 5, marketRisk: 50 },
-    { currentValue: 100_000, cashFlow:  6_000, acres: 10, annualAppreciation: 6, marketRisk: 30 },
-  ];
-
-  it("totalValue sums all holdings", () => {
-    const m = calcPortfolioMetrics(holdings);
-    expect(m.totalValue).toBe(600_000);
-  });
-
-  it("totalCashFlow sums all holdings", () => {
-    const m = calcPortfolioMetrics(holdings);
-    expect(m.totalCashFlow).toBe(36_000);
-  });
-
-  it("totalAcres sums all holdings", () => {
-    const m = calcPortfolioMetrics(holdings);
-    expect(m.totalAcres).toBe(90);
-  });
-
-  it("avgAppreciation is value-weighted (not a simple mean)", () => {
-    const m = calcPortfolioMetrics(holdings);
-    // Simple mean would be (4+5+6)/3 = 5; value-weighted shifts toward larger holdings
-    const simpleMean = (4 + 5 + 6) / 3;
-    // $300k holding has highest appreciation, so weighted avg < simple mean dominated by middle
-    expect(m.avgAppreciation).not.toBeCloseTo(simpleMean, 1); // proves it's not a simple average
-    expect(m.avgAppreciation).toBeGreaterThan(4); // above the minimum
-    expect(m.avgAppreciation).toBeLessThan(6);    // below the maximum
-  });
-
-  it("diversificationScore is lower than 100 for a multi-asset portfolio", () => {
-    const m = calcPortfolioMetrics(holdings);
-    expect(m.diversificationScore).toBeLessThan(100);
-    expect(m.diversificationScore).toBeGreaterThan(0);
-  });
-
-  it("concentrationRisk + diversificationScore equals 100 when score is positive", () => {
-    const m = calcPortfolioMetrics(holdings);
-    if (m.diversificationScore > 0) {
-      expect(m.concentrationRisk + m.diversificationScore).toBeCloseTo(100, 5);
-    }
-  });
-});
-
-describe("portfolioOptimizer — edge case: empty portfolio", () => {
-  it("returns zero for all numeric metrics", () => {
-    const m = calcPortfolioMetrics([]);
-    expect(m.totalValue).toBe(0);
-    expect(m.totalCashFlow).toBe(0);
-    expect(m.totalAcres).toBe(0);
-    expect(m.totalProperties).toBe(0);
-  });
-
-  it("does not produce NaN for derived metrics with empty holdings", () => {
-    const m = calcPortfolioMetrics([]);
-    expect(m.sharpeRatio).not.toBeNaN();
-    expect(m.avgAppreciation).not.toBeNaN();
-    expect(m.concentrationRisk).not.toBeNaN();
-    expect(m.diversificationScore).not.toBeNaN();
-  });
-});
-
-describe("portfolioOptimizer — edge case: single asset portfolio", () => {
-  const single: TestHolding[] = [
-    { currentValue: 500_000, cashFlow: 25_000, acres: 80, annualAppreciation: 5, marketRisk: 45 },
-  ];
-
-  it("concentrationRisk is 100 (entire portfolio in one asset)", () => {
-    const m = calcPortfolioMetrics(single);
-    expect(m.concentrationRisk).toBeCloseTo(100, 5);
-  });
-
-  it("diversificationScore is 0 for a single-asset portfolio", () => {
-    const m = calcPortfolioMetrics(single);
-    expect(m.diversificationScore).toBeCloseTo(0, 5);
-  });
-
-  it("avgAppreciation equals the single holding's appreciation", () => {
-    const m = calcPortfolioMetrics(single);
-    expect(m.avgAppreciation).toBeCloseTo(5, 5);
-  });
-});
+// The portfolio optimizer's figures are tested against its real code in
+// portfolioOptimizer.test.ts. The copy of its formula that stood here tested
+// itself, and stayed green while the page was wrong by a factor of 100
+// (2026-12-30).
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // FINANCIAL EDGE CASES — division by zero, negative values, NaN handling
@@ -648,15 +517,5 @@ describe("financial edge cases — division by zero & NaN guards", () => {
     expect(prob).toBeGreaterThanOrEqual(0);
     expect(prob).toBeLessThanOrEqual(1);
     expect(prob).not.toBeNaN();
-  });
-
-  it("portfolio metrics with all-zero values does not produce NaN", () => {
-    const holdings: TestHolding[] = [
-      { currentValue: 0, cashFlow: 0, acres: 0, annualAppreciation: 0, marketRisk: 0 },
-    ];
-    const m = calcPortfolioMetrics(holdings);
-    // totalValue is 0, so value-weighted averages fall back to 0
-    expect(m.sharpeRatio).not.toBeNaN();
-    expect(m.avgAppreciation).not.toBeNaN();
   });
 });
