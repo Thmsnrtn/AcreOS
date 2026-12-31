@@ -305,10 +305,10 @@
       "semver": "7.8.6"
     },
     "rimraf": {
-      "glob": "14.0.6"
+      "glob": "15.0.5"
     },
     "workbox-build": {
-      "glob": "14.0.6"
+      "glob": "15.0.5"
     },
     "filelist": {
       "minimatch": "11.0.25"
