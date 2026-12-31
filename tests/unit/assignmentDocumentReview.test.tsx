@@ -104,7 +104,7 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
   calls.push({ method, url, body });
 
   if (url.includes("/api/organization")) {
-    return json({ id: 1, name: "Trey Wholesale", settings: { businessType: "residential_wholesaler" } });
+    return json({ id: 1, name: "Trey Wholesale", onboardingData: { businessType: "residential_wholesaler" } });
   }
   if (url.includes("/contract-preview")) {
     if (state.refuseWithWyoming) {

@@ -23,8 +23,13 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { parseDollarsInput } from "@/lib/dollars-input";
+import { refusalMessage } from "@/lib/error-utils";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
+import { QueryErrorState } from "@/components/query-error-state";
+import { bidTotal, missingCategories, savedBidGapCents, type BidTotalChoice } from "./bid-total";
+import { centsToInput, fmtUsd } from "./rehab-money";
 
 const CATEGORIES = [
   "demolition", "framing", "roof", "siding", "windows",
@@ -69,9 +74,15 @@ interface Contractor {
   ytdPaidCents: number;
 }
 
-function fmtUsd(c: number | null): string {
-  if (c === null) return "—";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
+const categoryLabel = (category: string) => category.replace(/_/g, " ");
+
+/** What the server read out of an estimate. A null total means the estimate states none. */
+interface ExtractedBid {
+  totalCents: number | null;
+  categoryBreakdown: Record<string, number>;
+  notes?: string;
+  confidence: number;
+  warnings: string[];
 }
 
 function csrf(): Record<string, string> {
@@ -88,6 +99,12 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
   const [extractWarnings, setExtractWarnings] = useState<string[]>([]);
   const [extractConfidence, setExtractConfidence] = useState<number | null>(null);
   const [extractNotes, setExtractNotes] = useState<string | null>(null);
+  /** The start of an uploaded PDF, to show it was read. Never put in the text box: extracting from it would read only this part. */
+  const [pdfPreview, setPdfPreview] = useState<{ filename: string; text: string; cut: boolean } | null>(null);
+  /** The contractor's own total, as typed or as read from the estimate. */
+  const [statedTotal, setStatedTotal] = useState("");
+  /** Which figure to save when the stated total is below the categories. Any edit to either asks again. */
+  const [choice, setChoice] = useState<BidTotalChoice | null>(null);
 
   const bidsQuery = useQuery<BidsResponse>({
     queryKey: ["/api/rehabs", rehabId, "bids"],
@@ -107,31 +124,46 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
     },
   });
 
-  const total = Object.values(breakdown).reduce((s, v) => s + (parseFloat(v) || 0) * 100, 0);
+  const amounts = Object.entries(breakdown).map(([category, text]) => ({ category, parsed: parseDollarsInput(text) }));
+  const unreadable = new Set(amounts.filter((a) => a.parsed.kind === "invalid").map((a) => a.category));
+  const priced = amounts.flatMap(({ category, parsed }) =>
+    parsed.kind === "amount" && parsed.cents > 0 ? [[category, parsed.cents] as const] : [],
+  );
+  const categoriesCents = priced.reduce((sum, [, cents]) => sum + cents, 0);
+  const stated = parseDollarsInput(statedTotal);
+  // A $0 total is not a price, so it is asked for again rather than saved.
+  const statedBad = stated.kind === "invalid" || (stated.kind === "amount" && stated.cents === 0);
+  const total = bidTotal(stated.kind === "amount" ? stated.cents : null, categoriesCents, choice);
+  const canSave = !!contractorId && !statedBad && unreadable.size === 0 && !!total.totalCents;
+
+  const clearForm = () => {
+    setContractorId(""); setBreakdown({}); setStatedTotal(""); setChoice(null);
+    setExtractText(""); setExtractWarnings([]); setExtractConfidence(null); setExtractNotes(null); setPdfPreview(null);
+  };
+
+  const fillFromExtraction = (e: ExtractedBid) => {
+    setBreakdown(Object.fromEntries(Object.entries(e.categoryBreakdown ?? {}).map(([k, cents]) => [k, centsToInput(cents)])));
+    setStatedTotal(centsToInput(e.totalCents));
+    setChoice(null);
+    setExtractWarnings(e.warnings ?? []);
+    setExtractConfidence(e.confidence ?? null);
+    setExtractNotes(e.notes ?? null);
+  };
 
   const addBid = useMutation({
-    mutationFn: async () => {
-      const cleaned: Record<string, number> = {};
-      for (const [k, v] of Object.entries(breakdown)) {
-        const n = parseFloat(v);
-        if (Number.isFinite(n) && n > 0) cleaned[k] = Math.round(n * 100);
-      }
-      const res = await fetch(`/api/rehabs/${rehabId}/bids`, {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify({
-          contractorId,
-          totalCents: Math.round(total),
-          categoryBreakdown: cleaned,
-        }),
-      });
-      if (!res.ok) throw new Error(`Failed (${res.status})`);
-      return res.json();
-    },
+    mutationFn: () =>
+      apiRequest("POST", `/api/rehabs/${rehabId}/bids`, {
+        contractorId,
+        totalCents: total.totalCents,
+        categoryBreakdown: Object.fromEntries(priced),
+      }),
     onSuccess: () => {
       toast({ title: "Bid added" });
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs", rehabId, "bids"] });
-      setShowAdd(false); setContractorId(""); setBreakdown({});
+      setShowAdd(false);
+      clearForm();
     },
+    onError: (err) => toast({ title: "The bid was not saved", description: refusalMessage(err), variant: "destructive" }),
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -156,20 +188,14 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
       }
       return res.json();
     },
-    onSuccess: (r: any) => {
-      const e = r.extracted;
-      const dollarBreakdown: Record<string, string> = {};
-      for (const [k, cents] of Object.entries(e.categoryBreakdown ?? {})) {
-        dollarBreakdown[k] = String(Math.round((cents as number) / 100));
-      }
-      setBreakdown(dollarBreakdown);
-      setExtractWarnings(e.warnings ?? []);
-      setExtractConfidence(e.confidence ?? null);
-      setExtractNotes(e.notes ?? null);
-      setExtractText(r.sourceText ?? "");
+    onSuccess: (r: { extracted: ExtractedBid; sourceText?: string; sourceCharCount: number; filename: string }) => {
+      fillFromExtraction(r.extracted);
+      setExtractText("");
+      const text = r.sourceText ?? "";
+      setPdfPreview({ filename: r.filename, text, cut: r.sourceCharCount > text.length });
       toast({
-        title: "PDF parsed",
-        description: `${r.filename} · ${r.sourceCharCount} chars · ${Math.round((e.confidence ?? 0) * 100)}% confidence`,
+        title: `Read ${r.filename}`,
+        description: "Check the total and the amounts before you save.",
       });
     },
     onError: (err: any) => toast({ title: "PDF extraction failed", description: err.message, variant: "destructive" }),
@@ -188,28 +214,17 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
       }
       return res.json();
     },
-    onSuccess: (r: any) => {
-      const e = r.extracted;
-      // Pre-fill the breakdown form (cents → dollars).
-      const dollarBreakdown: Record<string, string> = {};
-      for (const [k, cents] of Object.entries(e.categoryBreakdown ?? {})) {
-        dollarBreakdown[k] = String(Math.round((cents as number) / 100));
-      }
-      setBreakdown(dollarBreakdown);
-      setExtractWarnings(e.warnings ?? []);
-      setExtractConfidence(e.confidence ?? null);
-      setExtractNotes(e.notes ?? null);
-      toast({ title: "Estimate parsed", description: `Confidence: ${Math.round((e.confidence ?? 0) * 100)}%` });
+    onSuccess: (r: { extracted: ExtractedBid }) => {
+      fillFromExtraction(r.extracted);
+      setPdfPreview(null);
+      toast({ title: "Estimate read", description: "Check the total and the amounts before you save." });
     },
     onError: (err: any) => toast({ title: "Extraction failed", description: err.message, variant: "destructive" }),
   });
 
   const accept = useMutation({
-    mutationFn: async (bidId: string) => {
-      const res = await fetch(`/api/bids/${bidId}/accept`, { method: "POST", credentials: "include", headers: csrf() });
-      if (!res.ok) throw new Error(`Failed (${res.status})`);
-      return res.json();
-    },
+    mutationFn: (bidId: string) => apiRequest("POST", `/api/bids/${bidId}/accept`),
+    onError: (err) => toast({ title: "The bid was not accepted", description: refusalMessage(err), variant: "destructive" }),
     onSuccess: () => {
       toast({ title: "Bid accepted (others marked rejected)" });
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs", rehabId, "bids"] });
@@ -249,6 +264,9 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
   // it; read it from any bid that covers the category, never just the first.
   const estimateFor = (category: string) =>
     data?.bids.flatMap((b) => b.vsEstimate).find((d) => d.category === category)?.estimateCents ?? 0;
+  const nameOf = (bidId: string) => data?.bids.find((b) => b.id === bidId)?.contractorName ?? "This bid";
+  const uneven = missingCategories(data?.bids ?? []);
+  const anyUnallocated = (data?.bids ?? []).some((b) => savedBidGapCents(b) > 0);
   const deltaFor = (bid: Bid, category: string) => bid.vsEstimate.find((d) => d.category === category) ?? null;
 
   return (
@@ -324,6 +342,12 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                   />
                 )}
               </div>
+              {pdfPreview && (
+                <p className="text-xs text-muted-foreground" data-testid="bid-pdf-preview">
+                  {pdfPreview.cut ? `Read ${pdfPreview.filename}. It starts: ` : `Read ${pdfPreview.filename}: `}
+                  “{pdfPreview.text.slice(0, 200)}{pdfPreview.cut || pdfPreview.text.length > 200 ? "…" : ""}”
+                </p>
+              )}
               {extractNotes && (
                 <p className="text-xs text-muted-foreground italic">{extractNotes}</p>
               )}
@@ -340,9 +364,9 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
             </div>
 
             <div>
-              <Label className="text-xs">Contractor</Label>
+              <Label className="text-xs" htmlFor="bid-contractor">Contractor</Label>
               <Select value={contractorId} onValueChange={setContractorId}>
-                <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Pick contractor…" /></SelectTrigger>
+                <SelectTrigger id="bid-contractor" className="h-9 text-xs"><SelectValue placeholder="Pick contractor…" /></SelectTrigger>
                 <SelectContent>
                   {contractorsQuery.data?.contractors.map((c) => (
                     <SelectItem key={c.id} value={c.id}>{c.businessName ?? c.name}</SelectItem>
@@ -351,33 +375,105 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
               </Select>
             </div>
             <div>
-              <Label className="text-xs">Per-category amounts ($, leave blank to skip)</Label>
-              <div className="grid grid-cols-3 md:grid-cols-4 gap-2 mt-1">
+              <Label className="text-xs" htmlFor="bid-stated-total">Contractor's total ($)</Label>
+              <Input
+                id="bid-stated-total"
+                inputMode="decimal"
+                value={statedTotal}
+                placeholder="58,420"
+                aria-invalid={statedBad}
+                aria-describedby="bid-total-summary"
+                onChange={(e) => { setStatedTotal(e.target.value); setChoice(null); }}
+                className="h-9 max-w-[12rem]"
+              />
+              {statedBad && <p className="mt-1 text-xs text-destructive">Enter a dollar amount above $0, or leave it blank.</p>}
+            </div>
+            <div>
+              <p className="text-xs font-medium">Amounts by category ($, leave blank to skip)</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mt-1">
                 {CATEGORIES.map((cat) => (
                   <div key={cat}>
-                    <span className="text-xs text-muted-foreground">{cat.replace(/_/g, " ")}</span>
+                    <span className="text-xs text-muted-foreground">{categoryLabel(cat)}</span>
                     <Input
-                      aria-label={`${cat.replace(/_/g, " ")} amount`}
-                      type="number"
+                      aria-label={`${categoryLabel(cat)} amount`}
+                      inputMode="decimal"
                       value={breakdown[cat] ?? ""}
-                      onChange={(e) => setBreakdown({ ...breakdown, [cat]: e.target.value })}
+                      aria-invalid={unreadable.has(cat)}
+                      onChange={(e) => { setBreakdown({ ...breakdown, [cat]: e.target.value }); setChoice(null); }}
                       className="h-8 text-xs"
                     />
+                    {unreadable.has(cat) && <span className="text-xs text-destructive">Enter an amount like 1,150.</span>}
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground mt-2">Total: {fmtUsd(total)}</p>
+              <div id="bid-total-summary" className="mt-3 space-y-1 text-sm" data-testid="bid-total-summary">
+                <p>Categories add up to {fmtUsd(categoriesCents)}.</p>
+                {total.kind === "categories" && categoriesCents > 0 && (
+                  <p className="text-muted-foreground">
+                    {extractConfidence !== null
+                      ? "There is no contractor's total from the estimate, so the bid will be saved as the sum of the categories."
+                      : "No contractor's total entered, so the bid will be saved as the sum of the categories."}
+                  </p>
+                )}
+                {total.kind === "unallocated" && (
+                  <p className="text-acr-warning" data-testid="bid-unallocated">
+                    Other / unallocated: {fmtUsd(total.unallocatedCents)}. The contractor's total is that much more than the
+                    categories, so check the estimate for anything missing.
+                  </p>
+                )}
+                {total.kind === "below" && stated.kind === "amount" && (
+                  <fieldset className="space-y-1" data-testid="bid-total-choice">
+                    <legend className="text-acr-warning">
+                      The contractor's total is {fmtUsd(total.overCents)} less than the categories. There may be a discount, or one of
+                      the amounts may be wrong. Which should the bid be saved at?
+                    </legend>
+                    {([
+                      ["stated", `The contractor's total, ${fmtUsd(stated.cents)}`],
+                      ["categories", `The sum of the categories, ${fmtUsd(categoriesCents)}`],
+                    ] as const).map(([value, text]) => (
+                      <label key={value} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="bid-total-choice"
+                          checked={choice === value}
+                          onChange={() => setChoice(value)}
+                          data-testid={`bid-total-choice-${value}`}
+                        />
+                        {text}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                {!!total.totalCents && !statedBad && unreadable.size === 0 && (
+                  <p className="font-medium" data-testid="bid-saved-total">Bid total: {fmtUsd(total.totalCents)}</p>
+                )}
+              </div>
             </div>
-            <Button size="sm" disabled={!contractorId || total === 0 || addBid.isPending} onClick={() => addBid.mutate()}>
+            <Button size="sm" disabled={!canSave || addBid.isPending} onClick={() => addBid.mutate()} data-testid="button-save-bid">
               Save bid
             </Button>
           </div>
         )}
 
-        {!data || data.bids.length === 0 ? (
+        {!data ? (
+          <QueryErrorState error={bidsQuery.error} onRetry={() => void bidsQuery.refetch()} title="Couldn't load the bids" compact />
+        ) : data.bids.length === 0 ? (
           <p className="text-sm text-muted-foreground py-3">No bids yet.</p>
         ) : (
           <div className="overflow-x-auto">
+            {uneven.length > 0 && (
+              <div className="mb-3 text-sm text-acr-warning" data-testid="bids-cover-different-work">
+                <p>These bids don't price the same categories, so their totals may not cover the same work.</p>
+                <ul className="list-disc pl-5 text-xs">
+                  {uneven.map((u) => (
+                    <li key={u.bidId}>
+                      {nameOf(u.bidId)}{" "}
+                      {u.pricesNone ? "gives one total with no category amounts" : `has no amount for ${u.missing.map(categoryLabel).join(", ")}`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border">
@@ -392,7 +488,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                         ) : b.rejectedAt ? (
                           <Badge variant="outline" className="text-xs">rejected</Badge>
                         ) : (
-                          <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => accept.mutate(b.id)}>Accept</Button>
+                          <Button size="sm" variant="ghost" className="h-6 text-xs px-2" disabled={accept.isPending} onClick={() => accept.mutate(b.id)}>Accept</Button>
                         )}
                       </div>
                     </th>
@@ -403,7 +499,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
               <tbody>
                 {data.matrix.map((row) => (
                   <tr key={row.category} className="border-b border-border/40">
-                    <td className="px-2 py-1 font-medium">{row.category.replace(/_/g, " ")}</td>
+                    <td className="px-2 py-1 font-medium">{categoryLabel(row.category)}</td>
                     <td className="px-2 py-1 text-right text-muted-foreground" data-testid={`bid-estimate-${row.category}`}>
                       {estimateFor(row.category) > 0 ? fmtUsd(estimateFor(row.category)) : "no estimate"}
                     </td>
@@ -431,11 +527,28 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                     <td className="px-2 py-1 text-right text-muted-foreground">{fmtUsd(row.spreadCents)}</td>
                   </tr>
                 ))}
+                {anyUnallocated && (
+                  <tr className="border-b border-border/40" data-testid="bids-unallocated-row">
+                    <td className="px-2 py-1 font-medium">Other / unallocated</td>
+                    <td></td>
+                    {data.bids.map((b) => (
+                      <td key={b.id} className="px-2 py-1 text-right">{savedBidGapCents(b) > 0 ? fmtUsd(savedBidGapCents(b)) : "—"}</td>
+                    ))}
+                    <td></td>
+                  </tr>
+                )}
                 <tr className="border-t-2 border-border font-semibold">
                   <td className="px-2 py-2">Total</td>
                   <td></td>
                   {data.bids.map((b) => (
-                    <td key={b.id} className="px-2 py-2 text-right">{fmtUsd(b.totalCents)}</td>
+                    <td key={b.id} className="px-2 py-2 text-right" data-testid={`bid-total-${b.id}`}>
+                      {fmtUsd(b.totalCents)}
+                      {savedBidGapCents(b) < 0 && (
+                        <span className="block text-[11px] font-normal text-muted-foreground">
+                          its categories add up to {fmtUsd(b.totalCents - savedBidGapCents(b))}
+                        </span>
+                      )}
+                    </td>
                   ))}
                   <td></td>
                 </tr>
@@ -450,6 +563,13 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                   Each category you tick becomes the committed amount on the one line in that category. Your estimates are
                   not changed.
                 </p>
+                {savedBidGapCents(accepted) !== 0 && (
+                  <p className="text-xs text-acr-warning" data-testid="bid-apply-gap">
+                    {savedBidGapCents(accepted) > 0
+                      ? `${fmtUsd(savedBidGapCents(accepted))} of this bid isn't in any category, so it won't be committed here. Add it to a line yourself.`
+                      : `These amounts add up to ${fmtUsd(-savedBidGapCents(accepted))} more than the bid's total. Lower a line yourself if the contractor gave a discount.`}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-3">
                   {Object.entries(accepted.categoryBreakdown).map(([cat, cents]) => {
                     const chosen = (applyChosen ?? Object.keys(accepted.categoryBreakdown)).includes(cat);
@@ -464,7 +584,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                           }}
                           data-testid={`bid-apply-category-${cat}`}
                         />
-                        {cat.replace(/_/g, " ")} {fmtUsd(cents)}
+                        {categoryLabel(cat)} {fmtUsd(cents)}
                       </label>
                     );
                   })}

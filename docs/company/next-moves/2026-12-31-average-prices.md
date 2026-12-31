@@ -10,6 +10,5 @@
 **Proof.** The audit found three older tests that still read the old figure or lacked the new reader; they follow the new averages now, deleted deals still left out. New cases in `analyticsSaysWhatItCounts.realdb.test.ts` (real routes and database: a flip, a purchase with no price, open deals, an assigned contract, an empty account) and in its screen test (page and CSV). Nine deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
-- Stacked on the change that makes Analytics count a sale once, whose reader it uses.
 - The averages cover every closed deal, not the period picked at the top of the page; "Won Deals" beside them does the same.
 - The bar chart of value by stage still adds purchases and sales together.

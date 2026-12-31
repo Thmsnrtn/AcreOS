@@ -4,6 +4,7 @@
  * there IS to post says nothing about the tenant who stayed.
  */
 import { AlertTriangle } from "lucide-react";
+import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
 import type { LeaseAction } from "@/components/rentals/lease-row-actions";
@@ -35,9 +36,9 @@ export function LeasePastEndNotice({ name, showName = false, pastEnd, onAction, 
 }
 
 /**
- * A lease still charging rent on a property marked sold. It says so and offers
- * the one action there is; whether the tenancy went to the buyer is not ours to
- * assume.
+ * A lease still running on a property marked sold. It says that rent stopped and
+ * offers to end the lease; whether the tenancy went to the buyer is not ours to
+ * assume. With no sold date, the property page is one tap away to add it.
  */
 export function LeaseSoldNotice({ name, showName = false, sold, onEnd, testId }: {
   name: string;
@@ -56,7 +57,14 @@ export function LeaseSoldNotice({ name, showName = false, sold, onEnd, testId }:
           <span>{soldPropertyFact(sold)}</span>
         </p>
       </div>
-      <Button size="sm" variant="outline" aria-label={`End lease: ${name}`} onClick={onEnd}>End lease</Button>
+      <div className="flex flex-wrap gap-2">
+        {!sold.soldOn && (
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/parcels/${sold.propertyId}`} aria-label={`Add sold date: ${name}`}>Add sold date</Link>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" aria-label={`End lease: ${name}`} onClick={onEnd}>End lease</Button>
+      </div>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: () => {} }), toast: () => {} }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1" }, isLoading: false }) }));
 vi.mock("@/hooks/use-persona", () => ({ usePersona: () => "land_investor", useTerm: (key: string) => key }));
-vi.mock("@/hooks/use-organization", () => ({ useOrganization: () => ({ data: { id: 1, settings: { businessType: "residential_wholesaler" } } }) }));
+vi.mock("@/hooks/use-organization", () => ({ useOrganization: () => ({ data: { id: 1, onboardingData: { businessType: "residential_wholesaler" } } }) }));
 const none = vi.hoisted(() => () => null);
 vi.mock("@/components/deals/DealNextAction", () => ({ DealNextAction: none }));
 vi.mock("@/components/deals/DealPurchaseAgreementSection", () => ({ DealPurchaseAgreementSection: none }));

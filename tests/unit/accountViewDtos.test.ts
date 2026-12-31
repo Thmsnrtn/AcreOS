@@ -259,6 +259,31 @@ describe("PATCH /api/organization", () => {
   });
 });
 
+describe("PATCH /api/organization: company contact details", () => {
+  const save = (settings: Record<string, unknown>) => request(app).patch("/api/organization").send({ settings });
+
+  it("stores the three trimmed, beside the settings already there", async () => {
+    seed("owner");
+    h.state.org = { ...h.state.org, settings: { timezone: "America/Denver", companyPhone: "old" } };
+    const res = await save({ companyPhone: " (555) 010-2000 ", companyEmail: " office@example.com ", companyAddress: "" });
+    expect(res.status).toBe(200);
+    expect(res.body.settings).toEqual({
+      timezone: "America/Denver",
+      companyPhone: "(555) 010-2000",
+      companyEmail: "office@example.com",
+      companyAddress: "",
+    });
+  });
+
+  it("a blank email clears it; one that cannot receive mail is refused", async () => {
+    seed("owner");
+    h.state.org = { ...h.state.org, settings: { companyEmail: "office@example.com" } };
+    expect((await save({ companyEmail: "  " })).body.settings.companyEmail).toBe("");
+    const bad = await save({ companyEmail: "office at example" });
+    expect(bad.status).toBe(422);
+  });
+});
+
 describe("GET /api/team", () => {
   const SEES_TEAMMATE_EMAILS: Record<ViewerRole, boolean> = {
     owner: true,

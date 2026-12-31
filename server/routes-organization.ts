@@ -63,6 +63,7 @@ import { zoneToday } from "./utils/orgToday";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
+import { isEmailShape } from "@shared/security/emailShape";
 
 // Customer-safe slice of the organizations.settings jsonb blob. The Settings
 // page sends the whole current blob back with one key changed, so this schema
@@ -76,9 +77,16 @@ const orgSettingsPatchSchema = z.object({
   currency: z.string().max(8).optional(),
   defaultInterestRate: z.number().optional(),
   defaultTermMonths: z.number().int().optional(),
-  companyAddress: z.string().max(500).optional(),
-  companyPhone: z.string().max(50).optional(),
-  companyEmail: z.string().max(255).optional(),
+  // Settings → Organization → Company contact details. Blank clears one.
+  companyAddress: z.string().trim().max(500).optional(),
+  companyPhone: z.string().trim().max(50).optional(),
+  // Plan notices are sent here, so an address that cannot receive mail is refused.
+  companyEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => v === "" || isEmailShape(v), "Enter a full email address, like name@example.com.")
+    .optional(),
   onboardingCompleted: z.boolean().optional(),
   showTips: z.boolean().optional(),
   checklistDismissed: z.boolean().optional(),

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { RequiredDisclaimer } from '@/components/required-disclaimer';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -78,8 +79,19 @@ export default function CashFlowPage() {
     },
   });
 
+  // The notes the customer bought are not in this forecast; this says so when
+  // there are any. Same read, same cache as the Portfolio tab.
+  const { data: books, isError: booksError, isLoading: booksLoading } = useQuery<{ byBook?: { acquired?: { totalNotes: number } } }>({
+    queryKey: ['/api/finance/portfolio-summary'],
+    queryFn: async () => {
+      const res = await fetch('/api/finance/portfolio-summary', { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to fetch portfolio summary');
+      return res.json();
+    },
+  });
+
   // High risk notes
-  const { data: highRiskData } = useQuery({
+  const { data: highRiskData, isError: highRiskError, error: highRiskErrorObj, isFetching: highRiskFetching, refetch: refetchHighRisk } = useQuery({
     queryKey: ['cash-flow', 'portfolio', 'high-risk'],
     queryFn: async () => {
       const res = await fetch('/api/cash-flow/portfolio/high-risk', { credentials: 'include' });
@@ -153,6 +165,12 @@ export default function CashFlowPage() {
 
   const summary = summaryData?.summary;
   const highRisk = highRiskData?.highRisk ?? [];
+  const acquiredCount = books?.byBook?.acquired?.totalNotes ?? 0;
+  // Nothing of their own to project, but notes they bought: $0 across the page
+  // would read as an empty book.
+  const nothingProjected = !!summary && (summary.monthlyBreakdown?.length ?? 0) === 0;
+  const onlyAcquired = nothingProjected && acquiredCount > 0;
+  const waiting = summaryLoading || (nothingProjected && booksLoading);
   const insights = insightsData?.insights ?? [];
   const accuracy = accuracyData?.comparison;
 
@@ -209,7 +227,7 @@ export default function CashFlowPage() {
       </div>
 
       {/* Portfolio Cash Flow Health Banner */}
-      {summary && cashFlowHealthPct !== null && (
+      {summary && !onlyAcquired && cashFlowHealthPct !== null && (
         <section
           role="status"
           aria-live="polite"
@@ -257,8 +275,32 @@ export default function CashFlowPage() {
         </section>
       )}
 
+      {!onlyAcquired && (acquiredCount > 0 || booksError) && (
+        <p className="text-sm text-muted-foreground" data-testid="forecast-excludes-acquired">
+          {acquiredCount > 0
+            ? `The ${acquiredCount === 1 ? 'note' : `${acquiredCount} notes`} you acquired ${acquiredCount === 1 ? "isn't" : "aren't"} in this forecast. `
+            : "Notes you acquired aren't in this forecast. "}
+          <Link href="/notes" className="underline underline-offset-2">Open your acquired notes</Link>
+        </p>
+      )}
+
       {/* Portfolio KPIs */}
-      {summary ? (
+      {onlyAcquired ? (
+        <Card data-testid="forecast-only-acquired">
+          <CardHeader className="pb-2">
+            <CardTitle className="acr-section-h2 text-section-h2">Acquired notes aren't in this forecast</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              It covers the loans you wrote yourself and the properties you own, and there is nothing to project from those.
+              The {acquiredCount === 1 ? 'note' : `${acquiredCount} notes`} you acquired {acquiredCount === 1 ? 'is' : 'are'} on the Acquired notes page.
+            </p>
+            <Button asChild variant="outline" className="mt-3 min-h-11">
+              <Link href="/notes">Open your acquired notes</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : summary && !waiting ? (
         <dl className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card>
             <CardContent className="pt-4">
@@ -305,7 +347,7 @@ export default function CashFlowPage() {
             </CardContent>
           </Card>
         </dl>
-      ) : summaryLoading ? (
+      ) : waiting ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-busy="true">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}>
@@ -340,13 +382,13 @@ export default function CashFlowPage() {
         />
       )}
 
-      {summary && (
+      {summary && !onlyAcquired && !waiting && (
         <Tabs defaultValue="timeline">
           <TabsList>
             <TabsTrigger value="timeline">Portfolio timeline</TabsTrigger>
             <TabsTrigger value="breakdown">Income breakdown</TabsTrigger>
             <TabsTrigger value="risk">
-              High-risk notes (<span className="tabular-nums">{highRisk.length}</span>)
+              High-risk notes{highRiskData && <> (<span className="tabular-nums">{highRisk.length}</span>)</>}
             </TabsTrigger>
             {insights.length > 0 && (
               <TabsTrigger value="insights">
@@ -365,7 +407,7 @@ export default function CashFlowPage() {
                   <CardTitle className="acr-section-h2 text-section-h2">24-month income projection</CardTitle>
                   <CardDescription>
                     Expected monthly income across all active notes and owned properties.
-                    Scheduled note payments (weighted by payment history) and rent from active leases. The shaded band is an illustrative ±25% sensitivity, not a calibrated forecast range. Triangles mark months a note matures.
+                    Scheduled note payments (weighted by payment history) and rent from active leases. A note's payments stop when it is paid off or matures; a balance still owed at maturity is not counted. The shaded band is an illustrative ±25% sensitivity, not a calibrated forecast range. Triangles mark months a note matures.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -584,7 +626,19 @@ export default function CashFlowPage() {
 
           {/* ── HIGH-RISK NOTES ── */}
           <TabsContent value="risk" className="space-y-4">
-            {highRisk.length === 0 ? (
+            {highRiskError ? (
+              <QueryErrorState
+                error={highRiskErrorObj as Error}
+                onRetry={() => refetchHighRisk()}
+                isRetrying={highRiskFetching}
+                compact
+                title="Couldn't load high-risk notes"
+                description="Your notes are unchanged. Try again."
+                testId="cash-flow-high-risk-error"
+              />
+            ) : !highRiskData ? (
+              <Skeleton className="h-24 w-full" />
+            ) : highRisk.length === 0 ? (
               /* Canonical EmptyState — _noOp: true because this is a good-news zero-state; no CTA needed. */
               // TODO(cta): when note filtering ships, add "View all notes" CTA here.
               <EmptyState

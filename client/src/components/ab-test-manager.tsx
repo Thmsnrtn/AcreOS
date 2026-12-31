@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { 
   TestTube, Play, Square, Trophy, TrendingUp, Mail, Users, 
@@ -80,7 +81,7 @@ export function AbTestManager({ campaign, showCreateButton = true, onTestCreated
   const variantBSubjectId = useId();
   const variantBContentId = useId();
 
-  const { data: abTestsRaw, isLoading } = useQuery<AbTestWithVariants[] | { tests: AbTestWithVariants[] }>({
+  const { data: abTestsRaw, isLoading, isLoadingError, error, refetch } = useQuery<AbTestWithVariants[] | { tests: AbTestWithVariants[] }>({
     queryKey: ['/api/ab-tests'],
   });
 
@@ -243,6 +244,18 @@ export function AbTestManager({ campaign, showCreateButton = true, onTestCreated
           </Card>
         ))}
       </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load your A/B tests"
+        testId="error-state-ab-tests"
+      />
     );
   }
 
@@ -658,7 +671,7 @@ function AbTestCard({
 }
 
 export function AbTestHistoryList() {
-  const { data: abTestsRaw, isLoading } = useQuery<AbTestWithVariants[] | { tests: AbTestWithVariants[] }>({
+  const { data: abTestsRaw, isLoading, isLoadingError, error, refetch } = useQuery<AbTestWithVariants[] | { tests: AbTestWithVariants[] }>({
     queryKey: ['/api/ab-tests'],
   });
 
@@ -677,6 +690,18 @@ export function AbTestHistoryList() {
           </CardContent>
         </Card>
       </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load your A/B tests"
+        testId="error-state-ab-tests"
+      />
     );
   }
 

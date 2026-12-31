@@ -35,8 +35,9 @@
  */
 
 import { db } from "../db";
-import { deals, properties, rentalLeases } from "@shared/schema";
-import { and, eq, gte, lte, isNotNull } from "drizzle-orm";
+import { properties, rentalLeases } from "@shared/schema";
+import { and, eq, gte, isNotNull } from "drizzle-orm";
+import { readSalesBook } from "../storage/salesBook";
 import { clock } from "../utils/clock";
 
 // ─── Dealer-vs-investor classification ────────────────────────────────────
@@ -60,18 +61,14 @@ export interface DealerClassification {
   signal: DealerSignal;
   /** -100…+100. Positive points toward dealer. */
   weightedScore: number;
-  /**
-   * Probability the IRS would classify as dealer if examined.
-   * NOT a guarantee — this is decision-support, not legal advice.
-   */
-  dealerProbabilityPct: number;
   factors: DealerFactor[];
   /** Statistics derived from the org's activity. */
   stats: {
     salesLast12Months: number;
     salesLast24Months: number;
-    medianHoldDays: number;
-    shortHoldShare: number;   // % of sales with hold <12 months
+    /** null when no sold property has both its purchase and its sold date. */
+    medianHoldDays: number | null;
+    shortHoldShare: number | null;   // % of sales with hold <12 months
     averageActiveListings: number;
   };
   /** Audit-defense talking points if the customer wants to argue investor status. */
@@ -92,7 +89,7 @@ interface ClassifyInput {
  * Run the dealer-vs-investor classification for an organization.
  *
  * Sources:
- *   - deals (closed, with closingDate) — frequency + hold period
+ *   - closed sales of the org's own property (storage/salesBook.ts) — frequency
  *   - properties (purchaseDate, soldDate) — hold period when deals are
  *     thin
  *   - user-reported hours (passed in; the schema doesn't have a hours
@@ -112,23 +109,11 @@ export async function classifyDealerVsInvestor(
   const twelveMoAgo = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
   const twentyFourMoAgo = new Date(now.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
 
-  // 1) Closed deals in the last 24 months
-  const recentDeals = await db
-    .select({
-      id: deals.id,
-      closingDate: deals.closingDate,
-      createdAt: deals.createdAt,
-    })
-    .from(deals)
-    .where(
-      and(
-        eq(deals.organizationId, orgId),
-        eq(deals.status, "closed"),
-        isNotNull(deals.closingDate),
-        gte(deals.closingDate, twentyFourMoAgo),
-        lte(deals.closingDate, now),
-      ),
-    );
+  // 1) Closed sales in the last 24 months. A purchase or an assigned contract
+  // is not a property sale, so neither adds to how often the org sells.
+  const recentDeals = (await readSalesBook(orgId)).sales.filter(
+    (d) => d.closingDate && d.closingDate >= twentyFourMoAgo && d.closingDate <= now,
+  );
 
   // 2) Property sales — second source of hold-period truth
   const soldProps = await db
@@ -318,11 +303,6 @@ export async function classifyDealerVsInvestor(
   else if (weightedScore >= 5) signal = "ambiguous";
   else signal = "investor";
 
-  // Naive sigmoid for probability — purely illustrative
-  const dealerProbabilityPct = Math.round(
-    100 / (1 + Math.exp(-(weightedScore - 25) / 15)),
-  );
-
   // Audit-defense talking points — what the CPA needs to document if the
   // customer wants to argue investor against an IRS examiner.
   const auditDefense: string[] = [
@@ -346,13 +326,12 @@ export async function classifyDealerVsInvestor(
   return {
     signal,
     weightedScore,
-    dealerProbabilityPct,
     factors,
     stats: {
       salesLast12Months: salesLast12,
       salesLast24Months: salesLast24,
-      medianHoldDays,
-      shortHoldShare,
+      medianHoldDays: holdDays.length === 0 ? null : medianHoldDays,
+      shortHoldShare: holdDays.length === 0 ? null : shortHoldShare,
       averageActiveListings: activeLeases.length,
     },
     auditDefense,
