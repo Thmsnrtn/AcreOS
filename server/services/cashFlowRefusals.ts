@@ -24,11 +24,13 @@ export class CashFlowNotInOrgError extends Error {
 }
 
 /**
- * The org-wide forecast was asked for with nothing to forecast: no active note
- * and no owned property. A state the customer fixes, not a fault.
+ * The org-wide forecast was asked for with nothing to forecast: no open loan
+ * the customer wrote and no owned property. A state the customer fixes, not a
+ * fault. It names the book it read: a customer whose notes were all bought does
+ * have active notes, and this forecast does not read them.
  */
 export const NOTHING_TO_FORECAST_COPY =
-  "No active notes or owned properties to forecast yet — add a note or mark a property owned first.";
+  "Nothing to forecast yet. This forecast covers the loans you wrote yourself and the properties you own, so add one of those first. Notes you acquired aren't included.";
 
 export class CashFlowNothingToForecastError extends Error {
   readonly code = "nothing_to_forecast" as const;
