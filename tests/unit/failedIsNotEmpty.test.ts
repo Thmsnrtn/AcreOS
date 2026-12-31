@@ -181,7 +181,8 @@ const REGISTER: Row[] = [
 { file: "client/src/components/OriginationFactsPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/activity-timeline.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
-  { file: "client/src/components/deal-detail-content.tsx", doors: ["Deals"], uses: 5, violations: 4, blind: 0 },
+  // 4 -> 1 (2026-12-31): the checklist, its templates and the loan link say they failed. Left: the stage gate, re-read on every stage change.
+  { file: "client/src/components/deal-detail-content.tsx", doors: ["Deals"], uses: 5, violations: 1, blind: 0 },
   { file: "client/src/components/deals/DealCoach.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/deals/ForecastCalibration.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/finance/CollateralWatchPanel.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
@@ -201,7 +202,8 @@ const REGISTER: Row[] = [
   // render an error that is not the empty state (DEFECT-0171 client residue).
   { file: "client/src/components/maps/PersonaMapStrip.tsx", doors: ["Map"], uses: 6, violations: 1, blind: 0 },
   { file: "client/src/components/maps/SampleParcelPreview.tsx", doors: ["Map"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 2, blind: 0 },
+  // 2 -> 1 (2026-12-31): a connected mailbox is not asked for again when the list fails. Left: the optional message summary.
+  { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 1, blind: 0 },
   // 2026-12-30: the thread moved into Finance's loan panel. Its one count without an error branch is the unread badge.
   { file: "client/src/components/notes/BorrowerMessagesPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },
@@ -211,7 +213,8 @@ const REGISTER: Row[] = [
   // record-pickers joins the Finance door's population; its reads consume errors.
   { file: "client/src/components/record-pickers.tsx", doors: ["Finance"], uses: 6, violations: 0, blind: 0 },
   { file: "client/src/components/saved-views-selector.tsx", doors: ["Deals"], uses: 1, violations: 1, blind: 0 },
-  { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 4, blind: 2 },
+  // 4 -> 2 (2026-12-31): channels and direct messages say they failed. Left: teammate names and who is online.
+  { file: "client/src/components/team-chat-panel.tsx", doors: ["Inbox"], uses: 7, violations: 2, blind: 2 },
   { file: "client/src/components/today/FirstDealCard.tsx", doors: ["Today"], uses: 1, violations: 0, blind: 0 },
   // uses 3 -> 4 (2026-12-08): the first-value read for the tax / buy-and-hold /
   // wholesale CTAs, whose error is consumed (a failed read shows no CTA).
@@ -271,7 +274,11 @@ const ZERO_VIOLATION_FILES = [
 // finance's two useLeads() reads and the document generator's left.
 // 2026-12-31: 345 -> 309, measured. The smaller panels that said "nothing here"
 // on a failed read (failedIsNotEmptyPanels.test.tsx).
-const GLOBAL = { files: 808, uses: 859, violations: 309, blind: 41 };
+// 2026-12-31, second group: 309 -> 292, measured. The deal checklist, the loan on
+// a closed sale, connected inboxes, team chat, notification settings and six more.
+// Then 292 -> 287: five pages that read the server's error as an answer
+// (failedAnswerIsNotData.test.tsx).
+const GLOBAL = { files: 808, uses: 859, violations: 287, blind: 41 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",
