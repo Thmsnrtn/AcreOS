@@ -64,7 +64,9 @@ const upsertRuleSchema = z.object({
   territoryFilter: z.object({
     states: z.array(z.string()).optional(),
     counties: z.array(z.string()).optional(),
-  }).optional(),
+    // null as well as absent: that is how a rule without a location is stored,
+    // and the editor sends back the rule it read.
+  }).nullish(),
   weightedAssignees: z.array(z.object({
     teamMemberId: z.number().int().positive(),
     weight: z.number().int().min(1).max(100).default(1),

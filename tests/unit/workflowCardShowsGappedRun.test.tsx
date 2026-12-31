@@ -20,6 +20,7 @@ import {
   isGapStepStatus,
   latestRunLine,
   tallyRunStatuses,
+  WORKFLOW_TURNED_OFF,
   type LatestWorkflowRun,
 } from "../../shared/workflows/runGaps";
 import { WORKFLOW_RUN_STATUSES } from "../../shared/schema";
@@ -117,6 +118,14 @@ describe("the workflow card's last-run line", () => {
     // A gapped run is never shown as a success.
     expect(document.body.textContent).not.toContain("Ran with gaps");
   });
+
+  it("a run ended by turning the workflow off says so, and not as a failure", async () => {
+    // 2026-12-31: turning a workflow off ends its waiting runs, and the card says so.
+    await renderWith([wf(24, run({ status: "stopped", error: WORKFLOW_TURNED_OFF }))]);
+    expect(q("text-last-run-24")?.textContent).toContain("Last run stopped early");
+    expect(q("text-last-run-24")?.className).not.toContain("text-acr-neg");
+    expect(q("text-last-run-detail-24")?.textContent).toMatch(/turned off/);
+  });
 });
 
 describe("the shared rule", () => {
@@ -139,8 +148,11 @@ describe("the shared rule", () => {
       { status: "completed_with_gaps" },
       { status: "failed" },
       { status: "running" },
+      // 2026-12-31: a run ended because its workflow was turned off is its own
+      // bucket too: it neither succeeded nor failed.
+      { status: "stopped" },
     ]);
-    expect(t).toEqual({ total: 5, succeeded: 1, gapped: 2, failed: 1 });
+    expect(t).toEqual({ total: 6, succeeded: 1, gapped: 2, failed: 1, stopped: 1 });
   });
 
   it("every declared run status has a line, and only a gapped run reads 'Ran with gaps'", () => {

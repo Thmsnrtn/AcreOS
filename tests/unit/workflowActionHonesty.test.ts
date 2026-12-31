@@ -81,6 +81,8 @@ vi.mock("../../server/storage", () => ({
     createNotification: (...args: any[]) =>
       createNotification(...(args as [any])),
     getTeamMembers: async () => [{ userId: "u-1", email: null, isActive: true }],
+    // 2026-12-31: the engine reads the switch before every step.
+    getWorkflow: async () => ({ id: 1, organizationId: 1, isActive: true }),
     getActiveWorkflowsByTrigger: async () => [],
   },
 }));
@@ -377,7 +379,7 @@ describe("actions report success only when a real rail ran (behavioral)", () => 
     // emailSent/reason interpolated as if they were real workflow data.
     sendEmail.mockResolvedValue(NO_CONNECTED_IDENTITY as any);
 
-    await workflowEngine.executeWorkflow(
+    const run = await workflowEngine.executeWorkflow(
       makeWorkflow([
         {
           id: "a_email",
@@ -392,34 +394,39 @@ describe("actions report success only when a real rail ran (behavioral)", () => 
       ]),
       { event: "parcel.owner_changed" as any, entityId: 1, entityType: "parcel", data: {} },
     );
-    // {{emailSent}} stays an unresolved placeholder — the variable was never set.
-    expect(createTask).toHaveBeenCalledTimes(1);
-    expect(createTask.mock.calls[0][0].title).toBe("t {{emailSent}}");
+    // The variable was never set. 2026-12-31: a name nothing supplies fails the
+    // step and is named, where the task used to be made with the braces in it.
+    expect(createTask).not.toHaveBeenCalled();
+    expect(run.status).toBe("failed");
+    expect(String(run.error)).toContain("{{emailSent}}");
   });
 
-  it("renders a deliberately-null variable as blank — never the literal 'null' — while an unset variable stays literal", async () => {
+  it("renders a deliberately-null variable as blank — never the literal 'null' — while an unset variable fails the step by name", async () => {
     // Emitters send a genuinely-unknown field as null (refuse-not-fabricate).
     // Interpolation must turn that null into blank, NOT the string "null", which
     // would leak into customer-facing task/email/notification copy (a deed-state
     // cert's absent statutory rate, a subdivision gate with no next stage, etc).
-    // An UNRESOLVED variable still keeps its literal {{placeholder}}.
-    await workflowEngine.executeWorkflow(
-      makeWorkflow([
+    // 2026-12-31: an UNRESOLVED variable used to go out as its literal
+    // {{placeholder}}; it now fails the step, and the reason names it.
+    const runTitle = (title: string) =>
+      workflowEngine.executeWorkflow(
+        makeWorkflow([{ id: "a_task", type: "create_task", config: { title, description: "d" } }]),
         {
-          id: "a_task",
-          type: "create_task",
-          config: { title: "rate [{{rateVar}}] next [{{missingVar}}] id [{{realVar}}]", description: "d" },
+          event: "parcel.owner_changed" as any,
+          entityId: 1,
+          entityType: "parcel",
+          data: { rateVar: null, realVar: "cert_1" },
         },
-      ]),
-      {
-        event: "parcel.owner_changed" as any,
-        entityId: 1,
-        entityType: "parcel",
-        data: { rateVar: null, realVar: "cert_1" },
-      },
-    );
+      );
+    await runTitle("rate [{{rateVar}}] id [{{realVar}}]");
     expect(createTask).toHaveBeenCalledTimes(1);
-    expect(createTask.mock.calls[0][0].title).toBe("rate [] next [{{missingVar}}] id [cert_1]");
+    expect(createTask.mock.calls[0][0].title).toBe("rate [] id [cert_1]");
+    createTask.mockClear();
+    const failed = await runTitle("rate [{{rateVar}}] next [{{missingVar}}]");
+    expect(createTask).not.toHaveBeenCalled();
+    expect(failed.status).toBe("failed");
+    expect(String(failed.error)).toContain("{{missingVar}}");
+    expect(String(failed.error)).not.toContain("{{rateVar}}");
   });
 
   it("isActionUnavailableResult discriminates correctly", () => {

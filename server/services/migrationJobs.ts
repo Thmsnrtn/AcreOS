@@ -740,6 +740,7 @@ async function runImportChunk(
       errorCount: r.errorCount,
       duplicatesSkipped: r.duplicatesSkipped,
       errors: r.errors.map((e) => ({ row: e.row, error: e.error })),
+      skipReasons: r.skipReasons,
     };
   }
   if (job.kind === "deals") {

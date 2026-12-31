@@ -3,13 +3,12 @@
 // god-class server/storage.ts in the storage refactor. Methods are merged
 // into DatabaseStorage.prototype at construction time; `this` refers to the
 // full DatabaseStorage instance (this.logActivity resolves against the
-// composed prototype). calculateNextOccurrence moved from a private class
-// method to a module-level pure function.
+// composed prototype). When a repeating task comes round again is worked out
+// in ../utils/taskRecurrence.
 
-import { and, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
-import { addMonths } from "../utils/dateUtils";
 import {
   tasks,
   type Task,
@@ -17,30 +16,8 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
-
-function calculateNextOccurrence(date: Date | null, rule: string): Date {
-  const baseDate = date ? new Date(date) : clock.now();
-  const nextDate = new Date(baseDate);
-  
-  switch (rule) {
-    case "daily":
-      nextDate.setDate(nextDate.getDate() + 1);
-      break;
-    case "weekly":
-      nextDate.setDate(nextDate.getDate() + 7);
-      break;
-    case "monthly": {
-      const monthly = addMonths(nextDate, 1);
-      nextDate.setTime(monthly.getTime());
-      break;
-    }
-    case "yearly":
-      nextDate.setFullYear(nextDate.getFullYear() + 1);
-      break;
-  }
-  
-  return nextDate;
-}
+import { orgToday } from "../utils/orgToday";
+import { nextDueDates } from "../utils/taskRecurrence";
 
 export const tasksRepo = {
   // Tasks (17.1, 17.2)
@@ -98,8 +75,14 @@ export const tasksRepo = {
   async updateTask(this: DatabaseStorage, id: number, updates: Partial<InsertTask>, organizationId?: number): Promise<Task> {
     const conditions = [eq(tasks.id, id)];
     if (organizationId) conditions.push(eq(tasks.organizationId, organizationId));
+    const now = clock.now();
+    // When it was completed follows its status: kept while it stays completed,
+    // cleared when it is reopened.
+    const completedAt = updates.status === undefined
+      ? {}
+      : { completedAt: updates.status === "completed" ? sql`coalesce(${tasks.completedAt}, ${sql.param(now, tasks.completedAt)})` : null };
     const [updated] = await db.update(tasks)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+      .set({ ...omitProtectedFields(updates), ...completedAt, updatedAt: now })
       .where(and(...conditions))
       .returning();
     return updated;
@@ -159,37 +142,53 @@ export const tasksRepo = {
       ));
   },
 
-  async createNextRecurringTask(this: DatabaseStorage, organizationId: number, parentTask: Task): Promise<Task> {
+  /**
+   * Makes the task that follows a completed repeating one. A task is followed
+   * once: completing it again after reopening it, or two taps at once, makes no
+   * second copy, and this answers undefined.
+   */
+  async createNextRecurringTask(this: DatabaseStorage, organizationId: number, parentTask: Task): Promise<Task | undefined> {
     if (parentTask.organizationId !== organizationId) {
       throw new Error("createNextRecurringTask: the parent task belongs to another organization");
     }
-    const nextDueDate = calculateNextOccurrence(parentTask.dueDate, parentTask.recurrenceRule as string);
-    const nextNextOccurrence = calculateNextOccurrence(nextDueDate, parentTask.recurrenceRule as string);
-    
-    const newTask: InsertTask = {
-      organizationId: parentTask.organizationId,
-      title: parentTask.title,
-      description: parentTask.description,
-      dueDate: nextDueDate,
-      priority: parentTask.priority as "low" | "medium" | "high" | "urgent",
-      status: "pending",
-      assignedTo: parentTask.assignedTo,
-      createdBy: parentTask.createdBy,
-      entityType: parentTask.entityType as "lead" | "property" | "deal" | "none",
-      entityId: parentTask.entityId,
-      isRecurring: true,
-      recurrenceRule: parentTask.recurrenceRule,
-      nextOccurrence: nextNextOccurrence,
-      parentTaskId: parentTask.id,
-    };
-    
-    const [created] = await db.insert(tasks).values(newTask).returning();
-    
-    await db.update(tasks)
-      .set({ nextOccurrence: null })
-      .where(and(eq(tasks.id, parentTask.id), eq(tasks.organizationId, organizationId)));
-    
-    return created;
+    const thisTask = and(eq(tasks.id, parentTask.id), eq(tasks.organizationId, organizationId));
+
+    return await db.transaction(async (tx) => {
+      // The row lock makes a second completion wait for the first one's copy.
+      const [locked] = await tx.select({ id: tasks.id }).from(tasks).where(thisTask).for("update");
+      if (!locked) return undefined;
+      const [follower] = await tx.select({ id: tasks.id }).from(tasks)
+        .where(and(eq(tasks.organizationId, organizationId), eq(tasks.parentTaskId, parentTask.id)))
+        .limit(1);
+
+      let created: Task | undefined;
+      if (!follower) {
+        const rule = parentTask.recurrenceRule as string;
+        // With no due date it repeats from today, the organization's today.
+        const due = parentTask.dueDate ?? await orgToday(organizationId, clock.now(), tx);
+        const { next, following } = nextDueDates(due, rule, parentTask.nextOccurrence);
+        const newTask: InsertTask = {
+          organizationId: parentTask.organizationId,
+          title: parentTask.title,
+          description: parentTask.description,
+          dueDate: next,
+          priority: parentTask.priority as "low" | "medium" | "high" | "urgent",
+          status: "pending",
+          assignedTo: parentTask.assignedTo,
+          createdBy: parentTask.createdBy,
+          entityType: parentTask.entityType as "lead" | "property" | "deal" | "none",
+          entityId: parentTask.entityId,
+          isRecurring: true,
+          recurrenceRule: rule,
+          nextOccurrence: following,
+          parentTaskId: parentTask.id,
+        };
+        [created] = await tx.insert(tasks).values(newTask).returning();
+      }
+
+      await tx.update(tasks).set({ nextOccurrence: null }).where(thisTask);
+      return created;
+    });
   },
 
 };

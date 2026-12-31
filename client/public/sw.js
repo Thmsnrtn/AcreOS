@@ -448,6 +448,8 @@ async function replayOfflineQueue() {
       headers[name] = val;
     }
     headers['Idempotency-Key'] = entry.idempotencyKey;
+    // How long it waited, so the server can date it when it was made.
+    if (entry.queuedAt) headers['X-Kept-For-Seconds'] = String(Math.max(0, Math.round((Date.now() - entry.queuedAt) / 1000)));
     const csrfToken = await getCurrentCsrfToken();
     if (csrfToken) headers['x-csrf-token'] = csrfToken;
     return headers;
@@ -476,7 +478,7 @@ async function replayOfflineQueue() {
     }
     if (response.status === 409) {
       const body = await response.json().catch(() => ({}));
-      if (body && body.code === 'IDEMPOTENCY_IN_PROGRESS') {
+      if (body && body.error === 'IDEMPOTENCY_IN_PROGRESS') {
         console.log(`[SW] Idempotency in-progress for ${entry.url} — will retry`);
         await reQueueRetryable(entry);
       } else {
@@ -613,26 +615,25 @@ self.addEventListener('fetch', (event) => {
   if (isOfflineQueueable(request.method, url.pathname, request.headers.get('content-type'))) {
     event.respondWith(
       request.clone().text().then(async (body) => {
+        // One key from the first try on. The server may have recorded a save
+        // whose answer never arrived; sent again under a new key, it is recorded twice.
+        const idempotencyKey = request.headers.get('idempotency-key') || mintIdempotencyKey();
+        const firstTry = new Headers(request.headers);
+        firstTry.set('Idempotency-Key', idempotencyKey);
+        const keyed = new Request(request, { headers: firstTry });
         try {
-          return await fetch(request);
+          return await fetch(keyed);
         } catch {
           // Network failure — queue for later
           // OFF-DEF-1 §2C + OFF-DEF-2 §2A: mint idempotency key at queue
           // time and strip x-csrf-token (session-scoped, never freeze it).
           const headers = Object.fromEntries(request.headers.entries());
-          // Strip session-scoped headers (any case); promote a captured
-          // Idempotency-Key to the entry field so all retries share it.
-          let capturedKey = null;
+          // Strip session-scoped headers (any case). The key is kept in the
+          // entry's own field, so all retries share it.
           for (const name of Object.keys(headers)) {
             const lower = name.toLowerCase();
-            if (lower === 'x-csrf-token') delete headers[name];
-            else if (lower === 'idempotency-key') {
-              capturedKey = headers[name];
-              delete headers[name];
-            }
+            if (lower === 'x-csrf-token' || lower === 'idempotency-key') delete headers[name];
           }
-
-          const idempotencyKey = capturedKey || mintIdempotencyKey();
 
           await queueOfflineRequest({
             url: request.url,
