@@ -255,3 +255,16 @@ export function serverSentence(error: unknown): string | null {
 export function refusalMessage(error: unknown): string {
   return serverSentence(error) ?? getErrorMessage(error);
 }
+
+/**
+ * Words on their way to a pop-up. About 380 screens pass `error.message`
+ * straight in, and an `ApiError` starts it with its status ("400: There is no
+ * price…"); some then add ". Your inputs are kept." to a sentence that already
+ * ended. Done where the pop-up is drawn, so a new screen can't bring it back.
+ */
+export function popUpText(text: string): string {
+  return text
+    .replace(/(^|[.!?] )[45]\d{2}: +(?=\S)/g, "$1")
+    .replace(/([.!?])\.(?=\s|$)/g, (both, end: string, at: number, whole: string) =>
+      end === "." && whole[at - 1] === "." ? both : end);
+}
