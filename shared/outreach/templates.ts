@@ -7,6 +7,11 @@
  *   DIRECT_MAIL_TEMPLATES  — GET /api/direct-mail/templates (the mail-campaign
  *                            journey), `{token}` placeholders.
  *
+ * An offer AMOUNT is not a fact on a lead, so no campaign template states one
+ * (2026-12-31): the "blind offer" letters used {{offerAmount}}, which nothing
+ * fills, and told the owner to sign an agreement that was never enclosed. The
+ * customer types the amount in, or prices each parcel in the blind-offer tool.
+ *
  * Every template exists in English and Spanish with the same id, and BOTH go
  * through the same ethical-outreach check (shared/regulatory/ethicalOutreach.ts)
  * — tests/unit/outreachTemplatesBilingual.test.ts enumerates this registry
@@ -61,21 +66,21 @@ Best regards,
     {
       id: "dm_blind",
       name: "Blind Offer",
-      description: "Specific cash offer without revealing how you found them",
+      description: "Offers cash and the terms, and asks them to call for the amount",
       subject: "Cash Offer for Your {{county}} County Land",
       content: `Dear {{firstName}} {{lastName}},
 
-I am writing to make you a cash offer of \${{offerAmount}} for your property located in {{county}} County, {{state}} (APN: {{apn}}).
+I would like to buy your property in {{county}} County, {{state}} (APN: {{apn}}) for cash.
 
-This is a no-obligation offer. If you accept:
+Call me and I will tell you what I can pay for it. There is no obligation. If you accept my offer:
 - I pay all closing costs
 - No realtor commissions
 - Close in as little as 14 days
 - Payment by cashier's check or wire transfer
 
-If you're interested, simply sign the enclosed Purchase Agreement and return it in the prepaid envelope provided.
+If we agree on a price, I will send you a written purchase agreement to read before you sign anything.
 
-Questions? Call me directly at [Your Phone].
+Call or text me directly at [Your Phone].
 
 Sincerely,
 [Your Name]
@@ -125,11 +130,11 @@ Best,
     {
       id: "email_blind",
       name: "Blind Offer Email",
-      description: "Direct cash offer via email",
-      subject: "Cash Offer: ${{offerAmount}} for Your Land",
+      description: "Offers cash and the terms, and asks them to reply for the amount",
+      subject: "Cash Offer for Your {{county}} County Land",
       content: `Hi {{firstName}},
 
-I'd like to make you a cash offer of \${{offerAmount}} for your property in {{county}} County, {{state}}.
+I'd like to make you a cash offer for your property in {{county}} County, {{state}}.
 
 Here's what I offer:
 - All cash, no financing contingencies
@@ -137,7 +142,7 @@ Here's what I offer:
 - Close in 2-3 weeks
 - No realtor fees
 
-If this interests you, just reply to this email or call me at [Your Phone].
+If this interests you, just reply to this email or call me at [Your Phone] and I'll tell you what I can pay.
 
 No pressure either way - just let me know!
 
@@ -172,9 +177,9 @@ Have a great week!
     {
       id: "sms_blind",
       name: "Blind Offer Text",
-      description: "Direct offer via text",
+      description: "Offers cash and asks them to reply for the amount",
       subject: "",
-      content: `Hi {{firstName}}, I'd like to offer \${{offerAmount}} cash for your {{county}} County property. I pay all closing costs & can close in 2 weeks. Interested? Reply YES or call [Your Phone].`,
+      content: `Hi {{firstName}}, I'd like to make you a cash offer for your {{county}} County property. I pay all closing costs & can close in 2 weeks. Want to hear the amount? Reply YES or call [Your Phone].`,
     },
     {
       id: "sms_followup",
@@ -210,21 +215,21 @@ Atentamente,
     {
       id: "dm_blind",
       name: "Oferta directa",
-      description: "Oferta en efectivo con un monto específico",
+      description: "Ofrece pago en efectivo y condiciones, y pide que llamen para saber el monto",
       subject: "Oferta en efectivo por su terreno en el condado de {{county}}",
       content: `Estimado(a) {{firstName}} {{lastName}}:
 
-Le escribo para hacerle una oferta en efectivo de \${{offerAmount}} por su propiedad ubicada en el condado de {{county}}, {{state}} (APN: {{apn}}).
+Me gustaría comprar en efectivo su propiedad ubicada en el condado de {{county}}, {{state}} (APN: {{apn}}).
 
-Esta oferta no le obliga a nada. Si la acepta:
+Llámeme y le diré cuánto puedo pagar por ella. No le obliga a nada. Si acepta mi oferta:
 - Yo pago todos los costos de cierre
 - Sin comisiones de agentes inmobiliarios
 - Cierre en tan solo 14 días
 - Pago con cheque de caja o transferencia bancaria
 
-Si le interesa, firme el Contrato de Compra adjunto y devuélvalo en el sobre con franqueo pagado.
+Si llegamos a un acuerdo sobre el precio, le enviaré un contrato de compra por escrito para que lo lea antes de firmar nada.
 
-¿Preguntas? Llámeme directamente al [Su teléfono].
+Llámeme o envíeme un mensaje de texto al [Su teléfono].
 
 Atentamente,
 [Su nombre]
@@ -273,11 +278,11 @@ Saludos,
     {
       id: "email_blind",
       name: "Oferta directa por correo",
-      description: "Oferta en efectivo por correo electrónico",
-      subject: "Oferta en efectivo: ${{offerAmount}} por su terreno",
+      description: "Ofrece pago en efectivo y condiciones, y pide que respondan para saber el monto",
+      subject: "Oferta en efectivo por su terreno en el condado de {{county}}",
       content: `Hola, {{firstName}}:
 
-Me gustaría hacerle una oferta en efectivo de \${{offerAmount}} por su propiedad en el condado de {{county}}, {{state}}.
+Me gustaría hacerle una oferta en efectivo por su propiedad en el condado de {{county}}, {{state}}.
 
 Esto es lo que le ofrezco:
 - Todo en efectivo, sin condiciones de financiamiento
@@ -285,7 +290,7 @@ Esto es lo que le ofrezco:
 - Cierre en 2 a 3 semanas
 - Sin comisiones de agentes inmobiliarios
 
-Si le interesa, responda a este correo o llámeme al [Su teléfono].
+Si le interesa, responda a este correo o llámeme al [Su teléfono] y le diré cuánto puedo pagar.
 
 Sin ninguna presión; solo avíseme.
 
@@ -320,9 +325,9 @@ Mientras tanto, si tiene preguntas sobre el proceso, los valores de las propieda
     {
       id: "sms_blind",
       name: "Oferta directa por texto",
-      description: "Oferta directa por mensaje de texto",
+      description: "Ofrece pago en efectivo y pide que respondan para saber el monto",
       subject: "",
-      content: `Hola, {{firstName}}, me gustaría ofrecerle \${{offerAmount}} en efectivo por su propiedad en el condado de {{county}}. Pago todos los costos de cierre y puedo cerrar en 2 semanas. ¿Le interesa? Responda SÍ o llame al [Su teléfono].`,
+      content: `Hola, {{firstName}}, me gustaría hacerle una oferta en efectivo por su propiedad en el condado de {{county}}. Pago todos los costos de cierre y puedo cerrar en 2 semanas. ¿Quiere saber el monto? Responda SÍ o llame al [Su teléfono].`,
     },
     {
       id: "sms_followup",

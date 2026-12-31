@@ -8,9 +8,8 @@ import crypto from "crypto";
 import {
   insertCampaignSchema, insertCampaignResponseSchema,
   insertCampaignSequenceSchema, insertSequenceStepSchema,
-  insertAbTestSchema, insertAbTestVariantSchema,
   insertTargetCountySchema,
-  insertCampaignVariantSchema, campaignVariants,
+  campaignVariants,
 } from "@shared/schema";
 
 // Task #202: Partial update schemas derived from insert schemas
@@ -18,7 +17,17 @@ import {
 // id/createdAt/updatedAt, so `.partial()` accepted `organizationId` and
 // PUT /api/campaigns/:id passed it straight to the update — letting a caller
 // move a campaign into another organization (2026-09-04).
-const updateCampaignSchema = insertCampaignSchema.partial().omit({ organizationId: true });
+// The edit is a list of what a person may change, not of what they may not: the
+// counters, the spend, the tracking code and the channel are the send's to
+// write, and an edit that carried one rewrote the campaign's history.
+const updateCampaignSchema = insertCampaignSchema.partial().omit({ organizationId: true })
+  .pick({ name: true, subject: true, content: true, language: true, mediaUrls: true, scheduledDate: true, budget: true })
+  .extend({ status: z.enum(["draft", "active", "paused"]).optional() })
+  .strict();
+/** The mail pieces a campaign can be printed as. */
+const mailPieceType = z.enum(["postcard_4x6", "postcard_6x9", "postcard_6x11", "letter_1_page"]);
+/** What a recipient reads. Once somebody has received it, it is a record. */
+const CAMPAIGN_COPY_FIELDS = ["subject", "content", "language", "mediaUrls"] as const;
 const updateTargetCountySchema = insertTargetCountySchema.partial();
 const updateCampaignSequenceSchema = insertCampaignSequenceSchema.partial();
 const updateSequenceStepSchema = insertSequenceStepSchema.partial();
@@ -47,7 +56,11 @@ import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, ma
 import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import { sendOrgSMS, orgHasConnectedSmsIdentity } from "./services/smsService";
 import { salutationName } from "@shared/parcel/ownerName";
-import { fillMergeTokens, unfillableMergeTokens, unfillableTokensMessage } from "@shared/outreach/campaignMergeTokens";
+import { campaignCopyRefusal, fillMergeTokens } from "@shared/outreach/campaignMergeTokens";
+import { AB_TESTS_NOT_RUN, AB_TEST_NO_SENDS, abTestHasSends } from "@shared/outreach/abTests";
+import { mailCopyHtml, mailCopyIsPersonal, postcardBackHtml } from "@shared/outreach/campaignMailMerge";
+import { customerCopyToHtml, escapeHtmlText, isHtmlCopy } from "@shared/outreach/plainTextHtml";
+import { addLeftOut, chooseMailRecipients, dedupeCounts, leftOutSentence, mailCopyRefusal, mailReallyPrints, notMailedReason, pricedLetter, quoteMail, type LeftOut } from "./services/campaignMail";
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { startEnrollment } from "./services/sequenceEnrollment";
@@ -769,6 +782,17 @@ export function registerCampaignRoutes(app: Express): void {
       if (validated.language != null && !isOutreachLanguage(validated.language)) {
         return Errors.badRequest(res, `language must be one of ${OUTREACH_LANGUAGES.join(", ")}`);
       }
+      const editsCopy = CAMPAIGN_COPY_FIELDS.some((f) => validated[f] !== undefined);
+      if (editsCopy) {
+        const existing = await storage.getCampaign(getOrganizationId(req as AuthenticatedRequest), Number(routeParam(req.params.id)));
+        if (!existing) return Errors.notFound(res, "Campaign");
+        if ((existing.totalSent ?? 0) > 0) {
+          return Errors.badRequest(
+            res,
+            "This campaign has already been sent, so its message can no longer be changed. Create a new campaign to send something different.",
+          );
+        }
+      }
       // Tenant-scoped: updateCampaign's organizationId parameter is optional,
       // and omitting it here let a caller edit any organization's campaign by
       // guessing its id (2026-09-04).
@@ -786,15 +810,12 @@ export function registerCampaignRoutes(app: Express): void {
   });
   
   // Send direct mail campaign with credit pre-checks
-  // AUTO-SPLIT: If this campaign has variants (campaign_variants table), recipients are distributed
-  // proportionally by each variant's trafficSplit percentage before sending. The caller (UI/job) is
-  // responsible for partitioning leadIds accordingly when variant splits are active.
   api.post("/api/campaigns/:id/send-direct-mail", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), idempotencyMiddleware, async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));
       const sendMailSchema = z.object({
-        pieceType: z.enum(['postcard_4x6', 'postcard_6x9', 'postcard_6x11', 'letter_1_page']),
+        pieceType: mailPieceType,
         leadIds: z.array(z.number().int().positive()).min(1, "leadIds must be a non-empty array"),
       });
       const parsed = sendMailSchema.safeParse(req.body);
@@ -807,6 +828,7 @@ export function registerCampaignRoutes(app: Express): void {
       const leadIds = Array.from(new Set(parsed.data.leadIds));
 
       const { directMailService, DIRECT_MAIL_COSTS, MailAlreadySentError } = await import("./services/directMail");
+      const { ProviderNotContactedError } = await import("./services/actions/outwardAction");
       
       // The physical-mail lane (founder decision 2026-10-17, mail/mailLane.ts):
       // the org's own Lob key (no credits), or RangeMeridian house mail (credits,
@@ -839,52 +861,27 @@ export function registerCampaignRoutes(app: Express): void {
       // claimed or charged before this check.
       const mailContent = (campaign.content ?? "").trim();
       const mailMessage = (campaign.subject ?? "").trim();
-      if (!mailContent) {
-        return Errors.badRequest(
-          res,
-          "This campaign has no content, so there is nothing to print. RangeMeridian will not mail placeholder " +
-            "text — add the letter or postcard content to the campaign and send again.",
-          { campaignId: campaign.id },
-        );
-      }
-      if (pieceType.startsWith('postcard_') && !mailMessage) {
-        return Errors.badRequest(
-          res,
-          "This postcard has no subject, which is the message printed on its back. RangeMeridian will not print a " +
-            "default message — add a subject to the campaign and send again.",
-          { campaignId: campaign.id },
-        );
-      }
-      // Direct mail fills no {{merge tokens}}: the content and the postcard's
-      // back message are printed exactly as written. A token in either would
-      // reach the owner as literal braces, on paid mail that cannot be
-      // recalled. Refused here, before anything is claimed or charged
-      // (DEFECT-0169).
-      {
-        const printed: Array<[string, string]> = [["content", mailContent]];
-        if (pieceType.startsWith('postcard_')) printed.push(["postcard message (subject)", mailMessage]);
-        for (const [where, text] of printed) {
-          const unfillable = unfillableMergeTokens(text, "direct_mail");
-          if (unfillable.length > 0) {
-            return Errors.badRequest(res, unfillableTokensMessage("direct_mail", where, unfillable), {
-              campaignId: campaign.id,
-              unfillableTokens: unfillable,
-            });
-          }
-        }
-      }
+      const copyRefusal = mailCopyRefusal(campaign, pieceType);
+      if (copyRefusal) return Errors.badRequest(res, copyRefusal.message, copyRefusal.details);
 
-      if (!leadIds || leadIds.length === 0) {
-        return Errors.badRequest(res, "No recipients specified");
-      }
+      // Who it goes to: a lead without a full address, without a fact the copy
+      // uses, or that the pre-mail scanner holds back (your own parcels, mailed
+      // in the last 90 days, returned mail, asked not to be mailed) is left
+      // out by name, before any postage is paid.
+      const isPostcard = pieceType.startsWith('postcard_');
+      const { recipients: validLeads, leftOut, dedupe } = await chooseMailRecipients(
+        org.id,
+        leadIds,
+        isPostcard ? `${mailContent}\n${mailMessage}` : mailContent,
+      );
 
       // The lane is resolved once the content is known (a letter's page count
       // is confirmed from it), and still before anything is claimed or charged.
       const mailLane = await resolveMailLane(
         org.id,
         // A letter's page count is confirmed from its content; the house lane
-        // refuses one it cannot confirm is a single page (decision 2026-10-18).
-        pieceType.startsWith('postcard_') ? postcardSpec(pieceType.replace('postcard_', '')) : letterSpec({ file: mailContent }),
+        // refuses one it cannot confirm (decision 2026-10-18).
+        isPostcard ? postcardSpec(pieceType.replace('postcard_', '')) : letterSpec({ file: pricedLetter(mailContent, validLeads) }),
         { via: 'lob', listedCredits: DIRECT_MAIL_COSTS[pieceType] },
       );
       if (mailLane.lane === 'refused') {
@@ -909,10 +906,16 @@ export function registerCampaignRoutes(app: Express): void {
       // that is not simulated (the house lane itself requires the armed
       // interlock and a live RangeMeridian key). A test-mode or simulated send
       // prints nothing and costs nothing.
-      const houseCharges =
-        mailLane.lane === 'house' && (org.settings?.mailMode || 'test') === 'live' && !shouldSimulate("lob", org as never);
+      const houseCharges = mailLane.lane === 'house' && mailReallyPrints(org);
       const costPerPiece = houseCharges && mailLane.lane === 'house' ? mailLane.creditsPerPiece : 0;
-      const totalCost = costPerPiece * leadIds.length;
+      const totalCost = costPerPiece * validLeads.length;
+
+      if (validLeads.length === 0) {
+        return sendErrorWithFields(res, 409, "ALL_RECIPIENTS_FILTERED", `Nothing was mailed and nothing was charged. ${leftOutSentence(leftOut)}.`, {
+          leftOut,
+          dedupe: dedupeCounts(dedupe),
+        });
+      }
 
       // Only check credits for a charged house order — and only PURCHASED
       // credits count (grants never pay for house mail).
@@ -923,56 +926,13 @@ export function registerCampaignRoutes(app: Express): void {
             requiredCredits: totalCost,
             purchasedCredits: purchased,
             creditsPerPiece: costPerPiece,
-            recipientCount: leadIds.length,
+            recipientCount: validLeads.length,
             purchaseUrl: "/usage",
             byokSettingsUrl: "/settings/byok",
           });
         }
       } else {
         logger.info(`Skipping credit pre-check for org - using org Lob credentials`, { orgId: org.id });
-      }
-
-      const leadsData = await Promise.all(
-        leadIds.map(id => storage.getLead(org.id, id))
-      );
-      const validLeadsRaw = leadsData.filter(
-        (l): l is NonNullable<typeof l> => Boolean(l && l.address && l.city && l.state && l.zip)
-      );
-
-      if (validLeadsRaw.length === 0) {
-        return Errors.badRequest(res, "No valid recipients with complete addresses");
-      }
-
-      // Lens 36 / Tom Hsiao — Pre-mail dedupe scanner. Block sends to:
-      //   - your own owned parcels
-      //   - leads mailed in the last 90 days
-      //   - returned-to-sender addresses
-      //   - DNC / opted-out / missing-address leads
-      // The scanner runs unconditionally before any postage is paid.
-      const { runPreMailDedupe } = await import("./services/preMailDedupe");
-      const dedupe = await runPreMailDedupe({
-        organizationId: org.id,
-        leadIds: validLeadsRaw.map(l => l!.id),
-        recentMailWindowDays: 90,
-      });
-      const acceptedIds = new Set(dedupe.acceptedLeads.map(l => l.id));
-      const validLeads = validLeadsRaw.filter(l => acceptedIds.has(l!.id));
-
-      if (validLeads.length === 0) {
-        return sendErrorWithFields(res, 409, "ALL_RECIPIENTS_FILTERED", "All recipients were filtered by the pre-mail dedupe scanner", {
-          dedupe: {
-            input: dedupe.totals.input,
-            accepted: 0,
-            skipped: dedupe.totals.skipped,
-            breakdown: {
-              ownedParcel: dedupe.skipped.ownedParcel.length,
-              recentlyMailed: dedupe.skipped.recentlyMailed.length,
-              returnedMail: dedupe.skipped.returnedMail.length,
-              doNotContact: dedupe.skipped.doNotContact.length,
-              missingAddress: dedupe.skipped.missingAddress.length,
-            },
-          },
-        });
       }
 
       // Create return address snapshot from mail sender identity
@@ -1112,9 +1072,10 @@ export function registerCampaignRoutes(app: Express): void {
       const isTestMode = mailMode === 'test';
 
       // Actually send the mail pieces via Lob
-      const sendResults: Array<{ leadId: number; success: boolean; lobId?: string; expectedDeliveryDate?: Date; error?: string; isTest?: boolean }> = [];
+      const sendResults: Array<{ leadId: number; success: boolean; lobId?: string; expectedDeliveryDate?: Date; error?: string; isTest?: boolean; unconfirmed?: boolean }> = [];
       const lobJobIds: string[] = [];
       let refundedCents = 0;
+      const notMailed: LeftOut[] = [];
       // The piece being settled when the loop dies: was its failure a certain
       // rejection (refundable) or an unknown outcome (possibly billed)?
       let inFlightMayBeBilled = false;
@@ -1144,8 +1105,8 @@ export function registerCampaignRoutes(app: Express): void {
             const size = pieceType.replace('postcard_', '') as '4x6' | '6x9' | '6x11';
             result = await directMailService.sendPostcard({
               size,
-              front: mailContent,
-              back: `<html><body><p>Dear ${lead.firstName || 'Property Owner'},</p><p>${mailMessage}</p></body></html>`,
+              front: mailCopyHtml(mailContent, lead, "postcard"),
+              back: postcardBackHtml(mailMessage, lead),
               to: {
                 name: recipientName,
                 addressLine1: lead.address!,
@@ -1159,8 +1120,19 @@ export function registerCampaignRoutes(app: Express): void {
               housePrepaid: true,
             }, mailMode, org.id);
           } else {
+            const letterHtml = mailCopyHtml(mailContent, lead, "letter");
+            // This lead's own facts can push the letter onto a page nobody
+            // paid for. It is not sent, and its charge goes back.
+            if (houseCharges && mailCopyIsPersonal(mailContent)) {
+              const own = await resolveMailLane(org.id, letterSpec({ file: letterHtml }), { via: 'lob', listedCredits: DIRECT_MAIL_COSTS[pieceType] });
+              if (own.lane !== 'house' || own.creditsPerPiece > costPerPiece) {
+                throw new ProviderNotContactedError(
+                  own.lane === 'refused' ? own.message : "This lead's letter runs longer than the others, so it costs more than the price shown",
+                );
+              }
+            }
             result = await directMailService.sendLetter({
-              file: mailContent,
+              file: letterHtml,
               to: {
                 name: recipientName,
                 addressLine1: lead.address!,
@@ -1290,7 +1262,10 @@ export function registerCampaignRoutes(app: Express): void {
           inFlightMayBeBilled = false;
           // Pushed only once the failure is recorded and refunded, so
           // sendResults.length is the count of SETTLED pieces (see below).
-          sendResults.push({ leadId: lead.id, success: false, error: err.message });
+          const unconfirmed = !providerDidNotBill(err);
+          const reason = notMailedReason(err, unconfirmed);
+          sendResults.push({ leadId: lead.id, success: false, error: reason, unconfirmed });
+          addLeftOut(notMailed, reason, lead);
         }
       }
       } catch (loopErr) {
@@ -1342,7 +1317,10 @@ export function registerCampaignRoutes(app: Express): void {
         logger.info(`Skipping usage recording for org - using org Lob credentials (BYOK)`, { orgId: org.id });
       }
 
-      await storage.recordCampaignSends(org.id, campaignId, successCount, "active");
+      // Only a piece that was really mailed counts as sent: a test prints
+      // nothing, and counting it would lock the campaign's copy.
+      const mailedCount = sendResults.filter((r) => r.success && r.isTest !== true).length;
+      await storage.recordCampaignSends(org.id, campaignId, mailedCount, "active");
 
       // Honest test-mode aggregate: the org may have REQUESTED live mode,
       // but the live-send interlock can degrade the actual sends to Lob's
@@ -1351,32 +1329,29 @@ export function registerCampaignRoutes(app: Express): void {
         ? sendResults.every((r) => !r.success || r.isTest === true)
         : isTestMode;
 
+      const everyoneLeftOut = [...leftOut, ...notMailed];
+      const piecesUnconfirmed = sendResults.filter((r) => r.unconfirmed).length;
+      const outcome = successCount === 0
+        ? piecesUnconfirmed > 0 ? "No piece was confirmed as mailed" : "Nothing was mailed"
+        : actuallyTestMode
+          ? `Test only, nothing was printed. ${successCount} would have been mailed`
+          : `${successCount} mailed`;
+      const notSent = leftOutSentence(everyoneLeftOut);
       res.json({
-        success: true,
+        success: successCount > 0,
         isTestMode: actuallyTestMode,
         mailingOrderId: mailingOrder.id,
         piecesQueued: successCount,
         piecesFailed: failCount,
+        piecesUnconfirmed,
         totalCost: (costPerPiece * successCount) / 100,
         refunded: refundedCents / 100,
-        message: actuallyTestMode
-          ? `${successCount} test mail pieces queued (no physical mail was printed)${failCount > 0 ? `, ${failCount} failed` : ''}`
-          : `${successCount} mail pieces sent${failCount > 0 ? `, ${failCount} failed${refundedCents > 0 ? ' (refunded)' : ''}` : ''}`,
+        leftOut: everyoneLeftOut,
+        message: `${outcome}${notSent ? `. ${notSent}` : ""}${refundedCents > 0 ? `. $${(refundedCents / 100).toFixed(2)} was returned to your credits` : ""}.`,
         warning: identityWarning,
         details: sendResults,
         // Lens 36 / Tom Hsiao — surface what the pre-mail dedupe scanner did
-        dedupe: {
-          input: dedupe.totals.input,
-          accepted: dedupe.totals.accepted,
-          skipped: dedupe.totals.skipped,
-          breakdown: {
-            ownedParcel: dedupe.skipped.ownedParcel.length,
-            recentlyMailed: dedupe.skipped.recentlyMailed.length,
-            returnedMail: dedupe.skipped.returnedMail.length,
-            doNotContact: dedupe.skipped.doNotContact.length,
-            missingAddress: dedupe.skipped.missingAddress.length,
-          },
-        },
+        dedupe: dedupeCounts(dedupe),
       });
     } catch (error: any) {
       logger.error("Direct mail send error", error instanceof Error ? error : undefined);
@@ -1389,73 +1364,50 @@ export function registerCampaignRoutes(app: Express): void {
   // "you have X letters of credit, this campaign needs Y, you'll fall short
   // on letter Z" + which leads will be auto-skipped (owned parcels, recent
   // mail, returned mail, DNC) before any postage is paid.
-  api.post("/api/campaigns/:id/pre-send-check", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  api.post("/api/campaigns/:id/pre-send-check", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
     try {
       const org = req.organization;
       const campaignId = parseInt(routeParam(req.params.id));
-      const { leadIds, pieceType } = req.body as { leadIds: number[]; pieceType?: string };
-
-      if (!Array.isArray(leadIds) || leadIds.length === 0) {
-        return Errors.badRequest(res, "leadIds array is required");
-      }
+      const parsed = z.object({
+        leadIds: z.array(z.number().int().positive()).min(1, "leadIds array is required"),
+        pieceType: mailPieceType.default("letter_1_page"),
+      }).safeParse(req.body);
+      if (!parsed.success) return Errors.badRequest(res, parsed.error.issues[0].message);
+      const leadIds = Array.from(new Set(parsed.data.leadIds));
 
       const campaign = await storage.getCampaign(org.id, campaignId);
       if (!campaign) return Errors.notFound(res, "Campaign");
 
-      const { runPreMailDedupe } = await import("./services/preMailDedupe");
-      const dedupe = await runPreMailDedupe({
-        organizationId: org.id,
+      const piece = parsed.data.pieceType;
+      const { recipients, leftOut, dedupe } = await chooseMailRecipients(
+        org.id,
         leadIds,
-        recentMailWindowDays: 90,
-      });
+        piece === "letter_1_page" ? campaign.content ?? "" : `${campaign.content ?? ""}\n${campaign.subject ?? ""}`,
+      );
 
-      // Credit-burn forecast against the accepted set
-      const { DIRECT_MAIL_COSTS } = await import("./services/directMail");
-      const piece = (pieceType || "letter_1_page") as keyof typeof DIRECT_MAIL_COSTS;
-      const costPerPiece = DIRECT_MAIL_COSTS[piece] || 75;
-
-      const usingOrgLobCredentials = await (
-        await import("./services/directMail")
-      ).directMailService.hasOrgLobCredentials(org.id);
-
-      let balance = 0;
-      let lettersOfRunway: number | null = null;
-      let willFallShort = false;
-      let shortfallAtIndex: number | null = null;
-      let shortfallLead: { id: number; name: string } | null = null;
-
-      if (!usingOrgLobCredentials) {
-        balance = await creditService.getBalance(org.id);
-        lettersOfRunway = Math.floor(balance / costPerPiece);
-        const totalCost = costPerPiece * dedupe.acceptedLeads.length;
-        willFallShort = balance < totalCost;
-        if (willFallShort) {
-          shortfallAtIndex = lettersOfRunway;
-          const shortLead = dedupe.acceptedLeads[lettersOfRunway];
-          if (shortLead) {
-            shortfallLead = {
-              id: shortLead.id,
-              name: `${shortLead.firstName || ""} ${shortLead.lastName || ""}`.trim() || "(unnamed)",
-            };
-          }
-        }
-      }
+      // The price and the balance the send itself would use: the mail lane's
+      // price, and purchased credits only. Null where no credits are needed.
+      const copyProblem = mailCopyRefusal(campaign, piece)?.message ?? null;
+      const quote = await quoteMail(
+        org,
+        piece,
+        recipients.length,
+        piece === "letter_1_page" && !copyProblem ? pricedLetter(campaign.content ?? "", recipients) : undefined,
+      );
+      const balance = quote.purchasedCredits;
+      const lettersOfRunway = balance === null ? null : Math.floor(balance / quote.perPieceCost);
+      const shortLead = quote.hasEnoughCredits || lettersOfRunway === null ? null : recipients[lettersOfRunway] ?? null;
 
       res.json({
+        ...quote,
+        refusal: copyProblem ?? quote.refusal,
         campaignId,
         pieceType: piece,
-        costPerPiece: costPerPiece / 100,
+        recipientCount: recipients.length,
+        leftOut,
+        costPerPiece: quote.perPieceCost / 100,
         dedupe: {
-          input: dedupe.totals.input,
-          accepted: dedupe.totals.accepted,
-          skipped: dedupe.totals.skipped,
-          breakdown: {
-            ownedParcel: dedupe.skipped.ownedParcel.length,
-            recentlyMailed: dedupe.skipped.recentlyMailed.length,
-            returnedMail: dedupe.skipped.returnedMail.length,
-            doNotContact: dedupe.skipped.doNotContact.length,
-            missingAddress: dedupe.skipped.missingAddress.length,
-          },
+          ...dedupeCounts(dedupe),
           examples: {
             ownedParcel: dedupe.skipped.ownedParcel.slice(0, 3).map(l => ({
               id: l.id,
@@ -1474,15 +1426,18 @@ export function registerCampaignRoutes(app: Express): void {
           },
         },
         creditBurn: {
-          usingOrgLobCredentials,
+          usingOrgLobCredentials: quote.lane === "own_account",
           balanceCents: balance,
-          balanceDollars: balance / 100,
-          requiredCents: costPerPiece * dedupe.acceptedLeads.length,
-          requiredDollars: (costPerPiece * dedupe.acceptedLeads.length) / 100,
+          balanceDollars: balance === null ? null : balance / 100,
+          requiredCents: quote.totalCost,
+          requiredDollars: quote.totalCost / 100,
           lettersOfRunway,
-          willFallShort,
-          shortfallAtIndex,
-          shortfallLead,
+          willFallShort: !quote.hasEnoughCredits,
+          shortfallAtIndex: quote.hasEnoughCredits ? null : lettersOfRunway,
+          shortfallLead: shortLead && {
+            id: shortLead.id,
+            name: `${shortLead.firstName || ""} ${shortLead.lastName || ""}`.trim() || "(unnamed)",
+          },
         },
       });
     } catch (error: any) {
@@ -1495,26 +1450,27 @@ export function registerCampaignRoutes(app: Express): void {
   api.get("/api/campaigns/:id/estimate-cost", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const { pieceType, recipientCount } = req.query as { pieceType: string; recipientCount: string };
-      
-      const { DIRECT_MAIL_COSTS } = await import("./services/directMail");
-      
-      const costPerPiece = DIRECT_MAIL_COSTS[pieceType as keyof typeof DIRECT_MAIL_COSTS] || 75;
-      const count = parseInt(recipientCount) || 0;
-      const totalCost = costPerPiece * count;
-      const balance = await creditService.getBalance(org.id);
-      const mailMode = org.settings?.mailMode || 'test';
-      
+      const parsed = z.object({
+        pieceType: mailPieceType,
+        recipientCount: z.coerce.number().int().min(0).default(0),
+      }).safeParse(req.query);
+      if (!parsed.success) return Errors.badRequest(res, parsed.error.issues[0].message);
+      const { pieceType, recipientCount } = parsed.data;
+      const quote = await quoteMail(org, pieceType, recipientCount);
+
       res.json({
         pieceType,
-        recipientCount: count,
-        costPerPiece: costPerPiece / 100,
-        totalCost: totalCost / 100,
-        currentBalance: balance / 100,
-        canAfford: balance >= totalCost,
-        creditsNeeded: balance < totalCost ? (totalCost - balance) / 100 : 0,
-        mailMode,
-        isTestMode: mailMode === 'test',
+        recipientCount,
+        lane: quote.lane,
+        refusal: quote.refusal,
+        costPerPiece: quote.perPieceCost / 100,
+        totalCost: quote.totalCost / 100,
+        // Purchased credits, the only ones that pay for mail; null when none are needed.
+        currentBalance: quote.purchasedCredits === null ? null : quote.purchasedCredits / 100,
+        canAfford: quote.hasEnoughCredits,
+        creditsNeeded: quote.creditsNeeded / 100,
+        mailMode: org.settings?.mailMode || 'test',
+        isTestMode: quote.isTestMode,
       });
     } catch (error: any) {
       Errors.internal(res, error instanceof Error ? error : new Error(error.message));
@@ -1758,7 +1714,7 @@ export function registerCampaignRoutes(app: Express): void {
     try {
       const org = req.organization;
       const estimateSchema = z.object({
-        pieceType: z.enum(['postcard_4x6', 'postcard_6x9', 'postcard_6x11', 'letter_1_page']),
+        pieceType: mailPieceType,
         recipientCount: z.number().int().min(0).optional(),
         recipientIds: z.array(z.number().int().positive()).optional(),
       });
@@ -1766,20 +1722,15 @@ export function registerCampaignRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { pieceType, recipientCount, recipientIds } = parsed.data;
+      const { pieceType, recipientCount } = parsed.data;
+      const recipientIds = parsed.data.recipientIds && Array.from(new Set(parsed.data.recipientIds));
 
-      const { directMailService } = await import("./services/directMail");
-
-      if (!directMailService.isAvailable()) {
-        return Errors.badRequest(res, "Direct mail service not configured");
-      }
-      
       // A quote counts the recipients the caller names: a count, or the ids.
       // There is no campaign-wide quote (DEFECT-0171): one counted every lead
       // in the org, read from the capped list, whatever the campaign targeted,
       // and no client asked for it.
       let count = recipientCount || 0;
-      if (recipientIds && Array.isArray(recipientIds)) {
+      if (recipientIds) {
         count = recipientIds.length;
       }
       
@@ -1787,20 +1738,12 @@ export function registerCampaignRoutes(app: Express): void {
         return Errors.badRequest(res, "Must specify recipientCount or recipientIds");
       }
       
-      const currentMode = org.settings?.mailMode || 'test';
-      const estimate = directMailService.estimateBatchCost(pieceType, count, currentMode);
-      
-      // Task #218: Use integer-cent arithmetic — creditBalance is stored in cents
-      const creditBalance = Math.round(Number(org.creditBalance || '0'));
-      const totalCostCents = Math.round(estimate.totalCost);
-      const hasEnoughCredits = creditBalance >= totalCostCents;
-      
+      const quote = await quoteMail(org, pieceType, count);
       res.json({
-        ...estimate,
-        currentMode,
-        creditBalance,
-        hasEnoughCredits,
-        creditsNeeded: hasEnoughCredits ? 0 : totalCostCents - creditBalance,
+        ...quote,
+        pieceType,
+        recipientCount: count,
+        currentMode: org.settings?.mailMode || 'test',
       });
     } catch (error: any) {
       Errors.internal(res, error instanceof Error ? error : new Error(error.message || "Failed to generate estimate"));
@@ -1983,29 +1926,10 @@ export function registerCampaignRoutes(app: Express): void {
   // CAMPAIGN VARIANTS (A/B Test Framework)
   // ============================================
 
-  // POST /api/campaigns/:id/variants — create a variant for a campaign
-  api.post("/api/campaigns/:id/variants", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
-    try {
-      const org = req.organization;
-      const campaignId = Number(routeParam(req.params.id));
-
-      const campaign = await storage.getCampaign(org.id, campaignId);
-      if (!campaign) return Errors.notFound(res, "Campaign");
-
-      const input = insertCampaignVariantSchema.parse({
-        campaignId,
-        name: req.body.name || "Variant B",
-        subject: req.body.subject ?? null,
-        body: req.body.body ?? null,
-        trafficSplit: req.body.trafficSplit ?? 50,
-      });
-
-      const [variant] = await db.insert(campaignVariants).values(input).returning();
-      res.status(201).json(variant);
-    } catch (err: any) {
-      if (err instanceof z.ZodError) return Errors.badRequest(res, err.issues[0].message);
-      Errors.internal(res, err instanceof Error ? err : new Error(err.message));
-    }
+  // POST /api/campaigns/:id/variants — refused: no send ever split a campaign
+  // between versions, so a second one would never reach anybody.
+  api.post("/api/campaigns/:id/variants", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (_req, res) => {
+    Errors.badRequest(res, AB_TESTS_NOT_RUN);
   });
 
   // GET /api/campaigns/:id/variants — list variants with performance stats
@@ -2057,6 +1981,10 @@ export function registerCampaignRoutes(app: Express): void {
 
       const winner = variants.find((v) => v.id === variantId);
       if (!winner) return Errors.notFound(res, "Variant");
+
+      if (!abTestHasSends(variants.map((v) => v.sentCount))) {
+        return Errors.badRequest(res, AB_TEST_NO_SENDS, { significant: false });
+      }
 
       const winnerSent = winner.sentCount ?? 0;
       if (winnerSent < 50) {
@@ -2123,9 +2051,13 @@ export function registerCampaignRoutes(app: Express): void {
       if (variants.length === 0) {
         return res.json({
           hasVariants: false,
-          message: "No variants exist for this campaign. Add a Variant B to start A/B testing.",
+          message: AB_TESTS_NOT_RUN,
           recommendation: null,
         });
+      }
+
+      if (!abTestHasSends(variants.map((v) => v.sentCount))) {
+        return res.json({ hasVariants: true, variants, isSignificant: false, hasEnoughData: false, confidenceLabel: "No recorded sends", recommendation: AB_TEST_NO_SENDS });
       }
 
       const enriched = variants.map((v) => {
@@ -2178,6 +2110,15 @@ export function registerCampaignRoutes(app: Express): void {
     }
   });
 
+  // Stands in for a lead in a test email. Marked, so nobody takes it for a real one.
+  const TEST_SEND_SAMPLE = {
+    firstName: "Sam",
+    lastName: "Sample",
+    email: "sam.sample@example.com",
+    county: "Sample",
+    state: "TX",
+  };
+
   // POST /api/campaigns/:id/test-send — send a single test email to the current user
   api.post("/api/campaigns/:id/test-send", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -2193,7 +2134,8 @@ export function registerCampaignRoutes(app: Express): void {
 
       const { emailService } = await import("./services/emailService");
 
-      const subject = `[TEST] ${campaign.name || "Campaign"}`;
+      // The subject the recipients will read, by the send's own rule.
+      const subject = (campaign.subject || campaign.name || "").trim();
       // Same source as the real send. A test that renders a placeholder instead
       // of the campaign's actual content cannot tell the operator what their
       // recipients will see, which is the only thing a test send is for.
@@ -2206,16 +2148,23 @@ export function registerCampaignRoutes(app: Express): void {
           { campaignId: campaign.id },
         );
       }
-      const html = /<[a-z][\s\S]*>/i.test(testBody) ? testBody : `<p>${testBody}</p>`;
-      const text = testBody;
+      // A test of copy the send would refuse is refused the same way, so the
+      // person finds out now and not on the day of the send.
+      const copyRefusal = campaignCopyRefusal("email", [["subject", subject], ["content", testBody]]);
+      if (copyRefusal) return Errors.badRequest(res, copyRefusal.message, { campaignId: campaign.id, ...copyRefusal });
+      const filled = (text: string) => fillMergeTokens(text, "email", TEST_SEND_SAMPLE);
 
       const result = await emailService.sendEmail({
         to: userEmail,
-        subject,
-        html,
-        text,
+        subject: `[TEST] ${filled(subject)}`,
+        html: filled(customerCopyToHtml(testBody)),
+        text: isHtmlCopy(testBody) ? undefined : filled(testBody),
         organizationId: org.id,
       });
+      // sendEmail returns a refusal, it does not throw one.
+      if (!result.success) {
+        return Errors.badRequest(res, `The test email was not sent. ${result.error ?? "The email service gave no reason."}`, { sent: 0 });
+      }
 
       res.json({ success: true, to: userEmail, result });
     } catch (err: any) {
@@ -2374,17 +2323,9 @@ export function registerCampaignRoutes(app: Express): void {
       // A token the email send does not fill would reach the recipient as
       // literal braces. Refused before any credit moves (DEFECT-0169). The
       // subject is filled from the same table as the body.
-      for (const [where, text] of [["subject", subject], ["content", body]] as const) {
-        const unfillable = unfillableMergeTokens(text, "email");
-        if (unfillable.length > 0) {
-          return Errors.badRequest(res, unfillableTokensMessage("email", where, unfillable), {
-            campaignId: campaign.id,
-            unfillableTokens: unfillable,
-          });
-        }
-      }
-      // Already-HTML bodies pass through; a plain-text body is wrapped once.
-      const htmlTemplate = /<[a-z][\s\S]*>/i.test(body) ? body : `<p>${body}</p>`;
+      const copyRefusal = campaignCopyRefusal("email", [["subject", subject], ["content", body]]);
+      if (copyRefusal) return Errors.badRequest(res, copyRefusal.message, { campaignId: campaign.id, ...copyRefusal });
+      const htmlTemplate = customerCopyToHtml(body);
 
       // BYO send rail (founder decision 2026-07-17): counterparty mail goes out
       // under the org's OWN identity or not at all, and the transport refuses
@@ -2491,7 +2432,15 @@ export function registerCampaignRoutes(app: Express): void {
             county: (lead as any).county || "",
             state: (lead as any).state || "",
           };
-          const html = fillMergeTokens(htmlTemplate, "email", tokenValues);
+          // A lead's own words are words: never markup inside the message.
+          const htmlValues = {
+            firstName: escapeHtmlText(tokenValues.firstName),
+            lastName: escapeHtmlText(tokenValues.lastName),
+            email: escapeHtmlText(tokenValues.email),
+            county: escapeHtmlText(tokenValues.county),
+            state: escapeHtmlText(tokenValues.state),
+          };
+          const html = fillMergeTokens(htmlTemplate, "email", htmlValues);
           const recipientSubject = fillMergeTokens(subject, "email", tokenValues);
 
           // The transport's verdict is the send's verdict: sendEmail RETURNS
@@ -2729,15 +2678,8 @@ export function registerCampaignRoutes(app: Express): void {
       }
       // A token the SMS send does not fill would reach the recipient as
       // literal braces. Refused before any credit moves (DEFECT-0169).
-      {
-        const unfillable = unfillableMergeTokens(messageBody, "sms");
-        if (unfillable.length > 0) {
-          return Errors.badRequest(res, unfillableTokensMessage("sms", "content", unfillable), {
-            campaignId: campaign.id,
-            unfillableTokens: unfillable,
-          });
-        }
-      }
+      const copyRefusal = campaignCopyRefusal("sms", [["content", messageBody]]);
+      if (copyRefusal) return Errors.badRequest(res, copyRefusal.message, { campaignId: campaign.id, ...copyRefusal });
 
       // BYO billing: a text that goes out on the org's OWN Twilio/SMS number is
       // the customer's provider spend — they pay the carrier directly — so

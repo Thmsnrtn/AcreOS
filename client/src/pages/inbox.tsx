@@ -7,6 +7,7 @@ import "./today.css";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { refusalMessage } from "@/lib/error-utils";
+import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -473,7 +474,7 @@ function EmailMessageDetail({
         to: message.senderEmail,
         subject: `Re: ${message.subject || "(No subject)"}`,
         text: replyText,
-        html: `<p>${replyText.replace(/\n/g, "<br>")}</p>`,
+        html: plainTextToHtml(replyText),
         inReplyToMessageId: message.messageId,
         // The lead this reply belongs to: their next answer comes back to them.
         leadId: message.leadId ?? undefined,

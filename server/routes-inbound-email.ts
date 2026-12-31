@@ -16,6 +16,7 @@ import { sendEmail } from "./services/emailService";
 import { db } from "./storage";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
 import { leadEmails, leads } from "@shared/schema";
+import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { eq, and, isNull } from "drizzle-orm";
 import {
   verifyInboundEmailSignature,
@@ -196,7 +197,7 @@ export function registerInboundEmailRoutes(app: Express): void {
         const sendResult = await sendEmail({
           to,
           subject,
-          html: body,
+          html: plainTextToHtml(body),
           text: body,
           replyTo,
           organizationId: org.id,
