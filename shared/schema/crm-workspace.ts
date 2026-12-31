@@ -84,8 +84,8 @@ export const abTestVariants = pgTable("ab_test_variants", {
 });
 
 // Insert Schemas
-export const insertAbTestSchema = createInsertSchema(abTests).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertAbTestVariantSchema = createInsertSchema(abTestVariants).omit({ id: true, createdAt: true, updatedAt: true });
+const insertAbTestSchema = createInsertSchema(abTests).omit({ id: true, createdAt: true, updatedAt: true });
+const insertAbTestVariantSchema = createInsertSchema(abTestVariants).omit({ id: true, createdAt: true, updatedAt: true });
 
 // Types
 export type AbTest = typeof abTests.$inferSelect;

@@ -46,6 +46,10 @@ interface ImportJob {
     skipReasons?: SkipReason[];
     /** Documents: when the import was undone. */
     undoneAt?: string;
+    /** Messages: leads who had said stop in the uploaded texts. */
+    optedOut?: number;
+    /** Messages: leads who had said stop but have no phone number saved, by email address. */
+    stopsWithoutPhone?: string[];
   } | null;
   createdAt: string;
 }
@@ -72,7 +76,7 @@ const FLOWS: Array<{
     endpoint: "/api/import/communications",
     title: "Communications history",
     description:
-      "CSV with columns leadEmail, channel, body, sentAt, direction. Replays prior CRM email/SMS history into the matching lead's timeline.",
+      "CSV with columns leadEmail, channel (email or sms), body, sentAt, direction (received or sent). Adds your old email and text history to the lead with that email address. A row whose date or direction can't be read is left out and listed.",
     icon: MessageSquare,
     accept: ".csv,text/csv",
   },
@@ -318,6 +322,28 @@ export default function DataImportPage() {
                           {job.successCount.toLocaleString()} imported · {job.errorCount.toLocaleString()} errors ·{" "}
                           {job.duplicatesSkipped.toLocaleString()} duplicates skipped
                         </p>
+                      )}
+                      {!!job.result?.optedOut && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {job.result.optedOut.toLocaleString()} {job.result.optedOut === 1 ? "lead" : "leads"} had asked you to stop in these texts and{" "}
+                          {job.result.optedOut === 1 ? "is" : "are"} now marked do not contact.
+                        </p>
+                      )}
+                      {!!job.result?.stopsWithoutPhone?.length && (
+                        <p className="mt-2 text-xs text-destructive">
+                          These leads also asked you to stop, but have no phone number saved, so nothing was marked:{" "}
+                          {job.result.stopsWithoutPhone.join(", ")}. Add their number, then upload this file again.
+                        </p>
+                      )}
+                      {job.kind !== "documents" && !!job.errors?.length && (
+                        <ul className="mt-2 max-h-32 overflow-auto text-xs text-destructive" aria-label="Rows that were not imported">
+                          {job.errors.map((e) => (
+                            <li key={e.row}>
+                              Row {e.row}: {e.error}
+                            </li>
+                          ))}
+                          {job.errorCount > job.errors.length && <li>And {(job.errorCount - job.errors.length).toLocaleString()} more.</li>}
+                        </ul>
                       )}
                       {job.status === "completed" && <IgnoredColumnsNote columns={job.result?.ignoredColumns} />}
                       {job.status === "completed" && <SkippedRowsNote reasons={job.result?.skipReasons} />}

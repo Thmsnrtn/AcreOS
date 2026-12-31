@@ -60,7 +60,7 @@ import {
 import type { RentalUnitKind } from "@shared/schema";
 import { computeNoticeWindow } from "@shared/regulatory/leaseNoticeRules";
 import { computeDepositDeadline } from "@shared/regulatory/depositReturnRules";
-import { evaluateLeaseActivation, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
+import { evaluateLeaseActivation, LEASE_ACTIVATABLE_FROM_STATUSES, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
 import {
   ENDABLE_LEASE_STATUSES,
   LEASE_END_OUTCOMES,
@@ -92,7 +92,7 @@ import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { leaseMoveOuts, startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
-import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { leaseDeposits, leaseLabels, leaseTenantNames, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { yearIn } from "@shared/dates/periods";
@@ -144,7 +144,9 @@ const tenantBase = z.object({
 // first and last name. This keeps person tenants exactly as strict as before
 // (isEntity defaults false → first/last required) while letting a company be
 // entered under its own name instead of a fabricated placeholder.
-const tenantSchema = tenantBase.superRefine((data, ctx) => {
+type TenantNameFields = { isEntity?: boolean | null; companyName?: string | null; firstName?: string | null; lastName?: string | null };
+
+function requireTenantName(data: TenantNameFields, ctx: z.RefinementCtx): void {
   if (data.isEntity) {
     if (!data.companyName || data.companyName.trim() === "") {
       ctx.addIssue({
@@ -169,7 +171,11 @@ const tenantSchema = tenantBase.superRefine((data, ctx) => {
       });
     }
   }
-});
+}
+
+const tenantSchema = tenantBase.superRefine(requireTenantName);
+/** The same rule over the row an edit would leave behind. */
+const tenantNameSchema = z.custom<TenantNameFields>().superRefine(requireTenantName);
 
 /**
  * The PATCH form of one of the create schemas here: only the keys the caller
@@ -183,8 +189,8 @@ function patchOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
   return patchSchemaOf(schema) as unknown as z.ZodType<Partial<z.infer<z.ZodObject<S>>>>;
 }
 
-// UPDATE: only the keys the request carries (see patchOf). Cross-field
-// name/company requirements are enforced on CREATE.
+// UPDATE: only the keys the request carries (see patchOf). The name rule is
+// checked against the stored row with those keys applied (tenantNameSchema).
 const tenantUpdateSchema = patchOf(tenantBase);
 
 const leaseSchema = z.object({
@@ -617,7 +623,15 @@ const unitCreateSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
-const unitUpdateSchema = patchOf(unitCreateSchema);
+// An edit can also take a measured fact back out: null clears it. (A bare
+// `z.coerce.number()` reads null as 0, which would be a made-up fact.)
+const unitFacts = unitCreateSchema.shape;
+const unitUpdateSchema = patchOf(unitCreateSchema.extend({
+  bedrooms: unitFacts.bedrooms.nullable(),
+  bathrooms: unitFacts.bathrooms.nullable(),
+  squareFeet: unitFacts.squareFeet.nullable(),
+  marketRentCents: unitFacts.marketRentCents.nullable(),
+}));
 
 /**
  * Bulk create. The label list is NOT sent by the client as an array — it sends
@@ -816,12 +830,31 @@ export function registerRentalRoutes(app: Express): void {
         }
       }
 
+      const mine = and(eq(tenants.id, routeParam(req.params.id)), eq(tenants.organizationId, orgId));
+      const [stored] = await db
+        .select({ isEntity: tenants.isEntity, companyName: tenants.companyName, firstName: tenants.firstName, lastName: tenants.lastName })
+        .from(tenants).where(mine);
+      if (!stored) return Errors.notFound(res, "Tenant");
+
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
         if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
       }
+      // A cleared email or phone is none, as it is on create.
+      if (updates.email === "") updates.email = null;
+      if (updates.phone === "") updates.phone = null;
+      const named = tenantNameSchema.safeParse({ ...stored, ...updates });
+      if (!named.success) return Errors.validationFailed(res, named.error.issues);
+      // The day consent was given: stamped when the tick goes on, kept while it
+      // stays on, gone when it comes off. Decided by the row itself, so an edit
+      // of something else can't move it.
+      if (parsed.data.smsConsent === true) {
+        updates.smsConsentAt = sql`CASE WHEN ${tenants.smsConsent} THEN ${tenants.smsConsentAt} ELSE ${clock.now()} END`;
+      } else if (parsed.data.smsConsent === false) {
+        updates.smsConsentAt = null;
+      }
       const [updated] = await db.update(tenants).set(updates)
-        .where(and(eq(tenants.id, routeParam(req.params.id)), eq(tenants.organizationId, orgId)))
+        .where(mine)
         .returning();
       if (!updated) return Errors.notFound(res, "Tenant");
       return res.json({ tenant: updated });
@@ -1087,8 +1120,9 @@ export function registerRentalRoutes(app: Express): void {
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
       const ids = rows.map((l) => l.id);
       const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
-      const [labels, pastEnd, sold, deposits, moveOuts] = await Promise.all([
+      const [labels, people, pastEnd, sold, deposits, moveOuts] = await Promise.all([
         leaseLabels(orgId, ids),
+        leaseTenantNames(orgId, ids),
         day.then((today) => leasesPastEnd(orgId, today)),
         day.then((today) => leasesOnSoldProperty(orgId, today)),
         leaseDeposits(orgId, rows),
@@ -1098,6 +1132,7 @@ export function registerRentalRoutes(app: Express): void {
         leases: rows.map((l) => ({
           ...l,
           label: labels.get(l.id),
+          tenants: people.get(l.id) ?? [],
           pastEnd: pastEnd.get(l.id) ?? null,
           soldProperty: sold.get(l.id) ?? null,
           deposit: deposits.get(l.id),
@@ -1577,6 +1612,14 @@ export function registerRentalRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const parsed = attachTenantSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const [[lease], [tenant]] = await Promise.all([
+        db.select({ id: rentalLeases.id }).from(rentalLeases)
+          .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId))),
+        db.select({ id: tenants.id }).from(tenants)
+          .where(and(eq(tenants.id, parsed.data.tenantId), eq(tenants.organizationId, orgId))),
+      ]);
+      if (!lease) return Errors.notFound(res, "Lease");
+      if (!tenant) return Errors.notFound(res, "Tenant");
 
       const [link] = await db.insert(leaseTenants).values({
         organizationId: orgId,
@@ -1594,12 +1637,26 @@ export function registerRentalRoutes(app: Express): void {
   app.delete("/api/leases/:id/tenants/:tenantId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [deleted] = await db.delete(leaseTenants).where(and(
-        eq(leaseTenants.leaseId, routeParam(req.params.id)),
-        eq(leaseTenants.tenantId, routeParam(req.params.tenantId)),
-        eq(leaseTenants.organizationId, orgId),
-      )).returning();
-      if (!deleted) return Errors.notFound(res, "Lease tenant link");
+      const leaseId = routeParam(req.params.id);
+      // The lease row is locked, so it can't go active between the look and the removal.
+      const outcome = await db.transaction(async (tx) => {
+        const [lease] = await tx.select({ status: rentalLeases.status }).from(rentalLeases)
+          .where(and(eq(rentalLeases.id, leaseId), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!lease) return "no lease";
+        if (!(LEASE_ACTIVATABLE_FROM_STATUSES as readonly string[]).includes(lease.status)) return "started";
+        const removed = await tx.delete(leaseTenants).where(and(
+          eq(leaseTenants.leaseId, leaseId),
+          eq(leaseTenants.tenantId, routeParam(req.params.tenantId)),
+          eq(leaseTenants.organizationId, orgId),
+        )).returning({ id: leaseTenants.id });
+        return removed.length > 0 ? "removed" : "not on it";
+      });
+      if (outcome === "no lease") return Errors.notFound(res, "Lease");
+      if (outcome === "not on it") return Errors.notFound(res, "Tenant on this lease");
+      if (outcome === "started") {
+        return Errors.conflict(res, "This lease has already started, so its tenants stay on record. End the lease or renew it with the right tenant instead.");
+      }
       return res.json({ deleted: true });
     } catch (err) {
       return Errors.internal(res, err);
@@ -2255,7 +2312,7 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.kind !== undefined) updates.kind = parsed.data.kind;
       if (parsed.data.status !== undefined) updates.status = parsed.data.status;
       if (parsed.data.bedrooms !== undefined) updates.bedrooms = parsed.data.bedrooms;
-      if (parsed.data.bathrooms !== undefined) updates.bathrooms = String(parsed.data.bathrooms);
+      if (parsed.data.bathrooms !== undefined) updates.bathrooms = parsed.data.bathrooms === null ? null : String(parsed.data.bathrooms);
       if (parsed.data.squareFeet !== undefined) updates.squareFeet = parsed.data.squareFeet;
       if (parsed.data.marketRentCents !== undefined) updates.marketRentCents = parsed.data.marketRentCents;
       if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;

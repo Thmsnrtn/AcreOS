@@ -4,26 +4,6 @@
   "migrationDate": "2026-08-28",
   "census": {},
   "adjudicated": {
-    "client/src/components/ab-test-manager.tsx": [
-      {
-        "line": 59,
-        "reason": "confidenceBadge(level) formats variant.confidenceLevel, which is the STATISTICAL SIGNIFICANCE of the A/B test (server computes a z-score of variant vs. control conversions and stores the discrete level 90/95/99 — see server/routes-integrations.ts ~1150-1160 and the schema comment 'Statistical significance level' at shared/schema.ts:5201). This is a domain metric of the experiment, not the source/f"
-      },
-      {
-        "line": 551,
-        "reason": "Render site of the same mechanism: <Badge className={confidenceInfo.color}>{confidenceInfo.label} confidence</Badge> on non-control variants. Same refusal as line 59 — statistical significance vs. control, not data provenance/confidence-of-a-datum. Migrating to DataConfidenceBadge would actively mislead: its data-quality tiers (>=70 green 'High', >=40 amber 'Medium') contradict statistical convent"
-      }
-    ],
-    "client/src/components/ab-tests-content.tsx": [
-      {
-        "line": 51,
-        "reason": "confidenceBadge(level) tiers variant.confidenceLevel, which shared/schema.ts:5201 documents as 'Statistical significance level' of the A/B test — a domain experiment statistic, not data provenance or provider-fetch confidence (the brief's 'domain metric that only looks like confidence'). The 99/95/90/'Not significant' tiers are the standard significance cut points. DataConfidenceBadge cannot expre"
-      },
-      {
-        "line": 703,
-        "reason": "Render site of the same statistical-significance pill (uses the line-51 helper on variant.confidenceLevel). Same refusal: statistical significance of an experiment result, not provenance/fetch-confidence of a datum. Presenting it via DataConfidenceBadge would relabel 'probability this variant's lift is not chance' as data-fetch confidence and require an invented sources array; DataProvenanceChip's"
-      }
-    ],
     "client/src/components/confidence-interval.tsx": [
       {
         "line": 20,
@@ -124,11 +104,8 @@
     ]
   },
   "mechanicalBaseline": {
-    "client/src/components/ab-test-manager.tsx": 6,
-    "client/src/components/ab-tests-content.tsx": 5,
     "client/src/components/ai-offer-generator.tsx": 4,
     "client/src/components/ai-reasoning.tsx": 4,
-    "client/src/components/campaign-variants-panel.tsx": 2,
     "client/src/components/confidence-interval.tsx": 7,
     "client/src/components/dashboard/AgentReasoningExpandable.tsx": 7,
     "client/src/components/dashboard/DecisionsInbox.tsx": 2,

@@ -87,7 +87,7 @@ const PAGE_META: Record<string, PageMeta> = {
   ]},
   "/campaigns":  { label: "Campaigns", icon: Megaphone, quickActions: [
     { label: "Performance summary", prompt: "How are my active campaigns performing? Which ones should I optimize or pause?" },
-    { label: "Suggest A/B test", prompt: "Suggest an A/B test for my best-performing campaign to improve response rates." },
+    { label: "Improve a message", prompt: "Read my most recent campaign and suggest how to make its message clearer." },
   ]},
   "/finance":    { label: "Finance", icon: Zap, quickActions: [
     { label: "Cash flow snapshot", prompt: "Give me a quick cash flow snapshot — incoming payments, late notes, and next 30-day outlook." },

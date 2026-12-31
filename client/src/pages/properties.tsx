@@ -112,6 +112,7 @@ import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import { usePersistedGisFilters } from "@/hooks/use-persisted-gis-filters";
 import { Bot } from "lucide-react";
 import { Verbs } from "@/lib/labels";
+import { SkippedRowsNote, type SkipReason } from "@/components/leads/SkippedRowsNote";
 import { PropertyTaxHistoryPanel } from "@/components/tax/PropertyTaxHistoryPanel";
 
 // `embedded` — mounted inside the /pipeline door's Properties tab
@@ -191,6 +192,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
     totalRows: number;
     successCount: number;
     errorCount: number;
+    skipReasons?: SkipReason[];
     errors: Array<{ row: number; data: Record<string, string>; error: string }>;
   } | null>(null);
   const { mutate: deleteProperty, isPending: isDeleting } = useDeleteProperty();
@@ -828,6 +830,8 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
                   <p className="text-xs text-acr-neg dark:text-acr-neg">Failed</p>
                 </div>
               </div>
+
+              <SkippedRowsNote reasons={importResult.skipReasons} />
 
               {importResult.errors.length > 0 && (
                 <div className="border border-acr-neg/30 dark:border-acr-neg/30 rounded-card overflow-hidden">

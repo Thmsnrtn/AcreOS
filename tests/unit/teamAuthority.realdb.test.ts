@@ -164,6 +164,56 @@ describe.runIf(realDbAvailable)("team authority (auth audit AUTH-1 / AUTH-2 / AU
     expect(joined).toHaveLength(0);
   });
 
+  // 2026-12-31: invitations offered Acquisitions, Marketing and Finance, which
+  // have always had a Member's access, and never offered VA.
+  describe("roles that mean something", () => {
+    const invite = async (role: string, who: string) => {
+      const { hashInviteToken, inviteTokenLast4 } = await import("../../server/utils/inviteTokens");
+      const token = `${tag}-${who}-0123456789abcdef`;
+      await db.insert(schema.organizationInvitations).values({
+        organizationId: orgId, email: `${who}@team-authority.test`, role, inviteTokenHash: hashInviteToken(token),
+        inviteTokenLast4: inviteTokenLast4(token), invitedByUserId: ownerId, expiresAt: new Date(Date.now() + 86_400_000),
+      } as never);
+      return request(app).post("/api/organization/invitations/accept").set(as(who)).send({ token });
+    };
+    const roster = async () => (await request(app).get("/api/team").set(as(ownerId))).body as Array<{ id: number; userId: string; role: string; viewOnlyAssignedLeads: boolean }>;
+
+    it.each(["acquisitions", "marketing", "finance"])("%s can no longer be invited; nothing is stored", async (role) => {
+      const before = (await invitations()).length;
+      const res = await request(app).post("/api/organization/invitations").set(as(ownerId)).send({ email: `old-${role}.${tag}@example.com`, role });
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(await invitations()).toHaveLength(before);
+    });
+
+    it("a VA can, and reads only their own leads once they join", async () => {
+      const res = await request(app).post("/api/organization/invitations").set(as(ownerId)).send({ email: `va.${tag}@example.com`, role: "va" });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const who = `${tag}-va`;
+      expect((await invite("va", who)).body.role).toBe("va");
+      expect((await roster()).find((m) => m.userId === who)).toMatchObject({ role: "va", viewOnlyAssignedLeads: true });
+    });
+
+    it("an old invitation still works, and joins as the Member it always was", async () => {
+      const who = `${tag}-late`;
+      const res = await invite("finance", who);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.role).toBe("member");
+      const [row] = await db.select().from(schema.teamMembers).where(orm.and(orm.eq(schema.teamMembers.organizationId, orgId), orm.eq(schema.teamMembers.userId, who)));
+      expect(row.role).toBe("member");
+    });
+
+    it("a teammate already saved with an old label reads as Member and keeps the same access", async () => {
+      const who = `${tag}-old`;
+      await db.insert(schema.teamMembers).values({ organizationId: orgId, userId: who, role: "marketing", isActive: true } as never);
+      const mine = (await roster()).find((m) => m.userId === who)!;
+      expect(mine).toMatchObject({ role: "member", viewOnlyAssignedLeads: false });
+      const permissions = async (user: string) => (await request(app).get("/api/me/permissions").set(as(user))).body;
+      expect(await permissions(who)).toMatchObject({ role: "member", permissions: (await permissions(memberId)).permissions });
+      const res = await request(app).patch(`/api/team/${mine.id}/role`).set(as(ownerId)).send({ role: "finance" });
+      expect(res.status).toBe(400);
+    });
+  });
+
   // One request per credential family. The body is one the handler refuses
   // on its own (missing fields), so an admin's request proves it got PAST the
   // role gate without any outside call; a member's is refused before it.

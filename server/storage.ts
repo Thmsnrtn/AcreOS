@@ -611,7 +611,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getDocumentTemplates(orgId: number): Promise<DocumentTemplate[]>;
   getDocumentTemplate(organizationId: number, id: number): Promise<DocumentTemplate | undefined>;
   createDocumentTemplate(template: InsertDocumentTemplate): Promise<DocumentTemplate>;
-  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>): Promise<DocumentTemplate>;
+  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>, savedBy?: string, changes?: string): Promise<DocumentTemplate>;
   deleteDocumentTemplate(id: number): Promise<void>;
   seedSystemTemplates(): Promise<void>;
 
@@ -619,7 +619,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getGeneratedDocuments(orgId: number, filters?: { dealId?: number; propertyId?: number; status?: string }): Promise<GeneratedDocument[]>;
   getGeneratedDocument(orgId: number, id: number): Promise<GeneratedDocument | undefined>;
   createGeneratedDocument(doc: InsertGeneratedDocument): Promise<GeneratedDocument>;
-  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>): Promise<GeneratedDocument>;
+  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string): Promise<GeneratedDocument>;
 
   // Native E-Signatures
   getSignatures(orgId: number, documentId?: number): Promise<Signature[]>;
@@ -631,7 +631,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   createDocumentVersion(version: InsertDocumentVersion): Promise<DocumentVersion>;
   getDocumentVersions(orgId: number, documentId: number, documentType: string): Promise<DocumentVersion[]>;
   getDocumentVersion(organizationId: number, id: number): Promise<DocumentVersion | undefined>;
-  restoreDocumentVersion(orgId: number, versionId: number): Promise<{ success: boolean; message: string }>;
+  restoreDocumentVersion(orgId: number, versionId: number, savedBy?: string): Promise<{ success: boolean; message: string }>;
 
   // Automation Rules (8.1) — REMOVED (Wave A "Nothing lies", 2026-07-29):
   // dead parallel /automation surface; rules could never run (no engine).

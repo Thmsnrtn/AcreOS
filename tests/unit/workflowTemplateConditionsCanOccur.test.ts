@@ -32,6 +32,8 @@ vi.mock("../../server/db", () => ({ db: {} }));
 vi.mock("../../server/storage", () => ({
   storage: {
     getActiveWorkflowsByTrigger: h.getActiveWorkflowsByTrigger,
+    // 2026-12-31: the engine reads the switch before every step.
+    getWorkflow: vi.fn(async () => ({ id: 1, isActive: true })),
     createTask: h.createTask,
     createNotification: vi.fn(async () => ({ id: 1 })),
     createWorkflowRun: vi.fn(async (r: object) => ({ id: 1, ...r })),

@@ -158,7 +158,7 @@ const parcelRow = {
 const listingRow = {
   id: 9, organizationId: 7, propertyId: 42, title: "10 acres in Luna County", description: "Flat, road frontage",
   askingPrice: "45000", minimumPrice: null, status: "draft", sellerFinancingAvailable: true,
-  downPaymentMin: "5000", monthlyPaymentMin: null, interestRate: null, termMonths: 120, photos: null,
+  downPaymentMin: "10", monthlyPaymentMin: null, interestRate: null, termMonths: 120, photos: null,
   syndicationTargets: [{ platform: "craigslist", status: "manual_posting" }],
   viewCount: 0, inquiryCount: 0, publishedAt: null, createdAt: new Date("2026-11-01"), updatedAt: new Date("2026-11-01"),
 };
