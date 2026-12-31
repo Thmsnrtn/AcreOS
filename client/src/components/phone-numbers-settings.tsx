@@ -26,6 +26,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Verbs } from "@/lib/labels";
 
 interface PhoneNumber {
@@ -64,7 +65,7 @@ export function PhoneNumbersSettings() {
   const [searchContains, setSearchContains] = useState("");
   const [selectedNumber, setSelectedNumber] = useState<AvailableNumber | null>(null);
 
-  const { data: phoneNumbers = [], isLoading } = useQuery<PhoneNumber[]>({
+  const { data: phoneNumbers = [], isLoading, isLoadingError, error, refetch } = useQuery<PhoneNumber[]>({
     queryKey: ["/api/phone-numbers"],
   });
 
@@ -299,6 +300,14 @@ export function PhoneNumbersSettings() {
       <CardContent>
         {isLoading ? (
           <div className="text-sm text-muted-foreground">Loading phone numbers...</div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load your phone numbers"
+            testId="error-state-phone-numbers"
+          />
         ) : phoneNumbers.length === 0 ? (
           <div className="text-sm text-muted-foreground py-4 text-center">
             No phone numbers yet. Purchase a number to send SMS messages.

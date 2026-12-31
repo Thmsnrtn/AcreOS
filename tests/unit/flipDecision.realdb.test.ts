@@ -369,7 +369,15 @@ describe.runIf(realDbAvailable)("flip decision desk — real database", () => {
     expect(assumption(s, "hold_comparison_monthly_rent_cents")).toMatchObject({ value: 240_000, origin: "user" });
     expect(assumption(s, "hold_comparison_expense_basis")).toMatchObject({ origin: "platform-default" });
     expect(assumption(s, "hold_comparison_monthly_cash_flow_cents")?.origin).toBe("derived");
-    expect(assumption(s, "hold_comparison_cap_rate_pct")?.origin).toBe("derived");
+    // Changed 2026-12-30: this recorded a cap rate on the price alone, next to a
+    // rehab budget it left out. It records what the return was measured against.
+    expect(assumption(s, "hold_comparison_cap_rate_pct")).toBeUndefined();
+    expect(assumption(s, "hold_comparison_total_cost_cents")).toMatchObject({ value: 15_300_000, origin: "derived" });
+    expect(assumption(s, "hold_comparison_total_cost_cents")?.basis).toContain("repairs are left out");
+    expect(assumption(s, "hold_comparison_return_on_total_cost_pct")?.origin).toBe("derived");
+    await request(await appFor(orgA)).post("/api/fix-and-flip/decide").send(decide(propA, { holdComparisonSeen: { monthlyRentCents: 240_000, rehabEstimateCents: 4_000_000 } })).expect(200);
+    // $150,000 + $40,000 × 1.1 + 2% closing.
+    expect(assumption((await rows(orgA)).scenarios[1], "hold_comparison_total_cost_cents")?.value).toBe(19_700_000);
     // Without the price it was run at, it is refused.
     const { purchasePriceCents: _p, ...noPrice } = decide(propA, { holdComparisonSeen: { monthlyRentCents: 240_000 } });
     expect((await request(await appFor(orgA)).post("/api/fix-and-flip/decide").send(noPrice)).status).toBe(400);

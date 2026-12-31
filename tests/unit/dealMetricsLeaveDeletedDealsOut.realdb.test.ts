@@ -9,6 +9,7 @@
  *   - drew its own "deleted" bar, with its accepted amounts, in the
  *     pipeline-by-stage chart, and a "deleted" row in the CSV export;
  *   - moved "Average deal value" (its amount in the sum, its row in the count).
+ *     That figure became the average purchase price on 2026-12-31.
  *
  * The figures now leave `ADMINISTRATIVE_DEAL_STATUSES` out, the deals list's
  * own rule (dealRepo.getDeals / getDealsPaginated), so "Total deals" is the
@@ -42,7 +43,8 @@ type Metrics = {
   lostDeals: number;
   winRate: number;
   dealsByStage: { stage: string; count: number; value: number }[];
-  avgDealValue: number;
+  avgPurchasePrice: number | null;
+  avgSalePrice: number | null;
 };
 
 describeReal("deal metrics leave deleted deals out (real DB)", () => {
@@ -144,16 +146,19 @@ describeReal("deal metrics leave deleted deals out (real DB)", () => {
     expect(byStage.cancelled).toEqual({ count: 1, value: 0 });
   });
 
-  it("averages over the live deals: $420,000 across 8 deals", async () => {
+  // Until 2026-12-31 this was one average over every live deal ($52,500). It is
+  // now the average price paid, so the four deleted $1,000,000 deals would move it.
+  it("averages the price paid over the closed purchases, legacy closing included: $370,000 across 3 deals", async () => {
     const m = await metrics(bookOrg);
-    expect(m.avgDealValue).toBe(52500);
+    expect(m.avgPurchasePrice).toBe(123333.33);
+    expect(m.avgSalePrice).toBeNull();
   });
 
   it("an org whose only deals are deleted reads as having none", async () => {
     const m = await metrics(deletedOnlyOrg);
     expect(m.totalDeals).toBe(0);
     expect(m.dealsByStage).toEqual([]);
-    expect(m.avgDealValue).toBe(0);
+    expect(m.avgPurchasePrice).toBeNull();
   });
 
   it("counts the deals the deals list shows, by the list's own read", async () => {

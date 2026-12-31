@@ -4,6 +4,7 @@ import { Bell, Mail, MessageSquare, Smartphone, Monitor } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { usePushNotifications } from "@/hooks/use-push-notifications";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -83,10 +84,10 @@ export function NotificationPreferences() {
   const { toast } = useToast();
   const push = usePushNotifications();
 
-  const { data: schema, isLoading: schemaLoading } = useQuery<NotificationCategory[]>({
+  const { data: schema, isLoading: schemaLoading, isLoadingError: schemaFailed, error: schemaError, refetch: refetchSchema, isRefetching: schemaRetrying } = useQuery<NotificationCategory[]>({
     queryKey: SCHEMA_QUERY_KEY,
   });
-  const { data: serverPrefs, isLoading: prefsLoading } = useQuery<UserPrefs>({
+  const { data: serverPrefs, isLoading: prefsLoading, isLoadingError: prefsFailed, error: prefsError, refetch: refetchPrefs, isRefetching: prefsRetrying } = useQuery<UserPrefs>({
     queryKey: PREFS_QUERY_KEY,
   });
 
@@ -132,7 +133,7 @@ export function NotificationPreferences() {
 
   // Weekly digest email — opt-in, backed by the digest subscription the
   // weekly job reads (separate from the per-event matrix above).
-  const { data: digestSub, isLoading: digestLoading } = useQuery<{ enabled: boolean }>({
+  const { data: digestSub, isLoading: digestLoading, isLoadingError: digestFailed } = useQuery<{ enabled: boolean }>({
     queryKey: DIGEST_QUERY_KEY,
   });
   const digestMutation = useMutation({
@@ -173,6 +174,23 @@ export function NotificationPreferences() {
     }
     return count;
   }, [schema, localPrefs]);
+
+  if (schemaFailed || prefsFailed) {
+    return (
+      <QueryErrorState
+        error={schemaError ?? prefsError}
+        onRetry={() => {
+          if (schemaFailed) void refetchSchema();
+          if (prefsFailed) void refetchPrefs();
+        }}
+        isRetrying={schemaRetrying || prefsRetrying}
+        title="Couldn't load your notification settings"
+        description="Your settings are unchanged. Try again."
+        compact
+        testId="error-state-notification-preferences"
+      />
+    );
+  }
 
   if (isLoading) {
     return (
@@ -257,13 +275,15 @@ export function NotificationPreferences() {
           <div className="space-y-0.5">
             <p className="text-sm font-medium">Weekly digest email</p>
             <p className="text-xs text-muted-foreground">
-              A once-a-week summary of leads, campaigns, payments and what Pax did. Off until you turn it on.
+              {digestFailed
+                ? "Couldn't load this setting. It is unchanged. Reload the page to see it."
+                : "A once-a-week summary of leads, campaigns, payments and what Pax did. Off until you turn it on."}
             </p>
           </div>
           <Switch
             checked={digestSub?.enabled ?? false}
             onCheckedChange={(v) => digestMutation.mutate(v)}
-            disabled={digestLoading || digestMutation.isPending}
+            disabled={digestLoading || digestFailed || digestMutation.isPending}
             data-testid="notification-weekly-digest"
             aria-label="Weekly digest email"
           />

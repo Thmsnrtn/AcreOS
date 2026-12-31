@@ -211,6 +211,18 @@ function NewChannelDialog({ onCreated }: { onCreated: () => void }) {
 
 // ── Panel ────────────────────────────────────────────────────────────────────
 
+/** The sidebar is too narrow for the shared error card. */
+function SidebarReadFailed({ what, onRetry, isRetrying, testId }: { what: string; onRetry: () => void; isRetrying: boolean; testId: string }) {
+  return (
+    <div className="px-3 py-1 space-y-1" role="alert" data-testid={testId}>
+      <p className="text-xs text-muted-foreground">Couldn't load your {what}.</p>
+      <Button variant="outline" size="sm" onClick={onRetry} disabled={isRetrying} data-testid={`${testId}-retry-button`}>
+        {isRetrying ? "Trying…" : "Try again"}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * TeamChatPanel — the self-contained team chat surface: channels + DMs sidebar,
  * message thread, composer, and live presence. Fetches its own data and manages
@@ -234,13 +246,13 @@ export function TeamChatPanel() {
   const draftId = useId();
 
   // Fetch data
-  const { data: channels = [], isLoading: channelsLoading, refetch: refetchChannels } =
+  const { data: channels = [], isLoading: channelsLoading, isLoadingError: channelsFailed, refetch: refetchChannels, isRefetching: channelsRetrying } =
     useQuery<Channel[]>({
       queryKey: ["/api/team-messaging/channels"],
       queryFn: () => fetchJsonArray("/api/team-messaging/channels"),
     });
 
-  const { data: dms = [] } = useQuery<Channel[]>({
+  const { data: dms = [], isLoadingError: dmsFailed, refetch: refetchDms, isRefetching: dmsRetrying } = useQuery<Channel[]>({
     queryKey: ["/api/team-messaging/conversations"],
     queryFn: () => fetchJsonArray<Channel>("/api/team-messaging/conversations"),
     select: convs => (Array.isArray(convs) ? convs.filter((c: Channel) => c.isDirect) : []),
@@ -412,6 +424,8 @@ export function TeamChatPanel() {
               <Skeleton announce={false} key={i} className="h-4 w-32 max-w-full" />
             ))}
           </div>
+        ) : channelsFailed ? (
+          <SidebarReadFailed what="channels" onRetry={() => void refetchChannels()} isRetrying={channelsRetrying} testId="error-state-channels" />
         ) : (
           channels.map(ch => (
             <SidebarItem
@@ -431,6 +445,9 @@ export function TeamChatPanel() {
             Direct messages
           </p>
         </div>
+        {dmsFailed && (
+          <SidebarReadFailed what="direct messages" onRetry={() => void refetchDms()} isRetrying={dmsRetrying} testId="error-state-direct-messages" />
+        )}
         {dms.map(dm => {
           const otherId = dm.participantIds?.find(id => id !== myUserId);
           const other = otherId ? memberByUserId.get(otherId) : undefined;

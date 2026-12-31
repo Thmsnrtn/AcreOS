@@ -40,7 +40,11 @@ const OFFLINE_STORE = 'pending-requests';
 // matter who opens it first, and existing v2 databases gain the
 // missing stores on the v3 upgrade.
 const OFFLINE_DB_VERSION = 3;
-const OFFLINE_SYNC_TAG = 'acreos-offline-replay';
+// How the app asks for the queue to be sent: a message, and a BackgroundSync tag.
+// The older two names still come from a page that has not reloaded yet. A worker
+// from before 2026-12-31 knows only those, which is why the app no longer uses
+// them (see SEND_KEPT_SAVES in client/src/hooks/useOfflineSync.ts).
+const SEND_KEPT_SAVES = ['SEND_KEPT_SAVES', 'REPLAY_OFFLINE_QUEUE', 'acreos-offline-replay'];
 
 // Offline field maps (W5b). Saved by client/src/lib/offline-map-store.ts;
 // named WITHOUT the `acreos-` prefix so the activate step below (which clears
@@ -65,42 +69,45 @@ const CACHEABLE_API_ROUTES = [
   '/api/team-members',
 ];
 
-// Routes where offline POST/PUT will be queued for background sync.
-// Added 2026-05-26: /api/auction-listings powers the CourthouseMode bid
-// log. Tax-Delinquent auctions happen in courthouses with no WiFi, so
-// log-bid POSTs MUST be queueable — without this the indicator's
-// "we'll sync when online" promise was theatre.
-// Added 2026-05-29 (Workstream C): /api/field-scout/quick-add is the
-// DriveMode "save current location as a lead" endpoint. Field scouts
-// drive rural cellular dead zones — without queueing, every
-// dead-zone save was a silent ghost: the toast said "saved", the
-// row was gone the moment the truck rolled out of signal.
-const OFFLINE_QUEUEABLE_ROUTES = [
-  '/api/leads',
-  '/api/activity-feed',
-  '/api/conversations', // Inbox triage swipes — same use case
-  '/api/field-scout/quick-add', // DriveMode quick-save (rural/dead-zone)
-];
-
-// Exact paths queued for replay where a prefix would catch too much.
-// V-Tax-1 T3a: CourthouseMode's bid log. The prefix '/api/auction-listings'
-// that used to stand here named a route that never existed, so no
-// courthouse tap was ever queued — or recorded. Only the bid-log POST is
-// queueable, not the rest of /api/tax-researcher/listings/*.
-const OFFLINE_QUEUEABLE_PATTERNS = [
-  /^\/api\/tax-researcher\/listings\/\d+\/bid-log$/,
+// The ONLY saves this worker keeps when the network fails: method + exact path.
+// Each one is safe to send later, and none tells the user more than "kept".
+//
+// 2026-12-31: this was a list of prefixes ('/api/leads', '/api/conversations'),
+// so it also caught everything UNDER them. A text (POST /api/leads/:id/sms), a
+// phone call, a bulk delete or a lead edit made without signal was answered
+// "202 OK", shown as sent or saved, and carried out later. Never go back to a
+// prefix: a new route under it would be kept and replayed without anyone
+// deciding that it should. A save that is not listed fails, and its screen
+// says so.
+const OFFLINE_QUEUEABLE = [
+  // Drive Mode's "save this spot as a lead" (dead zones).
+  ['POST', /^\/api\/field-scout\/quick-add$/],
+  // Courthouse Mode's bid log (courthouses with no WiFi).
+  ['POST', /^\/api\/tax-researcher\/listings\/\d+\/bid-log$/],
+  // "You called or texted this lead from your phone" and how it went.
+  ['POST', /^\/api\/leads\/\d+\/contact-event$/],
+  // The phone inbox's swipe: marks a conversation handled.
+  ['PATCH', /^\/api\/conversations\/\d+$/],
 ];
 
 // A MULTIPART body is never queued (DEFECT-0164). The queue stores the body
 // as request.text(), which decodes binary as UTF-8 and destroys it — so a
-// DriveMode photo (POST /api/leads/:id/photos, under the /api/leads prefix)
-// was mangled on the way in, answered 202 "Saved offline", and DriveMode
+// DriveMode photo (POST /api/leads/:id/photos) was once mangled on the way in, answered 202 "Saved offline", and DriveMode
 // toasted "Saved to the lead." over bytes that could never replay. An upload
 // that cannot be queued fails honestly to its caller instead.
 function isOfflineQueueable(method, pathname, contentType) {
-  if (!['POST', 'PUT', 'PATCH'].includes(method)) return false;
   if ((contentType || '').toLowerCase().startsWith('multipart/')) return false;
-  return OFFLINE_QUEUEABLE_ROUTES.some((r) => pathname.startsWith(r)) || OFFLINE_QUEUEABLE_PATTERNS.some((p) => p.test(pathname));
+  return OFFLINE_QUEUEABLE.some(([m, path]) => m === method && path.test(pathname));
+}
+
+function pathOf(entry) {
+  return new URL(entry.url, 'https://kept.invalid').pathname;
+}
+
+// Is a kept row still one of the four? Asked again before it is sent.
+function mayBeSent(entry) {
+  const type = Object.entries(entry.headers || {}).find(([name]) => name.toLowerCase() === 'content-type');
+  return isOfflineQueueable(entry.method, pathOf(entry), type && type[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +212,33 @@ function openOfflineDb() {
   });
 }
 
+// Tell open windows that the number of kept saves changed, so the banner
+// (client/src/components/offline-indicator.tsx) can count again.
+async function announceQueueChanged() {
+  const clients = await self.clients.matchAll({ type: 'window' });
+  clients.forEach((client) => client.postMessage({ type: 'OFFLINE_QUEUE_CHANGED' }));
+}
+
+// A dropped save is normally reported to an open window. When none is open it is
+// counted here, in the store the app reads (and empties) when it next opens, so
+// a save is never dropped silently. 'refused': the server said no. 'unsent-texts'
+// and 'unsent-changes': kept by an earlier version, and never sent.
+async function rememberDropped(what, count) {
+  const db = await openOfflineDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('cache', 'readwrite');
+      const store = tx.objectStore('cache');
+      const read = store.get(what);
+      read.onsuccess = () => store.put({ key: what, value: ((read.result && read.result.value) || 0) + count });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 async function queueOfflineRequest(entry) {
   const db = await openOfflineDb();
   try {
@@ -304,6 +338,24 @@ async function getCurrentCsrfToken() {
   }
 }
 
+// The list decides what is SENT as well as what is kept. Before 2026-12-31 this
+// worker kept texts, calls, deletes and edits too, and a phone can still be
+// holding some. They are dropped before anything is sent, and said so.
+async function dropWhatIsNotOnTheList() {
+  const unsent = { texts: 0, changes: 0 };
+  for (const { key, value } of await getAllOfflineRequestsWithKeys()) {
+    if (mayBeSent(value)) continue;
+    await deleteOfflineRequest(key);
+    unsent[pathOf(value).endsWith('/sms') ? 'texts' : 'changes']++;
+  }
+  if (unsent.texts + unsent.changes === 0) return;
+  const clients = await self.clients.matchAll({ type: 'window' });
+  clients.forEach((client) => client.postMessage({ type: 'OFFLINE_NOT_SENT', ...unsent }));
+  if (clients.length === 0) {
+    for (const kind of ['texts', 'changes']) if (unsent[kind]) await rememberDropped(`unsent-${kind}`, unsent[kind]);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Replay queued requests when back online
 // ---------------------------------------------------------------------------
@@ -329,6 +381,7 @@ async function replayOfflineQueue() {
       let successCount = 0;
       let stop = false;
       let pass = 0;
+      await dropWhatIsNotOnTheList();
 
       // OFF-DEF-1 §2A: bounded end-of-drain re-read (<= MAX_DRAIN_PASSES) so
       // rows queued during a drain are drained in the same wake.
@@ -378,6 +431,7 @@ async function replayOfflineQueue() {
       }
     } finally {
       replayInFlight = null;
+      await announceQueueChanged();
     }
   })();
 
@@ -501,6 +555,7 @@ async function replayOfflineQueue() {
   async function notifyPermanentFailure(entry, status) {
     console.warn(`[SW] Dropped offline request ${entry.url} — permanent ${status}`);
     const clients = await self.clients.matchAll({ type: 'window' });
+    if (clients.length === 0) await rememberDropped('refused', 1);
     clients.forEach((client) => {
       client.postMessage({
         type: 'OFFLINE_SYNC_FAILED',
@@ -538,14 +593,14 @@ self.addEventListener('activate', (event) => {
 // previous replay trigger, an 'online' listener registered on `self`,
 // was dead code and queued requests only ever replayed by accident. Replay is
 // now driven by two real triggers:
-//   1. BackgroundSync: the app registers the 'acreos-offline-replay'
+//   1. BackgroundSync: the app registers the 'SEND_KEPT_SAVES'
 //      sync tag when it queues/goes online (where the browser supports
 //      it), and the browser fires this 'sync' event on reconnect.
-//   2. A 'REPLAY_OFFLINE_QUEUE' postMessage from the app, sent from the
+//   2. A 'SEND_KEPT_SAVES' postMessage from the app, sent from the
 //      window 'online' handler in useOfflineSync.ts — the fallback that
 //      works everywhere a window is open.
 self.addEventListener('sync', (event) => {
-  if (event.tag === OFFLINE_SYNC_TAG) {
+  if (SEND_KEPT_SAVES.includes(event.tag)) {
     event.waitUntil(replayOfflineQueue());
   }
 });
@@ -589,6 +644,7 @@ self.addEventListener('fetch', (event) => {
             idempotencyKey,
             retries: 0,
           });
+          await announceQueueChanged();
           return new Response(
             JSON.stringify({ offline: true, queued: true, message: 'Kept on this device — not yet saved to RangeMeridian' }),
             { status: 202, headers: { 'Content-Type': 'application/json' } }
@@ -719,7 +775,7 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
-  if (event.data?.type === 'REPLAY_OFFLINE_QUEUE') {
+  if (SEND_KEPT_SAVES.includes(event.data?.type)) {
     // A11-02: the app's window 'online' handler asks us to drain the
     // queue — service workers get no 'online' event of their own.
     event.waitUntil(replayOfflineQueue());

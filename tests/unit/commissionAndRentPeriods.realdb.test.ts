@@ -135,6 +135,16 @@ describe.runIf(realDbAvailable)("the customer's own month and year — real data
     expect(await at(4, "2026-07-01T18:00:00Z")).toBe(3);
   });
 
+  it("monthly tiers start again each month, not once a year", async () => {
+    const { org, agent } = await office(CHICAGO, "monthly");
+    const at = async (deal: number, closed: string) =>
+      (await commissions.recordDealCommission(org.id, agent, deal, 10_000_000, new Date(closed))).commissionRatePercent;
+    expect(await at(1, "2026-04-10T18:00:00Z")).toBe(3);
+    expect(await at(2, "2026-04-30T18:00:00Z")).toBe(4);
+    expect(await at(3, "2026-05-01T18:00:00Z")).toBe(3);
+    expect(await at(4, "2026-05-20T18:00:00Z")).toBe(4);
+  });
+
   it("the year's split cap is not used up by last year's deal", async () => {
     for (const [zone, broker] of [[CHICAGO, 0], ["UTC", 100_000]] as const) {
       const { org, agent } = await office(zone);

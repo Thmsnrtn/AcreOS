@@ -227,6 +227,23 @@ describe.runIf(realDbAvailable)("contractor payments — real database", () => {
     expect(list.body.payments[0].rehabName).toBe("1 Elm");
   });
 
+  it("a payment is linked only to the organization's own project and line item", async () => {
+    const id = await contractor();
+    const rehab = async (org: number) => {
+      const property = (await q("INSERT INTO properties (organization_id, apn, county, state, size_acres, status) VALUES ($1, $2, 'Middlesex', 'MA', '0.2', 'owned') RETURNING id", org, randomUUID()))[0].id;
+      const rehabId = (await q("INSERT INTO rehabs (organization_id, property_id, name) VALUES ($1, $2, '2 Elm') RETURNING id", org, property))[0].id;
+      const rehabLineItemId = (await q("INSERT INTO rehab_line_items (organization_id, rehab_id, category, scope) VALUES ($1, $2, 'roof', 'New roof') RETURNING id", org, rehabId))[0].id;
+      return { rehabId, rehabLineItemId };
+    };
+    const [mine, theirs] = [await rehab(orgA), await rehab(orgB)];
+    for (const link of [{ rehabId: theirs.rehabId }, { rehabLineItemId: theirs.rehabLineItemId }, { ...mine, rehabLineItemId: theirs.rehabLineItemId }]) {
+      expect((await pay(id, link)).status, Object.keys(link).join()).toBe(404);
+    }
+    expect(await paymentsOf(id)).toEqual([]);
+    expect((await pay(id, mine)).status).toBe(201);
+    expect(await paymentsOf(id)).toMatchObject([{ rehab_id: mine.rehabId, rehab_line_item_id: mine.rehabLineItemId }]);
+  });
+
   it("a view-only teammate can read but not record, take back or edit", async () => {
     const id = await contractor();
     const { body } = await pay(id);
@@ -250,5 +267,20 @@ describe.runIf(realDbAvailable)("contractor payments — real database", () => {
     expect(row).toMatchObject({ name: "Marcus", legal_entity_name: null, business_name: "Marcus LLC", address: { line1: "9 Oak St" } });
     expect(row.tax_id_encrypted).not.toContain("3456789");
     expect((await listed(id)).row.taxIdMasked).toBe("XX-XXX6789");
+  });
+
+  it("adding and editing a contractor never send the stored tax ID back", async () => {
+    const app = await appFor(orgA);
+    const added = await request(app).post("/api/contractors").send({ name: "Dana", taxIdEncrypted: "12-3456789", taxIdType: "ein" });
+    expect(added.status).toBe(201);
+    const url = `/api/contractors/${added.body.contractor.id}`;
+    const answers = { added, edited: await request(app).patch(url).send({ taxIdEncrypted: "98-7654321" }), renamed: await request(app).patch(url).send({ name: "Dana B" }) };
+    const [{ tax_id_encrypted: stored }] = await q("SELECT tax_id_encrypted FROM contractors WHERE id = $1", added.body.contractor.id);
+    expect(stored).toBeTruthy();
+    for (const [which, res] of Object.entries(answers)) {
+      expect(res.body.contractor.name, which).toMatch(/^Dana/);
+      expect(res.body.contractor, which).not.toHaveProperty("taxIdEncrypted");
+      expect(JSON.stringify(res.body), which).not.toContain(stored);
+    }
   });
 });

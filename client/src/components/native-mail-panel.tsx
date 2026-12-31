@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/empty-state";
+import { QueryErrorState } from "@/components/query-error-state";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -411,7 +412,7 @@ export function NativeMailPanel() {
   const [search, setSearch] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
 
-  const { data: mailboxData, isLoading: mailboxesLoading } = useQuery<{
+  const { data: mailboxData, isLoading: mailboxesLoading, isLoadingError: mailboxesFailed, error: mailboxesError, refetch: refetchMailboxes, isRefetching: mailboxesRetrying } = useQuery<{
     mailboxes: MailboxRow[];
   }>({
     queryKey: ["/api/mailbox"],
@@ -452,6 +453,22 @@ export function NativeMailPanel() {
   });
 
   const messages = listData?.messages ?? [];
+
+  // A failed read is not "no mailbox": a connected one must not be asked for again.
+  if (mailboxesFailed) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-4">
+        <QueryErrorState
+          error={mailboxesError}
+          onRetry={() => void refetchMailboxes()}
+          isRetrying={mailboxesRetrying}
+          title="Couldn't load your mail"
+          description="Your connected inbox hasn't changed. Try again."
+          testId="error-state-native-mail"
+        />
+      </div>
+    );
+  }
 
   // No mailbox connected → agency empty state pointing at the connectors hub.
   if (!mailboxesLoading && mailboxes.length === 0) {

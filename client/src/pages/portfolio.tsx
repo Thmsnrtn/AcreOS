@@ -1,5 +1,6 @@
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { useState } from "react";
+import { Link } from "wouter";
 import { PageShell } from "@/components/page-shell";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -45,6 +46,16 @@ interface PortfolioSummary {
   totalOriginalPrincipal: number;
   averageInterestRate: number;
   statusBreakdown: { status: string; count: number; value: number }[];
+  /** The notes the customer bought: their own book, never in the figures above. */
+  byBook?: {
+    acquired?: {
+      totalNotes: number;
+      activeNotes: number;
+      totalPortfolioValue: number;
+      totalMonthlyPayment: number;
+      delinquentCount: number;
+    };
+  };
 }
 
 interface DelinquencyData {
@@ -67,15 +78,18 @@ interface DelinquencyData {
 }
 
 interface ProjectionsData {
-  totalInvested: number;
+  totalLent: number;
+  /** Principal and interest received on those loans. */
   totalCollected: number;
-  totalInterestEarned: number;
-  annualYield: number;
-  cashOnCashReturn: number;
+  /** null when nothing has been lent. */
+  collectedPctOfLent: number | null;
   projectedIncome: { month: string; expectedPayments: number; principal: number; interest: number }[];
+  /** Lump sums due at maturity by the last projected month; not in the monthly figures. */
+  dueAtMaturity?: { notes: number; amount: number };
   amortizationSummary: {
-    totalExpectedInterest: number;
-    totalPaymentsRemaining: number;
+    /** null when a note's payment would never pay it off. */
+    totalExpectedInterest: number | null;
+    totalPaymentsRemaining: number | null;
     activeNotes: number;
   };
 }
@@ -301,6 +315,14 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
   const shownAlerts = Math.min(activeAlerts.length, 5);
   const moreAlerts = activeTotal - shownAlerts;
 
+  // The notes the customer bought are a second book, shown under its own name.
+  // With no loan of their own, every serviced figure would read zero over a
+  // book that is not empty, so those sections give way to the acquired one.
+  const acquired = summary?.byBook?.acquired;
+  const hasAcquired = (acquired?.totalNotes ?? 0) > 0;
+  const onlyAcquired = summary?.totalNotes === 0 && hasAcquired;
+  const showServiced = !financialsError && !onlyAcquired;
+
   const pieChartData = summary?.statusBreakdown
     .filter(s => s.count > 0)
     .map(s => ({
@@ -337,6 +359,10 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                 description="Your notes and payment records are unchanged. Retry to load the financial overview, charts, and projections."
                 testId="portfolio-financials-error"
               />
+            ) : onlyAcquired ? (
+              <p className="text-sm text-muted-foreground" data-testid="text-portfolio-only-acquired">
+                You haven't written any loans of your own yet, so there are no figures for them here. The notes you acquired are below.
+              </p>
             ) : (
             <dl className="grid grid-cols-1 md:grid-cols-4 gap-4 m-0">
               <Card className="glass-panel">
@@ -391,7 +417,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                         <Skeleton className="h-8 w-24" />
                       ) : (
                         <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-avg-interest-rate">
-                          {formatPercent(summary?.averageInterestRate || 0)}
+                          {summary && summary.activeNotes > 0 ? formatPercent(summary.averageInterestRate) : "—"}
                         </dd>
                       )}
                     </div>
@@ -419,6 +445,27 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                 </CardContent>
               </Card>
             </dl>
+            )}
+            {!financialsError && acquired && hasAcquired && (
+              <Card className="mt-4" data-testid="portfolio-acquired-book">
+                <CardHeader className="pb-2">
+                  <CardTitle className="acr-section-h2 text-section-h2">Acquired book</CardTitle>
+                  {!onlyAcquired && (
+                    <CardDescription>The other figures on this page cover the loans you wrote yourself. These notes aren't in them.</CardDescription>
+                  )}
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    {acquired.activeNotes} active of {acquired.totalNotes} acquired notes ·{" "}
+                    {usd(acquired.totalPortfolioValue)} outstanding ·{" "}
+                    {usd(acquired.totalMonthlyPayment)}/mo scheduled
+                    {acquired.delinquentCount > 0 ? ` · ${acquired.delinquentCount} past due` : ""}
+                  </p>
+                  <Button asChild variant="outline" className="mt-3 min-h-11">
+                    <Link href="/notes" data-testid="link-portfolio-acquired-book">Open your acquired notes</Link>
+                  </Button>
+                </CardContent>
+              </Card>
             )}
           </section>
 
@@ -656,6 +703,8 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
             </Card>
           </section>
 
+          {/* A failed read shows its error above; it never reads as $0 here. */}
+          {showServiced && (<>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="floating-window">
               <CardHeader className="pb-2">
@@ -843,9 +892,9 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
             </Card>
           </section>
 
-          <section aria-labelledby="cash-on-cash-heading">
-            <h2 id="cash-on-cash-heading" className="acr-section-h2 text-section-h2 mb-4">Cash-on-cash & ROI</h2>
-            <dl className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 m-0">
+          <section aria-labelledby="lent-collected-heading">
+            <h2 id="lent-collected-heading" className="acr-section-h2 text-section-h2 mb-4">Lent and collected</h2>
+            <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 m-0">
               <Card className="glass-panel">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-3">
@@ -853,12 +902,12 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                       <DollarSign className="w-5 h-5 text-acr-brand" aria-hidden="true" />
                     </div>
                     <div>
-                      <dt className="text-sm text-muted-foreground">Total invested</dt>
+                      <dt className="text-sm text-muted-foreground">Amount lent</dt>
                       {isLoading ? (
                         <Skeleton className="h-8 w-24" />
                       ) : (
-                        <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-total-invested">
-                          {formatCurrency(projections?.totalInvested || 0)}
+                        <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-total-lent">
+                          {projections?.totalLent == null ? "—" : formatCurrency(projections.totalLent)}
                         </dd>
                       )}
                     </div>
@@ -873,52 +922,17 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                       <TrendingUp className="w-5 h-5 text-acr-pos" aria-hidden="true" />
                     </div>
                     <div>
-                      <dt className="text-sm text-muted-foreground">Total collected</dt>
+                      <dt className="text-sm text-muted-foreground">Collected so far</dt>
                       {isLoading ? (
                         <Skeleton className="h-8 w-24" />
                       ) : (
                         <dd className="text-2xl font-bold tabular-nums text-acr-pos m-0" data-testid="text-total-collected">
-                          {formatCurrency(projections?.totalCollected || 0)}
+                          {projections?.totalCollected == null ? "—" : formatCurrency(projections.totalCollected)}
                         </dd>
                       )}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="glass-panel">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-3">
-                    <div className="p-3 rounded-xl bg-acr-brand-soft">
-                      <Percent className="w-5 h-5 text-acr-brand" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <dt className="text-sm text-muted-foreground">Annual yield</dt>
-                      {isLoading ? (
-                        <Skeleton className="h-8 w-24" />
-                      ) : (
-                        <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-annual-yield">
-                          {formatPercent(projections?.annualYield || 0)}
-                        </dd>
-                      )}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="glass-panel">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-3">
-                    <div className="p-3 rounded-xl bg-acr-warn/10">
-                      <TrendingUp className="w-5 h-5 text-acr-warn" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <dt className="text-sm text-muted-foreground">Cash-on-cash return</dt>
-                      {isLoading ? (
-                        <Skeleton className="h-8 w-24" />
-                      ) : (
-                        <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-cash-on-cash">
-                          {formatPercent(projections?.cashOnCashReturn || 0)}
+                      {!isLoading && projections?.collectedPctOfLent != null && (
+                        <dd className="text-xs text-muted-foreground tabular-nums m-0 mt-1" data-testid="text-collected-pct">
+                          {projections.collectedPctOfLent}% of the amount lent, principal and interest together
                         </dd>
                       )}
                     </div>
@@ -936,7 +950,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                   <Calendar className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
                   <CardTitle className="acr-section-h2 text-section-h2">Income projections</CardTitle>
                 </div>
-                <CardDescription>Expected principal and interest payments based on current active notes.</CardDescription>
+                <CardDescription>Scheduled principal and interest on your active notes, starting next month. Each note pays down month by month and stops when it is paid off.</CardDescription>
               </CardHeader>
               <CardContent>
                 {isLoading ? (
@@ -961,6 +975,17 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                       ]}
                     />
                   </div>
+                )}
+                {!isLoading && projections && (
+                  <p className="mt-3 text-sm text-muted-foreground tabular-nums" data-testid="text-projected-total">
+                    {formatCurrency(projections.projectedIncome.reduce((sum, m) => sum + Math.round(m.expectedPayments * 100), 0) / 100)} over the 12 months.
+                    {projections.dueAtMaturity && projections.dueAtMaturity.notes > 0 && (
+                      <>
+                        {" "}Not included: {formatCurrency(projections.dueAtMaturity.amount)} owed in full on{" "}
+                        {projections.dueAtMaturity.notes === 1 ? "1 note" : `${projections.dueAtMaturity.notes} notes`} whose maturity date falls by then.
+                      </>
+                    )}
+                  </p>
                 )}
               </CardContent>
             </Card>
@@ -989,7 +1014,7 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     <Skeleton className="h-8 w-16 mt-1" />
                   ) : (
                     <dd className="text-2xl font-bold tabular-nums m-0" data-testid="text-payments-remaining">
-                      {projections?.amortizationSummary.totalPaymentsRemaining || 0}
+                      {projections?.amortizationSummary.totalPaymentsRemaining ?? "—"}
                     </dd>
                   )}
                 </CardContent>
@@ -1002,13 +1027,14 @@ export default function PortfolioPage({ embedded = false }: { embedded?: boolean
                     <Skeleton className="h-8 w-24 mt-1" />
                   ) : (
                     <dd className="text-2xl font-bold tabular-nums text-acr-pos m-0" data-testid="text-expected-interest">
-                      {formatCurrency(projections?.amortizationSummary.totalExpectedInterest || 0)}
+                      {projections?.amortizationSummary.totalExpectedInterest == null ? "—" : formatCurrency(projections.amortizationSummary.totalExpectedInterest)}
                     </dd>
                   )}
                 </CardContent>
               </Card>
             </dl>
           </section>
+          </>)}
 
           <ConfirmDialog
             open={!!pendingDismiss}

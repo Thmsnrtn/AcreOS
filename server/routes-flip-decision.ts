@@ -51,9 +51,10 @@ import { Errors } from "./utils/errors";
 import { ScenarioEngineError, type ScenarioAssumption } from "@shared/economics/scenario";
 import {
   computeMao,
-  computeRentalReturns,
+  computeHoldComparison,
   resolveFlipDefaults,
   stampAssumptionSources,
+  withProjectHoldingCost,
   type FlipDefaults,
 } from "./services/flipUnderwriting";
 import {
@@ -95,6 +96,8 @@ const flipDecideBodySchema = underwriteBodySchema(KINDS)
       .object({
         monthlyRentCents: z.number().int().min(0),
         monthlyExpensesCents: z.number().int().min(0).optional(),
+        /** The rehab figure the comparison was run on; null when none was entered. */
+        rehabEstimateCents: z.number().int().min(0).nullable().optional(),
       })
       .optional(),
   });
@@ -129,7 +132,7 @@ async function loadCurrentArvRow(organizationId: number, propertyId: number) {
 /** The property's rehab project and its scope total right now, org-scoped. */
 async function loadRehabScope(organizationId: number, propertyId: number) {
   const [rehab] = await db
-    .select({ id: rehabs.id })
+    .select({ id: rehabs.id, holdingCostMonthlyCents: rehabs.holdingCostMonthlyCents })
     .from(rehabs)
     .where(and(eq(rehabs.organizationId, organizationId), eq(rehabs.propertyId, propertyId)));
   if (!rehab) return null;
@@ -139,6 +142,7 @@ async function loadRehabScope(organizationId: number, propertyId: number) {
     .where(and(eq(rehabLineItems.organizationId, organizationId), eq(rehabLineItems.rehabId, rehab.id)));
   return {
     rehabId: rehab.id,
+    holdingCostMonthlyCents: rehab.holdingCostMonthlyCents,
     lineCount: lines.length,
     totalCents: lines.reduce((s, l) => s + Number(l.budgetCents ?? 0), 0),
   };
@@ -260,7 +264,7 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
 
     // ── The org's flip rules, with per-field provenance ──────────────────
     const stored = getOrganization(req).underwritingDefaults?.flip as Partial<FlipDefaults> | null | undefined;
-    const resolved = resolveFlipDefaults(stored ?? null);
+    const resolved = withProjectHoldingCost(resolveFlipDefaults(stored ?? null), scope?.holdingCostMonthlyCents);
     const preview = computeMao({
       arvCents,
       rehabEstimateCents,
@@ -269,7 +273,8 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
       defaults: resolved.values,
     });
     // Each rule's origin comes from where its VALUE came from (the org's saved
-    // rule, or the platform default) — field by field, never from the display.
+    // rule, this property's rehab project, or the platform default) — field by
+    // field, never from the display.
     const RULE_FIELD: Record<string, keyof FlipDefaults> = {
       maoRulePct: "maoRulePct",
       rehabContingencyPct: "rehabContingencyPct",
@@ -279,12 +284,12 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
       targetProfitPct: "targetProfitPct",
     };
     const originOf = (field: keyof FlipDefaults) =>
-      resolved.sources[field] === "org_rule" ? ("user" as const) : ("platform-default" as const);
+      resolved.sources[field] === "platform_default" ? ("platform-default" as const) : ("user" as const);
     const rules: ScenarioAssumption[] = stampAssumptionSources(preview.assumptions, resolved.sources).map((a) => ({
       key: a.key,
       value: a.display,
       origin: RULE_FIELD[a.key] ? originOf(RULE_FIELD[a.key]) : ("derived" as const),
-      basis: a.label,
+      basis: a.source === "rehab_project" ? `${a.label}, from this property's rehab project` : a.label,
     }));
     // The hold period is its own rule: holding cost is monthly × months, and
     // the two can come from different places.
@@ -302,10 +307,12 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
       if (body.purchasePriceCents === undefined) {
         return Errors.badRequest(res, "A hold comparison needs the purchase price it was run at.");
       }
-      const r = computeRentalReturns({
+      const r = computeHoldComparison({
         purchasePriceCents: body.purchasePriceCents,
         monthlyRentCents: body.holdComparisonSeen.monthlyRentCents,
         monthlyExpensesCents: body.holdComparisonSeen.monthlyExpensesCents ?? null,
+        rehabEstimateCents: body.holdComparisonSeen.rehabEstimateCents ?? null,
+        defaults: resolved.values,
       });
       // Seen, not chosen (§3.4): the inputs the operator gave, the platform's
       // stand-in where they gave none, and what the comparison computed from them.
@@ -315,7 +322,8 @@ router.post("/decide", async (req: AuthenticatedRequest, res: Response) => {
           ? { key: "hold_comparison_monthly_expenses_cents", value: body.holdComparisonSeen.monthlyExpensesCents as number, unit: "cents", origin: "user", basis: "Seen, not chosen: expenses the operator entered." }
           : { key: "hold_comparison_expense_basis", value: "assumed 40% of rent", origin: "platform-default", basis: "No expenses were entered; the comparison assumed expenses run 40% of rent." },
         { key: "hold_comparison_monthly_cash_flow_cents", value: r.monthlyCashFlowCents, unit: "cents", origin: "derived", basis: "Seen, not chosen: the hold comparison's monthly cash flow at this price, computed from the figures above." },
-        { key: "hold_comparison_cap_rate_pct", value: r.capRatePct, unit: "percent", origin: "derived", basis: "Seen, not chosen: the hold comparison's cap rate, computed from the figures above." },
+        { key: "hold_comparison_total_cost_cents", value: r.totalCostCents, unit: "cents", origin: "derived", basis: r.rehabWithContingencyCents === null ? "Seen, not chosen: price and closing. No rehab estimate was entered, so repairs are left out." : "Seen, not chosen: price, rehab with contingency and closing." },
+        { key: "hold_comparison_return_on_total_cost_pct", value: r.returnOnTotalCostPct, unit: "percent", origin: "derived", basis: "Seen, not chosen: one year's net operating income over the total cost above. No loan is modelled." },
       );
     }
 

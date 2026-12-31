@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -94,10 +95,8 @@ export function PrivacyDataRights({
   const [showDeleteForm, setShowDeleteForm] = useState(false);
   const confirmInputId = useId();
 
-  const { data: status } = useQuery<PrivacyStatus>({
+  const { data: status, isLoadingError, error, refetch } = useQuery<PrivacyStatus>({
     queryKey: ["/api/privacy/status"],
-    queryFn: () =>
-      fetch("/api/privacy/status", { credentials: "include" }).then((r) => r.json()),
   });
 
   const invalidateStatus = () =>
@@ -216,6 +215,16 @@ export function PrivacyDataRights({
           tracked in our audit log against a 24-hour fulfillment target.
         </p>
       </div>
+
+      {isLoadingError && (
+        <QueryErrorState
+          compact
+          error={error}
+          onRetry={() => void refetch()}
+          title="Couldn't load your open requests"
+          testId="error-state-privacy-status"
+        />
+      )}
 
       {/* Open requests — surfaced at the top so customers see the queue state */}
       {openRequests.length > 0 && (
@@ -572,10 +581,8 @@ function DataSharingCard() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const switchId = useId();
-  const { data, isLoading } = useQuery<{ enabled: boolean }>({
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/organization/data-sharing"],
-    queryFn: () =>
-      fetch("/api/organization/data-sharing", { credentials: "include" }).then((r) => r.json()),
   });
   const mutation = useMutation({
     mutationFn: async (enabled: boolean) => {
@@ -620,6 +627,17 @@ function DataSharingCard() {
           recompute.
         </CardDescription>
       </CardHeader>
+      {isLoadingError ? (
+        <CardContent>
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load whether this is on"
+            testId="error-state-data-sharing"
+          />
+        </CardContent>
+      ) : (
       <CardContent className="flex items-center justify-between gap-4">
         <Label htmlFor={switchId} className="text-sm">
           Contribute my anonymized data to shared benchmarks
@@ -632,6 +650,7 @@ function DataSharingCard() {
           data-testid="switch-data-sharing"
         />
       </CardContent>
+      )}
     </Card>
   );
 }

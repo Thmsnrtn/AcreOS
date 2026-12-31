@@ -170,7 +170,7 @@ export function QueryErrorState({
               <p className="text-sm font-medium" data-testid={`${testId}-title`}>
                 {errorType === "rateLimited" ? config.title : title || config.title}
               </p>
-              <p className="text-xs text-muted-foreground truncate" data-testid={`${testId}-description`}>
+              <p className="text-xs text-muted-foreground break-words" data-testid={`${testId}-description`}>
                 {errorType === "rateLimited" ? config.description : description || config.description}
               </p>
             </div>

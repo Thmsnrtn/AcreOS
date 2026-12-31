@@ -37,7 +37,10 @@ vi.mock("../../client/src/lib/queryClient", () => ({
               { id: "monthly_cash_flow", value: 6005, unit: "cents" },
               { id: "dscr", value: null, unit: "multiple" },
             ],
-            assumptions: [{ key: "financing", value: "all cash", origin: "platform-default", basis: "All cash" }],
+            assumptions: [
+              { key: "financing", value: "all cash", origin: "platform-default", basis: "All cash" },
+              { key: "payoff", value: 14_233_912, unit: "cents", origin: "user", basis: "Loan payoff" },
+            ],
             inputs: body.inputs,
           }
         : { decisionId: 901, scenarioId: 501 };
@@ -45,7 +48,8 @@ vi.mock("../../client/src/lib/queryClient", () => ({
   }),
 }));
 
-import { UnderwritingWorkbench, formatMetric } from "../../client/src/components/underwriting/UnderwritingWorkbench";
+import { UnderwritingWorkbench } from "../../client/src/components/underwriting/UnderwritingWorkbench";
+import { formatAssumption, formatMetric } from "../../shared/economics/formatFigure";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -114,6 +118,9 @@ describe("UnderwritingWorkbench", () => {
     expect(q("wb-metric-monthly_cash_flow")?.textContent).toContain("$60");
     expect(q("wb-metric-dscr")?.textContent).toContain("—");
     expect(container.textContent).toContain("Platform default");
+    // An assumption is printed in its unit too: this read "14233912".
+    expect(container.textContent).toContain("Loan payoff: $142,339.12");
+    expect(container.textContent).toContain("All cash: all cash");
   });
 
   it("will not record until property, reason and the review answer are all given", async () => {
@@ -238,5 +245,25 @@ describe("formatMetric", () => {
     expect(formatMetric({ value: 0.06348, unit: "ratio" })).toBe("6.3%");
     expect(formatMetric({ value: -12_345, unit: "cents" })).toBe("−$123");
     expect(formatMetric({ value: null, unit: "multiple" })).toBe("—");
+  });
+});
+
+describe("formatAssumption", () => {
+  it.each([
+    [14_233_912, "cents", "$142,339.12"],
+    [15_000_000, "cents", "$150,000"],
+    [-50, "cents", "−$0.50"],
+    [15_000, "cents per booked night", "$150 per booked night"],
+    [65, "percent of 365 nights", "65% of 365 nights"],
+    [7.25, "percent", "7.25%"],
+    [0.07, "ratio", "7%"],
+    [360, "months", "360 mo"],
+    [1, "days", "1 day"],
+    [1.25, "multiple", "1.25×"],
+    [1200, "sq ft", "1,200 sq ft"],
+    [12000, undefined, "12,000"],
+    ["all cash", undefined, "all cash"],
+  ])("%s %s reads %s", (value, unit, shown) => {
+    expect(formatAssumption({ value, unit })).toBe(shown);
   });
 });
