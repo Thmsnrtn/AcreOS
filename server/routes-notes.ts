@@ -38,6 +38,7 @@ import {
 } from "@shared/schema";
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
+import { WHOLE_NOTE_BPS, allocatedOn, busiestDay, shareDay, type DatedShare } from "@shared/notes/investorShares";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
 import { ESCROW_OVER_PAYMENT, escrowExceedsPayment, principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
@@ -1697,6 +1698,30 @@ function acquiredNoteIdOr404(res: Response, id: string): boolean {
   if (isUuidShape(id)) return true;
   Errors.notFound(res, "Note");
   return false;
+}
+
+const shareDaySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a real date")
+  .refine(isCalendarDate, "Enter a real date");
+
+/**
+ * Why `share` can't stand beside the note's `others`, in words for the person
+ * entering it, or null. The 100% limit is per day: an ended share frees its
+ * percentage from the day after its last.
+ */
+function shareRefusal(share: DatedShare, others: DatedShare[]): string | null {
+  const { effectiveFrom, effectiveTo, percentageBps } = share;
+  if (effectiveFrom && effectiveTo && effectiveTo < effectiveFrom) {
+    return "A share can't end before it starts. Check the two dates.";
+  }
+  const { day, bps } = busiestDay(others, effectiveFrom, effectiveTo);
+  if (bps + percentageBps <= WHOLE_NOTE_BPS) return null;
+  const pct = (n: number) => `${Number((n / 100).toFixed(2))}%`;
+  return (
+    `That would put the shares on this note at ${pct(bps + percentageBps)} ${day ? `on ${shareDay(day)}` : "from the first payment"}. ` +
+    `Only ${pct(Math.max(0, WHOLE_NOTE_BPS - bps))} is free for all of those dates.`
+  );
 }
 
 export function registerNoteRoutes(app: Express): void {
@@ -3487,8 +3512,10 @@ export function registerNoteRoutes(app: Express): void {
           .from(noteOwnershipSplits)
           .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.noteId, noteId)))
           .orderBy(desc(noteOwnershipSplits.percentageBps));
-        const totalBps = rows.reduce((s, r) => s + r.percentageBps, 0);
-        return res.json({ splits: rows, totalBps, unallocatedBps: 10_000 - totalBps });
+        // The totals are today's: ended shares and ones still to start are listed, not counted.
+        const today = zoneTodayIso(req.organization?.timezone);
+        const totalBps = allocatedOn(rows, today);
+        return res.json({ splits: rows, today, totalBps, unallocatedBps: WHOLE_NOTE_BPS - totalBps });
       } catch (err) {
         logger.error("notes.splits.list failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
@@ -3512,33 +3539,37 @@ export function registerNoteRoutes(app: Express): void {
           investorEmail: z.string().email().optional(),
           role: z.enum(["org", "lp"]).default("lp"),
           percentageBps: z.number().int().min(1).max(10_000),
-          effectiveFrom: z.string().optional(),
-          effectiveTo: z.string().optional(),
+          // Asked for, never assumed: a share with no start counts from the note's first payment.
+          effectiveFrom: shareDaySchema,
+          effectiveTo: shareDaySchema.nullish(),
           notes: z.string().max(2_000).optional(),
         }).safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
 
-        // Ensure summed bps for the note doesn't exceed 10000 after this insert.
-        const existing = await db
-          .select({ bps: noteOwnershipSplits.percentageBps })
-          .from(noteOwnershipSplits)
-          .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.noteId, noteId)));
-        const usedBps = existing.reduce((s, r) => s + r.bps, 0);
-        if (usedBps + parsed.data.percentageBps > 10_000) {
-          return Errors.badRequest(
-            res,
-            `Adding ${parsed.data.percentageBps} bps would exceed 100% (already allocated: ${usedBps} bps; available: ${10_000 - usedBps} bps)`,
-          );
-        }
-
-        const [row] = await db
-          .insert(noteOwnershipSplits)
-          .values({
-            organizationId: orgId,
-            noteId,
-            ...parsed.data,
-          })
-          .returning();
+        const outcome = await withTransaction(async (tx) => {
+          // The note's row is held, so two shares added at once are checked one after the other.
+          const [note] = await tx
+            .select({ id: acquiredNotes.id })
+            .from(acquiredNotes)
+            .where(and(eq(acquiredNotes.id, noteId), eq(acquiredNotes.organizationId, orgId)))
+            .limit(1)
+            .for("update");
+          if (!note) return { kind: "not_found" as const };
+          const others = await tx
+            .select()
+            .from(noteOwnershipSplits)
+            .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.noteId, noteId)));
+          const refusal = shareRefusal(parsed.data, others);
+          if (refusal) return { kind: "refused" as const, refusal };
+          const [row] = await tx
+            .insert(noteOwnershipSplits)
+            .values({ organizationId: orgId, noteId, ...parsed.data })
+            .returning();
+          return { kind: "saved" as const, row };
+        });
+        if (outcome.kind === "not_found") return Errors.notFound(res, "Note");
+        if (outcome.kind === "refused") return Errors.badRequest(res, outcome.refusal);
+        const { row } = outcome;
         return res.status(201).json({ split: row });
       } catch (err) {
         logger.error("notes.splits.create failed", err instanceof Error ? err : undefined);
@@ -3556,48 +3587,49 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const splitId = routeParam(req.params.id);
+        if (!isUuidShape(splitId)) return Errors.notFound(res, "Split");
         const parsed = z.object({
           investorName: z.string().min(1).max(240).optional(),
           investorEmail: z.string().email().optional(),
           percentageBps: z.number().int().min(1).max(10_000).optional(),
-          effectiveFrom: z.string().optional(),
-          effectiveTo: z.string().optional(),
+          // A recorded start can be corrected, not taken away. Null puts an ended share back.
+          effectiveFrom: shareDaySchema.optional(),
+          effectiveTo: shareDaySchema.nullable().optional(),
           notes: z.string().max(2_000).optional(),
         }).safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
 
-        // If changing percentageBps, validate the new sum.
-        if (parsed.data.percentageBps !== undefined) {
-          const [current] = await db
+        const outcome = await withTransaction(async (tx) => {
+          const mine = and(eq(noteOwnershipSplits.id, splitId), eq(noteOwnershipSplits.organizationId, orgId));
+          const [found] = await tx.select({ noteId: noteOwnershipSplits.noteId }).from(noteOwnershipSplits).where(mine).limit(1);
+          if (!found) return { kind: "not_found" as const };
+          // Held as in the add above; every share is read after it, this one included.
+          await tx
+            .select({ id: acquiredNotes.id })
+            .from(acquiredNotes)
+            .where(and(eq(acquiredNotes.id, found.noteId), eq(acquiredNotes.organizationId, orgId)))
+            .limit(1)
+            .for("update");
+          const shares = await tx
             .select()
             .from(noteOwnershipSplits)
-            .where(and(eq(noteOwnershipSplits.id, splitId), eq(noteOwnershipSplits.organizationId, orgId)))
-            .limit(1);
-          if (!current) return Errors.notFound(res, "Split");
-          const others = await db
-            .select({ bps: noteOwnershipSplits.percentageBps })
-            .from(noteOwnershipSplits)
-            .where(and(
-              eq(noteOwnershipSplits.organizationId, orgId),
-              eq(noteOwnershipSplits.noteId, current.noteId),
-            ));
-          const otherBps = others
-            .filter((_, i) => others[i] !== current as any) // crude; we'll subtract by id below
-            .reduce((s, r) => s + r.bps, 0);
-          // Recompute properly by excluding the current row.
-          const recomputed = others.reduce((s, r) => s + r.bps, 0) - current.percentageBps;
-          if (recomputed + parsed.data.percentageBps > 10_000) {
-            return Errors.badRequest(res, `Update would exceed 100% (other splits: ${recomputed} bps)`);
-          }
-          void otherBps;
-        }
-
-        const [row] = await db
-          .update(noteOwnershipSplits)
-          .set({ ...parsed.data, updatedAt: clock.now() })
-          .where(and(eq(noteOwnershipSplits.id, splitId), eq(noteOwnershipSplits.organizationId, orgId)))
-          .returning();
-        if (!row) return Errors.notFound(res, "Split");
+            .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.noteId, found.noteId)));
+          const current = shares.find((s) => s.id === splitId);
+          if (!current) return { kind: "not_found" as const };
+          const { percentageBps, effectiveFrom, effectiveTo } = parsed.data;
+          const moves = [percentageBps, effectiveFrom, effectiveTo].some((v) => v !== undefined);
+          const refusal = moves && shareRefusal({ ...current, ...parsed.data }, shares.filter((s) => s.id !== splitId));
+          if (refusal) return { kind: "refused" as const, refusal };
+          const [row] = await tx
+            .update(noteOwnershipSplits)
+            .set({ ...parsed.data, updatedAt: clock.now() })
+            .where(mine)
+            .returning();
+          return row ? { kind: "saved" as const, row } : { kind: "not_found" as const };
+        });
+        if (outcome.kind === "not_found") return Errors.notFound(res, "Split");
+        if (outcome.kind === "refused") return Errors.badRequest(res, outcome.refusal);
+        const { row } = outcome;
         return res.json({ split: row });
       } catch (err) {
         logger.error("notes.splits.patch failed", err instanceof Error ? err : undefined);
@@ -3614,9 +3646,13 @@ export function registerNoteRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        const splitId = routeParam(req.params.id);
+        if (!isUuidShape(splitId)) return Errors.notFound(res, "Split");
+        // For a share entered by mistake: its past interest goes with it. One
+        // that is over is ended instead (PATCH effectiveTo).
         const [row] = await db
           .delete(noteOwnershipSplits)
-          .where(and(eq(noteOwnershipSplits.id, routeParam(req.params.id)), eq(noteOwnershipSplits.organizationId, orgId)))
+          .where(and(eq(noteOwnershipSplits.id, splitId), eq(noteOwnershipSplits.organizationId, orgId)))
           .returning();
         if (!row) return Errors.notFound(res, "Split");
         return res.json({ deleted: true });

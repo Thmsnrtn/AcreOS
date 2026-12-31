@@ -14,27 +14,45 @@
  * the filing form. Both starting points carry the same numeric
  * content.
  *
- * Aggregation strategy:
- *   For each (note, year) with non-zero interest:
- *     For each ownership split row of that note:
- *       LP_interest_cents += note.year_interest * split.percentageBps / 10000
+ * Which payments a share counts:
+ *   A share counts the payments dated from its first day to its last, both
+ *   included, by `note_payments.payment_date`, the date the year total uses.
+ *   A returned payment is a negative row with a date of its own. It is taken
+ *   back from whoever had a share on the day of the payment it returns, in the
+ *   year the return is dated, which is when the year total drops too. Read by
+ *   its own date it would leave a departed investor with interest that bounced
+ *   and charge it to whoever came after.
  *
- * Rolls up to one statement per (investor_email-or-name) per year, with
- * a per-note breakdown line.
+ * Rounding:
+ *   Each share is worked out once, on the interest in its dates, and the
+ *   fraction of a cent is dropped, not rounded up. So the shares of any set of
+ *   payments never add to more than those payments, and equal percentages over
+ *   the same dates get equal amounts. The dropped fractions stay with the
+ *   organization: under one cent for each share, each year.
+ *
+ * One statement per investor (email, or name without one), one line per share.
  */
 
 import { jsPDF } from "jspdf";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db";
 import { acquiredNotes, notePayments, noteOwnershipSplits } from "@shared/schema";
+import { NO_START_DATE, WHOLE_NOTE_BPS, shareCoversDay, shareDates, shareDay } from "@shared/notes/investorShares";
 import { logger } from "../utils/logger";
 
 interface PerNoteLine {
   noteId: string;
   noteNumber: string;
   payerName: string;
+  /** All the interest the note was paid in the year. */
   noteYearInterestCents: number;
+  /** The part of it paid in this share's dates: what the percentage is of. */
+  datedInterestCents: number;
   percentageBps: number;
+  /** Null: no start date is recorded, so it counts from the first payment. */
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
   investorShareCents: number;
 }
 
@@ -65,10 +83,11 @@ export interface ReconciliationVariance {
   noteId: string;
   noteNumber: string;
   payerName: string;
-  notePaymentsInterestCents: number;   // SUM(notePayments.interestCents) in period
-  totalLpBps: number;                  // SUM(role='lp' percentageBps) on the note
-  expectedLpInterestCents: number;     // payments × totalLpBps / 10000
-  actualLpInterestCents: number;       // SUM(per-LP shares we computed)
+  /** Whose lines don't tie. Null when it is all the shares together. */
+  investorName: string | null;
+  notePaymentsInterestCents: number;   // the note's interest in the year
+  expectedLpInterestCents: number;     // from the payments, each at the shares running on its day
+  actualLpInterestCents: number;       // what the statement lines say
   varianceCents: number;               // actual - expected (signed)
   reason: string;
 }
@@ -80,102 +99,119 @@ export interface InvestorStatementReconciliation {
   checkedNotes: number;
 }
 
-// Tolerance for per-note variance after the bps→cents rounding round-trip.
-// Per-LP shares are `Math.round(noteInterest * bps / 10000)` so each note
-// can drift by up to N-1 cents where N is the number of LPs on that note.
-// We allow 5¢ per note as a practical headroom — anything beyond that is
-// a real divergence (e.g. an unposted reversal, a stale split row).
-const RECONCILIATION_TOLERANCE_CENTS_PER_NOTE = 5;
+/** Email when there is one, else the name: one statement each. */
+const investorKey = (i: { investorEmail: string | null; investorName: string }): string => i.investorEmail || i.investorName;
+
+/** A percentage of some cents with the fraction dropped (see Rounding above). */
+const shareOf = (cents: number, bps: number): number => Math.trunc((cents * bps) / WHOLE_NOTE_BPS);
+
+/** Each of the year's payments, with the day that decides whose it was. */
+function yearPayments(orgId: number, taxYear: number) {
+  const returned = alias(notePayments, "returned_payment");
+  return db
+    .select({
+      noteId: notePayments.noteId,
+      interestCents: notePayments.interestCents,
+      shareDay: sql<string>`COALESCE(${returned.paymentDate}, ${notePayments.paymentDate})`.as("share_day"),
+    })
+    .from(notePayments)
+    .leftJoin(
+      returned,
+      and(
+        eq(notePayments.paymentType, "nsf_reversal"),
+        // Cast: production has one of these as uuid and the other as varchar.
+        sql`${returned.id}::text = ${notePayments.originalPaymentId}::text`,
+        eq(returned.noteId, notePayments.noteId),
+        eq(returned.organizationId, orgId),
+      ),
+    )
+    .where(
+      and(
+        eq(notePayments.organizationId, orgId),
+        gte(notePayments.paymentDate, `${taxYear}-01-01`),
+        lte(notePayments.paymentDate, `${taxYear}-12-31`),
+      ),
+    );
+}
 
 /**
  * Compute per-investor splits for an org / year. Returns one row per
- * investor (keyed by email when present, falling back to name) with a
- * per-note breakdown.
+ * investor (keyed by email when present, falling back to name) with a line
+ * for each of their shares.
  */
 export async function aggregateInvestorIncomeForYear(
   orgId: number,
   taxYear: number,
 ): Promise<InvestorStatement[]> {
-  const yearStart = `${taxYear}-01-01`;
-  const yearEnd = `${taxYear}-12-31`;
-
-  // Pull all (split, note) pairs joined with the year's interest sum on
-  // each note. Notes without splits don't contribute to LP statements;
-  // they're 100% org-owned and the borrower 1099-INT covers the org's
-  // bookkeeping. We only emit LP statements for notes that have at
-  // least one split row with role='lp'.
   // The year's interest is summed PER NOTE in a subquery and joined once. It
   // used to be a window SUM over a join of splits x payments, so a note with k
   // split rows counted every payment k times and each investor's income was
   // overstated k-fold (G11: 3 splits, 3x the interest).
+  const yearTotal = yearPayments(orgId, taxYear).as("year_total");
   const yearInterest = db
     .select({
-      noteId: notePayments.noteId,
-      interestCents: sql<number>`COALESCE(SUM(${notePayments.interestCents}), 0)::bigint`.as("year_interest_cents"),
+      noteId: yearTotal.noteId,
+      interestCents: sql<number>`SUM(${yearTotal.interestCents})::bigint`.as("year_interest_cents"),
     })
-    .from(notePayments)
-    .where(
-      and(
-        eq(notePayments.organizationId, orgId),
-        sql`${notePayments.paymentDate} >= ${yearStart}`,
-        sql`${notePayments.paymentDate} <= ${yearEnd}`,
-      ),
-    )
-    .groupBy(notePayments.noteId)
+    .from(yearTotal)
+    .groupBy(yearTotal.noteId)
     .as("year_interest");
 
+  // Grouped by the share's own id, so a payment is counted once for each share
+  // it falls inside, and two shares alike in every column are still two.
+  const payment = yearPayments(orgId, taxYear).as("payment");
   const rows = await db
     .select({
       investorName: noteOwnershipSplits.investorName,
       investorEmail: noteOwnershipSplits.investorEmail,
-      role: noteOwnershipSplits.role,
       percentageBps: noteOwnershipSplits.percentageBps,
+      effectiveFrom: noteOwnershipSplits.effectiveFrom,
+      effectiveTo: noteOwnershipSplits.effectiveTo,
       noteId: acquiredNotes.id,
       noteNumber: acquiredNotes.noteNumber,
       payerName: acquiredNotes.payerName,
       noteYearInterestCents: yearInterest.interestCents,
+      datedInterestCents: sql<number>`SUM(${payment.interestCents})::bigint`,
     })
     .from(noteOwnershipSplits)
-    .innerJoin(acquiredNotes, eq(acquiredNotes.id, noteOwnershipSplits.noteId))
-    .leftJoin(yearInterest, eq(yearInterest.noteId, acquiredNotes.id))
-    .where(eq(noteOwnershipSplits.organizationId, orgId));
+    .innerJoin(acquiredNotes, and(eq(acquiredNotes.id, noteOwnershipSplits.noteId), eq(acquiredNotes.organizationId, orgId)))
+    .innerJoin(yearInterest, eq(yearInterest.noteId, acquiredNotes.id))
+    .innerJoin(
+      payment,
+      and(
+        eq(payment.noteId, noteOwnershipSplits.noteId),
+        or(isNull(noteOwnershipSplits.effectiveFrom), lte(noteOwnershipSplits.effectiveFrom, payment.shareDay)),
+        or(isNull(noteOwnershipSplits.effectiveTo), gte(noteOwnershipSplits.effectiveTo, payment.shareDay)),
+      ),
+    )
+    // The org's own slice gets no statement.
+    .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.role, "lp")))
+    .groupBy(noteOwnershipSplits.id, acquiredNotes.id, yearInterest.interestCents)
+    .orderBy(asc(acquiredNotes.noteNumber), sql`${noteOwnershipSplits.effectiveFrom} NULLS FIRST`, asc(noteOwnershipSplits.id));
 
-  // Dedup identical split rows for the same note/investor/share.
-  const dedup = new Map<string, typeof rows[0]>();
-  for (const r of rows) {
-    const key = `${r.noteId}|${r.investorName}|${r.investorEmail ?? ""}|${r.percentageBps}`;
-    if (!dedup.has(key)) dedup.set(key, r);
-  }
-  const uniqueRows = Array.from(dedup.values());
-
-  // Group by investor (email-or-name).
   const byInvestor = new Map<string, InvestorStatement>();
-  for (const r of uniqueRows) {
-    if (r.role === "org") continue; // Org's own slice doesn't generate LP statement
-    const investorInterest = Math.round(
-      (Number(r.noteYearInterestCents ?? 0) * r.percentageBps) / 10_000,
-    );
-    if (investorInterest === 0) continue;
+  for (const r of rows) {
+    const datedInterestCents = Number(r.datedInterestCents);
+    const investorShareCents = shareOf(datedInterestCents, r.percentageBps);
+    if (investorShareCents === 0) continue;
 
-    const key = r.investorEmail || r.investorName;
+    const key = investorKey(r);
     let stmt = byInvestor.get(key);
     if (!stmt) {
-      stmt = {
-        investorName: r.investorName,
-        investorEmail: r.investorEmail,
-        totalInterestCents: 0,
-        perNote: [],
-      };
+      stmt = { investorName: r.investorName, investorEmail: r.investorEmail, totalInterestCents: 0, perNote: [] };
       byInvestor.set(key, stmt);
     }
-    stmt.totalInterestCents += investorInterest;
+    stmt.totalInterestCents += investorShareCents;
     stmt.perNote.push({
       noteId: r.noteId,
       noteNumber: r.noteNumber,
       payerName: r.payerName,
-      noteYearInterestCents: Number(r.noteYearInterestCents ?? 0),
+      noteYearInterestCents: Number(r.noteYearInterestCents),
+      datedInterestCents,
       percentageBps: r.percentageBps,
-      investorShareCents: investorInterest,
+      effectiveFrom: r.effectiveFrom,
+      effectiveTo: r.effectiveTo,
+      investorShareCents,
     });
   }
 
@@ -247,7 +283,7 @@ export function renderInvestorStatementPdf(
   // Big total
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(`Total interest income (Tax Year ${taxYear})`, left, y); y += lineHeight;
+  doc.text(`Total interest income (Tax Year ${taxYear})`, left, y); y += 24;
   doc.setFontSize(20);
   doc.text(fmtUsd(statement.totalInterestCents), left, y);
   y += 30;
@@ -256,25 +292,37 @@ export function renderInvestorStatementPdf(
   doc.setFontSize(11);
   doc.text("Per-note breakdown", left, y); y += lineHeight + 4;
 
+  const right = left + 510;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.text("Note", left, y);
-  doc.text("Borrower", left + 110, y);
-  doc.text("Note YTD interest", left + 250, y);
-  doc.text("Your share", left + 360, y);
-  doc.text("Your interest", left + 430, y);
+  doc.text("Borrower", left + 90, y);
+  doc.text("Dates of your share", left + 185, y);
+  doc.text("Interest in those dates", left + 405, y, { align: "right" });
+  doc.text("Share", left + 445, y, { align: "right" });
+  doc.text("Your interest", right, y, { align: "right" });
   y += lineHeight;
-  doc.line(left, y - 4, left + 510, y - 4);
+  doc.line(left, y - 10, right, y - 10);
+  y += 2;
 
   doc.setFont("helvetica", "normal");
   for (const line of statement.perNote) {
-    doc.text(line.noteNumber, left, y);
-    doc.text(line.payerName.length > 20 ? line.payerName.slice(0, 20) + "…" : line.payerName, left + 110, y);
-    doc.text(fmtUsd(line.noteYearInterestCents), left + 250, y);
-    doc.text(fmtPct(line.percentageBps), left + 360, y);
-    doc.text(fmtUsd(line.investorShareCents), left + 430, y);
-    y += lineHeight;
-    if (y > 720) {
+    // The number in full: cut short, two notes can read the same.
+    const noteNumber: string[] = doc.splitTextToSize(line.noteNumber, 86);
+    doc.text(noteNumber, left, y);
+    doc.text(line.payerName.length > 18 ? line.payerName.slice(0, 18) + "…" : line.payerName, left + 90, y);
+    doc.text(shareDates(line), left + 185, y);
+    doc.text(fmtUsd(line.datedInterestCents), left + 405, y, { align: "right" });
+    doc.text(fmtPct(line.percentageBps), left + 445, y, { align: "right" });
+    doc.text(fmtUsd(line.investorShareCents), right, y, { align: "right" });
+    y += lineHeight * noteNumber.length;
+    if (!line.effectiveFrom) {
+      doc.setFont("helvetica", "italic");
+      doc.text(NO_START_DATE, left + 90, y);
+      doc.setFont("helvetica", "normal");
+      y += lineHeight;
+    }
+    if (y > 700) {
       doc.addPage();
       y = 60;
     }
@@ -283,10 +331,16 @@ export function renderInvestorStatementPdf(
   y += 12;
   doc.setFont("helvetica", "italic");
   doc.setFontSize(8);
-  doc.text(
+  for (const text of [
+    "Each share counts the payments dated from its first day to its last, both included. Fractions of a cent are dropped.",
+    ...(statement.perNote.some((l) => l.datedInterestCents < 0)
+      ? ["An amount below zero is a payment from an earlier year that was returned this year."]
+      : []),
     "This statement reflects per-payment ledger data as of the issue date. Verify with your CPA before filing.",
-    left, y,
-  );
+  ]) {
+    doc.text(text, left, y);
+    y += 11;
+  }
 
   const buffer: ArrayBuffer = doc.output("arraybuffer");
   const bytes = buffer.byteLength;
@@ -295,10 +349,14 @@ export function renderInvestorStatementPdf(
 }
 
 /**
- * Per-note reconciliation: for each note that has LP slices in `statements`,
- * the sum of per-LP interest cents should equal (notePaymentsInterest ×
- * totalLpBps / 10000), within a small rounding tolerance. If anything
- * drifts beyond that, we refuse to emit PDFs.
+ * Reconciliation: what each investor is owed on each note, worked out from the
+ * other end. The statements ask each share which payments fall inside it; this
+ * walks the payments and asks whose each one was on its day. The two meet at
+ * the figure for the dates, so a share counted for the whole year, a payment
+ * given to the wrong investor and an investor left out all fail. (Both read the
+ * year's payments through `yearPayments`: whose day a returned payment belongs
+ * to is one rule.) Anything past the dropped fractions of a cent and we refuse
+ * to emit PDFs.
  *
  * Rachel: "If the LP statement doesn't tie to what was actually applied to
  * that note, I'm shipping a misstatement. Bigger funds get sued for that."
@@ -308,117 +366,112 @@ export async function reconcileInvestorStatements(
   taxYear: number,
   statements: InvestorStatement[],
 ): Promise<InvestorStatementReconciliation> {
-  const yearStart = `${taxYear}-01-01`;
-  const yearEnd = `${taxYear}-12-31`;
-
-  // Build expected-vs-actual map per note from the in-memory statements.
-  // Actual: sum of investorShareCents across all LPs for the note.
-  // Expected: notePaymentsInterestCents × totalLpBps / 10000.
-  const actualByNote = new Map<string, { actual: number; payerName: string; noteNumber: string }>();
-  for (const stmt of statements) {
-    for (const line of stmt.perNote) {
-      const cur = actualByNote.get(line.noteId) ?? {
-        actual: 0,
-        payerName: line.payerName,
-        noteNumber: line.noteNumber,
-      };
-      cur.actual += line.investorShareCents;
-      actualByNote.set(line.noteId, cur);
-    }
-  }
-
-  if (actualByNote.size === 0) {
-    return { ok: true, toleranceCents: 0, variances: [], checkedNotes: 0 };
-  }
-
-  // Pull authoritative per-note interest sums + total LP bps from the DB,
-  // for ONLY the notes that have LP slices. We avoid trusting the join in
-  // aggregateInvestorIncomeForYear() — the reconciler reads each side
-  // independently so it can catch bugs in that aggregation, not validate
-  // itself against itself.
-  const noteIds = Array.from(actualByNote.keys());
-  const sums = await db
-    .select({
-      noteId: acquiredNotes.id,
-      noteNumber: acquiredNotes.noteNumber,
-      payerName: acquiredNotes.payerName,
-      interestSumCents: sql<number>`COALESCE(SUM(${notePayments.interestCents}), 0)::bigint`,
-    })
-    .from(acquiredNotes)
-    .leftJoin(
-      notePayments,
-      and(
-        eq(notePayments.noteId, acquiredNotes.id),
-        sql`${notePayments.paymentDate} >= ${yearStart}`,
-        sql`${notePayments.paymentDate} <= ${yearEnd}`,
-      ),
-    )
-    .where(
-      and(
-        eq(acquiredNotes.organizationId, orgId),
-        sql`${acquiredNotes.id} = ANY(${sql.raw(`ARRAY[${noteIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")}]`)}::varchar[])`,
-      ),
-    )
-    .groupBy(acquiredNotes.id, acquiredNotes.noteNumber, acquiredNotes.payerName);
-
-  const lpBpsRows = await db
+  const shares = await db
     .select({
       noteId: noteOwnershipSplits.noteId,
-      totalLpBps: sql<number>`COALESCE(SUM(${noteOwnershipSplits.percentageBps}), 0)::int`,
+      investorName: noteOwnershipSplits.investorName,
+      investorEmail: noteOwnershipSplits.investorEmail,
+      percentageBps: noteOwnershipSplits.percentageBps,
+      effectiveFrom: noteOwnershipSplits.effectiveFrom,
+      effectiveTo: noteOwnershipSplits.effectiveTo,
+      noteNumber: acquiredNotes.noteNumber,
+      payerName: acquiredNotes.payerName,
     })
     .from(noteOwnershipSplits)
-    .where(
-      and(
-        eq(noteOwnershipSplits.organizationId, orgId),
-        eq(noteOwnershipSplits.role, "lp"),
-        sql`${noteOwnershipSplits.noteId} = ANY(${sql.raw(`ARRAY[${noteIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")}]`)}::varchar[])`,
-      ),
-    )
-    .groupBy(noteOwnershipSplits.noteId);
+    .innerJoin(acquiredNotes, and(eq(acquiredNotes.id, noteOwnershipSplits.noteId), eq(acquiredNotes.organizationId, orgId)))
+    .where(and(eq(noteOwnershipSplits.organizationId, orgId), eq(noteOwnershipSplits.role, "lp")));
 
-  const lpBpsByNote = new Map<string, number>();
-  for (const r of lpBpsRows) lpBpsByNote.set(r.noteId, Number(r.totalLpBps));
+  // One entry per investor per note, from either side: a line on a statement
+  // for a share that has since gone is a variance, not something to skip.
+  interface Tie {
+    noteId: string; noteNumber: string; payerName: string; investorName: string;
+    owedBpsCents: number; actual: number; lines: number;
+  }
+  const ties = new Map<string, Tie>();
+  const tie = (
+    note: { noteId: string; noteNumber: string; payerName: string },
+    investor: { investorName: string; investorEmail: string | null },
+  ): Tie => {
+    const key = JSON.stringify([note.noteId, investorKey(investor)]);
+    let t = ties.get(key);
+    if (!t) {
+      const { noteId, noteNumber, payerName } = note;
+      t = { noteId, noteNumber, payerName, investorName: investor.investorName, owedBpsCents: 0, actual: 0, lines: 0 };
+      ties.set(key, t);
+    }
+    return t;
+  };
+
+  const sharesByNote = new Map<string, typeof shares>();
+  for (const share of shares) {
+    tie(share, share).lines += 1;
+    sharesByNote.set(share.noteId, [...(sharesByNote.get(share.noteId) ?? []), share]);
+  }
+  for (const stmt of statements) {
+    for (const line of stmt.perNote) tie(line, stmt).actual += line.investorShareCents;
+  }
+  if (ties.size === 0) return { ok: true, toleranceCents: 0, variances: [], checkedNotes: 0 };
 
   const variances: ReconciliationVariance[] = [];
-  let totalChecked = 0;
-
-  for (const row of sums) {
-    const actualEntry = actualByNote.get(row.noteId);
-    if (!actualEntry) continue;
-    totalChecked++;
-    const notePaymentsInterestCents = Number(row.interestSumCents);
-    const totalLpBps = lpBpsByNote.get(row.noteId) ?? 0;
-    const expectedLpInterestCents = Math.round((notePaymentsInterestCents * totalLpBps) / 10_000);
-    const varianceCents = actualEntry.actual - expectedLpInterestCents;
-    if (Math.abs(varianceCents) > RECONCILIATION_TOLERANCE_CENTS_PER_NOTE) {
-      let reason = "Per-LP sum diverges from note's applied interest";
-      if (totalLpBps === 0) {
-        // We have a statement for an LP on this note but the splits table
-        // shows zero LP bps — the split row was deleted between
-        // aggregation and reconciliation, or the role flipped to 'org'.
-        reason = "Note has per-LP statement rows but no role='lp' splits";
-      } else if (notePaymentsInterestCents === 0 && actualEntry.actual !== 0) {
-        reason = "Statement attributes interest to LPs but note has no payments in period";
-      }
+  const noteInterest = new Map<string, number>();
+  const overAllocated = new Set<string>();
+  for (const p of await yearPayments(orgId, taxYear)) {
+    const interest = Number(p.interestCents);
+    noteInterest.set(p.noteId, (noteInterest.get(p.noteId) ?? 0) + interest);
+    let bps = 0;
+    for (const share of sharesByNote.get(p.noteId) ?? []) {
+      if (!shareCoversDay(share, p.shareDay)) continue;
+      bps += share.percentageBps;
+      tie(share, share).owedBpsCents += interest * share.percentageBps;
+    }
+    if (bps > WHOLE_NOTE_BPS && interest !== 0 && !overAllocated.has(p.noteId)) {
+      overAllocated.add(p.noteId);
+      const [{ noteNumber, payerName }] = sharesByNote.get(p.noteId)!;
+      const actual = shareOf(interest, bps);
       variances.push({
-        noteId: row.noteId,
-        noteNumber: row.noteNumber,
-        payerName: row.payerName,
-        notePaymentsInterestCents,
-        totalLpBps,
-        expectedLpInterestCents,
-        actualLpInterestCents: actualEntry.actual,
-        varianceCents,
-        reason,
+        noteId: p.noteId,
+        noteNumber,
+        payerName,
+        investorName: null,
+        notePaymentsInterestCents: interest,
+        expectedLpInterestCents: interest,
+        actualLpInterestCents: actual,
+        varianceCents: actual - interest,
+        reason: `The shares add to ${fmtPct(bps)} of the payment on ${shareDay(p.shareDay)}`,
       });
     }
   }
 
+  let toleranceCents = 0;
+  for (const t of ties.values()) {
+    // Each share drops less than a cent, so an investor with n shares on a
+    // note may be short by less than n cents, and never over.
+    toleranceCents = Math.max(toleranceCents, t.lines);
+    const expected = t.owedBpsCents / WHOLE_NOTE_BPS;
+    if (t.lines > 0 && Math.abs(t.actual - expected) < t.lines) continue;
+    if (t.lines === 0 && t.actual === 0) continue;
+    const expectedLpInterestCents = Math.trunc(expected);
+    variances.push({
+      noteId: t.noteId,
+      noteNumber: t.noteNumber,
+      payerName: t.payerName,
+      investorName: t.investorName,
+      notePaymentsInterestCents: noteInterest.get(t.noteId) ?? 0,
+      expectedLpInterestCents,
+      actualLpInterestCents: t.actual,
+      varianceCents: t.actual - expectedLpInterestCents,
+      reason:
+        t.lines === 0
+          ? "This investor no longer has a share of this note"
+          : "The statement doesn't match the payments made in this investor's dates",
+    });
+  }
+
   return {
     ok: variances.length === 0,
-    toleranceCents: RECONCILIATION_TOLERANCE_CENTS_PER_NOTE,
+    toleranceCents,
     variances,
-    checkedNotes: totalChecked,
+    checkedNotes: new Set([...ties.values()].map((t) => t.noteId)).size,
   };
 }
 

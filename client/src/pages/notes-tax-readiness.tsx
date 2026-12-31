@@ -20,7 +20,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { FileText, AlertTriangle, CheckCircle2, Download, Loader2, Users, Shield, Landmark, ChevronRight } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
@@ -40,6 +40,7 @@ import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { QueryErrorFor } from "@/components/query-error-state";
+import { NO_START_DATE } from "@shared/notes/investorShares";
 
 interface Form1099Int {
   taxYear: number;
@@ -394,10 +395,14 @@ interface InvestorStatementPreview {
   investorEmail: string | null;
   totalInterestCents: number;
   perNote: Array<{
+    noteId: string;
     noteNumber: string;
     payerName: string;
     noteYearInterestCents: number;
+    datedInterestCents: number;
     percentageBps: number;
+    effectiveFrom: string | null;
+    effectiveTo: string | null;
     investorShareCents: number;
   }>;
 }
@@ -406,8 +411,8 @@ interface InvestorReconciliationVariance {
   noteId: string;
   noteNumber: string;
   payerName: string;
+  investorName: string | null;
   notePaymentsInterestCents: number;
-  totalLpBps: number;
   expectedLpInterestCents: number;
   actualLpInterestCents: number;
   varianceCents: number;
@@ -509,7 +514,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
             <div>
               <h2 className="text-sm font-semibold">Investor statements ({taxYear})</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Per-LP share of interest income across pool-owned notes. Form choice
+                Per-LP share of interest income across pool-owned notes, counting only
+                payments dated inside each investor's share. Form choice
                 (1099-INT vs. K-1) is your CPA's call based on pool legal structure.
               </p>
             </div>
@@ -542,9 +548,16 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
             <tbody>
               {previews.map((s) => (
                 <tr key={`${s.investorName}|${s.investorEmail ?? ""}`} className="border-t border-border/40">
-                  <td className="px-2 py-2 font-medium">{s.investorName}</td>
+                  <td className="px-2 py-2 font-medium">
+                    {s.investorName}
+                    {s.perNote.filter((l) => !l.effectiveFrom).map((l, i) => (
+                      <p key={i} className="text-xs font-normal text-acr-warning">
+                        <Link href={`/notes/${l.noteId}`} className="underline">Note {l.noteNumber}</Link>: {NO_START_DATE}
+                      </p>
+                    ))}
+                  </td>
                   <td className="px-2 py-2 text-xs text-muted-foreground">{s.investorEmail || "—"}</td>
-                  <td className="px-2 py-2 text-right font-mono text-xs">{s.perNote.length}</td>
+                  <td className="px-2 py-2 text-right font-mono text-xs">{new Set(s.perNote.map((l) => l.noteId)).size}</td>
                   <td className="px-2 py-2 text-right font-mono">{fmtUsd(s.totalInterestCents)}</td>
                 </tr>
               ))}
@@ -567,9 +580,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
               </div>
               <p className="text-xs text-muted-foreground mb-3">
                 Per-LP shares don't tie to the underlying payment ledger on{" "}
-                {reconciliation.variances.length} of {reconciliation.checkedNotes} note
-                {reconciliation.checkedNotes === 1 ? "" : "s"}. Tolerance is{" "}
-                {reconciliation.toleranceCents}¢ per note (rounding headroom). Fix the
+                {new Set(reconciliation.variances.map((v) => v.noteId)).size} of {reconciliation.checkedNotes} note
+                {reconciliation.checkedNotes === 1 ? "" : "s"}. Fix the
                 split rows or post the missing payment, then retry.
               </p>
               <div className="overflow-x-auto -mx-1">
@@ -578,8 +590,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
                     <tr className="text-muted-foreground">
                       <th className="px-1 py-1 text-left font-medium">Note</th>
                       <th className="px-1 py-1 text-left font-medium">Borrower</th>
+                      <th className="px-1 py-1 text-left font-medium">Investor</th>
                       <th className="px-1 py-1 text-right font-medium">Note interest</th>
-                      <th className="px-1 py-1 text-right font-medium">LP bps</th>
                       <th className="px-1 py-1 text-right font-medium">Expected</th>
                       <th className="px-1 py-1 text-right font-medium">Actual</th>
                       <th className="px-1 py-1 text-right font-medium">Δ</th>
@@ -588,15 +600,15 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
                   </thead>
                   <tbody>
                     {reconciliation.variances.slice(0, 20).map((v) => (
-                      <tr key={v.noteId} className="border-t border-border/40">
+                      <tr key={`${v.noteId}|${v.investorName ?? ""}`} className="border-t border-border/40">
                         <td className="px-1 py-1 font-mono">{v.noteNumber}</td>
                         <td className="px-1 py-1 truncate max-w-[10rem]" title={v.payerName}>
                           {v.payerName}
                         </td>
+                        <td className="px-1 py-1">{v.investorName ?? "All shares"}</td>
                         <td className="px-1 py-1 text-right font-mono">
                           {fmtUsd(v.notePaymentsInterestCents)}
                         </td>
-                        <td className="px-1 py-1 text-right font-mono">{v.totalLpBps}</td>
                         <td className="px-1 py-1 text-right font-mono">
                           {fmtUsd(v.expectedLpInterestCents)}
                         </td>
