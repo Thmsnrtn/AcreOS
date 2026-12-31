@@ -78,7 +78,6 @@ const REMAINING: Readonly<Record<string, string>> = {
   "command-center.tsx": "Only ancillary reads (suggestions, conversation list, current conversation) behind a chat shell; no primary list whose failure reads as an empty state. The Pax needs-you strip handles its own failure.",
   "pax.tsx": "Ancillary reads only (greeting message, usage limits, health, conversations); no primary data load.",
   "onboarding-v2.tsx": "Wizard: reads are ancillary (import-job polling, AI-disclosure status, org name); a failure must not block onboarding and needs a flow decision.",
-  "outreach/mail/eddm.tsx": "The target-counties read feeds a picker inside a larger composer; failure needs a decision on whether the composer should still open.",
 };
 
 describe("customer pages with useQuery render QueryErrorState", () => {

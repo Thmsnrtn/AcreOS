@@ -46,6 +46,7 @@ interface OfferSuggestion {
 interface GenerateOfferResponse {
   success: boolean;
   estimatedMarketValue: number;
+  marketValueSource?: "comparable_sales" | "saved_market_value" | "county_assessment";
   suggestions: OfferSuggestion[];
   marketAnalysis: {
     averagePricePerAcre: number;
@@ -88,6 +89,12 @@ interface AcceptancePredictionResponse {
 interface AIOfferGeneratorProps {
   property: Property;
 }
+
+const VALUE_SOURCE = {
+  comparable_sales: "From comparable sales nearby",
+  saved_market_value: "The market value saved on this property. No usable comparable sales were found.",
+  county_assessment: "The county's assessed value plus 10%. No usable comparable sales were found.",
+} as const;
 
 export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
   const { toast } = useToast();
@@ -364,6 +371,11 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
                     <div className="text-2xl font-bold" data-testid="text-estimated-value">
                       {formatCurrency(offerData.estimatedMarketValue)}
                     </div>
+                    {offerData.marketValueSource && (
+                      <p className="mt-1 text-xs text-muted-foreground" data-testid="text-value-source">
+                        {VALUE_SOURCE[offerData.marketValueSource]}
+                      </p>
+                    )}
                   </div>
                   <div className="bg-muted/50 p-4 rounded-md">
                     <div className="text-sm text-muted-foreground">Avg Price/Acre</div>
