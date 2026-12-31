@@ -275,8 +275,6 @@ export class CreditService {
       return { allowed: true, lane: "trial" };
     }
 
-    // Note: Trial tokens are for premium skills only, not basic AI chat
-    // They are consumed via storage.consumeTrialToken() in skill permission checks
     return { allowed: false, lane: "balance" };
   }
 

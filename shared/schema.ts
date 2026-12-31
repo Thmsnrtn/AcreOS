@@ -262,9 +262,10 @@ export const organizations = pgTable("organizations", {
   trialStartedAt: timestamp("trial_started_at"), // When trial began
   trialEndsAt: timestamp("trial_ends_at"), // When trial expires (7 days from start)
   trialUsed: boolean("trial_used").default(false), // True once trial has been used (prevents repeat trials)
-  // Trial tokens for sampling premium actions (free tier users)
-  trialTokens: integer("trial_tokens").default(5), // Free tokens to try premium actions
-  trialTokensGrantedAt: timestamp("trial_tokens_granted_at").defaultNow(), // When tokens were last granted
+  // Trial tokens are retired (founder decision 2026-12-30): no screen could spend
+  // one. Nothing reads or writes these two columns; they stay until a drop is approved.
+  trialTokens: integer("trial_tokens").default(5),
+  trialTokensGrantedAt: timestamp("trial_tokens_granted_at").defaultNow(),
   // Pax proactive notification settings
   proactiveNotificationLevel: varchar("proactive_notification_level", { length: 50 }).default("balanced"), // minimal, balanced, proactive, off
   // Pax autonomy level — controls how much Pax can act without per-action approval
