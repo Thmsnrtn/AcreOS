@@ -14,7 +14,7 @@ import {
 } from "./compliance/contactFrequency";
 import crypto from "crypto";
 import { salutationName } from "@shared/parcel/ownerName";
-import { customerCopyToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
+import { customerCopyToHtml, customerLetterToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
 import { logger } from '../utils/logger';
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
@@ -783,7 +783,7 @@ export class SequenceProcessorService {
               zip: lead.zip,
             },
             pieceType: "letter_10",
-            vars: { htmlContent: customerCopyToHtml(content) },
+            vars: { htmlContent: customerLetterToHtml(content) },
           },
         ],
         speed: "standard",

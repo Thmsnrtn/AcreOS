@@ -18,7 +18,7 @@ import { parcelStateOfLead } from "../leads/parcelState";
 import { removeCountySuffix } from "../parcel/countySuffix";
 import { salutationName } from "../parcel/ownerName";
 import { fillMergeTokens, mergeTokensIn, type MergeToken } from "./campaignMergeTokens";
-import { escapeHtmlText, isHtmlCopy, plainTextToHtml } from "./plainTextHtml";
+import { escapeHtmlText, isHtmlCopy, letterPageHtml, plainTextToHtml } from "./plainTextHtml";
 
 export interface MailMergeLead {
   firstName?: string | null;
@@ -83,13 +83,11 @@ export function mailCopyIsPersonal(copy: string): boolean {
   return mergeTokensIn(copy).length > 0;
 }
 
-/**
- * How typed words sit on the paper. A letter leaves the top of the page clear:
- * that is where the recipient's address is printed. HTML brings its own layout.
- */
+/** How typed words sit on the paper. HTML brings its own layout. */
 const PAPER = {
-  letter: "font-family: Georgia, serif; font-size: 12pt; line-height: 1.5; padding: 3in 1in 1in;",
-  postcard: "font-family: Georgia, serif; font-size: 11pt; line-height: 1.4; padding: 0.25in;",
+  letter: letterPageHtml,
+  postcard: (paragraphs: string) =>
+    `<div style="font-family: Georgia, serif; font-size: 11pt; line-height: 1.4; padding: 0.25in;">${paragraphs}</div>`,
 } as const;
 
 /**
@@ -100,7 +98,7 @@ export function mailCopyHtml(copy: string, lead: MailMergeLead, piece: keyof typ
   const text = copy.trim();
   if (/^https:\/\/\S+$/i.test(text)) return text;
   const html = fillAsHtml(text, lead);
-  return isHtmlCopy(text) ? html : `<div style="${PAPER[piece]}">${html}</div>`;
+  return isHtmlCopy(text) ? html : PAPER[piece](html);
 }
 
 /** Fill the facts in, and turn typed words into HTML. Filled facts are always words, never markup. */

@@ -49,3 +49,21 @@ export function plainTextToHtml(text: string): string {
 export function customerCopyToHtml(text: string): string {
   return isHtmlCopy(text) ? text : plainTextToHtml(text);
 }
+
+/**
+ * Typed words laid out as a letter: one inch clear on every side of every page
+ * (`clone` repeats the padding at each page break), and two more at the top of
+ * the first page, where the recipient's address is printed.
+ */
+export function letterPageHtml(paragraphs: string): string {
+  return (
+    '<div style="font-family: Georgia, serif; font-size: 12pt; line-height: 1.5; padding: 1in; ' +
+    '-webkit-box-decoration-break: clone; box-decoration-break: clone;">' +
+    `<div style="height: 2in;"></div>${paragraphs}</div>`
+  );
+}
+
+/** A letter a customer wrote. Typed words get the letter's layout; HTML brings its own. */
+export function customerLetterToHtml(text: string): string {
+  return isHtmlCopy(text) ? text : letterPageHtml(plainTextToHtml(text));
+}

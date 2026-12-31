@@ -62,7 +62,7 @@ export function mergeTokensIn(text: string | null | undefined): string[] {
  * Blanks still waiting for the customer's own words: "[Your Name]", "{price}",
  * "{{ first name }}". Nothing fills these, so they would go out exactly as
  * written. In copy written as HTML only the words are read, never the markup
- * or the style rules.
+ * or the style rules. The brackets in a link ("?area[id]=1") are not a blank.
  */
 export function leftoverPlaceholders(text: string | null | undefined): string[] {
   if (!text) return [];
@@ -73,7 +73,7 @@ export function leftoverPlaceholders(text: string | null | undefined): string[] 
         .join(" ")
         .replace(/<[^<>]*>/g, " ")
     : text;
-  const found = words.replace(TOKEN, " ").match(/\{{1,2}[^{}\n]*\}{1,2}|\[[^[\]\n]*\]/g) ?? [];
+  const found = words.replace(TOKEN, " ").match(/\{{1,2}[^{}\n]*\}{1,2}|\[[^[\]\n]*\](?![=[])/g) ?? [];
   return [...new Set(found)].filter((p) => /\p{L}/u.test(p));
 }
 

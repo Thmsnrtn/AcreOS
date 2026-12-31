@@ -20,8 +20,9 @@ describe("typed words", () => {
     "%j is words: nothing is lost",
     (text) => {
       expect(isHtmlCopy(text)).toBe(false);
-      const shown = customerCopyToHtml(text).replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-      expect(shown).toBe(text);
+      const inside = customerCopyToHtml(text).slice("<p>".length, -"</p>".length);
+      expect(inside).not.toMatch(/[<>]/);
+      expect(inside.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")).toBe(text);
     },
   );
   it("a script tag typed as words is shown, not run", () => {
@@ -70,5 +71,7 @@ describe("built-in templates can be sent", () => {
     expect(leftoverPlaceholders("I am [Your Name], [Your Phone]")).toEqual(["[Your Name]", "[Your Phone]"]);
     expect(leftoverPlaceholders("Soy [Su nombre]")).toEqual(["[Su nombre]"]);
     expect(leftoverPlaceholders("Lots [1] and [2]")).toEqual([]);
+    expect(leftoverPlaceholders("See https://x.test/lots?area[id]=a&f[x][y]=b")).toEqual([]);
+    expect(leftoverPlaceholders("See https://x.test/[Your Page]")).toEqual(["[Your Page]"]);
   });
 });
