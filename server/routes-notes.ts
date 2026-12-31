@@ -39,6 +39,7 @@ import {
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { NOTE_TAPE_FIELD } from "@shared/notes/noteTapeFields";
+import { INSURANCE_WATCH_DAYS, insuranceStanding } from "@shared/notes/hazardInsurance";
 import { ESCROW_OVER_PAYMENT, escrowExceedsPayment, principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { ENDED_NOTE_STATUSES, NOTE_STATUSES, isEndedNoteStatus, noteStatusLabel } from "@shared/notes/acquiredNoteStatus";
 import { SERVICING_ARRANGEMENTS } from "@shared/notes/servicingArrangement";
@@ -160,15 +161,16 @@ const createNoteSchema = z.object({
   assignmentDocS3Key: z.string().max(512).optional(),
   // Compliance fields (PR-11)
   insuranceStatus: z.enum(["verified", "expiring_soon", "lapsed", "force_placed"]).optional(),
-  insuranceCarrier: z.string().max(240).optional(),
-  insurancePolicyNumber: z.string().max(120).optional(),
-  insuranceExpiresAt: z.string().optional(),
+  // Null clears the field; left out means "not sent".
+  insuranceCarrier: z.string().max(240).nullable().optional(),
+  insurancePolicyNumber: z.string().max(120).nullable().optional(),
+  insuranceExpiresAt: z.string().nullable().optional(),
   insuranceAnnualPremiumCents: z.number().int().nonnegative().optional(),
   taxEscrowEnabled: z.boolean().optional(),
   taxEscrowBalanceCents: z.number().int().nonnegative().optional(),
-  taxDisbursementDueDate: z.string().optional(),
-  taxDisbursementAmountCents: z.number().int().nonnegative().optional(),
-  taxAuthorityName: z.string().max(240).optional(),
+  taxDisbursementDueDate: z.string().nullable().optional(),
+  taxDisbursementAmountCents: z.number().int().nonnegative().nullable().optional(),
+  taxAuthorityName: z.string().max(240).nullable().optional(),
   notes: z.string().max(8_000).optional(),
   // Reg Z scope facts (NFSTMT-DEF-1): the operator's declarations, editable
   // here like every other term. Optional on create (the column default is
@@ -1866,8 +1868,10 @@ export function registerNoteRoutes(app: Express): void {
   // wins; the :id matcher was capturing "insurance-watch" and 404ing the
   // tax-readiness insurance panel (2026-07-11 full-app sweep).
   // GET /api/notes/insurance-watch
-  // Returns notes whose insurance_status is not 'verified', plus notes
-  // whose insurance_expires_at falls within the next 60 days.
+  // Open notes whose policy has lapsed, is force-placed or ends within 60
+  // days, by the rule the note's own page reads (insuranceStanding). A lapsed
+  // one stays until a new date is entered. `withoutDateCount` is the open notes
+  // no warning can be given for, because no expiry date is on file.
   app.get(
     "/api/notes/insurance-watch",
     isAuthenticated,
@@ -1877,7 +1881,7 @@ export function registerNoteRoutes(app: Express): void {
       try {
         const orgId = getOrganizationId(req);
         const todayIso = zoneTodayIso(req.organization?.timezone);
-        const horizonIso = addDaysIso(todayIso, 60);
+        const horizonIso = addDaysIso(todayIso, INSURANCE_WATCH_DAYS);
 
         const rows = await db
           .select({
@@ -1894,11 +1898,20 @@ export function registerNoteRoutes(app: Express): void {
           .where(and(
             eq(acquiredNotes.organizationId, orgId),
             notInArray(acquiredNotes.status, [...ENDED_NOTE_STATUSES]),
-            sql`(${acquiredNotes.insuranceStatus} <> 'verified' OR (${acquiredNotes.insuranceExpiresAt} IS NOT NULL AND ${acquiredNotes.insuranceExpiresAt} <= ${horizonIso} AND ${acquiredNotes.insuranceExpiresAt} >= ${todayIso}))`,
           ))
           .orderBy(acquiredNotes.insuranceExpiresAt);
 
-        return res.json({ notes: rows, horizonIso });
+        const standings = rows.map((row) => ({ ...row, insurance: insuranceStanding(row, todayIso) }));
+        const watched = standings.filter((n) => n.insurance.needsAttention);
+        return res.json({
+          // Lapsed first: the page shows only the top of a long list.
+          notes: [
+            ...watched.filter((n) => n.insurance.state === "lapsed"),
+            ...watched.filter((n) => n.insurance.state !== "lapsed"),
+          ],
+          withoutDateCount: standings.filter((n) => !n.insurance.needsAttention && n.insurance.daysLeft === null).length,
+          horizonIso,
+        });
       } catch (err) {
         logger.error("notes.insurance-watch failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
@@ -1969,6 +1982,19 @@ export function registerNoteRoutes(app: Express): void {
         }
         const { payerEncryptedTin: _stripped, ...safe } = row;
         const asOfDetail = zoneToday(req.organization?.timezone);
+        // The escrow balance is typed by hand, so say when it last was.
+        const [balanceEdit] = await db
+          .select({ asOf: noteFieldObservations.asOf })
+          .from(noteFieldObservations)
+          .where(
+            and(
+              eq(noteFieldObservations.organizationId, orgId),
+              eq(noteFieldObservations.noteId, id),
+              eq(noteFieldObservations.field, "taxEscrowBalance"),
+            ),
+          )
+          .orderBy(desc(noteFieldObservations.observedAt))
+          .limit(1);
         // Same discriminators + the same advisory shape as the list, so a
         // consumer never has to derive lateness itself (which is how the
         // browser came to invent a friendly "next payment" date in the first
@@ -1980,6 +2006,10 @@ export function registerNoteRoutes(app: Express): void {
             ...safe,
             lateFeeAdvisory: noteLateFeeAdvisory(safe, asOfDetail),
             nextPaymentDateReason: noteNextDueReason(safe, asOfDetail),
+            // The organization's day, which "lapsed" and "overdue" are counted from.
+            today: asOfDetail.toISOString().slice(0, 10),
+            // Null when no change was ever recorded (the history began later).
+            taxEscrowBalanceChangedOn: balanceEdit?.asOf ?? null,
             // How an ended note ended; null while it is open.
             ending: await readNoteEnding(orgId, id, safe.status),
           },

@@ -31,6 +31,7 @@ const ASKS_THE_RULE: string[] = [
   "server/services/multiVerticalPnL.ts",
   "server/services/portfolioPnl.ts",
   "server/storage/assignmentFees.ts",
+  "server/storage/salesBook.ts",
   "server/storage/dealRepo.ts",
   "server/storage/parcelAtClose.ts",
   "server/storage/saleAtClose.ts",

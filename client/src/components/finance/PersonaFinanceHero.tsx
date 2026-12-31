@@ -88,6 +88,8 @@ interface LotEconomicsSummary {
   plansCount: number;
   lotsAllocated: number;
   basisAllocatedCents: number;
+  /** What the land not in a lot costs; it is in no lot's basis. */
+  keptLandCostCents?: number;
   lotsSold: number;
   lotsSoldWithoutPrice: number;
   /** Sold at a known price, with no share of the parent's cost. */
@@ -962,6 +964,11 @@ function SubdividerLotEconomicsHero() {
           {data.lotsAllocated === 0 && (
             <p className="text-[11px] text-muted-foreground/80 mt-0.5">
               Allocate the parent's basis across child lots to see it here.
+            </p>
+          )}
+          {(data.keptLandCostCents ?? 0) > 0 && (
+            <p className="text-[11px] text-muted-foreground/80 mt-0.5 tabular-nums" data-testid="text-lots-kept-land">
+              {usd((data.keptLandCostCents ?? 0) / 100, { noCents: true })} more is on land not in a lot.
             </p>
           )}
         </motion.div>

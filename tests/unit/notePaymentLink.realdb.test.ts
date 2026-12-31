@@ -332,6 +332,19 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
       expect(await attempts(id)).toEqual([]);
     });
 
+    it("a paid page that can't be recorded is reported, not passed over: nothing is debited and the link stays named", async () => {
+      const id = await autopayNote();
+      const page = stripe.open((await link(id)).body.paymentLinkId)!;
+      stripe.pay(page.id);
+      page.metadata.noteId = String(id + 1); // so the ledger won't take it for this note
+      const { outcome, taken } = await runAutopay(id);
+      expect(outcome).toMatchObject({ status: "refused", reason: "payment_link_unverified" });
+      expect(taken).toEqual([]);
+      expect(await paymentRows(id)).toEqual([]);
+      expect(await attempts(id)).toEqual([]);
+      expect((await noteRow(id)).paymentLinkId, "so the next run looks at the page again").not.toBeNull();
+    });
+
     it("waits for a bank payment on an older link, and when Stripe doesn't answer", async () => {
       const id = await autopayNote();
       const page = stripe.open((await link(id)).body.paymentLinkId)!;
