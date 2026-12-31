@@ -274,6 +274,17 @@ describe("the other reads — coverage, refusals, org pinning", () => {
     expect(r.data.signedCount).toBe(1);
     for (const t of ["deals", "contract_assignments"]) expect(params(tablesWheres(t).at(-1)!.cond), t).toContain(7);
   });
+  it("assignments: two signed ones are not added together; the latest is the deal's fee, as on Finance (founder decision 2026-12-30)", async () => {
+    H.rows.deals = [dealRow];
+    const signed = (id: number, assignmentFeeCents: number) => ({ id, status: "signed", assignmentFeeCents, endBuyerName: "Ada Cash", endBuyerProfileId: null, originalContractDate: null, notes: null });
+    for (const order of [[signed(5, 900_000), signed(9, 1_200_000)], [signed(9, 1_200_000), signed(5, 900_000)]]) {
+      H.rows.contract_assignments = [{ ...signed(12, 7_000_000), status: "cancelled" }, ...order];
+      const r = await executeTool("get_wholesale_assignments", { deal_id: 11 }, org);
+      expect(r.data.signedFeeCents).toBe(1_200_000);
+      expect(r.data.signedFeeAssignmentId).toBe(9);
+      expect(r.data.signedCount).toBe(2);
+    }
+  });
   it("decision: latest wholesale_mao decision and its outcome, with the operator-inputs sentence", async () => {
     seedDeal();
     H.decisions = [decision({ strategyPackId: "fix_and_flip" }), decision()];

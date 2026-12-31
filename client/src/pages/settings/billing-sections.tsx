@@ -138,14 +138,18 @@ export function StripeConnectSettings() {
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/stripe/connect/disconnect", {}, { idempotent: true });
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
-      return res.json();
+      return (await res.json()) as { paymentLinksStillOn?: number; paymentLinksChecked?: boolean };
     },
-    onSuccess: () => {
+    onSuccess: ({ paymentLinksStillOn: left = 0, paymentLinksChecked = true }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/stripe/connect/status"] });
       setShowDisconnectConfirm(false);
       toast({
         title: "Stripe disconnected",
-        description: "Your Stripe account has been disconnected.",
+        description: !paymentLinksChecked
+          ? "We couldn't reach Stripe to turn off every payment link you sent borrowers, so some can still be paid. Turn them off under Payment Links in your Stripe account."
+          : left
+          ? `${left === 1 ? "1 payment link you sent a borrower" : `${left} payment links you sent borrowers`} couldn't be turned off and can still be paid. Turn ${left === 1 ? "it" : "them"} off under Payment Links in your Stripe account.`
+          : "Your Stripe account has been disconnected.",
       });
     },
     onError: (error: any) => {
@@ -424,7 +428,7 @@ export function StripeConnectSettings() {
         open={showDisconnectConfirm}
         onOpenChange={setShowDisconnectConfirm}
         title="Disconnect your Stripe account?"
-        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. Connecting again sets up a new Stripe account, and borrowers on autopay will have to authorize it again."
+        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too, and payment links you've sent them are turned off. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. Connecting again sets up a new Stripe account, and borrowers on autopay will have to authorize it again."
         confirmLabel="Disconnect Stripe"
         cancelLabel="Keep connected"
         variant="destructive"
