@@ -17,6 +17,7 @@ import { meteredChatCompletion } from "./aiSpendGuard";
 const dataSourceBroker = new DataSourceBroker();
 
 import { DueDiligenceNotInOrgError } from "./dueDiligenceRefusals";
+import { NOT_ENOUGH_CHECKED } from "@shared/diligence/dossierWords";
 // The refusal lives in a db-free module so the routes can answer by class
 // without loading this service; re-exported so existing importers keep working.
 export { DueDiligenceNotInOrgError } from "./dueDiligenceRefusals";
@@ -98,6 +99,8 @@ interface AccessFindings {
 }
 
 interface CompsFindings {
+  /** No sales source answered. */
+  unverified?: boolean;
   medianPrice?: number;
   pricePerAcre?: number;
   salesCount?: number;
@@ -107,7 +110,6 @@ interface CompsFindings {
 interface OwnerFindings {
   name: string | null;
   type: string;
-  contactInfo?: string;
   motivationSignals?: string[];
 }
 
@@ -145,14 +147,31 @@ interface CalculatedScores {
  * the customer sees.
  */
 const PRICE_NOT_CHECKED = "Price not checked";
-/** A check went unanswered and nothing bad was found: neither "pass" nor a good word is earned. */
-const NOT_ENOUGH_CHECKED = "Not enough checked";
 
-/** Dossiers saved before 2026-12-21 may still hold "buy" or "strong_buy". */
-function withoutUnpricedBuy(dossier: DueDiligenceDossier): DueDiligenceDossier {
-  return dossier.recommendation === "strong_buy" || dossier.recommendation === "buy"
-    ? { ...dossier, recommendation: PRICE_NOT_CHECKED }
-    : dossier;
+/**
+ * A run is over in a few minutes at most: every lookup has a time limit. One
+ * that has not written anything for this long stopped with the server it ran
+ * on, and is not coming back.
+ */
+const STALLED_AFTER_MS = 15 * 60_000;
+
+function isUnfinished(dossier: DueDiligenceDossier): boolean {
+  return dossier.status === "queued" || dossier.status === "running";
+}
+
+/**
+ * A dossier as anyone reads it. One saved before 2026-12-21 may still hold
+ * "buy" or "strong_buy", and one whose run died reads as failed, so the screen
+ * offers another try instead of waiting for good.
+ */
+function asRead(dossier: DueDiligenceDossier): DueDiligenceDossier {
+  const lastWrite = Math.max(dossier.updatedAt?.getTime() ?? 0, dossier.startedAt?.getTime() ?? 0, dossier.createdAt?.getTime() ?? 0);
+  return {
+    ...dossier,
+    recommendation:
+      dossier.recommendation === "strong_buy" || dossier.recommendation === "buy" ? PRICE_NOT_CHECKED : dossier.recommendation,
+    status: isUnfinished(dossier) && clock.nowMs() - lastWrite > STALLED_AFTER_MS ? "failed" : dossier.status,
+  };
 }
 
 /** The five checks, by the name a customer knows, that gave no answer. */
@@ -216,6 +235,22 @@ class DueDiligencePodService {
       requestedBy,
     });
 
+    return dossier;
+  }
+
+  /**
+   * Ask for a dossier and start the research. Both request doors come here:
+   * they used to stop at the "queued" row, which nothing ever picked up. A
+   * dossier already under way for the property is returned, not started again,
+   * since each run pays for its own model calls. The run saves its own failure.
+   */
+  async startDossier(organizationId: number, propertyId: number, priority: string = "normal"): Promise<DueDiligenceDossier> {
+    const [latest] = await this.getPropertyDossiers(organizationId, propertyId);
+    if (latest && isUnfinished(latest)) return latest;
+    const dossier = await this.requestDossier(organizationId, propertyId, priority);
+    void this.runDossierPod(dossier.id, organizationId).catch((error: unknown) => {
+      logger.error(`[due-diligence-pods] Dossier ${dossier.id} failed`, error);
+    });
     return dossier;
   }
 
@@ -294,6 +329,8 @@ class DueDiligencePodService {
       const scores = this.calculateScores(findings);
       const recommendation = await this.generateRecommendation(scores, findings, organizationId);
       
+      // Not "completed" yet: the screen stops looking at that word, and the
+      // summary below is still to be written.
       const [updatedDossier] = await db
         .update(dueDiligenceDossiers)
         .set({
@@ -306,8 +343,6 @@ class DueDiligencePodService {
           redFlags: recommendation.redFlags,
           greenFlags: recommendation.greenFlags,
           agentsAssigned,
-          status: "completed",
-          completedAt: clock.now(),
           updatedAt: clock.now(),
         })
         .where(and(eq(dueDiligenceDossiers.id, dossierId), eq(dueDiligenceDossiers.organizationId, organizationId)))
@@ -319,6 +354,8 @@ class DueDiligencePodService {
         .update(dueDiligenceDossiers)
         .set({
           executiveSummary,
+          status: "completed",
+          completedAt: clock.now(),
           updatedAt: clock.now(),
         })
         .where(and(eq(dueDiligenceDossiers.id, dossierId), eq(dueDiligenceDossiers.organizationId, organizationId)))
@@ -489,10 +526,10 @@ class DueDiligencePodService {
       const concerns: string[] = [];
       let floodZone: string | undefined;
       let wetlands = false;
-      // DEFECT-0126: "clean" is only a finding when at least one source
-      // answered. With no coordinates, or every lookup failing, `concerns`
-      // stayed empty and the parcel was reported environmentally clean.
-      let sourcesAnswered = 0;
+      // DEFECT-0126: "clean" is only a finding when every source answered.
+      // With no coordinates, or a lookup failing, `concerns` stayed empty and
+      // the parcel was reported environmentally clean.
+      const unanswered = new Set(["flood zone", "wetlands", "EPA sites"]);
 
       const lat = parseNumeric(property.latitude);
       const lng = parseNumeric(property.longitude);
@@ -512,13 +549,12 @@ class DueDiligencePodService {
           }),
         ]);
 
-        sourcesAnswered = [floodResult, wetlandsResult, envResult].filter((r) => r.success).length;
-
         // Read the reading's risk, not its label. The broker's zone string is
         // "Zone X", which never matched the bare "X" this compared against;
         // and an UNMAPPED point (zone null) is an open question, not clean
         // (quality directive 2026-09-29, audit of 60ebfd9).
         if (floodResult.success && floodResult.data) {
+          unanswered.delete("flood zone");
           const flood = floodResult.data as { zone?: string | null; riskLevel?: string; status?: string };
           if (flood.status === "unmapped" || !flood.zone) {
             concerns.push("Flood zone: not mapped by FEMA at this point — check the county flood map");
@@ -530,25 +566,45 @@ class DueDiligencePodService {
           }
         }
 
-        if (wetlandsResult.success && wetlandsResult.data?.wetlandPercent > 20) {
-          wetlands = true;
-          concerns.push(`Wetlands coverage: ${wetlandsResult.data.wetlandPercent}%`);
+        // The names the lookups use. This read `wetlandPercent` and `hazards`,
+        // which neither returns, so a mapped wetland and a parcel among
+        // polluters both came out "Clean".
+        if (wetlandsResult.success && typeof wetlandsResult.data?.hasWetlands === "boolean") {
+          unanswered.delete("wetlands");
+          if (wetlandsResult.data.hasWetlands) {
+            wetlands = true;
+            const kind = wetlandsResult.data.classification;
+            concerns.push(`Wetlands mapped at the property's pin${kind ? ` (${kind})` : ""}`);
+          }
         }
 
-        if (envResult.success && envResult.data?.hazards) {
-          concerns.push(...(envResult.data.hazards || []));
+        // `superfundSites` holds the first ten facilities on EPA's toxic
+        // release list within three miles; they are not Superfund sites.
+        if (envResult.success && Array.isArray(envResult.data?.superfundSites)) {
+          unanswered.delete("EPA sites");
+          const listed = envResult.data.superfundSites.length;
+          const inViolation = envResult.data.echoFacilitiesWithViolations ?? 0;
+          const tanks = envResult.data.ustSitesNearby ?? 0;
+          if (listed > 0) concerns.push(`On EPA's toxic release list within 3 miles: ${listed >= 10 ? "10 or more" : listed}`);
+          if (inViolation > 0) concerns.push(`EPA-permitted facilities in violation within 3 miles: ${inViolation}`);
+          if (tanks > 0) concerns.push(`Underground storage tank sites within 1 mile: ${tanks}`);
         }
       }
 
-      if (sourcesAnswered === 0) {
+      if (unanswered.size === 3) {
         return {
           clean: false,
           unverified: true,
           concerns: ["Environmental check not performed — no flood, wetlands or environmental source answered"],
         };
       }
+      // A finding stands whatever else went unanswered. No finding does not:
+      // with a source silent it is "not checked", never "clean".
+      const nothingFound = concerns.length === 0;
+      concerns.push(...[...unanswered].map((what) => `Not checked: ${what}`));
       return {
-        clean: concerns.length === 0,
+        clean: nothingFound && unanswered.size === 0,
+        ...(nothingFound && unanswered.size > 0 ? { unverified: true } : {}),
         concerns,
         wetlands,
         floodZone,
@@ -580,9 +636,10 @@ class DueDiligencePodService {
           county: property.county || undefined,
         });
 
-        if (result.success && result.data) {
+        // A record that names no zone has said nothing about zoning.
+        if (result.success && (result.data?.zoning || result.data?.zone)) {
           return {
-            current: result.data.zoning || result.data.zone || "Unknown",
+            current: result.data.zoning || result.data.zone,
             allowedUses: result.data.allowedUses || [],
             restrictions: result.data.restrictions || [],
             overlays: result.data.overlays || [],
@@ -696,13 +753,15 @@ class DueDiligencePodService {
       // DEFECT-0126: no market source answered. This returned $2,500/acre
       // and a median of acreage (default 5) × 2,500 — comps for a parcel with
       // no comps, which lifted the market score.
+      // `salesCount: 0` stood here too: no sales found, where nobody looked.
       return {
-        salesCount: 0,
+        unverified: true,
         trend: "Unable to determine",
       };
     } catch (error) {
       logger.error(`[due-diligence-pods] Comps research error for property ${propertyId}`, error);
       return {
+        unverified: true,
         trend: "Unable to determine",
       };
     }
@@ -716,8 +775,9 @@ class DueDiligencePodService {
 
     const motivationSignals: string[] = [];
 
+    // Only what the signals below need: a seller's phone and email stay on the lead.
     const [relatedLead] = await db
-      .select()
+      .select({ state: leads.state, source: leads.source, status: leads.status })
       .from(leads)
       .where(
         and(
@@ -762,7 +822,6 @@ class DueDiligencePodService {
     return {
       name: ownerName,
       type: ownerType,
-      contactInfo: relatedLead?.phone || relatedLead?.email || undefined,
       motivationSignals,
     };
   }
@@ -1005,6 +1064,12 @@ REASONING: [reasoning]`;
       `${property.address || "Property"} in ${property.county || ""}, ${property.state || ""} (${acreage || "N/A"} acres)` :
       "Property";
 
+    // The scores count an unanswered check as a bad one, so a summary written
+    // from them would call an unchecked parcel a risky one.
+    if (dossier.recommendation === NOT_ENOUGH_CHECKED) {
+      return `${propertyInfo}: not enough was checked to give a recommendation. ${dossier.recommendationReasoning ?? ""}`.trim();
+    }
+
     if (openai) {
       try {
         const prompt = `Generate a concise executive summary (3-4 sentences) for this property investment dossier:
@@ -1065,7 +1130,7 @@ Write a professional executive summary suitable for an investor.`;
       .where(and(eq(dueDiligenceDossiers.id, dossierId), eq(dueDiligenceDossiers.organizationId, organizationId)))
       .limit(1);
 
-    return dossier ? withoutUnpricedBuy(dossier) : null;
+    return dossier ? asRead(dossier) : null;
   }
 
   async getPropertyDossiers(organizationId: number, propertyId: number): Promise<DueDiligenceDossier[]> {
@@ -1080,7 +1145,7 @@ Write a professional executive summary suitable for an investor.`;
       )
       .orderBy(desc(dueDiligenceDossiers.createdAt));
 
-    return dossiers.map(withoutUnpricedBuy);
+    return dossiers.map(asRead);
   }
 
   private async logAgentEvent(

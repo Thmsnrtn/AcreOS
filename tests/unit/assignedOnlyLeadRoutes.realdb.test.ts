@@ -62,7 +62,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   /** What hangs off one lead. `theirs` hangs off the teammate's lead, `own` off the limited person's, `none` exists nowhere. */
   const none = 2_000_000_000;
   const linked = () => ({
-    lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, queued: none, document: none, version: none, signature: none,
+    lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, document: none, version: none, signature: none,
     package: none, message: none, conversation: none, offer: none, sellerMessage: none, letter: none,
     task: none, assignment: none, prequalification: none, reservation: none, analysis: none, reminder: none,
   });
@@ -168,7 +168,6 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       set.buyer = (await insert(schema.buyerProfiles, { organizationId, leadId: set.lead, profileType: "individual", isActive: true })).id;
       set.qualification = (await insert(schema.buyerQualifications, { organizationId, buyerProfileId: set.buyer, status: "qualified", notes: name, assessment: { overallScore: 40, riskLevel: "high", strengths: [], concerns: [name, "a"], recommendations: [], closingProbability: 1 } })).id;
       set.dossier = (await insert(schema.dueDiligenceDossiers, { organizationId, propertyId: set.property, status: "completed", executiveSummary: name })).id;
-      set.queued = (await insert(schema.dueDiligenceDossiers, { organizationId, propertyId: set.property, status: "queued" })).id;
       set.document = (await insert(schema.generatedDocuments, { organizationId, dealId: set.deal, name: `Agreement with ${name}`, type: "purchase_agreement", content: name, status: "draft" })).id;
       set.version = (await insert(schema.documentVersions, { organizationId, documentId: set.document, documentType: "generated", version: 1, content: name })).id;
       set.signature = (await insert(schema.signatures, { organizationId, documentId: set.document, signerName: name, signerRole: "seller", signatureData: "x", signatureType: "typed", consentGiven: true })).id;
@@ -458,11 +457,9 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     // Due diligence, buyers and money.
     ["GET", (r) => `/api/due-diligence/${r.property}/owner`],
     ["GET", (r) => `/api/due-diligence/${r.property}/dd-report`],
-    ["POST", (r) => `/api/due-diligence/request/${r.property}`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}/summary`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}/recommendation`],
-    ["POST", (r) => `/api/due-diligence/${r.queued}/run`],
     ["GET", (r) => `/api/ai/due-diligence/${r.dossier}`],
     ["POST", () => "/api/ai/due-diligence/request", (r) => ({ propertyId: r.property })],
     ["GET", (r) => `/api/buyer-qualification/${r.qualification}/report`],

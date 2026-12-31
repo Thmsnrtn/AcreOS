@@ -172,3 +172,76 @@ describe("flood: an unmapped point is not clean, and a mapped low-risk X is (aud
     expect((e.concerns ?? []).join(" ")).toMatch(/Zone AE/);
   });
 });
+
+/**
+ * Environmental, in the names the lookups use (2026-12-31). The step read
+ * `wetlandPercent` and `hazards`; neither lookup returns either, so a mapped
+ * wetland and a parcel among polluters both came out "Clean".
+ */
+describe("environmental reads what the lookups return, and is clean only when all three answered", () => {
+  const flood = { status: "mapped", zone: "Zone X", riskLevel: "low" };
+  const dry = { hasWetlands: false, classification: null, percentage: 0 };
+  const quiet = { superfundSites: [], riskLevel: "low", echoFacilitiesWithViolations: 0, ustSitesNearby: 0 };
+  const answering = (answers: Record<string, Record<string, unknown> | null>) => {
+    BROKER.answer = (kind) => (answers[kind] ? { success: true, data: answers[kind]! } : { success: false });
+    return pods.researchEnvironmental(11, 5);
+  };
+
+  it("all three answered and found nothing: clean", async () => {
+    const e = await answering({ flood_zone: flood, wetlands: dry, environmental: quiet });
+    expect(e).toMatchObject({ clean: true, concerns: [], wetlands: false });
+    expect(e.unverified).toBeFalsy();
+  });
+
+  it("a wetland mapped at the pin is a concern", async () => {
+    const e = await answering({ flood_zone: flood, wetlands: { hasWetlands: true, classification: "Freshwater Pond", percentage: 100 }, environmental: quiet });
+    expect(e).toMatchObject({ clean: false, wetlands: true });
+    expect(e.concerns).toEqual(["Wetlands mapped at the property's pin (Freshwater Pond)"]);
+  });
+
+  it("EPA's lists nearby are concerns, by their own names and not as Superfund sites", async () => {
+    const e = await answering({ flood_zone: flood, wetlands: dry, environmental: { ...quiet, superfundSites: [{}, {}], echoFacilitiesWithViolations: 4, ustSitesNearby: 1 } });
+    expect(e.clean).toBe(false);
+    expect(e.concerns).toEqual([
+      "On EPA's toxic release list within 3 miles: 2",
+      "EPA-permitted facilities in violation within 3 miles: 4",
+      "Underground storage tank sites within 1 mile: 1",
+    ]);
+    expect(e.concerns!.join(" ")).not.toMatch(/superfund/i);
+  });
+
+  it("the list stops at ten, and says so", async () => {
+    const e = await answering({ flood_zone: flood, wetlands: dry, environmental: { ...quiet, superfundSites: Array(10).fill({}) } });
+    expect(e.concerns).toEqual(["On EPA's toxic release list within 3 miles: 10 or more"]);
+  });
+
+  it.each([
+    ["flood_zone", "flood zone"],
+    ["wetlands", "wetlands"],
+    ["environmental", "EPA sites"],
+  ])("%s silent and the rest quiet: not checked, never clean", async (silent, name) => {
+    const e = await answering({ flood_zone: flood, wetlands: dry, environmental: quiet, [silent]: null });
+    expect(e).toMatchObject({ clean: false, unverified: true });
+    expect(e.concerns).toEqual([`Not checked: ${name}`]);
+  });
+
+  it("a finding stands when another source is silent, and the silence is named", async () => {
+    const e = await answering({ flood_zone: null, wetlands: { hasWetlands: true }, environmental: quiet });
+    expect(e.clean).toBe(false);
+    expect(e.unverified).toBeFalsy();
+    expect(e.concerns).toEqual(["Wetlands mapped at the property's pin", "Not checked: flood zone"]);
+  });
+});
+
+describe("silence from the other sources", () => {
+  it("a zoning record that names no zone is not an answer", async () => {
+    BROKER.answer = (kind) => (kind === "zoning" ? { success: true, data: { lastUpdated: "2026-12-31" } } : { success: false });
+    expect((await pods.researchZoning(11, 5)).unverified).toBe(true);
+  });
+
+  it("no sales source is not 'no sales found'", async () => {
+    const c = await pods.researchComps(11, 5);
+    expect(c.unverified).toBe(true);
+    expect(c.salesCount).toBeUndefined();
+  });
+});

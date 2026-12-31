@@ -55,7 +55,8 @@ beforeEach(() => {
   });
   h.toast.mockReset();
   puts = [];
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(checklist()))));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    new Response(JSON.stringify(String(url).includes("/property/") ? { dossiers: [] } : checklist()))));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
