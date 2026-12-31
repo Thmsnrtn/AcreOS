@@ -197,6 +197,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Payment ledger sync to the accounting system: the ledger survives a note delete by ruling, so its rows still sync.",
   },
+  "server/services/borrower/notePaymentLink.ts#withdrawPaymentLinksOn": {
+    sites: 1,
+    why: "Turns off the payment links a lender sent, when they disconnect Stripe. A deleted note's link would take a card just the same.",
+  },
   "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
     sites: 1,
     why: "Locks the note a returned bank debit was posted to. The bank took the money back whether or not the note was deleted since, as with a card refund.",

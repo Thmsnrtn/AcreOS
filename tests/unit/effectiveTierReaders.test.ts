@@ -149,7 +149,7 @@ const EFFECTIVE_TIER_GATES: Record<string, number> = {
   "server/services/effectiveTier.ts": 1,
   "server/middleware/featureGate.ts": 1,
   "server/routes-byok.ts": 1,
-  "server/routes-ai.ts": 7, // assistant skills ×5, credit refusals ×2
+  "server/routes-ai.ts": 6, // assistant skills ×5, credit refusals ×1 (2026-12-30: the trial-token check left with the tokens)
   "server/routes-deals.ts": 1,
   "server/routes-leads.ts": 1,
   "server/routes-realtime.ts": 1,

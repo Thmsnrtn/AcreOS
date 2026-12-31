@@ -11,11 +11,21 @@
  * The route runs against a stubbed db that answers selects in call order, so
  * the proxy can only reach the wire by being computed from the closed-deal rows
  * we seed with netProfit.
+ *
+ * 2026-12-30: the fee comes from Finance's own function, one per deal, so it is
+ * mocked here by what it answers instead of by its position among the selects.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 let queue: unknown[][] = [];
-let throwOnAssignments = false;
+const FEES = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock("../../server/storage/assignmentFees", () => ({ readAssignmentFees: FEES.read }));
+const feesAre = (earned: number[], pending: number[] = []) =>
+  FEES.read.mockResolvedValue({
+    earned: earned.map((feeCents, i) => ({ dealId: i + 1, feeCents, day: null })),
+    pending: pending.map((feeCents, i) => ({ dealId: i + 100, feeCents })),
+    otherHalves: new Set(), priceNotCounted: new Set(),
+  });
 
 function chain(rows: unknown[]) {
   const c: any = {
@@ -33,10 +43,6 @@ vi.mock("../../server/db", () => ({
     select: () => {
       const rows = queue.shift();
       if (rows === undefined) throw new Error("unexpected extra select");
-      if (rows === (THROW as unknown)) {
-        const c: any = { from: () => c, where: () => Promise.reject(new Error('relation "contract_assignments" does not exist')) };
-        return c;
-      }
       return chain(rows);
     },
   },
@@ -46,9 +52,6 @@ vi.mock("../../server/middleware/getOrCreateOrg", () => ({ getOrCreateOrg: vi.fn
 vi.mock("../../server/utils/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
-
-const THROW: unknown[] = [];
-void throwOnAssignments;
 
 import { registerWholesalerDashboardRoutes } from "../../server/routes-wholesaler-dashboard";
 
@@ -74,7 +77,7 @@ const closed = (netProfit: number) => ({
   analysisResults: { netProfit },
   acceptedAmount: 100000,
 });
-// select order in the route: closedDeals, assignments agg, buyer count,
+// select order in the route: closedDeals, buyer count,
 // buyer engagement, lead count, deal counts by status.
 const tail = (closedN: number) => [[{ totalBuyers: 0 }], [], [{ leadsCount: 0 }], [{ status: "closed", count: closedN }]];
 
@@ -84,7 +87,8 @@ beforeEach(() => {
 
 describe("assignment-fee provenance", () => {
   it("signed assignments → source 'assignments', exact cents, count", async () => {
-    queue = [[closed(55555)], [{ total: "1500000", cnt: 2 }], ...tail(1)];
+    feesAre([1_000_000], [500_000]);
+    queue = [[closed(55555)], ...tail(1)];
     const b = await call();
     expect(b.assignmentFeeSource).toBe("assignments");
     expect(b.signedAssignmentCount).toBe(2);
@@ -93,7 +97,8 @@ describe("assignment-fee provenance", () => {
   });
 
   it("no signed rows + closed deals WITH netProfit → null / 'none'; no proxy arithmetic on the wire", async () => {
-    queue = [[closed(40000), closed(12345.67)], [{ total: "0", cnt: 0 }], ...tail(2)];
+    feesAre([]);
+    queue = [[closed(40000), closed(12345.67)], ...tail(2)];
     const b = await call();
     expect(b.assignmentFeeSource).toBe("none");
     expect(b.signedAssignmentCount).toBe(0);
@@ -110,7 +115,8 @@ describe("assignment-fee provenance", () => {
   });
 
   it("the contract_assignments query throwing falls to 'none', never to a proxy", async () => {
-    queue = [[closed(40000)], THROW, ...tail(1)];
+    FEES.read.mockRejectedValue(new Error('relation "contract_assignments" does not exist'));
+    queue = [[closed(40000)], ...tail(1)];
     const b = await call();
     expect(b.assignmentFeeSource).toBe("none");
     expect(b.assignmentFeesCents).toBeNull();

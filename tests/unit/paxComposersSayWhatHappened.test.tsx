@@ -60,7 +60,7 @@ function respond(url: string, method: string): Response {
   if (url.includes("/api/ai/chat/stream")) return answer();
   if (url.includes("/api/ai/voice-input")) return Response.json({ available: voiceAvailable });
   if (url.includes("/api/assistant/classify-intent")) return refusal(500, { error: "INTERNAL", message: "classifier down" });
-  if (url.includes("/api/assistant/suggestions")) return Response.json({ suggestions: [], trialTokens: 0, tier: "pro" });
+  if (url.includes("/api/assistant/suggestions")) return Response.json({ suggestions: [], tier: "pro" });
   if (url.endsWith("/api/ai/conversations") && method === "POST") return Response.json({ id: 41, title: "New" });
   if (/\/api\/ai\/conversations\/\d+/.test(url)) return Response.json({ conversation: { id: 41 }, messages: [] });
   if (url.endsWith("/api/ai/projects")) return Response.json([{ id: 3, name: "Lots", description: null, fileCount: 0, isActive: true, createdAt: "2026-12-01" }]);
