@@ -335,13 +335,15 @@ export async function paxGetWholesaleAssignments(orgId: number, args: { deal_id?
     .where(and(eq(contractAssignments.organizationId, orgId), eq(contractAssignments.dealId, deal.id)))
     .orderBy(desc(contractAssignments.createdAt));
   const signed = rows.filter((r) => r.status === "signed");
-  const signedFeeCents = signed.reduce((s, r) => s + Number(r.assignmentFeeCents), 0);
+  // The latest signed one, as Finance counts it (server/storage/assignmentFees.ts).
+  const current = signed.reduce<(typeof signed)[number] | null>((latest, r) => (latest && latest.id > r.id ? latest : r), null);
+  const signedFeeCents = Number(current?.assignmentFeeCents ?? 0);
   return {
     ok: true,
     data: {
       coverage:
         "Coverage: this answer reads the contract assignments recorded on ONE deal in THIS account. " +
-        `An assignment fee is a RECORD of the fee in the contract — RangeMeridian holds and moves no money. Only a signed assignment counts toward the fee total. ${OWN_BOOK_NOT_COVERED}`,
+        `An assignment fee is a RECORD of the fee in the contract — RangeMeridian holds and moves no money. Only a signed assignment counts, and when more than one is signed the deal's fee is the latest one's. ${OWN_BOOK_NOT_COVERED}`,
       dealId: deal.id,
       assignments: rows.map((r) => ({
         assignmentId: r.id,
@@ -353,6 +355,7 @@ export async function paxGetWholesaleAssignments(orgId: number, args: { deal_id?
         notes: r.notes ?? null,
       })),
       signedCount: signed.length,
+      signedFeeAssignmentId: current?.id ?? null,
       signedFeeCents,
       signedFee: usd(signedFeeCents),
       ...(rows.length === 0 ? { statement: "No assignment is recorded on this deal." } : signed.length === 0 ? { statement: "No assignment on this deal is signed yet, so no fee is counted." } : {}),

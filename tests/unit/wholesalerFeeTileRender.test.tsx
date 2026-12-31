@@ -2,7 +2,7 @@
 /**
  * The Wholesale "Assignment Fees" tile has three honest states and never
  * renders $0 for "none" (founder call B-6: zero and none are different facts).
- *   - source "assignments" → the figure (and avg per signed assignment)
+ *   - source "assignments" → the figure (and avg per assigned deal: one fee per deal since 2026-12-30)
  *   - source "none" / null → "No signed assignments yet — …", NO dollar figure
  *   - a fresh org with closed deals still has data: the funnel renders either way
  * (@testing-library/react is not a dependency; mounted via react-dom/client.)
@@ -52,7 +52,7 @@ describe("Assignment Fees tile", () => {
       assignmentFeeSource: "assignments", signedAssignmentCount: 2,
     });
     expect(text).toContain("$15,000");
-    expect(text).toContain("$7,500 avg per signed assignment");
+    expect(text).toContain("$7,500 avg per assigned deal");
     expect(text).not.toContain("No signed assignments yet");
   });
 
