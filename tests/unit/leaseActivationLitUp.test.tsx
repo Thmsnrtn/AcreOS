@@ -104,13 +104,16 @@ function installFetch() {
       let status = 200;
       let payload: unknown = { message: `unhandled ${method} ${url}` };
       if (method === "GET" && url === "/api/leases") {
-        payload = { leases: [{ ...DRAFT_LEASE, status: leaseStatus }] };
+        payload = { leases: [{ ...DRAFT_LEASE, status: leaseStatus, tenants: tenantAttached ? [{ id: TENANT.id, name: "Ana Reyes" }] : [] }] };
       } else if (method === "GET" && url === "/api/tenants") {
         payload = { tenants: [TENANT] };
       } else if (method === "POST" && url === `/api/leases/${DRAFT_LEASE.id}/tenants`) {
         tenantAttached = true;
         status = 201;
         payload = { link: { id: "link-1", leaseId: DRAFT_LEASE.id, tenantId: body?.tenantId } };
+      } else if (method === "DELETE" && url === `/api/leases/${DRAFT_LEASE.id}/tenants/${TENANT.id}`) {
+        tenantAttached = false;
+        payload = { deleted: true };
       } else if (method === "POST" && url === `/api/leases/${DRAFT_LEASE.id}/activate`) {
         if (!tenantAttached) {
           status = 422;
@@ -205,6 +208,20 @@ describe("/leases — draft → active (S-04)", () => {
     // Still a draft afterwards: the row keeps its Activate control and banner.
     expect(byTestId("draft-lease-banner")).not.toBeNull();
     expect(byTestId(`activate-lease-${DRAFT_LEASE.id}`)).not.toBeNull();
+  });
+
+  // 2026-12-31: the page remembered who it had attached only until a reload, and
+  // had no way to take the wrong person off again.
+  it("names who is already on the draft, doesn't offer them again, and can take them off", async () => {
+    tenantAttached = true;
+    await mountPage();
+    const offered = () => [...document.querySelectorAll('select[data-select="1"] option')].map((o) => (o as HTMLOptionElement).value);
+    expect(byTestId(`lease-tenant-${DRAFT_LEASE.id}-${TENANT.id}`)!.textContent).toContain("Ana Reyes");
+    expect(offered()).not.toContain(TENANT.id);
+    await click(byTestId(`remove-tenant-${DRAFT_LEASE.id}-${TENANT.id}`));
+    expect(calls.some((c) => c.method === "DELETE" && c.url === `/api/leases/${DRAFT_LEASE.id}/tenants/${TENANT.id}`)).toBe(true);
+    expect(byTestId(`lease-tenant-${DRAFT_LEASE.id}-${TENANT.id}`)).toBeNull();
+    expect(offered()).toContain(TENANT.id);
   });
 
   it("attach tenant → activate → the lease comes back active and the banner clears", async () => {
