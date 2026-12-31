@@ -41,7 +41,12 @@ describe("EL-P6-E §4B items 1–2 — install prompt makes no offline promise",
 describe("EL-P6-E §4B item 3 — offline indicator", () => {
   it("queued changes are 'kept on this device', with the reopen-to-send instruction", () => {
     expect(indicator).toContain("kept on this device. Reconnect and open RangeMeridian to send them.");
-    expect(indicator).toContain("Changes you make now are kept on this device until you reconnect.");
+    // 2026-12-31: "Changes you make now are kept" was true of four saves and
+    // false of every other one, so the sentence names them.
+    expect(indicator).toContain(
+      "Drive stops, courthouse results and logged calls and texts are kept on this device until you reconnect. Other changes won't save.",
+    );
+    expect(indicator).not.toContain("Changes you make now are kept");
     expect(indicator).not.toContain("they'll sync when you're back");
     expect(indicator).not.toContain("Changes will sync when reconnected.");
   });

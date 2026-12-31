@@ -65,42 +65,35 @@ const CACHEABLE_API_ROUTES = [
   '/api/team-members',
 ];
 
-// Routes where offline POST/PUT will be queued for background sync.
-// Added 2026-05-26: /api/auction-listings powers the CourthouseMode bid
-// log. Tax-Delinquent auctions happen in courthouses with no WiFi, so
-// log-bid POSTs MUST be queueable — without this the indicator's
-// "we'll sync when online" promise was theatre.
-// Added 2026-05-29 (Workstream C): /api/field-scout/quick-add is the
-// DriveMode "save current location as a lead" endpoint. Field scouts
-// drive rural cellular dead zones — without queueing, every
-// dead-zone save was a silent ghost: the toast said "saved", the
-// row was gone the moment the truck rolled out of signal.
-const OFFLINE_QUEUEABLE_ROUTES = [
-  '/api/leads',
-  '/api/activity-feed',
-  '/api/conversations', // Inbox triage swipes — same use case
-  '/api/field-scout/quick-add', // DriveMode quick-save (rural/dead-zone)
-];
-
-// Exact paths queued for replay where a prefix would catch too much.
-// V-Tax-1 T3a: CourthouseMode's bid log. The prefix '/api/auction-listings'
-// that used to stand here named a route that never existed, so no
-// courthouse tap was ever queued — or recorded. Only the bid-log POST is
-// queueable, not the rest of /api/tax-researcher/listings/*.
-const OFFLINE_QUEUEABLE_PATTERNS = [
-  /^\/api\/tax-researcher\/listings\/\d+\/bid-log$/,
+// The ONLY saves this worker keeps when the network fails: method + exact path.
+// Each one is safe to send later, and none tells the user more than "kept".
+//
+// 2026-12-31: this was a list of prefixes ('/api/leads', '/api/conversations'),
+// so it also caught everything UNDER them. A text (POST /api/leads/:id/sms), a
+// phone call, a bulk delete or a lead edit made without signal was answered
+// "202 OK", shown as sent or saved, and carried out later. Never go back to a
+// prefix: a new route under it would be kept and replayed without anyone
+// deciding that it should. A save that is not listed fails, and its screen
+// says so.
+const OFFLINE_QUEUEABLE = [
+  // Drive Mode's "save this spot as a lead" (dead zones).
+  ['POST', /^\/api\/field-scout\/quick-add$/],
+  // Courthouse Mode's bid log (courthouses with no WiFi).
+  ['POST', /^\/api\/tax-researcher\/listings\/\d+\/bid-log$/],
+  // "You called or texted this lead from your phone" and how it went.
+  ['POST', /^\/api\/leads\/\d+\/contact-event$/],
+  // The phone inbox's swipe: marks a conversation handled.
+  ['PATCH', /^\/api\/conversations\/\d+$/],
 ];
 
 // A MULTIPART body is never queued (DEFECT-0164). The queue stores the body
 // as request.text(), which decodes binary as UTF-8 and destroys it — so a
-// DriveMode photo (POST /api/leads/:id/photos, under the /api/leads prefix)
-// was mangled on the way in, answered 202 "Saved offline", and DriveMode
+// DriveMode photo (POST /api/leads/:id/photos) was once mangled on the way in, answered 202 "Saved offline", and DriveMode
 // toasted "Saved to the lead." over bytes that could never replay. An upload
 // that cannot be queued fails honestly to its caller instead.
 function isOfflineQueueable(method, pathname, contentType) {
-  if (!['POST', 'PUT', 'PATCH'].includes(method)) return false;
   if ((contentType || '').toLowerCase().startsWith('multipart/')) return false;
-  return OFFLINE_QUEUEABLE_ROUTES.some((r) => pathname.startsWith(r)) || OFFLINE_QUEUEABLE_PATTERNS.some((p) => p.test(pathname));
+  return OFFLINE_QUEUEABLE.some(([m, path]) => m === method && path.test(pathname));
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +196,32 @@ function openOfflineDb() {
       console.warn('[SW] IndexedDB upgrade blocked — another tab is holding the previous version open');
     };
   });
+}
+
+// Tell open windows that the number of kept saves changed, so the banner
+// (client/src/components/offline-indicator.tsx) can count again.
+async function announceQueueChanged() {
+  const clients = await self.clients.matchAll({ type: 'window' });
+  clients.forEach((client) => client.postMessage({ type: 'OFFLINE_QUEUE_CHANGED' }));
+}
+
+// A refused save is normally reported to an open window. When none is open the
+// refusal is counted here, in the store the app reads (and empties) when it
+// next opens, so a dropped save is never dropped silently.
+async function rememberRefusal() {
+  const db = await openOfflineDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('cache', 'readwrite');
+      const store = tx.objectStore('cache');
+      const read = store.get('refused');
+      read.onsuccess = () => store.put({ key: 'refused', value: ((read.result && read.result.value) || 0) + 1 });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function queueOfflineRequest(entry) {
@@ -378,6 +397,7 @@ async function replayOfflineQueue() {
       }
     } finally {
       replayInFlight = null;
+      await announceQueueChanged();
     }
   })();
 
@@ -501,6 +521,7 @@ async function replayOfflineQueue() {
   async function notifyPermanentFailure(entry, status) {
     console.warn(`[SW] Dropped offline request ${entry.url} — permanent ${status}`);
     const clients = await self.clients.matchAll({ type: 'window' });
+    if (clients.length === 0) await rememberRefusal();
     clients.forEach((client) => {
       client.postMessage({
         type: 'OFFLINE_SYNC_FAILED',
@@ -589,6 +610,7 @@ self.addEventListener('fetch', (event) => {
             idempotencyKey,
             retries: 0,
           });
+          await announceQueueChanged();
           return new Response(
             JSON.stringify({ offline: true, queued: true, message: 'Kept on this device — not yet saved to RangeMeridian' }),
             { status: 202, headers: { 'Content-Type': 'application/json' } }

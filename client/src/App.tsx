@@ -1553,11 +1553,10 @@ function AppContent() {
 
   // ── Offline sync toasts ─────────────────────────────────────────────────────
   // usePWA tracks the SW's OFFLINE_SYNC_COMPLETE message (incrementing
-  // syncedCount) and the pending offline queue size. We surface:
+  // syncedCount). We surface:
   //   1. When a request is queued offline → SW response already says so
   //      in its 202 body; the OfflineIndicator banner covers this state.
   //   2. When the queue flushes on reconnect → toast: "Synced N items."
-  //   3. When pendingSyncCount drops to 0 from >0 → handled by (2).
   // We do NOT show the "Saved offline" toast here — that's embedded in
   // the individual mutation callers (field-scout, courthouse, etc.) where
   // context is meaningful ("Scout saved offline" vs a generic message).

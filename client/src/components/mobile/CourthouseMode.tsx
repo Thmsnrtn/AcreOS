@@ -17,7 +17,7 @@
  *
  * Offline strategy: actions POST to the real bid log,
  * /api/tax-researcher/listings/:id/bid-log, which the service worker queues
- * when the network is down (OFFLINE_QUEUEABLE_PATTERNS in client/public/sw.js)
+ * when the network is down (OFFLINE_QUEUEABLE in client/public/sw.js)
  * and answers 202 { queued: true }. Only a recorded or queued action advances
  * the card; a refusal (bidding locked, a discarded lot, over your max without
  * a reason) stays on screen with the server's reason. V-Tax-1 T3a: this used

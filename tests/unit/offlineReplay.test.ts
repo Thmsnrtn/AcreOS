@@ -23,10 +23,17 @@ function makeSw(opts: {
   cookie?: () => string | null;
   noCookieStore?: boolean;
   onFetch?: (n: number, h: Record<string, string>) => void;
+  /** No window is open: a BackgroundSync replay after the app was closed. */
+  noWindow?: boolean;
 }) {
   const store = new Map<number, any>();
+  // The 'cache' store, keyed by the row's own `key`.
+  const cache = new Map<string, any>();
   let seq = 0;
   const posted: any[] = [];
+  // OFFLINE_QUEUE_CHANGED only says "count again"; it is kept apart so the
+  // assertions on `posted` still read as "what the user is told".
+  let recounts = 0;
   const fetches: { url: string; headers: Record<string, string>; body: unknown }[] = [];
   const handlers: Record<string, (e: any) => void> = {};
   let opens = 0;
@@ -43,9 +50,22 @@ function makeSw(opts: {
         close() {
           closes++;
         },
-        transaction() {
+        transaction(name: string) {
           const tx: any = {};
           const done = () => setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+          if (name === "cache") {
+            tx.objectStore = () => ({
+              get(k: string) {
+                const r: any = { result: cache.get(k) };
+                setTimeout(() => { r.onsuccess?.(); done(); }, 0);
+                return r;
+              },
+              put(e: any) {
+                cache.set(e.key, clone(e));
+              },
+            });
+            return tx;
+          }
           tx.objectStore = () => ({
             add(e: any) {
               const k = ++seq;
@@ -110,7 +130,7 @@ function makeSw(opts: {
         handlers[t] = h;
       },
       skipWaiting() {},
-      clients: { claim() {}, matchAll: async () => [{ postMessage: (m: any) => posted.push(m) }] },
+      clients: { claim() {}, matchAll: async () => opts.noWindow ? [] : [{ postMessage: (m: any) => { if (m.type === "OFFLINE_QUEUE_CHANGED") recounts++; else posted.push(m); } }] },
       crypto: { randomUUID: () => "minted-key" },
     },
     fetch: async (url: string, o: any) => {
@@ -153,14 +173,16 @@ function makeSw(opts: {
     ...over,
   });
   const types = () => posted.map((m) => m.type);
-  return { store, posted, fetches, handlers, replay, seed, row, types, stats: () => ({ opens, closes }) };
+  return { store, cache, posted, recounts: () => recounts, fetches, handlers, replay, seed, row, types, stats: () => ({ opens, closes }) };
 }
 
-async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Record<string, string>) {
+// 2026-12-31: the default path is Drive Mode's save. It was POST /api/leads,
+// which the worker no longer keeps (see "only four saves are kept" below).
+async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Record<string, string>, method = "POST", path = "/api/field-scout/quick-add") {
   let resp: Promise<any> | undefined;
   const request: any = {
-    method: "POST",
-    url: "https://x.test/api/leads",
+    method,
+    url: `https://x.test${path}`,
     headers: new Headers(headers),
     clone: () => ({ text: async () => '{"a":1}' }),
   };
@@ -168,6 +190,75 @@ async function queueViaFetchHandler(sw: ReturnType<typeof makeSw>, headers: Reco
   sw.handlers.fetch({ request, respondWith: (p: Promise<any>) => (resp = p) });
   return resp!;
 }
+
+describe("only four saves are kept", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  it.each([
+    ["POST", "/api/field-scout/quick-add"],
+    ["POST", "/api/tax-researcher/listings/42/bid-log"],
+    ["POST", "/api/leads/5/contact-event"],
+    ["PATCH", "/api/conversations/9"],
+  ])("%s %s is kept, and the banner is told to count again", async (method, path) => {
+    const sw = makeSw({ responses: [] });
+    const resp = await queueViaFetchHandler(sw, JSON_TYPE, method, path);
+    expect(resp.status).toBe(202);
+    expect([...sw.store.values()].map((r) => [r.method, r.data.pathname])).toEqual([[method, path]]);
+    expect(sw.recounts()).toBe(1);
+  });
+
+  // Before: every one of these was answered "202 OK" without a connection,
+  // shown as sent or saved, and carried out later.
+  it.each([
+    ["POST", "/api/leads/5/sms"],
+    ["POST", "/api/leads/5/call"],
+    ["POST", "/api/leads/5/emails/reply"],
+    ["POST", "/api/leads/bulk-delete"],
+    ["POST", "/api/leads/permanent-delete"],
+    ["POST", "/api/leads/merge"],
+    ["POST", "/api/leads"],
+    ["PUT", "/api/leads/5"],
+    ["PATCH", "/api/leads/5/consent"],
+    ["POST", "/api/leads/5/contact-event/again"],
+    ["POST", "/api/conversations/9/messages"],
+    ["POST", "/api/conversations/9"],
+    ["PUT", "/api/field-scout/quick-add"],
+    ["POST", "/api/activity-feed"],
+  ])("%s %s is left alone: it fails, and its screen says so", async (method, path) => {
+    const sw = makeSw({ responses: [201] });
+    expect(await queueViaFetchHandler(sw, JSON_TYPE, method, path)).toBeUndefined();
+    await sw.replay();
+    expect(sw.store.size).toBe(0);
+    expect(sw.fetches).toEqual([]);
+  });
+});
+
+describe("the app hears about every change to the queue", () => {
+  it("a finished replay asks for a new count, even when nothing could be sent", async () => {
+    const sw = makeSw({ responses: [503] });
+    sw.seed(sw.row());
+    await sw.replay();
+    expect(sw.posted).toEqual([]);
+    expect(sw.recounts()).toBe(1);
+  });
+
+  it("saves refused while no window is open are counted for the next visit", async () => {
+    const sw = makeSw({ responses: [422, 404], noWindow: true });
+    sw.seed(sw.row());
+    sw.seed(sw.row({ idempotencyKey: "K2" }));
+    await sw.replay();
+    expect(sw.store.size).toBe(0);
+    expect(sw.cache.get("refused")).toEqual({ key: "refused", value: 2 });
+  });
+
+  it("a refusal an open window was told about is not kept for later too", async () => {
+    const sw = makeSw({ responses: [422] });
+    sw.seed(sw.row());
+    await sw.replay();
+    expect(sw.types()).toEqual(["OFFLINE_SYNC_FAILED"]);
+    expect(sw.cache.size).toBe(0);
+  });
+});
 
 describe("single-flight (OFF-DEF-1 §2A)", () => {
   it("coalesces a sync trigger and a message trigger into one drain", async () => {

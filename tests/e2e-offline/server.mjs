@@ -34,6 +34,9 @@ const PACK = {
   ],
 };
 
+// Every save that reached this server, for offlineSaves.spec.ts.
+const saves = [];
+
 const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 http
   .createServer((req, res) => {
@@ -44,6 +47,11 @@ http
     };
     if (url.pathname === "/harness.html") return send(200, "text/html", '<!doctype html><meta name="viewport" content="width=device-width"><title>harness</title><script type="module" src="/harness.js"></script>');
     if (url.pathname === "/harness.js") return send(200, "text/javascript", harnessJs);
+    if (url.pathname === "/__saves") return send(200, "application/json", JSON.stringify(saves));
+    if (url.pathname.startsWith("/api/") && req.method !== "GET") {
+      saves.push(`${req.method} ${url.pathname}`);
+      return send(200, "application/json", "{}");
+    }
     if (url.pathname === "/api/maps/offline-pack") return send(200, "application/json", JSON.stringify(PACK));
     if (url.pathname === "/") return send(200, "text/html", "<!doctype html><title>app shell</title>");
     const file = path.join(pub, path.normalize(url.pathname));

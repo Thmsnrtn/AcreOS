@@ -21,7 +21,7 @@
  *      because the SW only queues /api/leads, /api/activity-feed,
  *      /api/auction-listings, /api/conversations.
  *      Probe: parse client/public/sw.js and assert the field-scout route is
- *      in OFFLINE_QUEUEABLE_ROUTES.
+ *      in OFFLINE_QUEUEABLE.
  *
  *   3. IndexedDB schema is opened at version 1 with no migration path. Bump
  *      to version 2 with an onupgradeneeded handler now while the store is
@@ -70,20 +70,16 @@ describe("day-365 reliability probes", () => {
     const swSrc = readFile("client/public/sw.js");
 
     it("queues /api/field-scout/quick-add for offline replay", () => {
-      // Parse the OFFLINE_QUEUEABLE_ROUTES literal so we assert against the
+      // Evaluate the OFFLINE_QUEUEABLE literal so we assert against the
       // declared list, not anywhere the string happens to appear.
-      const match = swSrc.match(
-        /const\s+OFFLINE_QUEUEABLE_ROUTES\s*=\s*\[([\s\S]*?)\];/
-      );
-      expect(
-        match,
-        "expected OFFLINE_QUEUEABLE_ROUTES array in client/public/sw.js"
-      ).not.toBeNull();
-      const list = match![1];
+      // 2026-12-31: a list of [method, exact path] pairs now, not prefixes.
+      const match = swSrc.match(/const\s+OFFLINE_QUEUEABLE\s*=\s*(\[[\s\S]*?\n\]);/);
+      expect(match, "expected OFFLINE_QUEUEABLE array in client/public/sw.js").not.toBeNull();
+      const list = new Function(`return ${match![1]}`)() as Array<[string, RegExp]>;
 
       expect(
-        list.includes("/api/field-scout/quick-add"),
-        "/api/field-scout/quick-add must be in OFFLINE_QUEUEABLE_ROUTES — " +
+        list.some(([method, path]) => method === "POST" && path.test("/api/field-scout/quick-add")),
+        "/api/field-scout/quick-add must be in OFFLINE_QUEUEABLE — " +
           "without it, CourthouseMode/DriveMode silently drops field saves " +
           "made in dead zones"
       ).toBe(true);

@@ -116,6 +116,14 @@ describe("A11-03 — queued is not saved", () => {
     expect(savedConstruction).toBeGreaterThan(queuedBranch);
   });
 
+  // 2026-12-31: the server can save the stop and the answer still be lost. The
+  // worker then keeps a copy; only a key made for the tap lets the server
+  // recognise it instead of making a second lead.
+  it("DriveMode's save carries one idempotency key per tap", () => {
+    const call = driveMode.slice(driveMode.indexOf('"/api/field-scout/quick-add"'), driveMode.indexOf("isOfflineQueuedResponse(res.status, body)"));
+    expect(call).toMatch(/\}, \{ idempotent: true \}\);/);
+  });
+
   it("DriveMode's queued branch is honest copy and sets no photo target", () => {
     const branch = driveMode.slice(
       driveMode.indexOf("isOfflineQueuedResponse(res.status, body)"),
