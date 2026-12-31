@@ -37,6 +37,7 @@ import { customerAuditFromRequest, CustomerAuditActions } from "./utils/customer
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { toOrganizationView, toTeamMemberView, type ViewerRole } from "@shared/accountViews";
+import { INVITABLE_ROLES, toTeamRole } from "@shared/teamRoles";
 import type { Response } from "express";
 import {
   generateInviteToken,
@@ -157,6 +158,9 @@ function withEffectiveViewOnly<T extends { role: string; viewOnlyAssignedLeads: 
   if (!member) return member;
   return {
     ...member,
+    // The role they really have: a row saved with an old label (Finance,
+    // Marketing, Acquisitions) reads as the Member it has always been.
+    role: toTeamRole(member.role),
     viewOnlyAssignedLeads: resolveViewOnlyAssignedLeads(member.role, member.viewOnlyAssignedLeads),
     viewOnlyAssignedLeadsOverride: member.viewOnlyAssignedLeads,
   };
@@ -1243,6 +1247,7 @@ export function registerOrganizationRoutes(app: Express): void {
           const effective = withEffectiveViewOnly(member);
           return {
             ...toTeamMemberView(member, viewer),
+            role: effective.role,
             viewOnlyAssignedLeads: effective.viewOnlyAssignedLeads,
             viewOnlyAssignedLeadsOverride: member.viewOnlyAssignedLeads,
           };
@@ -1832,24 +1837,12 @@ export function registerOrganizationRoutes(app: Express): void {
   // link; on first sign-in with that token query param, they're attached
   // as a team member with the assigned role.
 
-  // Phase 3 Week 14 (Liana §1+§3, Reyna §1): standardized to 4 pragmatic
-  // roles + va. Legacy values (acquisitions, marketing, finance) remain in
-  // the enum ONLY to avoid breaking pending in-flight invite payloads from
-  // older clients — they're remapped to `member` at acceptance time. New
-  // surfaces (Settings → Members) emit only the canonical 5.
+  // Only the roles that mean something. An invitation already out with an old
+  // label (acquisitions, marketing, finance) still works: it is accepted as the
+  // Member it has always been.
   const createInvitationSchema = z.object({
     email: z.string().email(),
-    role: z
-      .enum([
-        "admin",
-        "member",
-        "viewer",
-        "va",
-        "acquisitions",
-        "marketing",
-        "finance",
-      ])
-      .default("member"),
+    role: z.enum(INVITABLE_ROLES).default("member"),
   });
 
   const regenerateInvitationSchema = z.object({ sendEmail: z.boolean().optional() });
@@ -2335,7 +2328,7 @@ export function registerOrganizationRoutes(app: Express): void {
         // restores access, at the role it names.
         await db
           .update(teamMembers)
-          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .set({ isActive: true, role: toTeamRole(invite.role), viewOnlyAssignedLeads: null, joinedAt: clock.now() })
           .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
       }
       if (existing.length === 0) {
@@ -2344,7 +2337,7 @@ export function registerOrganizationRoutes(app: Express): void {
           userId,
           email: userEmail || null,
           displayName: user?.firstName || user?.email || null,
-          role: invite.role,
+          role: toTeamRole(invite.role),
           // No per-member override: the invited role's default applies
           // (resolveViewOnlyAssignedLeads — a VA reads only assigned leads).
           // Written explicitly so the row never depends on a column default;
@@ -2379,7 +2372,7 @@ export function registerOrganizationRoutes(app: Express): void {
         });
       } catch { /* non-fatal */ }
 
-      res.json({ ok: true, organizationId: invite.organizationId, role: invite.role });
+      res.json({ ok: true, organizationId: invite.organizationId, role: toTeamRole(invite.role) });
     } catch (err) {
       Errors.internal(res, err);
     }

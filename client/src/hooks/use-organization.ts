@@ -3,6 +3,7 @@ import { apiRequest, throwIfResNotOk } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
 import type { Organization } from "@shared/schema";
 import type { OrganizationView, TeamMemberView } from "@shared/accountViews";
+import { teamRoleLabel, type TeamRole } from "@shared/teamRoles";
 
 export interface DashboardStats {
   totalLeads: number;
@@ -196,7 +197,7 @@ export function useUpdateOrganization() {
 
 // Phase 3 Week 14 (Liana §1+§3, Reyna §1): standardized to 4 pragmatic roles
 // + `va`. Legacy values are remapped to `member` server-side.
-export type Role = "owner" | "admin" | "member" | "viewer" | "va";
+export type Role = TeamRole;
 
 export interface RolePermissions {
   canAccessSettings: boolean;
@@ -384,22 +385,7 @@ export function useRemoveOrgCoOwner() {
   });
 }
 
-export function getRoleLabel(role: string): string {
-  switch (role) {
-    case "owner":
-      return "Owner";
-    case "admin":
-      return "Admin";
-    case "member":
-      return "Member";
-    case "viewer":
-      return "Viewer";
-    case "va":
-      return "VA";
-    default:
-      return "Member";
-  }
-}
+export const getRoleLabel = teamRoleLabel;
 
 export function getRoleBadgeStyle(role: string): string {
   switch (role) {

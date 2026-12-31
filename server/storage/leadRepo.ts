@@ -4,6 +4,7 @@
 import { and, asc, desc, eq, sql, count, ilike, inArray, like, lte, or, type SQL, isNull } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
+import { LEAD_OWN_WRITER_KEYS } from "@shared/contracts/serverOwnedFields";
 import { db } from "../db";
 import {
   leads, leadActivities, activityLog,
@@ -54,8 +55,6 @@ const LEAD_INSERT_SERVER_OWNED = ["id", "updatedAt", "deletedAt", "deletedBy", "
  * So is `mailOptOutDate`, the date someone asked for no more letters
  * (services/channelStop.ts, 2026-12-28): nothing else may set or clear it.
  */
-const LEAD_OWN_WRITER_KEYS = ["outreachLanguage", "outreachLanguageSource", "outreachLanguageSetAt", "mailOptOutDate"] as const;
-
 function withoutOwnWriterKeys<T extends object>(payload: T): T {
   const row: Record<string, unknown> = { ...(payload as Record<string, unknown>) };
   for (const key of LEAD_OWN_WRITER_KEYS) delete row[key];

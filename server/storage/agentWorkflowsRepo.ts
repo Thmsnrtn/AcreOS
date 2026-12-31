@@ -35,6 +35,29 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { WORKFLOW_TURNED_OFF } from "@shared/workflows/runGaps";
+
+/**
+ * Turning a workflow off ends the runs that are waiting, there and then: a
+ * lead parked on "wait 3 days, then email" is not emailed, and turning the
+ * workflow back on does not bring the run back. Same transaction as the
+ * switch, so the two cannot disagree.
+ */
+async function endWaitingRuns(tx: Pick<typeof db, "update">, workflowId: number): Promise<void> {
+  await tx.update(workflowRuns)
+    .set({
+      status: "stopped",
+      completedAt: clock.now(),
+      error: WORKFLOW_TURNED_OFF,
+      resumeAt: null,
+      resumeState: null,
+      executionLog: sql`(
+        SELECT jsonb_agg(CASE WHEN e.step->>'status' IN ('pending', 'running', 'waiting')
+                              THEN e.step || '{"status":"skipped"}'::jsonb ELSE e.step END ORDER BY e.n)
+        FROM jsonb_array_elements(${workflowRuns.executionLog}) WITH ORDINALITY AS e(step, n))`,
+    })
+    .where(and(eq(workflowRuns.workflowId, workflowId), eq(workflowRuns.status, "waiting")));
+}
 
 /**
  * The Pax scheduled-prompt shape (K8-2 / FQ-3): the retired
@@ -265,11 +288,14 @@ export const agentWorkflowsRepo = {
   async updateWorkflow(this: DatabaseStorage, id: number, updates: Partial<InsertWorkflow>, organizationId?: number): Promise<Workflow> {
     const conditions = [eq(workflows.id, id)];
     if (organizationId) conditions.push(eq(workflows.organizationId, organizationId));
-    const [updated] = await db.update(workflows)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [updated] = await tx.update(workflows)
+        .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+        .where(and(...conditions))
+        .returning();
+      if (updates.isActive !== undefined && updated && !updated.isActive) await endWaitingRuns(tx, updated.id);
+      return updated;
+    });
   },
 
   async deleteWorkflow(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
@@ -279,11 +305,14 @@ export const agentWorkflowsRepo = {
   },
 
   async toggleWorkflow(this: DatabaseStorage, orgId: number, id: number, isActive: boolean): Promise<Workflow> {
-    const [updated] = await db.update(workflows)
-      .set({ isActive, updatedAt: clock.now() })
-      .where(and(eq(workflows.id, id), eq(workflows.organizationId, orgId)))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [updated] = await tx.update(workflows)
+        .set({ isActive, updatedAt: clock.now() })
+        .where(and(eq(workflows.id, id), eq(workflows.organizationId, orgId)))
+        .returning();
+      if (updated && !updated.isActive) await endWaitingRuns(tx, updated.id);
+      return updated;
+    });
   },
 
   // Workflow Runs

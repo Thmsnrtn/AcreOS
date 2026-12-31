@@ -11,7 +11,7 @@ import { leaseTenants, properties, rentCharges, rentalLeases, securityDeposits, 
 import { leaseLabel } from "@shared/rental/leaseLabel";
 import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { STATEMENT_DELIVERY_METHODS, type DepositReturnRecord, type StatementDeliveryMethod } from "@shared/rental/depositReturn";
-import type { TenantNameParts } from "@shared/rental/tenantName";
+import { tenantDisplayName, type TenantNameParts } from "@shared/rental/tenantName";
 import { GENERATABLE_LEASE_STATUSES, leaseOnLiveProperty, propertySales } from "./rentChargeGenerator";
 
 /** "12 Oak St · unit 3B · Sam Ortiz and Lee Chan", by lease id. */
@@ -44,6 +44,28 @@ export async function leaseLabels(organizationId: number, leaseIds: readonly str
   const byLease = new Map<string, TenantNameParts[]>();
   for (const { leaseId, ...name } of people) byLease.set(leaseId, [...(byLease.get(leaseId) ?? []), name]);
   return new Map(places.map((p) => [p.id, leaseLabel(p, byLease.get(p.id) ?? [])]));
+}
+
+/** Who is on each lease, primary first. A row with no name yet still counts as someone. */
+export async function leaseTenantNames(organizationId: number, leaseIds: readonly string[]): Promise<Map<string, Array<{ id: string; name: string | null }>>> {
+  const byLease = new Map<string, Array<{ id: string; name: string | null }>>();
+  const ids = [...new Set(leaseIds)];
+  if (ids.length === 0) return byLease;
+  const rows = await db.select({
+    leaseId: leaseTenants.leaseId,
+    id: tenants.id,
+    firstName: tenants.firstName,
+    lastName: tenants.lastName,
+    companyName: tenants.companyName,
+    isEntity: tenants.isEntity,
+  }).from(leaseTenants)
+    .innerJoin(tenants, and(eq(tenants.id, leaseTenants.tenantId), eq(tenants.organizationId, organizationId)))
+    .where(and(eq(leaseTenants.organizationId, organizationId), inArray(leaseTenants.leaseId, ids)))
+    .orderBy(desc(leaseTenants.isPrimary), asc(leaseTenants.createdAt), asc(leaseTenants.id));
+  for (const { leaseId, id, ...name } of rows) {
+    byLease.set(leaseId, [...(byLease.get(leaseId) ?? []), { id, name: tenantDisplayName(name) }]);
+  }
+  return byLease;
 }
 
 /** Active leases whose last day is before `today` (YYYY-MM-DD where the organization is). */

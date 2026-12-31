@@ -42,6 +42,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { Trash2, Plus, FlaskConical, ArrowUp, ArrowDown, Users } from "lucide-react";
 import { Verbs } from "@/lib/labels";
+import { CommaListInput } from "@/components/comma-list-input";
 import {
   LEAD_ASSIGNMENT_RULES_API,
   LEAD_ROUTING_SCOPE,
@@ -323,41 +324,34 @@ export default function LeadAssignmentSettingsPage() {
               {draft.ruleType === "territory" && (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="rule-states">States (comma-separated)</Label>
-                    <Input
+                    <CommaListInput
+                      key={`states-${draft.id ?? "new"}`}
                       id="rule-states"
+                      label="States (comma-separated)"
                       placeholder="TX, FL"
-                      value={(draft.territoryFilter?.states ?? []).join(", ")}
-                      onChange={(e) =>
+                      items={draft.territoryFilter?.states ?? []}
+                      onItems={(typed) =>
                         setDraft({
                           ...draft,
                           territoryFilter: {
                             ...(draft.territoryFilter ?? {}),
-                            states: e.target.value
-                              .split(",")
-                              .map((s) => s.trim().toUpperCase())
-                              .filter(Boolean),
+                            states: typed.map((s) => s.toUpperCase()),
                           },
                         })
                       }
                     />
                   </div>
                   <div>
-                    <Label htmlFor="rule-counties">Counties</Label>
-                    <Input
+                    <CommaListInput
+                      key={`counties-${draft.id ?? "new"}`}
                       id="rule-counties"
+                      label="Counties"
                       placeholder="Harris, Travis"
-                      value={(draft.territoryFilter?.counties ?? []).join(", ")}
-                      onChange={(e) =>
+                      items={draft.territoryFilter?.counties ?? []}
+                      onItems={(counties) =>
                         setDraft({
                           ...draft,
-                          territoryFilter: {
-                            ...(draft.territoryFilter ?? {}),
-                            counties: e.target.value
-                              .split(",")
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          },
+                          territoryFilter: { ...(draft.territoryFilter ?? {}), counties },
                         })
                       }
                     />

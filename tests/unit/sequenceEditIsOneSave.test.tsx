@@ -23,6 +23,8 @@ const STEPS = [
 ];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 let writes: Array<{ method: string; url: string; body: unknown }>;
+let keys: Array<string | null>;
+let answer: () => Response;
 let root: Root;
 let container: HTMLDivElement;
 
@@ -30,12 +32,15 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   writes = [];
+  keys = [];
+  answer = () => json({ ...SEQUENCE });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     if (method !== "GET") {
       writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return json({ ...SEQUENCE });
+      keys.push(new Headers(init?.headers).get("Idempotency-Key"));
+      return answer();
     }
     if (url === "/api/sequences") return json([SEQUENCE]);
     if (url === "/api/sequences/1") return json({ ...SEQUENCE, steps: STEPS });
@@ -62,7 +67,7 @@ async function until(ok: () => boolean) {
 const click = (id: string) => act(async () => el(id)!.click());
 const type = (id: string, value: string) => act(async () => {
   const box = el<HTMLTextAreaElement>(id)!;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, value);
   box.dispatchEvent(new Event("input", { bubbles: true }));
 });
 async function openEdit() {
@@ -101,4 +106,29 @@ it("an edit is one PUT carrying every step, with the id of each one that was alr
       ],
     },
   }]);
+});
+
+// 2026-12-31: creating one was a request and then one more per step, so a
+// failure part-way left a short sequence, already on, and a retry made another.
+it("a new sequence is one POST carrying every step, and trying again is the same request", async () => {
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><SequencesContent /></QueryClientProvider>));
+  await until(() => el("button-create-sequence") !== null);
+  await click("button-create-sequence");
+  await until(() => el("input-sequence-name") !== null);
+  await type("input-sequence-name", "Welcome");
+  await click("button-add-first-step");
+  await type("textarea-content-0", "One");
+  await click("button-add-step");
+  await type("textarea-content-1", "Two");
+  answer = () => json({ error: "INTERNAL", message: "down" }, 500);
+  await click("button-save-sequence");
+  await until(() => writes.length === 1 && !el<HTMLButtonElement>("button-save-sequence")!.disabled);
+  answer = () => json({ ...SEQUENCE }, 201);
+  await click("button-save-sequence");
+  await until(() => el("input-sequence-name") === null);
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatchObject({ method: "POST", url: "/api/sequences", body: { name: "Welcome", steps: [{ content: "One" }, { content: "Two" }] } });
+  expect(writes[1]).toEqual(writes[0]);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
 });

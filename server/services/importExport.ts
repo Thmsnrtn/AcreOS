@@ -16,13 +16,15 @@ import {
   readAllNotes,
   readAllProperties,
 } from "../storage/wholeBookReads";
-import { insertLeadSchema, insertPropertySchema, insertDealSchema, leads, activityLog } from "@shared/schema";
+import { insertLeadSchema, insertPropertySchema, insertDealSchema, leads, properties, activityLog } from "@shared/schema";
 import { calculateMonthlyPayment } from "../storage/noteRepo";
 import { firstDueAfter } from "./notes/scheduleAnchor";
 import { daysPastDue } from "@shared/notes/delinquency";
 import { leadHasOptedOut } from "./leadContactability";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { PROPERTY_STATUS_LABELS, readPropertyStatus, type PropertyStatus } from "@shared/lifecycle/property-statuses";
 import { storage } from "../storage";
+import { liveProperty } from "../storage/liveBook";
 import { db } from "../db";
 import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./leads/parcelDedupe";
 // Wave B "Wire the engine" — CSV/bulk imports are a lead-creation path, so
@@ -570,6 +572,11 @@ function validateRow(
     if (!row.county) errors.push("County is required");
     if (!row.state) errors.push("State is required");
     if (!row.sizeAcres) errors.push("Size (acres) is required");
+    try {
+      propertyStatusCell(row.status);
+    } catch (error) {
+      errors.push(importRowError(error));
+    }
   } else if (entityType === "deals") {
     if (!row.propertyId) errors.push("Property ID is required");
     if (!row.type) errors.push("Type is required");
@@ -831,6 +838,49 @@ export async function importLeads(
   return result;
 }
 
+const PROPERTY_SKIP_REASONS = {
+  parcel: "This parcel (APN, state and county) is already one of your properties",
+  parcelInFile: "The same parcel appears earlier in the file",
+} as const;
+
+/** The status column, or a sentence naming the ones we use. Blank is a prospect. */
+function propertyStatusCell(cell: string | undefined): PropertyStatus {
+  if (!cell?.trim()) return "prospect";
+  const status = readPropertyStatus(cell);
+  if (status) return status;
+  const known = Object.values(PROPERTY_STATUS_LABELS);
+  throw new Error(
+    `"${cell.trim().slice(0, 40)}" isn't a property status. Use ${known.slice(0, -1).join(", ")} or ${known.at(-1)}, or leave it blank.`,
+  );
+}
+
+/** Lots cut from one tract can share its APN until the county numbers them, so a lot number is part of which parcel a row is. */
+const lotForm = (lot: string | null | undefined): string => (lot ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+
+/** The organization's properties that share an APN with the file, by lot. Deleted ones do not keep a row out. */
+async function parcelsOnFile(organizationId: number, apns: string[]) {
+  const byLot = new Map<string, ReturnType<typeof createParcelDedupeIndex>>();
+  const at = (lot: string | null | undefined) => {
+    const key = lotForm(lot);
+    let index = byLot.get(key);
+    if (!index) byLot.set(key, (index = createParcelDedupeIndex()));
+    return index;
+  };
+  const wanted = [...new Set(apns.map(apnMatchForm).filter(Boolean))];
+  for (let i = 0; i < wanted.length; i += 1000) {
+    const rows = await db
+      .select({ apn: properties.apn, state: properties.state, county: properties.county, lotNumber: properties.lotNumber })
+      .from(properties)
+      .where(and(
+        eq(properties.organizationId, organizationId),
+        liveProperty(),
+        inArray(sql`upper(regexp_replace(trim(${properties.apn}), '\\s+', ' ', 'g'))`, wanted.slice(i, i + 1000)),
+      ));
+    for (const r of rows) at(r.lotNumber).add(r.state, r.county, r.apn ?? "");
+  }
+  return at;
+}
+
 export async function importProperties(
   csvData: Array<Record<string, string>>,
   organizationId: number,
@@ -844,9 +894,15 @@ export async function importProperties(
     errors: [],
   };
 
+  const skipReasons: ImportSkipReason[] = [];
+  result.skipReasons = skipReasons;
+  const rows = csvData.map((rawRow) => normalizeRow<Record<string, string>>(rawRow, PROPERTY_COLUMN_MAP));
+  const onFile = await parcelsOnFile(organizationId, rows.map((row) => row.apn ?? ""));
+  const inThisFile = new Map<string, ReturnType<typeof createParcelDedupeIndex>>();
+
   for (let i = 0; i < csvData.length; i++) {
     const rawRow = csvData[i];
-    const row = normalizeRow<Record<string, string>>(rawRow, PROPERTY_COLUMN_MAP);
+    const row = rows[i];
 
     try {
       const parseResult = propertyImportSchema.safeParse({
@@ -863,7 +919,7 @@ export async function importProperties(
         zoning: row.zoning || null,
         terrain: row.terrain || null,
         roadAccess: row.roadAccess || null,
-        status: row.status || "prospect",
+        status: propertyStatusCell(row.status),
         assessedValue: numericCell("assessedValue", row.assessedValue),
         marketValue: numericCell("marketValue", row.marketValue),
         purchasePrice: numericCell("purchasePrice", row.purchasePrice),
@@ -884,12 +940,26 @@ export async function importProperties(
       }
 
       numericCell("sizeAcres", String(parseResult.data.sizeAcres));
+
+      const { apn, state, county, lotNumber } = parseResult.data;
+      const lot = lotForm(lotNumber);
+      const earlier = inThisFile.get(lot) ?? createParcelDedupeIndex();
+      inThisFile.set(lot, earlier);
+      const known = onFile(lotNumber).has(state, county, apn);
+      if (known || earlier.has(state, county, apn)) {
+        result.duplicatesSkipped++;
+        mergeSkipReasons(skipReasons, [{ reason: known ? PROPERTY_SKIP_REASONS.parcel : PROPERTY_SKIP_REASONS.parcelInFile, count: 1, rows: [i + 2] }]);
+        continue;
+      }
+
       const createdProperty = await storage.createProperty({
         ...parseResult.data,
         sizeAcres: String(parseResult.data.sizeAcres),
         organizationId,
       });
 
+      // Only a row that went in: one that failed must not keep out a good one below it.
+      earlier.add(state, county, apn);
       result.successCount++;
       // Same per-entity contract (and the same volume note) as the lead
       // importer above.
