@@ -47,6 +47,11 @@ describe.runIf(realDbAvailable)("a payment link for a borrower several payments 
   let schema: typeof import("../../shared/schema");
   let orm: typeof import("drizzle-orm");
   let service: typeof import("../../server/services/stripeConnect").stripeConnectService;
+  /** Put the lender's Stripe connection back after a test took it away. */
+  const connectStripeAgain = async () => {
+    const { storage } = await import("../../server/storage");
+    await storage.upsertOrganizationIntegration({ organizationId: orgId, provider: "stripe_connect", isEnabled: true, credentials: { stripeConnectAccountId: account } });
+  };
   let orgId = 0;
   let leadId = 0;
   let n = 0;
@@ -462,7 +467,7 @@ describe.runIf(realDbAvailable)("a payment link for a borrower several payments 
 
       await db.update(schema.organizationIntegrations).set({ credentials: {} } as never).where(orm.eq(schema.organizationIntegrations.organizationId, orgId));
       const none = await press(path, "payment", ONE);
-      await service.saveConnectedAccount(orgId, account);
+      await connectStripeAgain();
       expect([none.status, /No card was charged/.test(none.text)]).toEqual([409, true]);
       expect(stripe.sessions.size).toBe(0);
     });
@@ -474,7 +479,7 @@ describe.runIf(realDbAvailable)("a payment link for a borrower several payments 
     const path = pathOf(await link(id));
     const page = cardPage(await press(path, "catch_up", ALL));
     const res = await as(request(app).post("/api/stripe/connect/disconnect").send({}));
-    await service.saveConnectedAccount(orgId, account);
+    await connectStripeAgain();
     expect(res.body).toEqual({ success: true, paymentLinksStillOn: 0, paymentLinksChecked: true });
     expect(stripe.sessions.get(page.id)!.status).toBe("expired");
     expect((await open(path)).status).toBe(404);
