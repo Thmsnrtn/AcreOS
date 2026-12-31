@@ -74,7 +74,8 @@ const ALLOWED: Array<{ file: string; says: string; why: string }> = [
   { file: "client/src/components/deal-calculator.tsx", says: "After 10% selling costs", why: "a cost assumption, stated as one" },
   { file: "client/src/pages/learn/DataSnapshotBand.tsx", says: "What the free data shows in", why: "names a public dataset" },
   { file: "client/src/pages/price-optimizer.tsx", says: "15% discount for faster close", why: "a discount the customer chooses" },
-  { file: "client/src/pages/properties.tsx", says: "3.8% NIIT IF investor", why: "a tax rate" },
+  // 2026-12-31: the badge moved out of properties.tsx into its own file; the sentence is unchanged.
+  { file: "client/src/components/properties/hold-period-badge.tsx", says: "3.8% NIIT IF investor", why: "a tax rate" },
   { file: "shared/openData/corporaManifest.ts", says: "30 m historically", why: "raster resolution" },
   { file: "shared/outreach/templates.ts", says: "highest-response format", why: "direct-mail template list; no screen calls /api/direct-mail/templates (checked below)" },
   { file: "content/learn/county/", says: "data shows for", why: "names a public dataset" },

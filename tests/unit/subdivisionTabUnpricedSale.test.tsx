@@ -19,7 +19,8 @@ import { SubdivisionTab } from "../../client/src/components/parcels/subdivision-
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const lot = (id: number, status: string, soldPrice: string | null) => ({ id, childLotNumber: String(id), apn: `A-${id}`, sizeAcres: "5", status, listPrice: "20000", soldPrice, soldDate: null, buyerId: null, daysOnMarket: null, allocatedBasisCents: null, allocationMethod: null });
-const body = (children: ReturnType<typeof lot>[], metrics: Record<string, unknown>) => ({
+type Lot = Omit<ReturnType<typeof lot>, "allocatedBasisCents"> & { allocatedBasisCents: number | null; purchasePrice?: string };
+const body = (children: Lot[], metrics: Record<string, unknown>) => ({
   parent: { id: 9, apn: "P", address: null, county: "Llano", state: "TX", sizeAcres: "15", purchasePrice: "50000", purchaseDate: null },
   children,
   metrics: { childCount: children.length, totalChildAcres: 15, totalParentAcres: 15, parentBasisCents: 5_000_000, soldProceedsCents: 0, remainingChildCount: 1, remainingChildAcres: 5, blendedCostPerRemainingAcreCents: null, breakevenAtCurrentAskingCents: null, pipelineCounts: {}, ...metrics },
@@ -75,6 +76,32 @@ it("the cost table shows each lot's sale and gain, and claims neither where a fi
   const cells = [...(table?.querySelectorAll("tbody tr") ?? [])].map((r) => [r.children[3].textContent, r.children[4].textContent]);
   expect(cells).toEqual([["$30,000", "$20,000"], ["Not recorded", "—"], ["$7,000", "—"], ["—", "—"]]);
   expect(container.textContent).toContain("A sold lot shows a gain once it has both a sold price and allocated basis.");
+});
+
+it("the kept land has its own tile and row, each cost says how it was made, and what is missing is said", async () => {
+  // Founder decision 2026-12-30: the land not in a lot keeps its share, by acres.
+  const keptLand = { acres: 9, costCents: 3_000_000, how: "9 of 15 acres" };
+  const data = { ...body([{ ...lot(1, "owned", null), allocatedBasisCents: 1_000_000 }, { ...lot(2, "owned", null), purchasePrice: "7000" }], { soldChildCount: 0, soldWithoutPriceCount: 0, lotsCostCents: 2_000_000, keptLand }), costNotes: ["Add the acres of Lot 2."] };
+  const allocations = [
+    { id: "a", childParcelId: 1, method: "frontage", numerator: "1", denominator: "1", sharePct: "0.2", allocatedBasisCents: 1_000_000, how: "3 of 15 acres" },
+    { id: "b", childParcelId: 2, method: "frontage", numerator: "0", denominator: "1", sharePct: "0.14", allocatedBasisCents: 700_000, how: "Typed on the lot" },
+  ];
+  vi.stubGlobal("fetch", async (url: string) => String(url).endsWith("/subdivision") ? new Response(JSON.stringify(data)) : String(url).endsWith("/basis-allocation") ? new Response(JSON.stringify({ method: "frontage", allocations, keptLand, notes: [] })) : new Response("{}", { status: 500 }));
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SubdivisionTab parentParcelId={9} /></QueryClientProvider>));
+  const row = () => container.querySelector('[data-testid="row-kept-land"]');
+  for (let i = 0; i < 100 && !row(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect([...(row()?.children ?? [])].slice(0, 3).map((c) => c.textContent)).toEqual(["Land not in a lot", "9 of 15 acres", "$30,000"]);
+  expect([...(row()?.parentElement?.children ?? [])].map((r) => r.children[1].textContent)).toEqual(["3 of 15 acres", "Typed on the lot", "9 of 15 acres"]);
+  expect(container.textContent).toContain("Land not in a lot$30,0009 of 15 acres. Includes any roads and easements.");
+  expect(container.textContent).toContain("$20,000 on the lots");
+  expect(container.querySelector('[data-testid="lot-cost-notes"]')?.textContent).toBe("Add the acres of Lot 2.");
+  expect(container.textContent).toContain("Check the method with your accountant before using it on a tax return.");
+  // Typing road feet is offered only for the lot whose cost is split, not the one with its own cost.
+  Element.prototype.scrollIntoView = () => {};
+  const press = (el: Element, key: string) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); await new Promise((r) => setTimeout(r, 20)); });
+  await press([...container.querySelectorAll('[role="combobox"]')].find((c) => c.textContent === "Acreage (default)")!, "ArrowDown");
+  await press([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === "Frontage (road feet)")!, "Enter");
+  expect([...container.querySelectorAll('input[aria-label^="Frontage feet"]')].map((i) => i.getAttribute("aria-label"))).toEqual(["Frontage feet for lot 1"]);
 });
 
 it.each([

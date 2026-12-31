@@ -26,6 +26,8 @@ const T = vi.hoisted(() => ({
   // The assigned-contract rule reads these (assignedIsNotBought.realdb.test.tsx); none here.
   contractAssignments: { __t: "contractAssignments" },
   doubleCloseDeals: { __t: "doubleCloseDeals" },
+  // 2026-12-30: rehab projects' costs come off too (rehabCostsElsewhere.realdb.test.ts); none here.
+  rehabs: { __t: "rehabs" }, rehabLineItems: { __t: "rehabLineItems" }, rehabHoldingCostEntries: { __t: "rehabHoldingCostEntries" },
 }));
 vi.mock("@shared/schema", () => T);
 

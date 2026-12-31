@@ -27,6 +27,7 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { okOrThrow } from "@/lib/fetch-honesty";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd } from "@/lib/format";
@@ -88,14 +89,14 @@ export default function InvestorDirectoryPage() {
   const statesLegendId = useId();
   const attestId = useId();
 
-  const { data: myData, isLoading: myLoading } = useQuery<{ profile: InvestorProfile | null }>({
+  const { data: myData, isLoading: myLoading, isLoadingError: myError, error: myErr, refetch: refetchMine, isRefetching: myRefetching } = useQuery<{ profile: InvestorProfile | null }>({
     queryKey: ["/api/investor-profiles/my"],
-    queryFn: () => fetch("/api/investor-profiles/my").then(r => r.json()),
+    queryFn: async () => (await okOrThrow(await fetch("/api/investor-profiles/my"))).json(),
   });
 
   const { data: directoryData, isLoading: dirLoading, isError: dirError, error: dirErr, refetch: refetchDir, isRefetching: dirRefetching } = useQuery<{ profiles: InvestorProfile[]; count: number }>({
     queryKey: ["/api/investor-profiles/directory"],
-    queryFn: () => fetch("/api/investor-profiles/directory").then(r => r.json()),
+    queryFn: async () => (await okOrThrow(await fetch("/api/investor-profiles/directory"))).json(),
   });
 
   const saveMutation = useMutation({
@@ -178,12 +179,12 @@ export default function InvestorDirectoryPage() {
         </div>
         <div className="flex flex-wrap lg:flex-nowrap gap-2">
           {myProfile?.verificationStatus !== "verified" && (
-            <Button variant="outline" onClick={() => setVerifyOpen(true)}>
+            <Button variant="outline" disabled={!myData} onClick={() => setVerifyOpen(true)}>
               <BadgeCheck className="h-4 w-4 mr-2" aria-hidden="true" />
               Get verified
             </Button>
           )}
-          <Button onClick={openEditWithCurrentData}>
+          <Button disabled={!myData} onClick={openEditWithCurrentData}>
             <Edit2 className="h-4 w-4 mr-2" aria-hidden="true" />
             {myProfile ? "Edit profile" : "Create profile"}
           </Button>
@@ -208,6 +209,8 @@ export default function InvestorDirectoryPage() {
                   <Skeleton announce={false} className="h-4 w-2/3" />
                   <Skeleton announce={false} className="h-4 w-1/2" />
                 </div>
+              ) : myError ? (
+                <QueryErrorFor q={{ error: myErr, refetch: refetchMine, isRefetching: myRefetching }} what="your profile" />
               ) : !myProfile ? (
                 <EmptyState
                   icon={Users}

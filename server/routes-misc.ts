@@ -785,14 +785,14 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
   // ============================================
 
   // A tax year the rate tables on file do not cover is refused (400, with the
-  // table years), never computed on stale brackets (taxOptimizer.ts).
+  // table years), never computed on stale brackets (taxOptimizer.ts). So is an
+  // estimate for a deal that isn't a sale, and a report with no known gain.
   async function refuseUncoveredTaxYear(res: Response, err: unknown): Promise<boolean> {
-    const { TaxTableNotOnFileError, TAX_TABLE_YEARS } = await import("./services/taxOptimizer");
-    if (!(err instanceof TaxTableNotOnFileError)) return false;
+    const { TaxEstimateRefusedError, TaxTableNotOnFileError, TAX_TABLE_YEARS } = await import("./services/taxOptimizer");
+    if (!(err instanceof TaxEstimateRefusedError || err instanceof TaxTableNotOnFileError)) return false;
     Errors.badRequest(res, err.message, {
       reason: err.reason,
-      requestedYear: err.requestedYear,
-      tableYears: TAX_TABLE_YEARS,
+      ...(err instanceof TaxTableNotOnFileError ? { requestedYear: err.requestedYear, tableYears: TAX_TABLE_YEARS } : {}),
     });
     return true;
   }

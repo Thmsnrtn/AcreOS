@@ -211,6 +211,8 @@ export function TemplateEditor({ template, onSave, onCancel, mode = "create" }: 
         return apiRequest("PATCH", `/api/document-templates/${template.id}`, data);
       },
       listKeys: [["/api/document-templates"]],
+      // The Documents page draws its list from here, and the editor opens on that copy.
+      extraInvalidateKeys: [["/api/documents/overview"]],
       getId: () => template?.id ?? 0,
       // Variables don't have `id` (it's pulled from the closure), so spread
       // the form values directly as the optimistic patch.

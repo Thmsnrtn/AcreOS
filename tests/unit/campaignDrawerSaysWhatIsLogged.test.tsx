@@ -31,10 +31,13 @@ const campaign = (over: object) => ({
 });
 let list: object[] = [];
 let mail: object = {};
+let suggestions: { status: number; body: unknown } = { status: 200, body: [] };
 
 beforeEach(() => {
+  suggestions = { status: 200, body: [] };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.includes("/optimizations")) return new Response(JSON.stringify(suggestions.body), { status: suggestions.status, headers: { "Content-Type": "application/json" } });
     const body = url.includes("/mail-attribution") ? mail
       : /\/api\/campaigns(\?|$)/.test(url) ? list
       : url.includes("/api/campaigns/") ? []
@@ -89,4 +92,19 @@ it("logged replies: both places in the drawer give the same count and rate", asy
   expect(byId("drawer-response-rate")?.textContent).toContain("3.0%");
   expect(byId("mail-response-rate")?.textContent).toContain("3.0%");
   expect(byId("text-response-rate")?.textContent).toBe("3.0%");
+});
+
+it("suggestions that didn't load are not \"No suggestions yet\", and a retry brings them back", async () => {
+  list = [campaign({ totalResponded: 6 })];
+  mail = { totalSent: 200, totalCostCents: 20000, attributedResponses: 6, responseRate: 3, costPerResponse: 33.33, estimatedDeliveryDate: null, industryBenchmark: null };
+  suggestions = { status: 500, body: { error: "X", message: "Something broke", statusCode: 500 } };
+  await openDrawer();
+  expect(byId("error-state-campaign-suggestions")).not.toBeNull();
+  expect(container.textContent).not.toContain("No suggestions yet");
+
+  suggestions = { status: 200, body: [] };
+  await act(async () => byId("error-state-campaign-suggestions")!.querySelector<HTMLButtonElement>('[data-testid$="-retry-button"]')!.click());
+  await settle();
+  expect(byId("error-state-campaign-suggestions")).toBeNull();
+  expect(container.textContent).toContain("No suggestions yet");
 });

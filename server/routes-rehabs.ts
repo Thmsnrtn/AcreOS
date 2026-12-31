@@ -43,6 +43,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { emitRehabStatusChange } from "./services/rehabEvents";
 import { logger } from "./utils/logger";
+import { NEC_THRESHOLD_CENTS } from "./services/form1099NecPayer";
 import { clock } from "./utils/clock";
 import { zoneTodayIso } from "./utils/orgToday";
 import {
@@ -175,8 +176,9 @@ const createRehabSchema = z.object({
   status: z.enum(REHAB_STATUSES).default("planning"),
   startedAt: z.string().optional(),
   plannedListingDate: z.string().optional(),
-  purchasePriceCents: z.coerce.number().int().nonnegative().optional(),
-  purchaseClosingCents: z.coerce.number().int().nonnegative().optional(),
+  // null puts either back to "not recorded"; coerced on its own it would become $0.
+  purchasePriceCents: z.coerce.number().int().nonnegative().nullable().optional(),
+  purchaseClosingCents: z.coerce.number().int().nonnegative().nullable().optional(),
   budgetTotalCents: z.coerce.number().int().nonnegative().optional(),
   holdingCostMonthlyCents: z.coerce.number().int().nonnegative().optional(),
   arvCents: z.coerce.number().int().nonnegative().optional(),
@@ -186,7 +188,7 @@ const createRehabSchema = z.object({
   lenderRateBps: z.coerce.number().int().nonnegative().optional(),
 });
 
-const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true });
+const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true }).extend({ lenderName: z.string().nullish(), lenderLoanCents: z.coerce.number().int().nonnegative().nullish(), lenderRateBps: z.coerce.number().int().nonnegative().nullish() }); // null clears one: coerced on its own it would become $0
 
 const lineItemSchema = z.object({
   category: z.enum(REHAB_LINE_CATEGORIES),
@@ -948,7 +950,7 @@ export function registerRehabRoutes(app: Express): void {
       `);
       const stalledDraws = Number((stalledRows.rows?.[0]?.c) ?? 0);
 
-      // YTD-eligible 1099 contractors (over $600 paid this year, not excluded).
+      // YTD-eligible 1099 contractors (at or over the threshold this year, not excluded).
       const taxYear = Number(today.slice(0, 4));
       const necRows = await db.execute(sql`
         SELECT COUNT(*) AS c FROM (
@@ -958,7 +960,7 @@ export function registerRehabRoutes(app: Express): void {
             AND tax_year = ${taxYear}
             AND excluded_from_1099 = false
           GROUP BY contractor_id
-          HAVING SUM(amount_cents) >= 60000
+          HAVING SUM(amount_cents) >= ${NEC_THRESHOLD_CENTS}
         ) t
       `);
       const necEligible = Number((necRows.rows?.[0]?.c) ?? 0);

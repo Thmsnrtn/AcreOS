@@ -157,6 +157,21 @@ describe("New lease: the year built and the earlier months", () => {
     expect(h.toasts.at(-1)).toMatchObject({ title: "Lease created", description: EARLIER });
   });
 
+  // 2026-12-31: the form kept the last lease's property, dates and rent.
+  it("starts the next lease blank, and keeps what was typed when the lease wasn't made", async () => {
+    const typed = () => [...document.querySelectorAll<HTMLInputElement>('input[id^="lease-"]:not([type="checkbox"])')].map((i) => i.value).filter(Boolean);
+    answers.create = { status: 500, body: {} };
+    await openNewLease();
+    await type("lease-year-built", "1985");
+    await click(button("Create lease"));
+    expect(typed()).toEqual(expect.arrayContaining(["2026-10-01", "1400"]));
+    answers.create = { status: 201, body: { lease } };
+    await click(button("Create lease"));
+    await click(button("New lease"));
+    expect(typed()).toEqual([]);
+    expect(button("Create lease")!.disabled).toBe(true);
+  });
+
   it("not knowing the year does not block, and says the rule could not be checked", async () => {
     answers.create = { status: 201, body: { lease, earlierStartNotice: null, leadPaintUnchecked: true } };
     await openNewLease();

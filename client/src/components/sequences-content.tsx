@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { useOperationKey } from "@/hooks/use-operation-key";
 import { Plus, Edit, Trash2, Users, Play, Pause, StopCircle, Eye, Loader2, UserPlus } from "lucide-react";
 import { SequenceBuilder, type SequenceStepData } from "@/components/sequence-builder";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -72,7 +73,7 @@ export function SequencesContent() {
   const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
   const canDelete = roleUnknown || userPermissions.data?.permissions.canDeleteCampaign !== false;
 
-  const { data: stats } = useQuery<{ sequenceId: number; name: string; totalEnrollments: number; activeEnrollments: number; completedEnrollments: number }[]>({
+  const { data: stats, isLoadingError: statsFailed } = useQuery<{ sequenceId: number; name: string; totalEnrollments: number; activeEnrollments: number; completedEnrollments: number }[]>({
     queryKey: ["/api/sequences/stats"],
   });
 
@@ -80,23 +81,27 @@ export function SequencesContent() {
     queryKey: ["/api/enrollments/active"],
   });
 
+  const createKey = useOperationKey();
   const createMutation = useMutation({
     mutationFn: async (data: { sequence: typeof formData; steps: SequenceStepData[] }) => {
-      const res = await apiRequest("POST", "/api/sequences", data.sequence);
-      const sequence = await res.json();
-      for (const step of data.steps) {
-        await apiRequest("POST", `/api/sequences/${sequence.id}/steps`, {
-            delayDays: step.delayDays,
-            channel: step.channel,
-            subject: step.subject,
-            content: step.content,
-            conditionType: step.conditionType,
-            conditionDays: step.conditionDays,
-        });
-      }
-      return sequence;
+      // One request, saved whole or not at all. The key is held for a retry of
+      // the same draft, so a second tap or a lost answer never makes a second one.
+      const body = {
+        ...data.sequence,
+        steps: data.steps.map((step) => ({
+          delayDays: step.delayDays,
+          channel: step.channel,
+          subject: step.subject ?? null,
+          content: step.content,
+          conditionType: step.conditionType,
+          conditionDays: step.conditionDays ?? null,
+        })),
+      };
+      const res = await apiRequest("POST", "/api/sequences", body, { idempotencyKey: createKey.keyFor(body) });
+      return res.json();
     },
     onSuccess: () => {
+      createKey.settle();
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sequences/stats"] });
       setIsDialogOpen(false);
@@ -104,7 +109,7 @@ export function SequencesContent() {
       toast({ title: "Sequence created successfully" });
     },
     onError: () => {
-      toast({ title: "Couldn't create sequence", description: "Your draft is preserved. Try again or check the system status.", variant: "destructive" });
+      toast({ title: "Couldn't create sequence", description: "Your draft is still here. Press Create sequence to try again.", variant: "destructive" });
     },
   });
 
@@ -427,7 +432,9 @@ export function SequencesContent() {
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mb-4">
                         <div className="flex items-center gap-1">
                           <Users className="w-4 h-4" />
-                          <span>{sequenceStats?.totalEnrollments || 0} enrolled</span>
+                          <span data-testid={`text-enrolled-${sequence.id}`}>
+                            {statsFailed ? "Enrolled count didn't load" : stats ? `${sequenceStats?.totalEnrollments || 0} enrolled` : "Counting…"}
+                          </span>
                         </div>
                         <Badge variant="outline" data-testid={`badge-trigger-${sequence.id}`}>{triggerLabel(sequence.enrollmentTrigger)}</Badge>
                       </div>

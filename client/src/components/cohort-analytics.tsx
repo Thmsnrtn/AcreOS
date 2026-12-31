@@ -69,8 +69,15 @@ export function CohortAnalytics() {
   const { data, isLoading, error } = useQuery<CohortReport>({
     queryKey: ["/api/analytics/cohorts", segment],
     queryFn: () =>
-      fetch(`/api/analytics/cohorts?segmentBy=${segment}`, { credentials: "include" }).then(r => r.json()),
+      fetch(`/api/analytics/cohorts?segmentBy=${segment}`, { credentials: "include" }).then(r => {
+        if (!r.ok) throw new Error("Failed to load cohort data");
+        return r.json();
+      }),
   });
+
+  // Highest close rate first; the table below reads in the same order.
+  const byCloseRate = [...(data?.cohorts ?? [])].sort((a, b) => b.closedRate - a.closedRate);
+  const best = byCloseRate[0];
 
   const chartData = data?.cohorts
     .filter(c => c.totalLeads >= 3)
@@ -95,11 +102,12 @@ export function CohortAnalytics() {
             <GitBranch className="w-4 h-4" aria-hidden="true" /> Cohort conversion analysis
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Track lead cohorts through the funnel from import to close.
+            How far each group of leads got. A lead counts as closed when a deal on the property it sold has closed:
+            you bought it, or assigned the contract to a buyer.
           </p>
         </div>
         <Select value={segment} onValueChange={(v) => setSegment(v as CohortSegment)}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-44" aria-label="Group leads by">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -141,7 +149,7 @@ export function CohortAnalytics() {
               },
               {
                 label: "Best segment",
-                value: data.cohorts.sort((a, b) => b.closedRate - a.closedRate)[0]?.segment ?? "—",
+                value: best && best.closedRate > 0 ? best.segment : "—",
                 icon: TrendingUp,
               },
             ].map(({ label, value, icon: Icon }) => (
@@ -210,11 +218,11 @@ export function CohortAnalytics() {
                       <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Contacted</th>
                       <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Negotiating %</th>
                       <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Close %</th>
-                      <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Avg days</th>
+                      <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Avg days to close</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.cohorts.slice(0, 20).map((row) => (
+                    {byCloseRate.slice(0, 20).map((row) => (
                       <tr key={row.segment} className="border-b hover:bg-muted/30 transition-colors">
                         <td className="px-4 py-2 font-medium max-w-[160px] truncate">{row.segment}</td>
                         <td className="px-4 py-2 text-right text-muted-foreground tabular-nums">{row.totalLeads}</td>

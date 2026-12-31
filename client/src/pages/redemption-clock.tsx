@@ -268,7 +268,12 @@ export default function RedemptionClockPage() {
         </Card>
       )}
 
-      {/* Summary cards */}
+      {/* Summary cards. Counts that did not load are said, not left out: "Overdue" is one of them. */}
+      {summaryQuery.isLoadingError && (
+        <div className="mb-6" data-testid="error-state-redemption-summary">
+          <QueryErrorFor q={summaryQuery} what="your deadline counts" />
+        </div>
+      )}
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
           <SummaryCard label="Active" value={summary.activeCount} />

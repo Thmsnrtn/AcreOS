@@ -206,6 +206,12 @@ describe("every importer asks the one rule", () => {
   // the organization has. (parcelDedupe.ts and the hook define those two.)
   const MARKS = new Set(["loadOutreachSuppression", "createParcelDedupeIndex"]);
   const DEFINITIONS = new Set(["server/services/leads/parcelDedupe.ts", "server/services/leads/importSuppressionHook.ts"]);
+  // 2026-12-31: the property import keys parcels with the same index. A property
+  // has nobody to have opted out, so the lead rule has no say there. Each name
+  // holds only while the function reads no lead at all (asserted below).
+  const PROPERTY_FUNCTIONS = ["server/services/importExport.ts:importProperties", "server/services/importExport.ts:parcelsOnFile"];
+
+  const propertyFunctionsMet: string[] = [];
 
   /** Per file: how many functions both read the mark, and of those how many ask existingLeadBlocksImport. */
   function importersIn(file: string): Array<{ asksTheRule: boolean }> {
@@ -231,6 +237,15 @@ describe("every importer asks the one rule", () => {
       const unit = id.text === "existingLeadBlocksImport" ? found.get(owner(id)) : undefined;
       if (unit) unit.asksTheRule = true;
     });
+    for (const unit of [...found.keys()]) {
+      const name = ts.isFunctionDeclaration(unit) ? `${file}:${unit.name?.text}` : "";
+      if (!PROPERTY_FUNCTIONS.includes(name)) continue;
+      let readsLeads = false;
+      visit(unit, (id) => { if (id.text === "leads") readsLeads = true; });
+      if (readsLeads) continue;
+      propertyFunctionsMet.push(name);
+      found.delete(unit);
+    }
     return [...found.values()];
   }
 
@@ -244,5 +259,6 @@ describe("every importer asks the one rule", () => {
     for (const i of IMPORTERS) listed[i.file] = (listed[i.file] ?? 0) + 1;
     expect(Object.fromEntries(Object.entries(byFile).map(([f, u]) => [f, u.length]))).toEqual(listed);
     expect(Object.entries(byFile).filter(([, u]) => u.some((x) => !x.asksTheRule)).map(([f]) => f)).toEqual([]);
+    expect(propertyFunctionsMet.sort()).toEqual(PROPERTY_FUNCTIONS);
   });
 });

@@ -18,6 +18,10 @@ import { EmptyState } from "@/components/empty-state";
 import { TemplateEditor } from "@/components/template-editor";
 import { RequestSignaturesDialog } from "@/components/request-signatures-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+  MissingFieldBoxes, StateRuleNotice, packageItems, packageMissing, packageOutcome, whatItNeeds, withAnswer, type PackageAnswers,
+  type MissingField, type StateRule,
+} from "@/components/documents/what-it-needs";
 import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -118,7 +122,10 @@ export default function DocumentsPage() {
   const [signaturesFor, setSignaturesFor] = useState<GeneratedDocument | null>(null);
   const [isCreatePackageOpen, setIsCreatePackageOpen] = useState(createPackageFromUrl);
   const [isPackageDetailOpen, setIsPackageDetailOpen] = useState(false);
-  const [selectedPackage, setSelectedPackage] = useState<DocumentPackage | null>(null);
+  const [openedPackage, setSelectedPackage] = useState<DocumentPackage | null>(null);
+  const [packageAnswers, setPackageAnswers] = useState<PackageAnswers>({});
+  const [stillNeeded, setStillNeeded] = useState<MissingField[]>([]);
+  const [stateRule, setStateRule] = useState<StateRule | null>(null);
   const [packageName, setPackageName] = useState("");
   const [packageDescription, setPackageDescription] = useState("");
   const [packageDealId, setPackageDealId] = useState<number | undefined>(createPackageFromUrl ? dealIdFromUrl : undefined);
@@ -182,6 +189,11 @@ export default function DocumentsPage() {
 
 
   const packages = toArray<DocumentPackage>(overview?.packages);
+  // The list's own copy: after its documents are made, this dialog shows them.
+  const selectedPackage = openedPackage && (packages.find((p) => p.id === openedPackage.id) ?? openedPackage);
+  const selectedItems = packageItems(selectedPackage);
+  const packageBoxes = packageMissing(selectedItems, (i) => i.name || templates.find((t) => t.id === i.templateId)?.name || `Document ${i.order}`);
+  const selectedRules = selectedItems.flatMap((i) => (i.stateRule ? [i.stateRule] : []));
   const packagesLoading = overviewLoading;
   const packagesError = overviewError;
   const refetchPackages = refetchOverview;
@@ -202,7 +214,7 @@ export default function DocumentsPage() {
     if (dealsError) toast({ title: "Couldn't load deals", description: "Linking to a deal is unavailable right now.", variant: "destructive" });
   }, [dealsError, toast]);
 
-  const { data: versions, isLoading: versionsLoading, refetch: refetchVersions } = useQuery<DocumentVersion[]>({
+  const { data: versions, isLoading: versionsLoading, isLoadingError: versionsFailed, error: versionsError, refetch: refetchVersions } = useQuery<DocumentVersion[]>({
     queryKey: versionHistoryTarget
       ? [versionHistoryTarget.type === "template" ? "/api/document-templates" : "/api/generated-documents", versionHistoryTarget.id, "versions"]
       : ["__disabled__"],
@@ -264,6 +276,7 @@ export default function DocumentsPage() {
         });
       },
       listKeys: [["/api/document-templates"]],
+      extraInvalidateKeys: [["/api/documents/overview"]],
       getId: ({ id }) => id,
       buildPatch: ({ data }) => ({ ...data, variables: extractVariables(data.content) }),
       successToast: { title: "Template updated successfully" },
@@ -292,7 +305,7 @@ export default function DocumentsPage() {
   });
 
   const generateDocMutation = useMutation({
-    mutationFn: async (data: { templateId: number; dealId?: number; propertyId?: number; name?: string; variables: Record<string, string> }) => {
+    mutationFn: async (data: { templateId: number; dealId?: number; propertyId?: number; name?: string; variables: Record<string, string>; ackComplianceWarning?: boolean }) => {
       return apiRequest("POST", "/api/generated-documents", data);
     },
     onSuccess: () => {
@@ -301,10 +314,16 @@ export default function DocumentsPage() {
       setIsGenerateOpen(false);
       setSelectedTemplateForGenerate(null);
       setVariableValues({});
+      setStillNeeded([]);
+      setStateRule(null);
       generateDocForm.reset();
       toast({ title: "Document generated successfully" });
     },
     onError: (error: any) => {
+      const needs = whatItNeeds(error);
+      setStillNeeded(needs.missing);
+      setStateRule(needs.stateRule);
+      if (needs.missing.length > 0 || needs.stateRule) return; // shown in the dialog, by name
       toast({ title: "Couldn't generate document", description: `${refusalMessage(error)} — your variable values are preserved. Try again.`, variant: "destructive" });
     },
   });
@@ -334,6 +353,7 @@ export default function DocumentsPage() {
       return apiRequest("PUT", `/api/document-packages/${id}`, data);
     },
     listKeys: [["/api/document-packages"]],
+    extraInvalidateKeys: [["/api/documents/overview"]],
     getId: ({ id }) => id,
     buildPatch: ({ data }) => data as Record<string, unknown>,
     successToast: { title: "Package updated successfully" },
@@ -356,14 +376,23 @@ export default function DocumentsPage() {
   });
 
   const generateAllDocsMutation = useMutation({
-    mutationFn: async ({ id, variables }: { id: number; variables?: Record<string, any> }) => {
-      return apiRequest("POST", `/api/document-packages/${id}/generate-all`, { variables });
+    mutationFn: async ({ id, ...body }: { id: number; answers?: PackageAnswers; ackComplianceWarning?: boolean }) => {
+      const res = await apiRequest("POST", `/api/document-packages/${id}/generate-all`, body);
+      return res.json() as Promise<{ package: DocumentPackage }>;
     },
-    onSuccess: (data: any) => {
+    onSuccess: ({ package: pkg }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/document-packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/documents/overview"] });
       queryClient.invalidateQueries({ queryKey: ["/api/generated-documents"] });
-      toast({ title: "Documents generated successfully", description: data?.message });
+      const { made, of } = packageOutcome(pkg);
+      if (made === of) {
+        toast({ title: "Documents generated successfully" });
+        return;
+      }
+      // Open on the package, which says what each of the rest is waiting for.
+      setSelectedPackage(pkg);
+      setIsPackageDetailOpen(true);
+      toast({ title: `${made} of ${of} documents made`, description: "The package shows what the rest still need." });
     },
     onError: (error: any) => {
       toast({ title: "Couldn't generate documents", description: `${error.message} — no documents were generated.`, variant: "destructive" });
@@ -401,6 +430,7 @@ export default function DocumentsPage() {
 
   const handleViewPackage = (pkg: DocumentPackage) => {
     setSelectedPackage(pkg);
+    setPackageAnswers({});
     setIsPackageDetailOpen(true);
   };
 
@@ -441,7 +471,7 @@ export default function DocumentsPage() {
   });
 
   function extractVariables(content: string): Array<{ name: string; description: string; type: string; required: boolean }> {
-    const regex = /\{\{(\w+)\}\}/g;
+    const regex = /\{\{\s*([\w.]+)\s*\}\}/g;
     const foundVars: string[] = [];
     let match;
     while ((match = regex.exec(content)) !== null) {
@@ -481,11 +511,13 @@ export default function DocumentsPage() {
   const handleOpenGenerate = (template: DocumentTemplate) => {
     setSelectedTemplateForGenerate(template);
     setVariableValues({});
+    setStillNeeded([]);
+    setStateRule(null);
     generateDocForm.setValue("templateId", template.id);
     setIsGenerateOpen(true);
   };
 
-  const handleGenerateDocument = () => {
+  const handleGenerateDocument = (ackComplianceWarning = false) => {
     if (!selectedTemplateForGenerate) return;
     
     const formData = generateDocForm.getValues();
@@ -495,6 +527,7 @@ export default function DocumentsPage() {
       propertyId: formData.propertyId,
       name: formData.name,
       variables: variableValues,
+      ...(ackComplianceWarning ? { ackComplianceWarning } : {}),
     });
   };
 
@@ -935,7 +968,7 @@ export default function DocumentsPage() {
                     <Eye className="w-3 h-3 mr-1" aria-hidden="true" />
                     View
                   </Button>
-                  {pkg.status === "draft" && docsCount > 0 && (
+                  {generatedCount < docsCount && (
                     <Button
                       size="sm"
                       className="min-h-11 pointer-fine:sm:min-h-9"
@@ -1067,7 +1100,7 @@ export default function DocumentsPage() {
           <DialogHeader>
             <DialogTitle>Generate document</DialogTitle>
             <DialogDescription>
-              Fill in the required variables to generate a document from &ldquo;{selectedTemplateForGenerate?.name}&rdquo;.
+              What the deal and property already say is filled in for you. Type in a box to use something else on &ldquo;{selectedTemplateForGenerate?.name}&rdquo;.
             </DialogDescription>
           </DialogHeader>
           <ScrollArea className="flex-1 pr-4">
@@ -1145,14 +1178,14 @@ export default function DocumentsPage() {
                     {selectedTemplateForGenerate.variables.map((variable: any) => (
                       <div key={variable.name} className="space-y-1">
                         <Label htmlFor={`input-variable-${variable.name}`} className="text-xs capitalize">
-                          {variable.name.replace(/_/g, " ")}
+                          {variable.name.replace(/[._]/g, " ")}
                           {variable.required && <span className="text-destructive ml-1" aria-label="required">*</span>}
                         </Label>
                         <Input
                           id={`input-variable-${variable.name}`}
                           type={variable.type === "date" ? "date" : "text"}
                           inputMode={variable.type === "currency" ? "decimal" : undefined}
-                          placeholder={variable.defaultValue || `Enter ${variable.name.replace(/_/g, " ")}`}
+                          placeholder={variable.defaultValue || `Enter ${variable.name.replace(/[._]/g, " ")}`}
                           value={variableValues[variable.name] || ""}
                           onChange={(e) => setVariableValues(prev => ({ ...prev, [variable.name]: e.target.value }))}
                           data-testid={`input-variable-${variable.name}`}
@@ -1162,13 +1195,25 @@ export default function DocumentsPage() {
                   </div>
                 </div>
               )}
+              <MissingFieldBoxes
+                missing={stillNeeded}
+                values={variableValues}
+                onChange={(field, value) => setVariableValues((prev) => ({ ...prev, [field]: value }))}
+                idPrefix="input-needed"
+              />
+              {stateRule && <StateRuleNotice rule={stateRule} testId="document-state-rule" />}
             </div>
           </ScrollArea>
-          <div className="flex justify-end gap-2 pt-4 border-t">
+          <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
             <Button variant="outline" onClick={() => setIsGenerateOpen(false)}>
               {Verbs.CANCEL}
             </Button>
-            <Button onClick={handleGenerateDocument} disabled={generateDocMutation.isPending} data-testid="button-generate-document">
+            {stateRule?.kind === "warn" && (
+              <Button variant="outline" onClick={() => handleGenerateDocument(true)} disabled={generateDocMutation.isPending} data-testid="button-generate-anyway">
+                I understand, make it anyway
+              </Button>
+            )}
+            <Button onClick={() => handleGenerateDocument()} disabled={generateDocMutation.isPending} data-testid="button-generate-document">
               {generateDocMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />}
               Generate document
             </Button>
@@ -1229,6 +1274,14 @@ export default function DocumentsPage() {
                 <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-hidden="true" />
                 <span className="sr-only">Loading version history</span>
               </div>
+            ) : versionsFailed ? (
+              <QueryErrorState
+                compact
+                error={versionsError}
+                onRetry={() => void refetchVersions()}
+                title="Couldn't load the version history"
+                testId="error-state-versions"
+              />
             ) : !versions || versions.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground" data-testid="text-no-versions">
                 <History className="w-12 h-12 mx-auto mb-3 opacity-50" aria-hidden="true" />
@@ -1479,19 +1532,20 @@ export default function DocumentsPage() {
                 <div className="space-y-2">
                   <Label className="flex items-center gap-2">
                     <FileText className="w-4 h-4" aria-hidden="true" />
-                    Documents in package (<span className="tabular-nums">{(selectedPackage.documents as any[] || []).length}</span>)
+                    Documents in package (<span className="tabular-nums">{selectedItems.length}</span>)
                   </Label>
                   <div className="border rounded-md divide-y">
-                    {(selectedPackage.documents as any[] || []).length === 0 ? (
+                    {selectedItems.length === 0 ? (
                       <div className="p-4 text-center text-muted-foreground">
                         <p>No documents in this package</p>
                         <p className="text-xs mt-1">Add templates when creating the package.</p>
                       </div>
                     ) : (
-                      (selectedPackage.documents as any[]).map((doc, index) => {
+                      selectedItems.map((doc, index) => {
                         const template = templates.find(t => t.id === doc.templateId);
                         const generatedDoc = doc.documentId ? documents.find(d => d.id === doc.documentId) : null;
                         const isGenerated = doc.status === "generated";
+                        const notMade = doc.status === "blocked" || doc.status === "error";
 
                         return (
                           <div
@@ -1512,6 +1566,9 @@ export default function DocumentsPage() {
                               <p className="text-xs text-muted-foreground">
                                 {template ? humanizeType(template.type) : "Unknown type"}
                               </p>
+                              {notMade && doc.reason && (
+                                <p className="mt-1 text-xs" data-testid={`package-doc-reason-${index}`}>{doc.reason}</p>
+                              )}
                             </div>
                             <Badge
                               variant="outline"
@@ -1522,7 +1579,7 @@ export default function DocumentsPage() {
                               ) : (
                                 <Clock className="w-3 h-3 mr-1" aria-hidden="true" />
                               )}
-                              {capitalizeFirst(doc.status)}
+                              {notMade ? "Not made" : capitalizeFirst(doc.status)}
                             </Badge>
                             {generatedDoc && (
                               <Button
@@ -1541,6 +1598,16 @@ export default function DocumentsPage() {
                     )}
                   </div>
                 </div>
+                <MissingFieldBoxes
+                  missing={packageBoxes}
+                  values={Object.fromEntries(packageBoxes.map((b) => [b.key, packageAnswers[b.templateIds[0]]?.[b.field] ?? ""]))}
+                  onChange={(key, value) => {
+                    const box = packageBoxes.find((b) => b.key === key);
+                    if (box) setPackageAnswers((prev) => withAnswer(prev, box, value));
+                  }}
+                  idPrefix="input-package"
+                />
+                {selectedRules.length > 0 && <StateRuleNotice rule={selectedRules[0]} testId="package-state-rule" />}
               </div>
             )}
           </ScrollArea>
@@ -1560,9 +1627,19 @@ export default function DocumentsPage() {
               {Verbs.DELETE}
             </Button>
             <div className="flex flex-col sm:flex-row gap-2">
-              {selectedPackage?.status === "draft" && (selectedPackage.documents as any[] || []).length > 0 && (
+              {selectedPackage && selectedRules.some((r) => r.kind === "warn") && (
                 <Button
-                  onClick={() => selectedPackage && generateAllDocsMutation.mutate({ id: selectedPackage.id })}
+                  variant="outline"
+                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, answers: packageAnswers, ackComplianceWarning: true })}
+                  disabled={generateAllDocsMutation.isPending}
+                  data-testid="button-generate-all-anyway"
+                >
+                  I understand, make it anyway
+                </Button>
+              )}
+              {selectedPackage && selectedItems.some((i) => !i.documentId) && (
+                <Button
+                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, answers: packageAnswers })}
                   disabled={generateAllDocsMutation.isPending}
                   data-testid="button-generate-all-detail"
                 >
@@ -1571,7 +1648,7 @@ export default function DocumentsPage() {
                   ) : (
                     <Play className="w-4 h-4 mr-2" aria-hidden="true" />
                   )}
-                  Generate all documents
+                  {selectedItems.some((i) => i.documentId) ? "Generate the rest" : "Generate all documents"}
                 </Button>
               )}
               <Button variant="outline" onClick={() => setIsPackageDetailOpen(false)} data-testid="button-close-package-detail">

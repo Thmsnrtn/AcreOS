@@ -29,9 +29,10 @@
  */
 
 import { ACQUIRED_BOOK_ID, type AcquiredNote, type NotePayment } from "@shared/schema/notes-vertical";
-import { parseCalendarDate } from "@shared/dates/calendar";
 import { isOpenAcquiredNoteStatus } from "@shared/notes/acquiredNoteStatus";
+import { boughtPaymentsDueCents, principalAndInterestCents } from "@shared/notes/paymentEscrow";
 import { computeNoteDelinquency, delinquencyIsDeterminable } from "../notes/acquiredNoteSchedule";
+import { paymentsDueWithinCents } from "../notes/paymentsDueWithin";
 
 /** The row shape these helpers need — a structural subset of AcquiredNote. */
 export type AcquiredBookNote = Pick<
@@ -285,20 +286,36 @@ export interface AcquiredBookToday {
   lateCount: number;
   /** Notes with no due date to judge by: neither late nor current. */
   undeterminableCount: number;
-  /** Dollars: the next scheduled payment of each note due within the window. */
+  /** Dollars: every payment due within the window, not one per note (`paymentsDueWithinCents`). */
   pendingPayments30: number;
   pendingPayments90: number;
 }
 
-export function acquiredBookToday(rows: AcquiredBookNote[], now: Date): AcquiredBookToday {
+/** What Today reads of a bought note: the shared shape, and what its schedule needs. */
+export type AcquiredTodayNote = AcquiredBookNote & Pick<AcquiredNote, "maturityDate" | "paymentEscrowCents">;
+
+/**
+ * The next `count` payments of a bought note, stopping with the one that pays
+ * it off. `boughtPaymentsDueCents` stops the principal and interest there but
+ * asks for the escrow part `count` times whatever the balance.
+ */
+function boughtPaymentsUntilPaidOffCents(note: AcquiredTodayNote, count: number): number {
+  const loan = { ...note, paymentAmountCents: principalAndInterestCents(note), paymentEscrowCents: null };
+  let asked = count;
+  while (loan.paymentAmountCents > 0 && asked > 1 && boughtPaymentsDueCents(loan, asked) === boughtPaymentsDueCents(loan, asked - 1)) asked--;
+  return boughtPaymentsDueCents(note, asked);
+}
+
+export function acquiredBookToday(rows: AcquiredTodayNote[], now: Date): AcquiredBookToday {
   const active = rows.filter(isActive);
-  // Not past due, and due no more than `days` from now.
   const dueWithin = (days: number) =>
-    dollars(active.reduce((sum, n) => {
-      const due = parseCalendarDate(n.nextPaymentDate ?? null);
-      if (!due || acquiredDaysDelinquent(n, now) !== 0) return sum;
-      return due.getTime() - now.getTime() <= days * 86_400_000 ? sum + Number(n.paymentAmountCents || 0) : sum;
-    }, 0));
+    dollars(active.reduce((sum, n) => sum + paymentsDueWithinCents({
+      nextPaymentDate: n.nextPaymentDate,
+      maturityDate: n.maturityDate,
+      today: now,
+      days,
+      centsFor: (count) => boughtPaymentsUntilPaidOffCents(n, count),
+    }), 0));
   return {
     book: ACQUIRED_BOOK_ID,
     activeNotes: active.length,

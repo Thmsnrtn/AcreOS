@@ -751,6 +751,12 @@ export const queryClient = new QueryClient({
       retryDelay: (attemptIndex) => Math.min(500 * 2 ** attemptIndex, 3000),
     },
     mutations: {
+      // Offline, react-query's default is to HOLD a mutation and run it when
+      // the connection returns: the button spins with no word, and a text or a
+      // payment typed an hour ago goes out by itself. Send it now instead. It
+      // fails and the screen says so, or the service worker keeps it
+      // (OFFLINE_QUEUEABLE in client/public/sw.js).
+      networkMode: "always",
       // P0 (Ines §1, Hessam §2, Alaric §2.3): mutations MUST NOT
       // retry by default. A 502 from Stripe on /api/stripe/checkout
       // or /api/credits/purchase looks identical to a transient

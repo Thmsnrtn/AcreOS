@@ -153,7 +153,9 @@ const CONFORMED: Array<{ file: string; adopts: RegExp; atLeast: number }> = [
   { file: "server/services/core-agents.ts", adopts: /\blateOpenNotes\(|\bclassifyNote\(/g, atLeast: 2 },
   { file: "server/routes-finance.ts", adopts: /\bopenNotes\(/g, atLeast: 2 },
   { file: "server/routes-data-intelligence.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
-  { file: "server/routes-dashboard.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },
+  // server/routes-dashboard.ts left this list on 2026-12-30: its one reader, the
+  // "Notes deployed" goal, now counts notes started in the goal's dates
+  // (services/goalProgress.ts), and one paid off since was still started.
   // Founder ruling 2026-12-20 (#1043 comment 7898071254): both borrower
   // messages reach stored-delinquent borrowers.
   { file: "server/services/periodicStatements/index.ts", adopts: /\bopenNote\(\)/g, atLeast: 1 },

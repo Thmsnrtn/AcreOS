@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { clientLogger } from "@/lib/clientLogger";
 import { toast } from "@/hooks/use-toast";
+import { toastNotSent } from "@/hooks/useOfflineSync";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -17,19 +18,7 @@ export function usePWA() {
   // can't do it, so showing them the steps would be a dead end.
   const [isIOSSafari, setIsIOSSafari] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncedCount, setSyncedCount] = useState(0);
-
-  // Check how many requests are queued in IndexedDB
-  const refreshPendingCount = useCallback(async () => {
-    try {
-      const db = await openOfflineDb();
-      const count = await countOfflineRequests(db);
-      setPendingSyncCount(count);
-    } catch {
-      // IndexedDB not available (SSR or private browsing)
-    }
-  }, []);
 
   useEffect(() => {
     const ua = navigator.userAgent;
@@ -59,10 +48,7 @@ export function usePWA() {
       setIsInstalled(true);
       setInstallPrompt(null);
     };
-    const handleOnline = () => {
-      setIsOnline(true);
-      refreshPendingCount();
-    };
+    const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
@@ -79,7 +65,6 @@ export function usePWA() {
       if (event.data?.type === "OFFLINE_SYNC_COMPLETE") {
         const count = typeof event.data.count === "number" ? event.data.count : 1;
         setSyncedCount((c) => c + count);
-        refreshPendingCount();
       }
       if (event.data?.type === "OFFLINE_SYNC_AUTH_BLOCKED") {
         // The service worker kept the change on this device but the replay
@@ -90,7 +75,9 @@ export function usePWA() {
           description: "Your saved changes are kept on this device until you do.",
           duration: 8000,
         });
-        refreshPendingCount();
+      }
+      if (event.data?.type === "OFFLINE_NOT_SENT") {
+        toastNotSent({ texts: Number(event.data.texts) || 0, changes: Number(event.data.changes) || 0 });
       }
       if (event.data?.type === "OFFLINE_SYNC_FAILED") {
         clientLogger.warn("[PWA] Offline request permanently failed:", event.data.url);
@@ -99,7 +86,6 @@ export function usePWA() {
           description: "One offline action was rejected by the server and couldn't be retried. Check your data and try again.",
           duration: 8000,
         });
-        refreshPendingCount();
       }
     };
     navigator.serviceWorker?.addEventListener("message", handleSwMessage);
@@ -114,8 +100,6 @@ export function usePWA() {
         .catch((err) => clientLogger.error("[PWA] SW registration failed:", err));
     }
 
-    refreshPendingCount();
-
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
       window.removeEventListener("appinstalled", handleAppInstalled);
@@ -123,7 +107,7 @@ export function usePWA() {
       window.removeEventListener("offline", handleOffline);
       navigator.serviceWorker?.removeEventListener("message", handleSwMessage);
     };
-  }, [refreshPendingCount]);
+  }, []);
 
   const promptInstall = async () => {
     if (!installPrompt) return false;
@@ -142,39 +126,7 @@ export function usePWA() {
     isIOS,
     isIOSSafari,
     isOnline,
-    pendingSyncCount,
     syncedCount,
     promptInstall,
-    refreshPendingCount,
   };
-}
-
-// ---------------------------------------------------------------------------
-// IndexedDB helpers (mirror of sw.js, runs in main thread for count checks)
-// ---------------------------------------------------------------------------
-
-const OFFLINE_DB_NAME = "acreos-offline";
-const OFFLINE_STORE = "pending-requests";
-
-function openOfflineDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(OFFLINE_DB_NAME, 1);
-    req.onupgradeneeded = (event: any) => {
-      const db = event.target.result as IDBDatabase;
-      if (!db.objectStoreNames.contains(OFFLINE_STORE)) {
-        db.createObjectStore(OFFLINE_STORE, { autoIncrement: true });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function countOfflineRequests(db: IDBDatabase): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(OFFLINE_STORE, "readonly");
-    const req = tx.objectStore(OFFLINE_STORE).count();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
 }

@@ -18,6 +18,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/query-error-state";
 import { GlossaryTerm } from "@/components/Glossary";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -160,7 +161,7 @@ export function TitleFindingsDetail({ title }: { title: TitleStatusFinding }) {
 }
 
 export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
-  const { data: checklist, isLoading } = useDueDiligenceChecklist(propertyId);
+  const { data: checklist, isLoading, isLoadingError, error: checklistError, refetch: refetchChecklist, isRefetching: isRetryingChecklist } = useDueDiligenceChecklist(propertyId);
   const { mutateAsync: updateChecklistAsync, isPending: isUpdating } = useUpdateDueDiligenceChecklist();
   const { mutateAsync: lookupFlood, isPending: isLookingUpFlood } = useLookupFloodZone();
   const { mutateAsync: lookupWetlands, isPending: isLookingUpWetlands } = useLookupWetlands();
@@ -247,6 +248,20 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
           ))}
         </CardContent>
       </Card>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        error={checklistError}
+        onRetry={() => void refetchChecklist()}
+        isRetrying={isRetryingChecklist}
+        title="Couldn't load the due diligence checklist"
+        description="What you have recorded is unchanged. Try again."
+        compact
+        testId="error-state-due-diligence"
+      />
     );
   }
 

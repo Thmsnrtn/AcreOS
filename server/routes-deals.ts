@@ -2520,6 +2520,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       const buffer = await generateOfferLetterPdf({
         orgName: org.name || "Buyer",
+        orgAddress: org.settings?.companyAddress || undefined,
         orgEmail: org.settings?.companyEmail,
         orgPhone: org.settings?.companyPhone,
         sellerName: sellerName || "Property Owner",

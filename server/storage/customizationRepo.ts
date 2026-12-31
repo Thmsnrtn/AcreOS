@@ -4,7 +4,7 @@
 // in the storage refactor. Methods are merged into DatabaseStorage.prototype
 // at construction time; `this` refers to the full DatabaseStorage instance.
 
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import {
@@ -66,6 +66,20 @@ export const customizationRepo = {
       .where(and(...conditions))
       .returning();
     return updated;
+  },
+
+  /** How many records have something stored in this field: what deleting the field would lose. */
+  async countCustomFieldRecords(this: DatabaseStorage, organizationId: number, definitionId: number): Promise<number> {
+    const [row] = await db.select({ records: countDistinct(customFieldValues.entityId) })
+      .from(customFieldValues)
+      .innerJoin(customFieldDefinitions, eq(customFieldValues.definitionId, customFieldDefinitions.id))
+      .where(and(
+        eq(customFieldDefinitions.organizationId, organizationId),
+        eq(customFieldValues.definitionId, definitionId),
+        isNotNull(customFieldValues.value),
+        ne(customFieldValues.value, ""),
+      ));
+    return row?.records ?? 0;
   },
 
   async deleteCustomFieldDefinition(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {

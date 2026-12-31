@@ -34,7 +34,7 @@ const carryNoTimeline: CarryCostResult = { timelineFound: false, p50: null, p90:
 
 function inputs(overrides: Partial<ProFormaInputs> = {}): ProFormaInputs {
   return {
-    parentPurchasePriceCents: 50_000_000, // $500,000 basis / COGS
+    lotsCostCents: 50_000_000, // $500,000 basis / COGS
     lotCount: 3,
     lockedGrid: [
       { childParcelId: 1, askingPriceCents: 30_000_000 },
@@ -73,8 +73,10 @@ describe("full pro-forma from seeded inputs", () => {
 });
 
 describe("per-line refusals — never an assumed number", () => {
-  it("no parent purchase price → COGS and net margin refuse", () => {
-    const r = computeProForma(inputs({ parentPurchasePriceCents: null }));
+  it("no lots' cost → COGS and net margin refuse, with the reason given", () => {
+    // 2026-12-30: COGS is the lots' part of the parcel's cost, not the whole price.
+    expect(computeProForma(inputs({ lotsCostCents: null, lotsCostMissing: "Add the acres." })).cogs).toEqual({ cents: null, refusedReason: "Add the acres." });
+    const r = computeProForma(inputs({ lotsCostCents: null }));
     expect(r.cogs.cents).toBeNull();
     expect(r.cogs.refusedReason).toMatch(/purchase price|basis/i);
     // Gross proceeds is still computable and honestly reported.
