@@ -11,8 +11,8 @@
  *   5) Status changer — single-tap pipeline advance
  *
  * Maps button deep-links into Apple Maps with the parcel address (or
- * lat/lng when present). Comps button navigates to the existing
- * /properties/:id/comps surface — the comp pull itself is server-side.
+ * lat/lng when present). Comps button opens the full page on its
+ * Comparables tab (`#comps`).
  */
 
 import { useState } from "react";
