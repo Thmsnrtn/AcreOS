@@ -172,6 +172,19 @@ describe("an address with the wrong kind of note id", () => {
   });
 });
 
+describe("card payments in the same loan", () => {
+  it.each([
+    [undefined, "Connect your own Stripe account to accept card payments here", "couldn’t reach Stripe"],
+    ["unknown", "couldn’t reach Stripe to check your account", "Connect your own Stripe account"],
+    ["gone", "Stripe says your account no longer exists, or no longer lets RangeMeridian use it", "Connect your own Stripe account"],
+  ])("with Stripe's answer %s, says what is true", async (problem, says, never) => {
+    h.routes["/api/stripe/connect/status"] = ok({ isConnected: false, chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false, problem });
+    await openLoan(ok([]));
+    await vi.waitFor(() => expect(document.body.textContent).toContain(says));
+    expect(document.body.textContent).not.toContain(never);
+  });
+});
+
 describe("no server route shortens a note id", () => {
   const SERVER = path.resolve(__dirname, "../../server");
   const files = (fs.readdirSync(SERVER, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"));

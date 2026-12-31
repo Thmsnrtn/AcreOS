@@ -79,6 +79,24 @@ async function lockStripeConnection(tx: IntegrationsTx, orgId: number): Promise<
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stripe_connect_org:${orgId}`}))`);
 }
 
+/** Connect `accountId`, once the caller holds the lock and knows no other account is connected. `row` is left over with no account in it. */
+async function putStripeConnection(tx: IntegrationsTx, orgId: number, row: OrganizationIntegration | undefined, accountId: string): Promise<void> {
+  // No fee percent in the settings: we take no cut of customer money (founder ruling 2026-07-29).
+  const connection = {
+    isEnabled: true,
+    credentials: { stripeConnectAccountId: accountId },
+    settings: { stripeConnectOnboardingComplete: false },
+    lastValidatedAt: clock.now(),
+  };
+  if (!row) {
+    await tx.insert(organizationIntegrations).values({ organizationId: orgId, provider: STRIPE_CONNECT, ...connection });
+    return;
+  }
+  await tx.update(organizationIntegrations)
+    .set({ ...connection, validationError: null, updatedAt: clock.now() })
+    .where(and(eq(organizationIntegrations.id, row.id), eq(organizationIntegrations.organizationId, orgId)));
+}
+
 async function formerStripeAccountId(on: Pick<IntegrationsTx, "select">, orgId: number, formerId: number): Promise<string | null> {
   const [former] = await on.select().from(organizationIntegrations)
     .where(and(
@@ -109,6 +127,8 @@ interface FormerStripeAccount {
   accountId: string;
   disconnectedAt: Date;
 }
+
+type StripeConnectionDetails = Partial<Pick<OrganizationIntegration, "settings" | "lastValidatedAt" | "validationError">>;
 
 type ReconnectStripeOutcome =
   | "reconnected"
@@ -214,17 +234,15 @@ export const integrationsRepo = {
     return [...new Set(ids)];
   },
 
-  /** The Stripe accounts this organization had connected and does not have now, the last one disconnected first. */
+  /** The Stripe accounts this organization has disconnected, the last one first. One that is connected again is still among them. */
   async getFormerStripeAccounts(this: DatabaseStorage, orgId: number): Promise<FormerStripeAccount[]> {
-    const connected = await this.getOrganizationIntegration(orgId, STRIPE_CONNECT);
-    const current = connected ? stripeAccountOf(connected) : null;
     const rows = await db.select().from(organizationIntegrations)
       .where(and(eq(organizationIntegrations.organizationId, orgId), eq(organizationIntegrations.provider, FORMER_STRIPE_CONNECT)))
       .orderBy(desc(organizationIntegrations.updatedAt), desc(organizationIntegrations.id));
     return rows.flatMap((row) => {
       const accountId = stripeAccountOf(row);
       const disconnectedAt = row.updatedAt ?? row.createdAt;
-      return accountId && accountId !== current && disconnectedAt ? [{ id: row.id, accountId, disconnectedAt }] : [];
+      return accountId && disconnectedAt ? [{ id: row.id, accountId, disconnectedAt }] : [];
     });
   },
 
@@ -235,6 +253,45 @@ export const integrationsRepo = {
 
   async isStripeAccountConnectedElsewhere(this: DatabaseStorage, orgId: number, accountId: string): Promise<boolean> {
     return await stripeAccountConnectedElsewhere(db, orgId, accountId);
+  },
+
+  /**
+   * Connect an account just made at Stripe. Asking Stripe takes a while, so
+   * another account may have been connected since: that one stays, and this
+   * says false.
+   */
+  async connectNewStripeAccount(this: DatabaseStorage, orgId: number, accountId: string): Promise<boolean> {
+    return await db.transaction(async (tx) => {
+      await lockStripeConnection(tx, orgId);
+      const rows = await lockStripeConnectRows(tx, orgId);
+      const current = rows.map(stripeAccountOf).find((id) => id !== null);
+      if (current) return current === accountId;
+      await putStripeConnection(tx, orgId, rows[0], accountId);
+      return true;
+    });
+  },
+
+  /**
+   * Save what Stripe says about the connected account. Never makes a
+   * connection, and never touches another account's: when `accountId` was
+   * disconnected or replaced while Stripe was being asked, nothing is saved and
+   * this says false. `change` is given the settings as they are now.
+   */
+  async updateStripeConnection(
+    this: DatabaseStorage,
+    orgId: number,
+    accountId: string,
+    change: (settings: OrganizationIntegration["settings"]) => StripeConnectionDetails,
+  ): Promise<boolean> {
+    return await db.transaction(async (tx) => {
+      const row = (await lockStripeConnectRows(tx, orgId)).find((r) => stripeAccountOf(r) === accountId);
+      if (!row) return false;
+      const { settings, lastValidatedAt, validationError } = change(row.settings);
+      await tx.update(organizationIntegrations)
+        .set({ settings, lastValidatedAt, validationError, updatedAt: clock.now() })
+        .where(and(eq(organizationIntegrations.id, row.id), eq(organizationIntegrations.organizationId, orgId)));
+      return true;
+    });
   },
 
   /**
@@ -249,17 +306,11 @@ export const integrationsRepo = {
       if (!accountId) return "not_found";
       await lockStripeConnection(tx, orgId);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`stripe_connect_account:${accountId}`}))`);
-      const [row] = await lockStripeConnectRows(tx, orgId);
-      if (row) return stripeAccountOf(row) === accountId ? "already_connected" : "other_account_connected";
+      const rows = await lockStripeConnectRows(tx, orgId);
+      const current = rows.map(stripeAccountOf).find((id) => id !== null);
+      if (current) return current === accountId ? "already_connected" : "other_account_connected";
       if (await stripeAccountConnectedElsewhere(tx, orgId, accountId)) return "connected_elsewhere";
-      await tx.insert(organizationIntegrations).values({
-        organizationId: orgId,
-        provider: STRIPE_CONNECT,
-        isEnabled: true,
-        credentials: { stripeConnectAccountId: accountId },
-        settings: { stripeConnectOnboardingComplete: false },
-        lastValidatedAt: clock.now(),
-      });
+      await putStripeConnection(tx, orgId, rows[0], accountId);
       return "reconnected";
     });
   },

@@ -69,9 +69,13 @@ describe("what the lender is told after disconnecting", () => {
     expect(words).toMatch(/^3 payment links .* can still be paid\. Turn them off under Payment Links in your Stripe account\.$/);
   });
 
-  it("Stripe couldn't be asked: no count is given as if it were complete", async () => {
+  // 2026-12-31: "couldn't reach Stripe" and "can still be paid" said more than we
+  // know. The links also go unchecked when Stripe answered that the account is
+  // closed to us, and then some may be off already.
+  it("the links couldn't be checked: no count is given as if it were complete", async () => {
     const words = await disconnect({ paymentLinksStillOn: 0, paymentLinksChecked: false });
-    expect(words).toMatch(/some can still be paid\. Turn them off under Payment Links in your Stripe account\.$/);
+    expect(words).not.toMatch(/reach Stripe/);
+    expect(words).toMatch(/some may still work\. Turn them off under Payment Links in your Stripe account\.$/);
     expect(words).not.toMatch(/\d/);
   });
 });

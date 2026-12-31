@@ -27,6 +27,18 @@ export class StripeNotConfiguredError extends Error {
   }
 }
 
+/** The fixed copy a caller sees when another Stripe account was connected while theirs was being made. */
+export const OTHER_STRIPE_ACCOUNT_CONNECTED_COPY =
+  "Another Stripe account was connected here while the new one was being made. That one is still connected, and the new one is not. To use a new one instead, disconnect first, then choose “Connect a different Stripe account”.";
+
+/** Thrown when a Stripe account just made was not connected, because another one is. */
+export class OtherStripeAccountConnectedError extends Error {
+  constructor() {
+    super(OTHER_STRIPE_ACCOUNT_CONNECTED_COPY);
+    this.name = "OtherStripeAccountConnectedError";
+  }
+}
+
 /** The fixed copy a caller sees when the org has had its free trial. */
 export const TRIAL_ALREADY_USED_COPY = "This organization has already used its free trial.";
 

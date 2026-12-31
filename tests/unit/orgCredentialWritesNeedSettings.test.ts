@@ -31,6 +31,9 @@ const ROOT = path.resolve(__dirname, "../..");
 const CREDENTIAL_WRITERS: Record<string, string> = {
   upsertOrganizationIntegration: "server/storage/integrationsRepo.ts",
   deleteOrganizationIntegration: "server/storage/integrationsRepo.ts",
+  connectNewStripeAccount: "server/storage/integrationsRepo.ts",
+  reconnectFormerStripeAccount: "server/storage/integrationsRepo.ts",
+  updateStripeConnection: "server/storage/integrationsRepo.ts",
   createVerifiedEmailDomain: "server/storage/integrationsRepo.ts",
   updateVerifiedEmailDomain: "server/storage/integrationsRepo.ts",
   deleteVerifiedEmailDomain: "server/storage/integrationsRepo.ts",
@@ -61,6 +64,7 @@ const NON_ROUTE_CALLERS: Record<string, string> = {
   "server/services/byok/key-vault.ts": "defines the BYOK writers",
   "server/services/smsService.ts": "defines saveTwilioCredentials, which writes through setByokCredential; its one route caller is gated",
   "server/services/stripeConnect.ts": "records the Stripe Connect account; reached from /api/stripe/connect/* (requirePermission canManageBilling) and the signed Connect webhook",
+  "server/services/stripeReconnect.ts": "connects one of the organization's own former Stripe accounts again; reached from /api/stripe/connect/reconnect (requirePermission canManageBilling)",
   "server/services/connectOnboardingStalls.ts": "a background job updating Connect onboarding status, no request input",
   "server/services/providers/lobBackfill.ts": "one-time migration of stored integration rows into BYOK, no request input",
   "server/services/providers/rapidapiBackfill.ts": "one-time migration of stored integration rows into BYOK, no request input",
