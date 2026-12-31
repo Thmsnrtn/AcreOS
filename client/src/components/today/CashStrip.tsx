@@ -14,7 +14,7 @@ interface CashStripProps {
    * active", which would read as a measured nothing.
    */
   unavailable?: boolean;
-  cashOnHand: number; // dollars; aggregate 30/60/90 projection floor
+  cashOnHand: number; // dollars due on the notes they originated, next 90 days (not cash held)
   openDealsValue: number; // dollars (pipeline value)
   openDealsCount: number;
   pendingPayments30: number; // dollars projected next 30d
@@ -53,9 +53,9 @@ interface CashStripHistory {
 // One-row financial summary, drawn as a ledger band rather than a card
 // (Fieldstone redesign): hairline rules above and below, three columns split
 // by thin dividers, the figure in large tabular Inter so the numbers scan.
-// The metrics and their labels are exactly what /api/today computes — "Cash
-// position" is the 90-day projected-receipts floor, not a monthly cash flow,
-// and nothing here is relabelled to look like a different calculation.
+// The metrics and their labels are exactly what /api/today computes: the first
+// is every note payment due in the next 90 days, on the notes they originated.
+// It read "Cash position" until 2026-12-30, which is money already held.
 /**
  * The strip's title row. Shared by the loading and loaded states so the two
  * are byte-identical above the card — a header that only appears once the
@@ -127,10 +127,10 @@ export function CashStrip({
         <Metric
           index={0}
           icon={Banknote}
-          label="Cash position"
+          label="Note payments due"
           value={cashOnHand > 0 ? usd(cashOnHand, { noCents: true }) : "—"}
-          caption="90d projected receipts"
-          spark={<KpiSparkline data={cashHistory} label="Cash position (90d completed payments per week)" />}
+          caption="next 90 days"
+          spark={<KpiSparkline data={cashHistory} label="Note payments received per week, last 90 days" />}
         />
         <Metric
           index={1}

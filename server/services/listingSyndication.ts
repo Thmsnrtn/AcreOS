@@ -15,6 +15,7 @@ import logger from "../utils/logger";
 import type { BusinessType } from "./onboarding";
 import { clock } from "../utils/clock";
 import type { PropertyListing } from "@shared/schema";
+import { calculateMonthlyPayment, carriedPrincipal } from "@shared/notes/monthlyPayment";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -491,10 +492,15 @@ export interface NormalizedListing {
   zoning?: string;
   photos: string[];
   sellerFinancingAvailable: boolean;
+  /** Dollars. The listing stores a percent of the price; `listingContentForChannels` works this out. */
   downPaymentMin?: number;
+  /** Dollars a month, on the price less that down payment. */
   monthlyPaymentMin?: number;
   interestRate?: number;
   termYears?: number;
+  termMonths?: number;
+  /** Terms the customer entered that the ad does not state, and why. For the customer, never the buyer. */
+  termsLeftOut?: string[];
   contactName: string;
   contactPhone?: string;
   contactEmail?: string;
@@ -683,6 +689,20 @@ async function syndicateToFacebookMarketplace(listing: NormalizedListing, creds:
   }
 }
 
+const adDollars = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+/** The seller-financing lines a buyer reads: one per term that is known, none for a term that isn't. */
+function sellerFinancingLines(listing: NormalizedListing): string {
+  return [
+    "SELLER FINANCING AVAILABLE",
+    listing.downPaymentMin !== undefined && `• Down Payment: ${adDollars(listing.downPaymentMin)}`,
+    listing.monthlyPaymentMin !== undefined && `• Monthly Payments: ${adDollars(listing.monthlyPaymentMin)}/month`,
+    listing.interestRate !== undefined && `• Interest Rate: ${listing.interestRate}%`,
+    listing.termMonths !== undefined && `• Term: ${listing.termMonths} months`,
+  ].filter(Boolean).join("\n");
+}
+
 async function generateCraigslistPost(listing: NormalizedListing): Promise<LegacySyndicationResult> {
   const formattedText = `
 ${listing.title}
@@ -692,10 +712,7 @@ ${listing.acreage} acres in ${listing.county} County, ${listing.state}
 
 ${listing.description}
 
-${listing.sellerFinancingAvailable ? `SELLER FINANCING AVAILABLE
-• Down Payment: $${listing.downPaymentMin?.toLocaleString() || "Call for details"}
-• Monthly Payments: $${listing.monthlyPaymentMin?.toLocaleString() || "Call for details"}/month
-• Interest Rate: ${listing.interestRate || "Call"}%
+${listing.sellerFinancingAvailable ? `${sellerFinancingLines(listing)}
 ` : ""}
 
 Property Details:
@@ -725,7 +742,7 @@ ${listing.contactEmail ? `Email: ${listing.contactEmail}` : ""}
     deepLinkUrl,
     preformattedText: formattedText,
     requiresManualAction: true,
-    manualInstructions: `Craigslist doesn't have a public API. Use the pre-formatted text below to quickly post your listing. Click "Open Craigslist" to go to the land listings section.`,
+    manualInstructions: `Craigslist doesn't have a public API. Use the pre-formatted text below to quickly post your listing. Click "Open Craigslist" to go to the land listings section.${(listing.termsLeftOut ?? []).map((why) => ` ${why}`).join("")}`,
   };
 }
 
@@ -897,6 +914,57 @@ function parseOptionalNumber(v: string | null | undefined): number | undefined {
 }
 
 /**
+ * The seller's terms as a buyer reads them.
+ *
+ * `property_listings.down_payment_min` is a PERCENT of the asking price (the
+ * form's "Min down payment %"). Until 2026-12-30 it went out as dollars, so a
+ * $59,000 parcel at 10% was advertised with "Down Payment: $10".
+ *
+ * The price, the down payment, the rate and the term settle the monthly
+ * payment. When the customer left it blank it is worked out from them; when
+ * they entered one that doesn't fit, the ad doesn't state it, and they are told
+ * why. A term that isn't known is left out, never guessed.
+ */
+function sellerTermsForChannels(listing: PropertyListing, askingPrice: number): Partial<NormalizedListing> {
+  const percent = parseOptionalNumber(listing.downPaymentMin);
+  const interestRate = parseOptionalNumber(listing.interestRate);
+  const termMonths = listing.termMonths && listing.termMonths > 0 ? listing.termMonths : undefined;
+  const entered = parseOptionalNumber(listing.monthlyPaymentMin);
+  const termsLeftOut: string[] = [];
+
+  let downPaymentMin: number | undefined;
+  if (percent !== undefined && (percent < 0 || percent > 100)) {
+    termsLeftOut.push(`The down payment saved on this listing (${percent}%) isn't a share of the price, so the text leaves it out.`);
+  } else if (percent !== undefined && askingPrice > 0) {
+    downPaymentMin = Math.round(askingPrice * percent) / 100;
+  }
+
+  let monthlyPaymentMin = entered !== undefined && entered > 0 ? entered : undefined;
+  const loan = downPaymentMin === undefined ? 0 : carriedPrincipal(askingPrice, downPaymentMin);
+  if (loan > 0 && interestRate !== undefined && interestRate >= 0 && termMonths !== undefined) {
+    const worksOutTo = calculateMonthlyPayment(loan, interestRate, termMonths);
+    if (monthlyPaymentMin === undefined) {
+      monthlyPaymentMin = worksOutTo;
+    } else if (Math.abs(monthlyPaymentMin - worksOutTo) > 1) {
+      // A payment rounded to the dollar still agrees.
+      termsLeftOut.push(
+        `You entered ${adDollars(monthlyPaymentMin)} a month, but these terms work out to ${adDollars(worksOutTo)}, so the text leaves the monthly payment out.`,
+      );
+      monthlyPaymentMin = undefined;
+    }
+  }
+
+  return {
+    downPaymentMin,
+    monthlyPaymentMin,
+    interestRate,
+    termMonths,
+    termYears: termMonths ? Math.round(termMonths / 12) : undefined,
+    termsLeftOut,
+  };
+}
+
+/**
  * What the customer wrote on the listing, as the overrides every channel
  * publishes. Every publish path builds its NormalizedListing through this, so
  * the title, description, photos and terms the seller entered are what reach
@@ -915,10 +983,7 @@ export function listingContentForChannels(listing: PropertyListing): Partial<Nor
     .map((p) => p.url.trim());
   if (photos.length > 0) content.photos = photos;
   if (content.sellerFinancingAvailable) {
-    content.downPaymentMin = parseOptionalNumber(listing.downPaymentMin);
-    content.monthlyPaymentMin = parseOptionalNumber(listing.monthlyPaymentMin);
-    content.interestRate = parseOptionalNumber(listing.interestRate);
-    content.termYears = listing.termMonths ? Math.round(listing.termMonths / 12) : undefined;
+    Object.assign(content, sellerTermsForChannels(listing, content.askingPrice ?? 0));
   }
   return content;
 }
