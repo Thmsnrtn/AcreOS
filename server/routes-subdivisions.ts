@@ -18,7 +18,8 @@
  * The parent rollup folds in:
  *   - all child lots (with status, price, buyer, days-on-market)
  *   - aggregate metrics: parent basis, sold-lot proceeds, remaining acres,
- *     blended cost-per-remaining-acre, simple IRR placeholder, breakeven
+ *     blended cost-per-remaining-acre, breakeven. Both use the lots' part of
+ *     the parcel's cost; the land not in a lot keeps its own part, by acres
  *   - status counts (held / listed / under_contract / sold)
  */
 
@@ -37,6 +38,8 @@ import { Errors } from "./utils/errors";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { lotSale, type LotSale } from "./services/subdivision/lotSales";
+import { lotsBeingSold, recordedCents, splitFromRows } from "./services/subdivision/lotCosts";
+import type { ParcelCostSplit } from "@shared/subdivision/basisAllocation";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { zoneTodayIso } from "./utils/orgToday";
@@ -135,6 +138,7 @@ interface ChildSummary {
   apn: string;
   sizeAcres: string | null;
   status: string;
+  purchasePrice: string | null;
   listPrice: string | null;
   soldPrice: string | null;
   soldDate: Date | null;
@@ -157,6 +161,10 @@ interface RollupMetrics {
   soldProceedsCents: number;
   remainingChildCount: number;
   remainingChildAcres: number;
+  /** The lots' part of the parcel's cost: all of it, less the land not in a lot. */
+  lotsCostCents: number | null;
+  /** The land not in a lot, by the recorded acres, with its part of the cost. */
+  keptLand: ParcelCostSplit["keptLand"];
   blendedCostPerRemainingAcreCents: number | null;
   // Simple breakeven: cents-still-needed-to-recover-basis at current asking.
   breakevenAtCurrentAskingCents: number | null;
@@ -166,6 +174,7 @@ interface RollupMetrics {
 function computeRollup(
   parent: Pick<typeof properties.$inferSelect, "purchasePrice" | "sizeAcres">,
   children: ChildSummary[],
+  split: ParcelCostSplit,
 ): RollupMetrics {
   let soldProceedsCents = 0;
   let totalChildAcres = 0;
@@ -197,23 +206,22 @@ function computeRollup(
     }
   }
 
-  const parentBasisCents = parent.purchasePrice
-    ? Math.round(parseFloat(parent.purchasePrice) * 100)
-    : null;
+  const parentBasisCents = recordedCents(parent.purchasePrice);
+  const { lotsCostCents, keptLand } = split;
   const totalParentAcres = parent.sizeAcres ? parseFloat(parent.sizeAcres) : null;
 
   // Both figures subtract the proceeds, so with a sold price missing they are
   // unknown rather than overstated.
   const proceedsKnown = soldWithoutPriceCount === 0;
   let blendedCostPerRemainingAcreCents: number | null = null;
-  if (proceedsKnown && parentBasisCents !== null && remainingChildAcres > 0) {
-    const remainingBasis = parentBasisCents - soldProceedsCents;
+  if (proceedsKnown && lotsCostCents !== null && remainingChildAcres > 0) {
+    const remainingBasis = lotsCostCents - soldProceedsCents;
     blendedCostPerRemainingAcreCents = Math.round(remainingBasis / remainingChildAcres);
   }
 
   let breakevenAtCurrentAskingCents: number | null = null;
-  if (proceedsKnown && parentBasisCents !== null) {
-    breakevenAtCurrentAskingCents = parentBasisCents - soldProceedsCents - pendingAskingCents;
+  if (proceedsKnown && lotsCostCents !== null) {
+    breakevenAtCurrentAskingCents = lotsCostCents - soldProceedsCents - pendingAskingCents;
   }
 
   return {
@@ -226,6 +234,8 @@ function computeRollup(
     soldProceedsCents,
     remainingChildCount: children.length - soldChildCount,
     remainingChildAcres,
+    lotsCostCents,
+    keptLand,
     blendedCostPerRemainingAcreCents,
     breakevenAtCurrentAskingCents,
     pipelineCounts,
@@ -261,6 +271,7 @@ export function registerSubdivisionRoutes(app: Express): void {
             apn: properties.apn,
             sizeAcres: properties.sizeAcres,
             status: properties.status,
+            purchasePrice: properties.purchasePrice,
             listPrice: properties.listPrice,
             soldPrice: properties.soldPrice,
             soldDate: properties.soldDate,
@@ -275,8 +286,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           ))
           .orderBy(asc(properties.childLotNumber), asc(properties.id));
 
-        // Pull basis allocations if any exist — surface the per-lot allocated
-        // basis so the UI can render alongside list price.
+        // What each lot cost: the one split of the parcel's cost (lotCosts.ts).
         const allocs = await db
           .select()
           .from(lotBasisAllocations)
@@ -286,11 +296,13 @@ export function registerSubdivisionRoutes(app: Express): void {
           ));
         const allocByChild = new Map<number, typeof allocs[number]>();
         for (const a of allocs) allocByChild.set(a.childParcelId, a);
+        const split = splitFromRows(parent, childRows, allocs);
+        const costByChild = new Map(split.lots.map((l) => [l.id, l]));
 
         const now = clock.nowMs();
         const children: ChildSummary[] = childRows.map((c) => {
           const created = c.createdAt ? new Date(c.createdAt).getTime() : null;
-          const sale = lotSale(c, allocByChild.get(c.id));
+          const sale = lotSale(c, allocByChild.get(c.id), costByChild.get(c.id)?.costCents ?? null);
           return {
             ...c,
             sale,
@@ -302,7 +314,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           };
         });
 
-        const metrics = computeRollup(parent, children);
+        const metrics = computeRollup(parent, children, split);
 
         return res.json({
           parent: {
@@ -317,10 +329,13 @@ export function registerSubdivisionRoutes(app: Express): void {
           },
           children: children.map((c) => ({
             ...c,
-            allocatedBasisCents: allocByChild.get(c.id)?.allocatedBasisCents ?? null,
-            allocationMethod: allocByChild.get(c.id)?.method ?? null,
+            allocatedBasisCents: costByChild.get(c.id)?.costCents ?? null,
+            allocationMethod: split.method,
+            costHow: costByChild.get(c.id)?.how ?? null,
           })),
           metrics,
+          costNotes: split.notes,
+          unplacedCostCents: split.unplacedCents,
         });
       } catch (err) {
         return Errors.internal(res, err);
@@ -497,6 +512,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           updates.soldDate = clock.now();
         }
 
+        const keepSaleCosts = await lotsBeingSold(orgId, [childId], parsed.data.status);
         const [updated] = await db
           .update(properties)
           .set(updates)
@@ -506,6 +522,7 @@ export function registerSubdivisionRoutes(app: Express): void {
           ))
           .returning();
         if (!updated) return Errors.notFound(res, "Lot");
+        await keepSaleCosts();
         // A lot that sold (or otherwise left the holding) comes off the
         // market (DEFECT-0181 audit).
         if (parsed.data.status !== undefined) {

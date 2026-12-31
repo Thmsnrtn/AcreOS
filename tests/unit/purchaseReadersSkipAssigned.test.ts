@@ -31,8 +31,10 @@ const ASKS_THE_RULE: string[] = [
   "server/services/multiVerticalPnL.ts",
   "server/services/portfolioPnl.ts",
   "server/storage/assignmentFees.ts",
+  "server/storage/salesBook.ts",
   "server/storage/dealRepo.ts",
   "server/storage/parcelAtClose.ts",
+  "server/storage/saleAtClose.ts",
 ];
 
 /** Names the type for another reason. The reason is the review. */
@@ -45,6 +47,7 @@ const NOT_A_PURCHASE: Record<string, string> = {
   "server/services/wholesale/sellerFollowUps.ts": "Loads one deal to follow up with its seller.",
   "server/storage/paxBookContext.ts": "Counts deals of each type at any stage for the assistant's summary.",
   "shared/outcomes/customerOutcome.ts": "Folds rows its server reader loaded; `assignedAway` is a required field of each, and it leaves those out.",
+  "shared/outcomes/projectPnl.ts": "Takes the same rows from the same reader for the closing costs on them, and leaves the assigned ones out.",
 };
 
 // 2026-12-28: `readAssignmentFees` asks the rule and answers `priceNotCounted`.

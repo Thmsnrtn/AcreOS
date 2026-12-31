@@ -14,7 +14,11 @@
  *     cost basis  = the closed acquisition deal's accepted amount on the same
  *                   property, else the property's recorded purchase price;
  *     less the closing costs recorded on those two deals (missing = none
- *     recorded, and the label says how many deals had them).
+ *     recorded, and the label says how many deals had them);
+ *     less what the property's rehab project recorded, by the calculation the
+ *     project's own page uses (saleProfit.ts). While one of its costs is not
+ *     recorded, the sale is kept out of the profit and shown beside it, with
+ *     what is missing named.
  *   EXCLUDED and named: an owner-financed sale (a note exists on the
  *   property) — its profit arrives over the life of the note, so none of it is
  *   "realised" at closing; and a sale with no recorded sale price.
@@ -25,6 +29,8 @@
  *
  * Nothing here estimates, defaults, or fills a gap. Pure; browser-safe.
  */
+
+import { groupSales, saleProfit, type RehabCosts, type SaleProfit } from "./saleProfit";
 
 export interface OutcomeDealRecord {
   id: number;
@@ -48,6 +54,8 @@ export interface CustomerOutcomeInput {
   properties: OutcomePropertyRecord[];
   /** Properties carrying a seller-financed note (owner-financed sales). */
   ownerFinancedPropertyIds: ReadonlySet<number> | number[];
+  /** What each property's rehab project recorded; a property with none is absent. */
+  rehabs?: ReadonlyMap<number, RehabCosts>;
 }
 
 export interface CustomerOutcome {
@@ -56,6 +64,13 @@ export interface CustomerOutcome {
     | { status: "shown"; cents: number; salesCounted: number }
     | { status: "refused"; reason: string; salesMissingCostBasis: number; propertyIds: number[] }
     | { status: "no_sales"; reason: string };
+  /**
+   * Sales of a rehab project with a cost not recorded: what they made before
+   * those costs. Never part of `realisedProfit`. Null when there are none.
+   */
+  beforeCosts: { sales: number; cents: number; missing: string[] } | null;
+  /** Counted sales with no rehab project: no repair, holding or selling cost is known for them. */
+  salesPriceOnly: number;
   excluded: { ownerFinancedSales: number; salesMissingSalePrice: number };
   closingCostsRecordedOn: number;
   /** The label every surface shows with the numbers. */
@@ -63,7 +78,7 @@ export interface CustomerOutcome {
 }
 
 /** Money as exact cents, or null when it is not recorded (never 0 for missing). */
-function centsOrNull(v: string | number | null | undefined): number | null {
+export function recordedCents(v: string | number | null | undefined): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : Number(v);
   if (!Number.isFinite(n)) return null;
@@ -72,7 +87,8 @@ function centsOrNull(v: string | number | null | undefined): number | null {
 
 const CUSTOMER_OUTCOME_LABEL =
   "Counted from your closed deals only. Realised profit = each closed sale's price minus that property's purchase price " +
-  "and the closing costs recorded on its buy and sell deals. Owner-financed sales are left out (their profit arrives with the note payments). " +
+  "and the closing costs recorded on its buy and sell deals. A sale with a rehab project also has the project's recorded rehab spend, " +
+  "holding costs and selling costs taken off. For any other sale those costs are not known here, so they are not taken off. Owner-financed sales are left out (their profit arrives with the note payments). " +
   "A contract you assigned to a buyer is not a purchase or a sale, so its fee is left out too.";
 
 export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOutcome {
@@ -86,8 +102,9 @@ export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOut
   const acqByProperty = new Map<number, OutcomeDealRecord>();
   for (const a of acquisitions) if (!acqByProperty.has(a.propertyId)) acqByProperty.set(a.propertyId, a);
 
-  let profitCents = 0;
-  let salesCounted = 0;
+  const counted: Array<SaleProfit & { salePriceCents: number; propertyId: number }> = [];
+  // One project per property: a second sale of the same property does not pay for it again.
+  const rehabTakenOff = new Set<number>();
   let ownerFinancedSales = 0;
   let salesMissingSalePrice = 0;
   let closingCostsRecordedOn = 0;
@@ -99,28 +116,35 @@ export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOut
       continue;
     }
     const prop = props.get(sale.propertyId);
-    const salePrice = centsOrNull(sale.acceptedAmount) ?? centsOrNull(prop?.soldPrice);
+    const rehab = rehabTakenOff.has(sale.propertyId) ? undefined : input.rehabs?.get(sale.propertyId);
+    const salePrice = recordedCents(sale.acceptedAmount) ?? recordedCents(prop?.soldPrice) ?? rehab?.salePriceCents ?? null;
     if (salePrice === null) {
       salesMissingSalePrice++;
       continue;
     }
     const buy = acqByProperty.get(sale.propertyId);
-    const basis = centsOrNull(buy?.acceptedAmount) ?? centsOrNull(prop?.purchasePrice);
+    const basis = recordedCents(buy?.acceptedAmount) ?? recordedCents(prop?.purchasePrice) ?? rehab?.purchasePriceCents ?? null;
     if (basis === null) {
       missingBasis.push(sale.propertyId);
       continue;
     }
-    let costs = 0;
-    for (const d of [buy, sale]) {
-      const c = centsOrNull(d?.closingCosts);
-      if (c !== null) {
-        costs += c;
-        closingCostsRecordedOn++;
-      }
-    }
-    profitCents += salePrice - basis - costs;
-    salesCounted++;
+    const buyClosingCents = recordedCents(buy?.closingCosts);
+    const sellClosingCents = recordedCents(sale.closingCosts);
+    if (buyClosingCents !== null) closingCostsRecordedOn++;
+    if (sellClosingCents !== null) closingCostsRecordedOn++;
+    if (rehab) rehabTakenOff.add(sale.propertyId);
+    counted.push({
+      ...saleProfit({ salePriceCents: salePrice, purchasePriceCents: basis, buyClosingCents, sellClosingCents, rehab }),
+      salePriceCents: salePrice,
+      propertyId: sale.propertyId,
+    });
   }
+  const groups = groupSales(counted);
+  const partly = groups.find((g) => g.basis === "some_costs");
+  const beforeCosts = partly ? { sales: partly.sales, cents: partly.cents, missing: partly.missing } : null;
+  const known = groups.filter((g) => g.basis !== "some_costs");
+  const salesCounted = known.reduce((s, g) => s + g.sales, 0);
+  const profitCents = known.reduce((s, g) => s + g.cents, 0);
 
   const dealsClosed = {
     total: input.closedDeals.length,
@@ -139,6 +163,14 @@ export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOut
       salesMissingCostBasis: missingBasis.length,
       propertyIds: missingBasis.slice(0, 50),
     };
+  } else if (salesCounted === 0 && beforeCosts) {
+    const waiting = counted.filter((s) => s.basis === "some_costs").map((s) => s.propertyId);
+    realisedProfit = {
+      status: "refused",
+      reason: `Realised profit isn't shown until these are recorded on the rehab project${beforeCosts.sales === 1 ? "" : "s"}: ${beforeCosts.missing.join(", ")}.`,
+      salesMissingCostBasis: 0,
+      propertyIds: waiting.slice(0, 50),
+    };
   } else if (salesCounted === 0) {
     realisedProfit = {
       status: "no_sales",
@@ -148,7 +180,7 @@ export function computeCustomerOutcome(input: CustomerOutcomeInput): CustomerOut
     realisedProfit = { status: "shown", cents: profitCents, salesCounted };
   }
 
-  return { dealsClosed, realisedProfit, excluded, closingCostsRecordedOn, included: CUSTOMER_OUTCOME_LABEL };
+  return { dealsClosed, realisedProfit, beforeCosts, salesPriceOnly: groups.find((g) => g.basis === "price_only")?.sales ?? 0, excluded, closingCostsRecordedOn, included: CUSTOMER_OUTCOME_LABEL };
 }
 
 export interface PlatformOutcomeAggregate {
@@ -159,6 +191,8 @@ export interface PlatformOutcomeAggregate {
   realisedProfitCents: number;
   orgsProfitShown: number;
   orgsProfitRefused: number;
+  /** Sales of a rehab project with a cost not recorded. NOT in realisedProfitCents. */
+  salesBeforeCosts: number;
   label: string;
 }
 
@@ -183,8 +217,10 @@ export function aggregateCustomerOutcomes(perOrg: CustomerOutcome[]): PlatformOu
     realisedProfitCents: profit,
     orgsProfitShown: shown,
     orgsProfitRefused: refused,
+    salesBeforeCosts: withClose.reduce((s, o) => s + (o.beforeCosts?.sales ?? 0), 0),
     label:
       "Customers' closed-deal records only, summed across organizations (no organization is named). Realised profit sums only " +
-      "organizations whose every counted sale has a purchase price on record; the others are counted as refused, not as zero.",
+      "organizations whose every counted sale has a purchase price on record; the others are counted as refused, not as zero. A sale with a " +
+      "rehab project has the project's recorded costs taken off, and is left out until all of them are recorded.",
   };
 }

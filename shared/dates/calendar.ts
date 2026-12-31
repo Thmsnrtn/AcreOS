@@ -92,6 +92,16 @@ export function addDaysIso(day: string, days: number): string {
 }
 
 /**
+ * Whole days from `today` to `day`: 0 when they are the same day, negative once
+ * `day` has passed, null when either is not a real day.
+ */
+export function daysUntilDay(day: string | Date | null | undefined, today: string | Date): number | null {
+  const to = parseCalendarDate(day);
+  const from = parseCalendarDate(today);
+  return to && from ? Math.round((to.getTime() - from.getTime()) / 86_400_000) : null;
+}
+
+/**
  * The calendar day `now` falls on in `timeZone`, in the form a calendar date is
  * stored (UTC midnight). "Overdue" and "due today" compare a stored date with
  * THIS, never with the clock: a task due today was "overdue" the moment UTC's

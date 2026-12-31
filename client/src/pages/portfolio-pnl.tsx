@@ -31,8 +31,10 @@ interface PnlPeriod {
   interestIncome: number;
   assignmentFees: number;
   otherIncome: number;
+  otherCosts: number; // rehab, holding, closing and selling costs
   totalRevenue: number;
-  grossProfit: number;
+  grossProfit: number; // before otherCosts
+  netProfit: number;
   grossMargin: number;
   dealsAcquired: number;
   dealsSold: number;
@@ -46,10 +48,18 @@ interface PnLReport {
     saleProceeds: number;
     interestIncome: number;
     assignmentFees: number;
+    otherCosts: number;
     totalRevenue: number;
     netProfit: number;
     cocReturn: number; // return on land bought (no assignment fees), as a 0–1 ratio
     irr: number | null;
+  };
+  rehabs: {
+    /** Sold projects with a cost nobody recorded, and which costs. */
+    soldWithCostsMissing: number;
+    missing: string[];
+    /** Recorded on projects with no closed sale deal, whatever the year. */
+    notCountedYet: number;
   };
   /** Closed deals whose contract was assigned to a buyer. */
   dealsAssigned: number;
@@ -66,6 +76,8 @@ function toView(report: PnLReport) {
     totalRevenue: t.totalRevenue,
     assignmentFees: t.assignmentFees,
     totalCost: t.acquisitionCost,
+    otherCosts: t.otherCosts,
+    rehabs: report.rehabs,
     grossProfit: t.totalRevenue - t.acquisitionCost,
     netProfit: t.netProfit,
     roi: Number.isFinite(t.cocReturn) ? t.cocReturn * 100 : 0,
@@ -79,7 +91,7 @@ function toView(report: PnLReport) {
       .map((p) => ({
         quarter: Number(p.label.slice(-1)),
         revenue: p.totalRevenue,
-        profit: p.grossProfit,
+        profit: p.netProfit,
       })),
   };
 }
@@ -241,6 +253,18 @@ export default function PortfolioPnLPage() {
               assigned. The assignment fee is counted instead of {view.dealsCountedAsFee === 1 ? "its price" : "their prices"}, so the same money is not counted twice.
             </p>
           )}
+          {view.rehabs.soldWithCostsMissing > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="pnl-rehab-missing-note">
+              {view.rehabs.soldWithCostsMissing === 1 ? "One rehab" : `${view.rehabs.soldWithCostsMissing} rehabs`} sold this year with
+              costs not recorded ({view.rehabs.missing.join(", ")}). They are not taken off here, so the net profit reads high.
+            </p>
+          )}
+          {view.rehabs.notCountedYet > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="pnl-rehab-unsold-note">
+              {usd(view.rehabs.notCountedYet)} is recorded on rehab projects with no closed sale deal. A project's costs come off in the
+              year its sale deal closes, so this amount is in no year yet.
+            </p>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card>
@@ -259,6 +283,9 @@ export default function PortfolioPnLPage() {
                       : [{ label: "Total revenue (sales + interest)", value: view.totalRevenue, type: "income" }]),
                     { label: "Acquisition cost", value: -view.totalCost, type: "expense" },
                     { label: "Gross profit", value: view.grossProfit, type: "result", bold: true },
+                    ...(view.otherCosts !== 0
+                      ? [{ label: "Rehab, holding, closing and selling costs", value: -view.otherCosts, type: "expense" }]
+                      : []),
                     { label: "Net profit", value: view.netProfit, type: "result", bold: true },
                   ].map(({ label, value, type, bold }) => (
                     <div key={label} className={`flex justify-between items-center text-sm ${bold ? "font-semibold pt-2 border-t" : ""}`}>

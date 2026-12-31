@@ -32,9 +32,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Router } from "wouter";
 
 import {
+  computeHoldComparison,
   computeMao,
   PLATFORM_FLIP_DEFAULTS,
   resolveFlipDefaults,
+  stampAssumptionSources,
+  withProjectHoldingCost,
 } from "../../server/services/flipUnderwriting";
 
 vi.mock("@/components/page-shell", () => ({
@@ -75,6 +78,11 @@ const state = {
     comps: [],
     subjectSqft: 1_650,
   } as Record<string, unknown>,
+  /** The rules this account saved, and its rehab project's own holding cost. */
+  rules: null as Record<string, number> | null,
+  projectHoldingCents: null as number | null,
+  /** The draft letter the server opened, or null when no seller is linked. */
+  letterId: 31 as number | null,
 };
 
 /** Every POST the page makes, so "nothing fires unasked" is checkable. */
@@ -100,7 +108,10 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
     ]);
   }
   if (url === "/api/flip-analyzer/defaults") {
-    const resolved = resolveFlipDefaults(null);
+    if (method === "PATCH") {
+      state.rules = Object.fromEntries(Object.entries({ ...state.rules, ...body }).filter(([, v]) => v !== null)) as Record<string, number>;
+    }
+    const resolved = resolveFlipDefaults(state.rules);
     return json({
       values: resolved.values,
       sources: resolved.sources,
@@ -122,7 +133,7 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
       },
       arv: state.arv,
       rehabEstimate: state.rehabEstimate,
-      monthlyHoldingCostCents: null,
+      monthlyHoldingCostCents: state.projectHoldingCents,
       priceCandidates: { purchasePriceCents: null, listPriceCents: null },
     });
   }
@@ -131,7 +142,7 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
   }
   if (url === "/api/flip-analyzer/mao") {
     // The REAL server math over the page's own request body.
-    const resolved = resolveFlipDefaults(null);
+    const resolved = withProjectHoldingCost(resolveFlipDefaults(state.rules), state.projectHoldingCents);
     const result = computeMao({
       arvCents: body.arvCents,
       rehabEstimateCents: body.rehabEstimateCents ?? 0,
@@ -141,10 +152,17 @@ function fetchMock(url: string, init?: RequestInit): Promise<Response> {
     });
     return json({
       ...result,
+      assumptions: stampAssumptionSources(result.assumptions, resolved.sources),
       arvSource: body.arvCents ? "operator_input" : "saved_arv",
       arvBasis: null,
       rulesAreCustomised: resolved.isCustomised,
     });
+  }
+  if (url === "/api/flip-analyzer/rental") {
+    return json(computeHoldComparison({ ...body, defaults: resolveFlipDefaults(state.rules).values }));
+  }
+  if (url === "/api/flip-analyzer/offer") {
+    return json({ offer: { id: 5 }, letterId: state.letterId, carried: { offerCents: body.offerCents, maoCents: 0, arvCents: body.arvCents, netProfitCents: null }, note: "NOTE FROM THE SERVER" }, 201);
   }
   return json([]);
 }
@@ -189,6 +207,9 @@ beforeEach(() => {
     calculatedAt: "2026-07-01T12:00:00.000Z",
   };
   state.rehabEstimate = { cents: SUBJECT_REHAB_CENTS, source: "rehab_budget", rehabId: "r1" };
+  state.rules = null;
+  state.projectHoldingCents = null;
+  state.letterId = 31;
   state.comps = {
     status: "unavailable",
     reason: "provider_not_configured",
@@ -225,6 +246,19 @@ function click(selector: string) {
   if (!el) throw new Error(`missing element: ${selector}`);
   return act(async () => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+}
+
+const at = (testId: string) => container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const button = (testId: string) => at(testId) as HTMLButtonElement;
+const sent = (url: string) => calls.filter((c) => c.url === url && c.method !== "GET");
+
+async function type(testId: string, value: string) {
+  const el = at(testId) as HTMLInputElement | null;
+  if (!el) throw new Error(`missing input: ${testId}`);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -335,5 +369,194 @@ describe("flip analyzer — unavailable comps stay unavailable", () => {
     const button = container.querySelector<HTMLButtonElement>('[data-testid="button-compute-mao"]');
     expect(button?.disabled).toBe(true);
     expect(container.textContent).toContain("the MAO cannot be estimated without one");
+  });
+});
+
+describe("flip analyzer — an amount it cannot read is never $0", () => {
+  it.each(["input-flip-arv", "input-flip-rehab", "input-flip-price", "input-flip-fee"])(
+    "%s: marked, explained, and the calculation stops",
+    async (field) => {
+      await mount();
+      await type(field, "45k");
+      expect(at(field)?.getAttribute("aria-invalid")).toBe("true");
+      expect(at(`${field}-error`)?.textContent).toContain("can't read this amount");
+      expect(at(field)?.getAttribute("aria-describedby")).toBe(at(`${field}-error`)?.id);
+      expect(button("button-compute-mao").disabled).toBe(true);
+      await submitForm(`[data-testid="${field}"]`);
+      expect(sent("/api/flip-analyzer/mao")).toEqual([]);
+    },
+  );
+
+  it("reads $45,000 as 45,000", async () => {
+    await mount();
+    await type("input-flip-rehab", "$45,000");
+    await submitForm('[data-testid="input-flip-arv"]');
+    expect(sent("/api/flip-analyzer/mao")[0].body).toMatchObject({ rehabEstimateCents: 4_500_000 });
+  });
+
+  it("a MAO worked out before the amount became unreadable is marked old, and can't be saved as an offer", async () => {
+    await mount();
+    await submitForm('[data-testid="input-flip-arv"]');
+    await click('[data-testid="review-in-none"]');
+    expect(button("button-draft-offer").disabled).toBe(false);
+    await type("input-flip-rehab", "45k");
+    expect(at("badge-mao-stale")).not.toBeNull();
+    expect(button("button-draft-offer").disabled).toBe(true);
+  });
+
+  it("an unreadable price does not fall back to the MAO in the rental comparison", async () => {
+    await mount();
+    await submitForm('[data-testid="input-flip-arv"]');
+    await type("input-flip-rent", "1,850");
+    expect(button("button-compute-rental").disabled).toBe(false);
+    await type("input-flip-price", "150k");
+    expect(button("button-compute-rental").disabled).toBe(true);
+    expect(at("text-rental-blocked")?.textContent).toContain("Fix the marked amount");
+    await type("input-flip-price", "");
+    await type("input-flip-expenses", "about 600");
+    expect(button("button-compute-rental").disabled).toBe(true);
+    await submitForm('[data-testid="input-flip-rent"]');
+    expect(sent("/api/flip-analyzer/rental")).toEqual([]);
+  });
+});
+
+describe("flip analyzer — the rules form sends only what changed", () => {
+  const openRules = async () => {
+    await mount();
+    if (!at("input-flip-rule-maoRulePct")) await click('[data-testid="button-toggle-rules"]');
+    await flush();
+  };
+
+  it("one changed rule is one rule sent; the rest stay defaults", async () => {
+    await openRules();
+    expect(button("button-save-rules").disabled).toBe(true);
+    await type("input-flip-rule-sellingCostPct", "8.5");
+    await submitForm('[data-testid="input-flip-rule-sellingCostPct"]');
+    expect(sent("/api/flip-analyzer/defaults").map((c) => c.body)).toEqual([{ sellingCostPct: 8.5 }]);
+  });
+
+  it("clearing a saved rule goes back to the default, not to 0", async () => {
+    state.rules = { sellingCostPct: 9 };
+    await openRules();
+    expect((at("input-flip-rule-sellingCostPct") as HTMLInputElement).value).toBe("9");
+    await type("input-flip-rule-sellingCostPct", "");
+    expect((at("input-flip-rule-sellingCostPct") as HTMLInputElement).placeholder).toBe("7 (default)");
+    await submitForm('[data-testid="input-flip-rule-sellingCostPct"]');
+    expect(sent("/api/flip-analyzer/defaults").map((c) => c.body)).toEqual([{ sellingCostPct: null }]);
+    expect((at("input-flip-rule-sellingCostPct") as HTMLInputElement).value).toBe("7");
+  });
+
+  it("rules saved by the old form, with a holding cost of 0, open with nothing to save", async () => {
+    state.rules = { ...PLATFORM_FLIP_DEFAULTS };
+    await openRules();
+    expect((at("input-flip-rule-monthlyHoldingCostCents") as HTMLInputElement).value).toBe("");
+    expect(button("button-save-rules").disabled).toBe(true);
+  });
+
+  it("clearing a field that is already the default has nothing to save", async () => {
+    await openRules();
+    await type("input-flip-rule-sellingCostPct", "");
+    expect(button("button-save-rules").disabled).toBe(true);
+  });
+
+  it.each([
+    ["sellingCostPct", "seven"],
+    ["maoRulePct", "700"],
+    ["holdMonths", "4.5"],
+    ["monthlyHoldingCostCents", "1.2k"],
+  ])("%s typed as %s is marked and nothing is saved", async (key, text) => {
+    await openRules();
+    await type("input-flip-rule-rehabContingencyPct", "12");
+    await type(`input-flip-rule-${key}`, text);
+    expect(at(`input-flip-rule-${key}`)?.getAttribute("aria-invalid")).toBe("true");
+    expect(at(`input-flip-rule-${key}-error`)?.textContent).toMatch(/^Type /);
+    expect(button("button-save-rules").disabled).toBe(true);
+    await submitForm(`[data-testid="input-flip-rule-${key}"]`);
+    expect(sent("/api/flip-analyzer/defaults")).toEqual([]);
+  });
+
+  it("a holding cost is dollars on the form and cents on the wire", async () => {
+    await openRules();
+    expect((at("input-flip-rule-monthlyHoldingCostCents") as HTMLInputElement).value).toBe("");
+    await type("input-flip-rule-monthlyHoldingCostCents", "$1,200");
+    await submitForm('[data-testid="input-flip-rule-monthlyHoldingCostCents"]');
+    expect(sent("/api/flip-analyzer/defaults").map((c) => c.body)).toEqual([{ monthlyHoldingCostCents: 120_000 }]);
+  });
+});
+
+describe("flip analyzer — the rehab project's own holding cost", () => {
+  it("is used in the net profit, and both places say where it came from", async () => {
+    state.projectHoldingCents = 180_000;
+    await mount();
+    await submitForm('[data-testid="input-flip-arv"]');
+    // Six months at $1,800.
+    expect(at("flip-mao-result")?.textContent).toContain("$10,800");
+    expect(at("flip-mao-result")?.textContent).toContain("From this property's rehab project");
+    if (!at("input-flip-rule-maoRulePct")) await click('[data-testid="button-toggle-rules"]');
+    expect(at("flip-project-holding-cost")?.textContent).toContain("$1,800 a month");
+  });
+});
+
+describe("flip analyzer — a saved draft offer can be found", () => {
+  const save = async () => {
+    await mount();
+    await submitForm('[data-testid="input-flip-arv"]');
+    await click('[data-testid="review-in-none"]');
+    await click('[data-testid="button-draft-offer"]');
+    await flush();
+  };
+
+  it("stays on the page with a link to the letter, and can't be saved twice", async () => {
+    await save();
+    expect(sent("/api/flip-analyzer/offer")).toHaveLength(1);
+    expect(sent("/api/flip-analyzer/offer")[0].body).toMatchObject({ propertyId: 7, offerCents: 15_000_000 });
+    expect(at("flip-offer-saved")?.textContent).toContain("NOTE FROM THE SERVER");
+    expect(at("flip-offer-saved")?.querySelector("a")?.getAttribute("href")).toBe("/offers");
+    expect(button("button-draft-offer").disabled).toBe(true);
+    expect(container.textContent).not.toContain("open it under Deals");
+  });
+
+  it("with no seller linked it opens the property, not an empty Offers page", async () => {
+    state.letterId = null;
+    await save();
+    expect(at("flip-offer-saved")?.querySelector("a")?.getAttribute("href")).toBe("/parcels/7");
+  });
+});
+
+describe("flip analyzer — the return if you kept it", () => {
+  const compare = async () => {
+    await type("input-flip-price", "150,000");
+    await type("input-flip-rent", "1,850");
+    await submitForm('[data-testid="input-flip-rent"]');
+  };
+
+  it("is on price, rehab with contingency and closing, and says so", async () => {
+    await mount();
+    await compare();
+    const text = at("flip-rental-result")?.textContent ?? "";
+    // $13,320 a year on $150,000 + $49,500 + $3,000.
+    expect(text).toContain("Yearly return on everything you'd spend");
+    expect(text).toContain("6.6%");
+    expect(text).toContain("$202,500");
+    expect(text).toContain("rehab with contingency $49,500");
+    expect(text).not.toMatch(/cap rate|cash-on-cash/i);
+  });
+
+  it("with no rehab figure the return says what it leaves out", async () => {
+    state.rehabEstimate = null;
+    await mount();
+    await compare();
+    const text = at("flip-rental-result")?.textContent ?? "";
+    expect(text).toContain("without rehab");
+    expect(text).toContain("leaves out what the repairs would cost");
+    expect(text).not.toContain("everything you'd spend");
+  });
+
+  it("is marked old once a figure behind it changes", async () => {
+    await mount();
+    await compare();
+    expect(at("badge-rental-stale")).toBeNull();
+    await type("input-flip-rehab", "80,000");
+    expect(at("badge-rental-stale")).not.toBeNull();
   });
 });

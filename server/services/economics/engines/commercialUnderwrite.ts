@@ -63,6 +63,7 @@ import {
   decideOperatingExpense,
   isMeasuredCoverageComplete,
 } from "@shared/rental/noi";
+import { exactDollars } from "@shared/economics/formatFigure";
 
 /** Bumped when the ADAPTER's mapping changes, not the underlying decisions. */
 const COMMERCIAL_ENGINE_VERSION = "commercial-underwrite-1" as const;
@@ -234,7 +235,7 @@ export const commercialUnderwriteEngine: EngineSpec = {
     if (escalatedMonthlyRentCents !== baseMonthlyRentCents) {
       assumptions.push({
         key: "rent_escalation",
-        value: `${baseMonthlyRentCents} -> ${escalatedMonthlyRentCents} cents/month`,
+        value: `${exactDollars(baseMonthlyRentCents)} → ${exactDollars(escalatedMonthlyRentCents)} per month`,
         origin: "derived",
         basis:
           `In-place rent is escalation-aware as of ${asOfMonth}: the recorded ` +
@@ -304,7 +305,7 @@ export const commercialUnderwriteEngine: EngineSpec = {
 
     assumptions.push({
       key: "rollover_exposure",
-      value: `${expiringMonthlyRentCents} cents/month expiring within 12 months`,
+      value: `${exactDollars(expiringMonthlyRentCents)} per month expiring within 12 months`,
       origin: "derived",
       basis:
         `Of the recorded in-place rent, the figure above sits on leases whose ` +

@@ -3,6 +3,7 @@
  * (W5b). Totals across organizations from closed-deal records only, no
  * organization named. Profit sums only organizations whose every counted
  * sale has a purchase price; the rest are counted as refused, never as zero.
+ * A rehab sale with a cost not recorded is counted, never summed.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Trophy } from "lucide-react";
@@ -33,7 +34,8 @@ export function LetterCustomerOutcomes() {
             {q.data!.orgsProfitShown > 0
               ? ` Realised profit ${usd(q.data!.realisedProfitCents / 100, { noCents: true })} from ${q.data!.salesCounted} sale${q.data!.salesCounted === 1 ? "" : "s"} (${q.data!.orgsProfitShown} customer${q.data!.orgsProfitShown === 1 ? "" : "s"}).`
               : " No realised profit can be shown yet."}
-            {q.data!.orgsProfitRefused > 0 ? ` ${q.data!.orgsProfitRefused} customer${q.data!.orgsProfitRefused === 1 ? " is" : "s are"} missing a purchase price, so not summed.` : ""}
+            {q.data!.orgsProfitRefused > 0 ? ` ${q.data!.orgsProfitRefused} customer${q.data!.orgsProfitRefused === 1 ? " is" : "s are"} missing a purchase price or a rehab cost, so not summed.` : ""}
+            {q.data!.salesBeforeCosts > 0 ? ` ${q.data!.salesBeforeCosts} rehab sale${q.data!.salesBeforeCosts === 1 ? " is" : "s are"} left out until every cost is recorded.` : ""}
           </p>
           <p className="text-xs text-muted-foreground">{q.data!.label}</p>
         </div>

@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
-import { usd } from "@/lib/format";
+import { plural, usd } from "@/lib/format";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { SmallMultipleTwelveMonth, type MonthBreakdown } from "./SmallMultipleTwelveMonth";
 import {
@@ -15,6 +15,8 @@ import {
   type OriginatorMetrics,
   type ServicerBookMetrics,
 } from "@shared/notes/personaFinanceMetrics";
+import type { ProjectPnl } from "@shared/outcomes/projectPnl";
+import type { SaleBasis, SaleGroup } from "@shared/outcomes/saleProfit";
 import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
 import { OriginationVolumeStrip } from "./OriginationVolumeStrip";
 import { SampleExcludedNote, type SampleExcludedCounts } from "./SampleExcludedNote";
@@ -55,15 +57,10 @@ interface PortfolioSummary {
   } | null;
   /**
    * null = unreadable. grossMarginPct is null until something has sold at a
-   * known cost; netMtd is null when no sale this month has one.
+   * known cost; netMtd is null when no sale this month has one. A page left
+   * open over an update may hold a summary without the newer fields.
    */
-  projects?: {
-    netMtd: number | null;
-    grossMarginPct: number | null;
-    /** Sales left out of both figures: what the property cost is not recorded. */
-    salesWithoutPurchasePrice?: number;
-    top: Array<{ id: number; label: string; net: number; status: string; projected?: boolean }>;
-  } | null;
+  projects?: (Pick<ProjectPnl, "netMtd" | "grossMarginPct" | "top"> & Partial<ProjectPnl>) | null;
   /** The "Try with sample data" book, left out of every figure above. */
   sampleExcluded?: SampleExcludedCounts;
 }
@@ -91,6 +88,8 @@ interface LotEconomicsSummary {
   plansCount: number;
   lotsAllocated: number;
   basisAllocatedCents: number;
+  /** What the land not in a lot costs; it is in no lot's basis. */
+  keptLandCostCents?: number;
   lotsSold: number;
   lotsSoldWithoutPrice: number;
   /** Sold at a known price, with no share of the parent's cost. */
@@ -331,19 +330,24 @@ export function PersonaFinanceHero() {
     );
   }
   const uncosted = projects.salesWithoutPurchasePrice ?? 0;
+  const [monthMain, ...monthRest] = projects.monthSales ?? [];
+  const marginSales = projects.marginSales ?? null;
+  const outsideMargin = projects.salesOutsideMargin ?? 0;
   return (
     <Card className="mb-6 glass-panel">
       <CardContent className="p-6">
         <div className="flex items-center justify-between mb-4">
           <div>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Project P&L</p>
-            <p className="text-sm text-muted-foreground">Net this month, blended margin, and your top {propertyPluralLabel.toLowerCase()}.</p>
+            <p className="text-sm text-muted-foreground">What sold this month, the margin on it all, and your top {propertyPluralLabel.toLowerCase()}.</p>
           </div>
           <Hammer className="w-5 h-5 text-acr-brand" aria-hidden="true" />
         </div>
         <div className="grid grid-cols-2 gap-4 mb-4">
           <div>
-            <p className="text-xs text-muted-foreground">Net (MTD)</p>
+            <p className="text-xs text-muted-foreground" data-testid="text-projects-net-label">
+              {monthMain ? SALE_BASIS[monthMain.basis].title : "Net"} (MTD)
+            </p>
             {projects.netMtd === null ? (
               <p className="text-2xl font-bold" data-testid="text-projects-net-mtd">
                 <span aria-hidden="true">—</span>
@@ -354,9 +358,14 @@ export function PersonaFinanceHero() {
                 {usd(projects.netMtd, { noCents: true })}
               </p>
             )}
+            {monthMain && (
+              <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-projects-net-basis">
+                {SALE_BASIS[monthMain.basis].caption(monthMain)}
+              </p>
+            )}
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Gross margin</p>
+            <p className="text-xs text-muted-foreground">Margin</p>
             <p className="text-2xl font-bold tabular-nums" data-testid="text-projects-margin">
               {projects.grossMarginPct === null ? (
                 <>
@@ -367,6 +376,12 @@ export function PersonaFinanceHero() {
                 `${projects.grossMarginPct.toFixed(1)}%`
               )}
             </p>
+            {marginSales && projects.grossMarginPct !== null && (
+              <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-projects-margin-basis">
+                {SALE_BASIS[marginSales.basis].caption(marginSales)}
+                {outsideMargin > 0 && ` ${outsideMargin} other ${outsideMargin === 1 ? "sale is" : "sales are"} not in it.`}
+              </p>
+            )}
             {projects.grossMarginPct === null && uncosted === 0 && (
               <p className="text-[11px] text-muted-foreground/80 mt-0.5" data-testid="text-projects-margin-empty">
                 Nothing sold yet
@@ -374,6 +389,11 @@ export function PersonaFinanceHero() {
             )}
           </div>
         </div>
+        {monthRest.map((g) => (
+          <p key={g.basis} className="text-xs text-muted-foreground mb-4" data-testid={`text-projects-also-${g.basis}`}>
+            Also sold this month: {usd(g.cents / 100, { noCents: true })}. {SALE_BASIS[g.basis].caption(g)}
+          </p>
+        ))}
         {uncosted > 0 && (
           <p className="text-xs text-muted-foreground mb-4" data-testid="text-projects-uncosted">
             {uncosted} {uncosted === 1 ? "sale has" : "sales have"} no purchase price recorded, so {uncosted === 1 ? "it is" : "they are"} left out of these figures. To add one, open it and edit it there.
@@ -382,18 +402,18 @@ export function PersonaFinanceHero() {
         {projects.top.length > 0 ? (
           <ul className="space-y-2" data-testid="list-top-projects">
             {projects.top.map((p) => (
-              <li key={p.id} className="flex items-center justify-between text-sm">
+              <li key={p.id} className="flex items-center justify-between gap-3 text-sm">
                 <span className="flex items-center gap-2">
                   <span className="capitalize text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
                     {p.status.replace(/_/g, " ")}
                   </span>
                   <span className="truncate">{p.label}</span>
                 </span>
-                <span className={`tabular-nums ${p.net < 0 ? "text-acr-neg" : "text-acr-pos"}`}>
+                <span className={`tabular-nums text-right ${p.net < 0 ? "text-acr-neg" : "text-acr-pos"}`}>
                   {usd(p.net, { noCents: true })}
-                  {p.projected && (
-                    <span className="ml-1 text-[11px] font-sans text-muted-foreground">at asking price</span>
-                  )}
+                  <span className="ml-1 text-[11px] font-sans text-muted-foreground">
+                    {p.projected ? "asking price" : "sale price"} less {p.basis === "some_costs" || p.basis === "all_costs" ? "costs recorded so far" : "purchase"}
+                  </span>
                 </span>
               </li>
             ))}
@@ -401,7 +421,7 @@ export function PersonaFinanceHero() {
         ) : (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-            No {propertyPluralLabel.toLowerCase()} with cost data yet — add purchase prices to see net P&L.
+            No unsold {propertyPluralLabel.toLowerCase()} with a purchase price and an asking price yet.
           </div>
         )}
         <SampleExcludedNote sample={summary.sampleExcluded} />
@@ -409,6 +429,22 @@ export function PersonaFinanceHero() {
     </Card>
   );
 }
+
+/** What each figure is, by how much is known about the sales in it. */
+const SALE_BASIS: Record<SaleBasis, { title: string; caption: (g: SaleGroup) => string }> = {
+  all_costs: {
+    title: "Net",
+    caption: (g) => `${plural(g.sales, "rehab sale")}, after every recorded cost.`,
+  },
+  some_costs: {
+    title: "Before costs not recorded",
+    caption: (g) => `${plural(g.sales, "rehab sale")}. Not recorded${g.sales === 1 ? "" : " on one or more of them"}, so not taken off: ${g.missing.join(", ")}.`,
+  },
+  price_only: {
+    title: "Sale price less purchase",
+    caption: (g) => `${plural(g.sales, "sale")} with no rehab project. Only the purchase price and any recorded closing costs are taken off.`,
+  },
+};
 
 // ── Shared sub-pieces ────────────────────────────────────────────────────
 
@@ -928,6 +964,11 @@ function SubdividerLotEconomicsHero() {
           {data.lotsAllocated === 0 && (
             <p className="text-[11px] text-muted-foreground/80 mt-0.5">
               Allocate the parent's basis across child lots to see it here.
+            </p>
+          )}
+          {(data.keptLandCostCents ?? 0) > 0 && (
+            <p className="text-[11px] text-muted-foreground/80 mt-0.5 tabular-nums" data-testid="text-lots-kept-land">
+              {usd((data.keptLandCostCents ?? 0) / 100, { noCents: true })} more is on land not in a lot.
             </p>
           )}
         </motion.div>

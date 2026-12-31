@@ -301,9 +301,8 @@ export const agentOwnBookValuationEngine: EngineSpec = {
     if (n.rehabEstimateCents === 0 && inputs.rehabEstimateCents === undefined) {
       assumptions.push({
         key: "rehab_estimate",
-        value: 0,
-        unit: "cents",
-        origin: "user",
+        value: "not entered — excluded",
+        origin: "platform-default",
         basis: "No rehab budget was provided, so none is deducted. This records an absence, not an estimate that the property needs no work.",
       });
     }
@@ -319,9 +318,8 @@ export const agentOwnBookValuationEngine: EngineSpec = {
     if (n.closingCostCents === 0 && inputs.closingCostCents === undefined) {
       assumptions.push({
         key: "closing_costs",
-        value: 0,
-        unit: "cents",
-        origin: "user",
+        value: "not entered — excluded",
+        origin: "platform-default",
         basis: "No closing costs were provided, so none are deducted. This records an absence, not an estimate that closing is free.",
       });
     }

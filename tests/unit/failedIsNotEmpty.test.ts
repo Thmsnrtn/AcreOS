@@ -180,7 +180,7 @@ function deriveRegister(hooks: Map<string, HookInfo>): Row[] {
 const REGISTER: Row[] = [
 { file: "client/src/components/OriginationFactsPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/activity-timeline.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
-  { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 3, violations: 3, blind: 0 },
+  { file: "client/src/components/custom-fields.tsx", doors: ["Deals"], uses: 3, violations: 0, blind: 0 },
   { file: "client/src/components/deal-detail-content.tsx", doors: ["Deals"], uses: 5, violations: 4, blind: 0 },
   { file: "client/src/components/deals/DealCoach.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/deals/ForecastCalibration.tsx", doors: ["Deals"], uses: 1, violations: 0, blind: 0 },
@@ -269,7 +269,9 @@ const ZERO_VIOLATION_FILES = [
 // once deferred for the bundle ceiling included.
 // DEFECT-0169 (2026-12-14): violations measured 348 -> 345 on main 8ec0ea38b —
 // finance's two useLeads() reads and the document generator's left.
-const GLOBAL = { files: 808, uses: 859, violations: 345, blind: 41 };
+// 2026-12-31: 345 -> 309, measured. The smaller panels that said "nothing here"
+// on a failed read (failedIsNotEmptyPanels.test.tsx).
+const GLOBAL = { files: 808, uses: 859, violations: 309, blind: 41 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",

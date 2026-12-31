@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { INSURANCE_WATCH_DAYS, type InsuranceStanding } from "@shared/notes/hazardInsurance";
 import { Form1098Panel } from "@/components/notes/Form1098Panel";
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -663,7 +664,7 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
 function ComplianceWatchSection() {
   const [, navigate] = useLocation();
 
-  const insuranceQuery = useQuery<{ notes: Array<{ id: string; noteNumber: string; payerName: string; insuranceStatus: string; insuranceExpiresAt: string | null }> }>({
+  const insuranceQuery = useQuery<{ notes: Array<{ id: string; noteNumber: string; payerName: string; insurance: InsuranceStanding }>; withoutDateCount: number }>({
     queryKey: ["/api/notes/insurance-watch"],
     queryFn: async () => {
       const res = await fetch("/api/notes/insurance-watch", { credentials: "include" });
@@ -682,17 +683,19 @@ function ComplianceWatchSection() {
   });
 
   const insuranceIssues = insuranceQuery.data?.notes ?? [];
+  const withoutDate = insuranceQuery.data?.withoutDateCount ?? 0;
   const escrowDue = escrowQuery.data?.notes ?? [];
+  const somethingDue = insuranceIssues.length > 0 || escrowDue.length > 0;
 
-  if (insuranceIssues.length === 0 && escrowDue.length === 0) {
+  if (!somethingDue && withoutDate === 0 && !insuranceQuery.isError && !escrowQuery.isError) {
     return null;
   }
 
   return (
-    <Card className="mb-6 border-acr-warning/30 bg-acr-warning/5">
+    <Card className={`mb-6 ${somethingDue ? "border-acr-warning/30 bg-acr-warning/5" : ""}`} data-testid="compliance-watch">
       <div className="p-5">
         <div className="flex items-center gap-2 mb-3">
-          <AlertTriangle className="w-4 h-4 text-acr-warning" aria-hidden="true" />
+          {somethingDue && <AlertTriangle className="w-4 h-4 text-acr-warning" aria-hidden="true" />}
           <h2 className="text-sm font-semibold">Compliance watch</h2>
         </div>
 
@@ -702,11 +705,15 @@ function ComplianceWatchSection() {
             <div className="flex items-center gap-1.5 mb-2">
               <Shield className="w-3.5 h-3.5 text-acr-warning" aria-hidden="true" />
               <span className="text-xs font-semibold">
-                Insurance — {insuranceIssues.length} note{insuranceIssues.length === 1 ? "" : "s"}
+                Insurance{insuranceQuery.isSuccess && ` — ${insuranceIssues.length} note${insuranceIssues.length === 1 ? "" : "s"}`}
               </span>
             </div>
-            {insuranceIssues.length === 0 ? (
-              <p className="text-xs text-muted-foreground">All policies current.</p>
+            {insuranceQuery.isError ? (
+              <QueryErrorFor q={insuranceQuery} what="the insurance list" />
+            ) : !insuranceQuery.data ? (
+              <Skeleton className="h-8 w-full" />
+            ) : insuranceIssues.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No policy with an expiry date on file has lapsed or ends in the next {INSURANCE_WATCH_DAYS} days.</p>
             ) : (
               <ul className="space-y-1">
                 {insuranceIssues.slice(0, 6).map((n) => (
@@ -716,7 +723,7 @@ function ComplianceWatchSection() {
                       className="text-left text-xs hover:underline w-full flex items-center justify-between gap-2"
                     >
                       <span className="truncate">{n.payerName} <span className="text-muted-foreground">({n.noteNumber})</span></span>
-                      <span className="text-muted-foreground capitalize whitespace-nowrap">{n.insuranceStatus.replace("_", " ")}</span>
+                      <span className={`text-right ${n.insurance.state === "lapsed" ? "text-acr-neg" : "text-muted-foreground"}`}>{n.insurance.summary}</span>
                     </button>
                   </li>
                 ))}
@@ -725,6 +732,11 @@ function ComplianceWatchSection() {
                 )}
               </ul>
             )}
+            {withoutDate > 0 && !insuranceQuery.isError && (
+              <p className="text-xs text-muted-foreground mt-2">
+                {withoutDate} {withoutDate === 1 ? "note has" : "notes have"} no insurance expiry date on file, so nothing here can warn you about {withoutDate === 1 ? "it" : "them"}.
+              </p>
+            )}
           </div>
 
           {/* Tax escrow disbursements */}
@@ -732,10 +744,14 @@ function ComplianceWatchSection() {
             <div className="flex items-center gap-1.5 mb-2">
               <Landmark className="w-3.5 h-3.5 text-acr-warning" aria-hidden="true" />
               <span className="text-xs font-semibold">
-                Tax disbursements due ≤ 60d — {escrowDue.length} note{escrowDue.length === 1 ? "" : "s"}
+                Tax disbursements due ≤ 60d{escrowQuery.isSuccess && ` — ${escrowDue.length} note${escrowDue.length === 1 ? "" : "s"}`}
               </span>
             </div>
-            {escrowDue.length === 0 ? (
+            {escrowQuery.isError ? (
+              <QueryErrorFor q={escrowQuery} what="the tax disbursements list" />
+            ) : !escrowQuery.data ? (
+              <Skeleton className="h-8 w-full" />
+            ) : escrowDue.length === 0 ? (
               <p className="text-xs text-muted-foreground">No upcoming disbursements.</p>
             ) : (
               <ul className="space-y-1">

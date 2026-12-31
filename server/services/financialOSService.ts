@@ -45,7 +45,7 @@
 import { db } from "../db";
 import { computePayoffQuote } from "./notePaymentMath";
 import { deals, notes, payments, organizations, properties } from "@shared/schema";
-import { eq, and, desc, gte, sql } from "drizzle-orm";
+import { eq, and, gte, inArray } from "drizzle-orm";
 import { addDays, addMonths, format, differenceInDays } from "date-fns";
 
 import { calculateDealPnL as bookkeepingDealPnL, type DealExpense } from "./bookkeeping";
@@ -596,10 +596,19 @@ export async function generateTaxReport(
       )
     );
 
-  const filteredDeals = closedDeals.filter((d) => {
+  const inYear = closedDeals.filter((d) => {
     const closedDate = new Date(d.closingDate || "");
     return closedDate <= yearEnd;
   });
+  // The sold price is the property's, so its purchase deal reads it too. Where
+  // a sale deal has closed, that deal is the sale, in its own year: once.
+  const otherParcels = inYear.filter((d) => d.type !== "disposition" && d.propertyId).map((d) => d.propertyId);
+  const saleDeals = otherParcels.length === 0 ? [] : await db
+    .select()
+    .from(deals)
+    .where(and(eq(deals.organizationId, organizationId), eq(deals.status, "closed"), eq(deals.type, "disposition"), inArray(deals.propertyId, otherParcels)));
+  const hasSaleDeal = new Set(saleDeals.filter((d) => d.type === "disposition").map((d) => d.propertyId));
+  const filteredDeals = inYear.filter((d) => d.type === "disposition" || !hasSaleDeal.has(d.propertyId));
 
   let shortTermGains = 0;
   let longTermGains = 0;
