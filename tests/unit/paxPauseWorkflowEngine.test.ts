@@ -64,6 +64,8 @@ vi.mock("../../server/storage", () => ({
     createWorkflowRun: H.createWorkflowRun,
     updateWorkflowRun: H.updateWorkflowRun,
     getWorkflowById: H.getWorkflowById,
+    // 2026-12-31: the engine reads the switch before every step.
+    getWorkflow: async (_org: number, id: number) => H.getWorkflowById(id),
     createTask: H.createTask,
     createNotification: H.createNotification,
     getTeamMembers: async () => [{ userId: "u-1", email: null, isActive: true }],

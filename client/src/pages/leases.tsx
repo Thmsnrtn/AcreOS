@@ -99,7 +99,7 @@ interface Lease {
   label?: string;
   /** Set while the lease is active past its end date. */
   pastEnd?: LeasePastEnd | null;
-  /** Set while the lease is still charging on a property marked sold. */
+  /** Set while the lease is still running on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
   /** When the lead-paint disclosure was confirmed; null until it is. */
   leadPaintDisclosureAttachedAt?: string | null;

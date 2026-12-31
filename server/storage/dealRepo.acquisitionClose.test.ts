@@ -14,7 +14,8 @@
  * db mock (the dealRepo.lifecycle.test.ts pattern):
  *  - acquisition close → property update to `owned`, org + property scoped,
  *    restricted to the pre-held statuses in the WHERE clause itself
- *  - disposition close → no property write
+ *  - disposition close → never marked owned (2026-12-30: it marks the property
+ *    sold, in saleAtClose.ts; saleMarksPropertySold.realdb.test.ts)
  *  - non-close transitions and closed→closed no-ops → no property write
  *  - a property write that matches no row (already owned / listed / sold)
  *    leaves the deal close — and the property — exactly as they were
@@ -144,7 +145,8 @@ describe("updateDeal — L-DEF-2 acquisition close → property owned", () => {
     expect(bound).not.toContain("sold");
   });
 
-  it("does NOT touch the property when a DISPOSITION deal closes", async () => {
+  // 2026-12-30: a sale has its own writer now, which finds no property in this mock.
+  it("does NOT mark the property owned when a DISPOSITION deal closes", async () => {
     SELECT_QUEUE.push([{ status: "in_escrow", propertyId: 1028 }]);
     UPDATE_RETURNING.push([{ id: 8, organizationId: 108, type: "disposition", status: "closed", propertyId: 1028 }]);
 

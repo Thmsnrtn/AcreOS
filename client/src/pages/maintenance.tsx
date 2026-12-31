@@ -207,6 +207,12 @@ export default function MaintenancePage() {
           ) : tickets.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : tickets.data && tickets.data.tickets.length > 0 ? (
+            <>
+            {contractorsQuery.isLoadingError && (
+              <div className="p-3" data-testid="error-state-maintenance-contractors">
+                <QueryErrorFor q={contractorsQuery} what="your contractors" />
+              </div>
+            )}
             <TableScroll>
             <table className="w-full text-sm">
               <thead>
@@ -265,6 +271,7 @@ export default function MaintenancePage() {
               </tbody>
             </table>
             </TableScroll>
+            </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No maintenance tickets yet.

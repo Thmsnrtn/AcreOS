@@ -58,6 +58,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Verbs } from "@/lib/labels";
 
 interface MailIdentity {
@@ -156,7 +157,7 @@ export function MailSettingsContent() {
     },
   });
 
-  const { data: identities = [], isLoading } = useQuery<MailIdentity[]>({
+  const { data: identities = [], isLoading, isLoadingError, error, refetch } = useQuery<MailIdentity[]>({
     queryKey: ["/api/mail-identities"],
   });
 
@@ -391,6 +392,14 @@ export function MailSettingsContent() {
               <Skeleton className="h-24 w-full" />
               <Skeleton className="h-24 w-full" />
             </div>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load your return addresses"
+              testId="error-state-mail-identities"
+            />
           ) : identities.length === 0 ? (
             <div className="text-center py-8" data-testid="text-no-addresses">
               <Mail className="w-12 h-12 mx-auto text-muted-foreground mb-3" />

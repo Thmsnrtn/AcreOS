@@ -336,32 +336,11 @@
       "match": "const userMessageId = `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;"
     },
     {
-      "file": "client/src/hooks/use-offline-cache.ts",
-      "line": 112,
-      "category": "id",
-      "note": "Queue key for a pending offline action.",
-      "match": "id: `pa_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,"
-    },
-    {
       "file": "client/src/hooks/use-render-sentinel.ts",
       "line": 41,
       "category": "id",
       "note": "Blank-render report id, correlating a client trip with its server log line.",
       "match": "const errorId = `blank_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;"
-    },
-    {
-      "file": "client/src/hooks/useOfflineSync.ts",
-      "line": 135,
-      "category": "id",
-      "note": "Idempotency key FALLBACK for environments without crypto.randomUUID \u2014 the branch above prefers the CSPRNG.",
-      "match": "return \"k-\" + Math.random().toString(36).slice(2) + \"-\" + Date.now().toString(36);"
-    },
-    {
-      "file": "client/src/hooks/useOfflineSync.ts",
-      "line": 376,
-      "category": "id",
-      "note": "Queue id for a mutation held offline.",
-      "match": "id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,"
     },
     {
       "file": "client/src/lib/action-executor.ts",
@@ -381,7 +360,7 @@
       "file": "client/src/lib/queryClient.ts",
       "line": 415,
       "category": "id",
-      "note": "Idempotency key fallback, same shape as useOfflineSync:135 \u2014 crypto.randomUUID first. (Line moved 390 -> 415 on 2026-09-04 when fetchJsonArray gained its refusal path; the allowlist keys on line NUMBER, so an edit above a legitimate entry reports it stale even though nothing was fixed. Re-pinned, not removed.)",
+      "note": "Idempotency key fallback, \u2014 crypto.randomUUID first. (Line moved 390 -> 415 on 2026-09-04 when fetchJsonArray gained its refusal path; the allowlist keys on line NUMBER, so an edit above a legitimate entry reports it stale even though nothing was fixed. Re-pinned, not removed.)",
       "match": "return \"k-\" + Math.random().toString(36).slice(2) + \"-\" + Date.now().toString(36);"
     },
     {

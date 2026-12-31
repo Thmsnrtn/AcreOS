@@ -257,6 +257,18 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
       expect([out.status, out.body.error]).toEqual([409, "NOTHING_LEFT_TO_TAKE_OFF"]);
     });
 
+    it("refunds booked while it runs took the rest: the lender is told so, and sees no error", async () => {
+      const x = await disputed();
+      const post = kernel.postServicedNoteCardRefundReversals;
+      vi.spyOn(kernel, "postServicedNoteCardRefundReversals").mockImplementationOnce(async (input) => {
+        await refund(x.session, 50_000);
+        return post(input);
+      });
+      const out = await lost(x.payment);
+      expect([out.status, out.body.error]).toEqual([409, "NOTHING_LEFT_TO_TAKE_OFF"]);
+      expect((await ledger(x.id)).slice(2).map((r) => cents(r.amount))).toEqual([-50_000]);
+    });
+
     it("a refund that arrives after it is still booked in full", async () => {
       const x = await disputed({ disputeAmountCents: 20_000 });
       await lost(x.payment);

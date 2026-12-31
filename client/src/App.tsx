@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { Switch, Route, useLocation, useSearch } from "wouter";
+import { Switch, Route, useLocation, useParams, useSearch } from "wouter";
 // Cross-build-aware Redirect (P1-9 / X-2): the founder pages live in a
 // separate bundle (FounderApp / founder-routes.tsx), so a redirect into
 // /founder/* is a full page load, not a wouter nav. (A link into /founder/*
@@ -427,8 +427,11 @@ const GlossaryPage = React.lazy(() => import("@/pages/glossary"));
 // @/components/page-loader — both builds render the same one.
 
 // ─── Route wrappers ─────────────────────────────────────────────────────────
-function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+export function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
   const { user, isLoading, authFailCount } = useAuth();
+  // One page per record. `/leads/1` to `/leads/2` is the same route, so without
+  // this the page stays mounted and a note typed on the first is saved on the second.
+  const { id: recordId } = useParams<{ id?: string }>();
 
   if (isLoading) {
     return <PageLoader />;
@@ -447,7 +450,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
     return <Redirect to="/auth" />;
   }
 
-  return <Component />;
+  return <Component key={recordId} />;
 }
 
 // FounderProtectedRoute lives in @/components/founder-protected-route. The
@@ -1553,11 +1556,10 @@ function AppContent() {
 
   // ── Offline sync toasts ─────────────────────────────────────────────────────
   // usePWA tracks the SW's OFFLINE_SYNC_COMPLETE message (incrementing
-  // syncedCount) and the pending offline queue size. We surface:
+  // syncedCount). We surface:
   //   1. When a request is queued offline → SW response already says so
   //      in its 202 body; the OfflineIndicator banner covers this state.
   //   2. When the queue flushes on reconnect → toast: "Synced N items."
-  //   3. When pendingSyncCount drops to 0 from >0 → handled by (2).
   // We do NOT show the "Saved offline" toast here — that's embedded in
   // the individual mutation callers (field-scout, courthouse, etc.) where
   // context is meaningful ("Scout saved offline" vs a generic message).

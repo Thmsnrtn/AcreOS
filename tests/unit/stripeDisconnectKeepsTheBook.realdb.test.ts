@@ -41,7 +41,10 @@ vi.mock("../../server/stripeClient", async (orig) => ({
       accounts: { retrieve: async (id: string) => ({ id, charges_enabled: stripe.chargesEnabled, payouts_enabled: true, details_submitted: true, capabilities: {} }) },
       checkout: {
         sessions: {
-          list: async () => ({ data: [] }),
+          list: async (p: { payment_intent?: string }, options?: { stripeAccount?: string }) => {
+            const account = reach(options);
+            return { data: [...stripe.sessions].filter(([key, s]) => key.startsWith(`${account}:`) && s.payment_intent === p.payment_intent).map(([, s]) => s) };
+          },
           retrieve: async (id: string, _p: unknown, options?: { stripeAccount?: string }) => {
             const found = stripe.sessions.get(`${reach(options)}:${id}`);
             if (!found) throw Object.assign(new Error("No such checkout session"), { code: "resource_missing", statusCode: 404 });
@@ -394,6 +397,23 @@ describe.runIf(realDbAvailable)("disconnecting Stripe (real DB)", () => {
     await send("checkout.session.completed", OLD, linkSession(theirs.id, orgId));
     expect(await paid(mine.id)).toHaveLength(1);
     expect(await paid(theirs.id)).toHaveLength(1);
+  });
+
+  it("two lenders have had the account: a dispute goes to the one whose borrower paid, whoever connected first", async () => {
+    const other = await makeOrg();
+    await connect(OLD, other);
+    for (const org of [orgId, other]) {
+      const note = await makeNote(org);
+      const session = linkSession(note.id, org);
+      stripe.sessions.set(`${OLD}:${session.id}`, session);
+      await send("checkout.session.completed", OLD, session);
+      const dispute = `dp_${org}_${suffix}`;
+      await send("charge.dispute.created", OLD, {
+        id: dispute, charge: `ch_${org}`, payment_intent: session.payment_intent, status: "needs_response", reason: "general", amount: 100_000, created: DUE.getTime() / 1000,
+      });
+      const [row] = await db.select().from(schema.payments).where(d.eq(schema.payments.noteId, note.id));
+      expect([row.organizationId, row.disputeId], org === orgId ? "the first lender" : "the second").toEqual([org, dispute]);
+    }
   });
 
   it("the note was deleted meanwhile: one notice with the amount and the note, however often Stripe sends it", async () => {

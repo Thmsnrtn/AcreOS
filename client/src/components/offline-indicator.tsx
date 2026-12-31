@@ -4,23 +4,18 @@ import { Button } from "@/components/ui/button";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 
 /**
- * OfflineIndicator — single top-of-viewport banner that surfaces three
- * states:
+ * OfflineIndicator: one banner at the top of the window, in three states.
  *
- *  1. Offline   — yellow, with the queued-mutation count if any are pending.
- *  2. Reconnecting — green pulse for ~1.5s after the connection returns.
- *  3. Queued-while-online — neutral, only if mutations are still pending
- *     after a reconnect (network back but server roundtrip pending). The
- *     "Sync now" button manually drains the queue without waiting for
- *     the 5-min auto-poll.
+ *  1. Offline, with the number of saves kept on this device.
+ *  2. Back online, for a moment after the connection returns.
+ *  3. Online with saves still kept (the server refused the sign-in, or had a
+ *     fault). "Sync now" asks for them to be sent without waiting.
  *
- * The hook (useOfflineSync) owns the IndexedDB queue + drain loop. This
- * component is the only place that exposes the queue's existence to the
- * user — keeping all queue UX in one banner avoids the trap of putting
- * a "queued mutations" badge on every page.
+ * Only four saves are kept offline (OFFLINE_QUEUEABLE in client/public/sw.js).
+ * The offline sentence names them and says that nothing else is saved.
  */
 export function OfflineIndicator() {
-  const { isOnline, syncStatus, queuedCount, forceSync } = useOfflineSync();
+  const { isOnline, isSyncing, queuedCount, syncNow } = useOfflineSync();
   const [showReconnecting, setShowReconnecting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
@@ -90,12 +85,11 @@ export function OfflineIndicator() {
         data-testid="reconnecting-indicator"
       >
         <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
-        <span>Reconnected — syncing {queuedCount > 0 ? `${queuedCount} queued ${queuedCount === 1 ? "change" : "changes"}` : "data"}…</span>
+        <span>Back online.{queuedCount > 0 && ` Sending ${queuedCount} kept ${queuedCount === 1 ? "change" : "changes"}…`}</span>
       </div>
     );
   }
 
-  // Online but mutations still queued (e.g., a backend hiccup).
   if (isOnline && queuedCount > 0) {
     return (
       <div className={`${warnClass} gap-3`} data-testid="queued-indicator">
@@ -105,16 +99,16 @@ export function OfflineIndicator() {
           size="sm"
           variant="outline"
           className="h-7 text-xs"
-          onClick={() => forceSync()}
-          disabled={syncStatus === "syncing"}
+          onClick={syncNow}
+          disabled={isSyncing}
           aria-label="Force sync queued changes now"
           data-testid="button-force-sync"
         >
           <RefreshCw
-            className={`w-3 h-3 mr-1${syncStatus === "syncing" ? " animate-spin" : ""}`}
+            className={`w-3 h-3 mr-1${isSyncing ? " animate-spin" : ""}`}
             aria-hidden="true"
           />
-          {syncStatus === "syncing" ? "Syncing…" : "Sync now"}
+          {isSyncing ? "Syncing…" : "Sync now"}
         </Button>
         {dismissButton("Dismiss sync banner", "button-dismiss-queued", "h-7 px-1 text-acr-warn")}
       </div>
@@ -129,7 +123,7 @@ export function OfflineIndicator() {
         You're offline.{" "}
         {queuedCount > 0
           ? `${changes} kept on this device. Reconnect and open RangeMeridian to send them.`
-          : "Changes you make now are kept on this device until you reconnect."}
+          : "Drive stops, courthouse results and logged calls and texts are kept on this device until you reconnect. Other changes won't save."}
       </span>
       {dismissButton("Dismiss offline notice", "button-dismiss-offline", "ml-2 text-acr-warn")}
     </div>

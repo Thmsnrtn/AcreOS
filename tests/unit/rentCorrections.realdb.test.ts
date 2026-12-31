@@ -806,15 +806,16 @@ describe.runIf(realDbAvailable)("correcting a rental's ledger — real routes, r
     expect(await read(typed.id)).toMatchObject({ refunded_at: null, refund: null, deductions: [], total: 0 });
   });
 
-  it("a sold property's active lease still posts rent, and both pages' reads say so", async () => {
+  // Until 2026-12-30 this lease went on posting rent, and this test pinned it.
+  it("a sold property's active lease posts no month after the sale, and both pages' reads say so", async () => {
     await today("2027-02-10");
     const sold = await lease({}, "sold");
     await q(`UPDATE properties SET sold_date='2027-01-20' WHERE id=${sold.propertyId}`);
     const owned = await lease();
     const over = await lease({ end_date: "2027-01-31" }, "sold");
     await generate("2027-02-28", sold.id);
-    expect(await q(`SELECT 1 AS one FROM rent_charges WHERE lease_id='${sold.id}'`), "it is still charging").not.toHaveLength(0);
-    expect((await listed(sold.id)).soldProperty).toEqual({ soldOn: "2027-01-20", endDate: null });
+    expect(await q(`SELECT 1 AS one FROM rent_charges WHERE lease_id='${sold.id}' AND charged_for_month > '2027-01-20'`)).toHaveLength(0);
+    expect((await listed(sold.id)).soldProperty).toEqual({ soldOn: "2027-01-20", endDate: null, propertyId: sold.propertyId });
     expect((await listed(owned.id)).soldProperty).toBeNull();
     expect((await listed(over.id)).soldProperty, "past its end it charges nothing").toBeNull();
     const due = await ok("get", "/api/rent-charges/scheduled-preview");

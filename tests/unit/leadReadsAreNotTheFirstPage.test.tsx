@@ -151,7 +151,6 @@ const WHOLE_LIST_READERS: Record<string, string> = {
   "client/src/components/command-palette.tsx": "instant local matches while the server search runs",
   "client/src/pages/pipeline.tsx": "walks every page (fetchAllPages, to 20,000)",
   "client/src/components/dashboard/type-specific-widgets.tsx": "server totals; page-derived counts are labelled partial",
-  "client/src/hooks/useOfflineSync.ts": "the offline 'recent items' cache",
   "client/src/components/maps/PersonaMapStrip.tsx": "reads `total` only (pageSize=1)",
   "client/src/components/feature-hints.tsx": "reads `total` only (limit=0)",
 };

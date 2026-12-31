@@ -15,7 +15,7 @@
  * And the rights-stack editor previews with the same derivation the server
  * records with: a gap lists what is missing and cannot be recorded.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -25,6 +25,9 @@ import { CourthouseMode } from "../../client/src/components/mobile/CourthouseMod
 import { RightsStackEditor } from "../../client/src/components/tax/BidDiscipline";
 import type { MaxBidRecord, RightsStackInput } from "@shared/tax/maxBid";
 import { deriveMaxBid } from "@shared/tax/maxBid";
+import { REPO_SWEEP_TIMEOUT_MS } from "../helpers/sweepBudget";
+
+vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 
 const golden = JSON.parse(readFileSync(path.join(__dirname, "../../shared/tax/golden/max-bid-golden.json"), "utf8")) as { cases: Array<{ input: RightsStackInput }> };
 const STACK = golden.cases[0].input;
@@ -123,26 +126,30 @@ describe("courthouse mode", () => {
 
 describe("the service worker queues exactly the courthouse bid log", () => {
   const sw = readFileSync(path.join(__dirname, "../../client/public/sw.js"), "utf8");
-  const routes = eval(`(${sw.match(/const OFFLINE_QUEUEABLE_ROUTES = (\[[\s\S]*?\]);/)![1]})`) as string[];
-  const patterns = eval(`(${sw.match(/const OFFLINE_QUEUEABLE_PATTERNS = (\[[\s\S]*?\]);/)![1]})`) as RegExp[];
-  const queueable = (p: string) => routes.some((r) => p.startsWith(r)) || patterns.some((re) => re.test(p));
+  // 2026-12-31: one list of [method, exact path] pairs, not prefixes.
+  const kept = eval(`(${sw.match(/const OFFLINE_QUEUEABLE = (\[[\s\S]*?\n\]);/)![1]})`) as Array<[string, RegExp]>;
+  const queueable = (p: string) => kept.some(([m, re]) => m === "POST" && re.test(p));
 
   it("queues the bid-log POST, and nothing else under the listing routes", () => {
-    expect(patterns.length).toBeGreaterThan(0);
+    expect(kept.length).toBeGreaterThan(0);
     expect(queueable("/api/tax-researcher/listings/42/bid-log")).toBe(true);
     for (const p of ["/api/tax-researcher/listings/42", "/api/tax-researcher/listings/42/max-bid", "/api/tax-researcher/listings/42/discard", "/api/auction-listings/42/log-bid"]) {
       expect(queueable(p), p).toBe(false);
     }
   });
 
-  it("every queued prefix is served by a mounted route (a dead prefix queues requests nothing will ever answer)", () => {
+  it("every kept save is served by a registered route (a dead path keeps requests nothing will ever answer)", () => {
     const manifest = readFileSync(path.join(__dirname, "../../server/routeManifest.ts"), "utf8");
-    const mounts = [...manifest.matchAll(/mountPath:\s*"([^"]+)"/g)].map((m) => m[1]);
+    const mounts = ["", ...[...manifest.matchAll(/mountPath:\s*"([^"]+)"/g)].map((m) => m[1])];
     expect(mounts.length).toBeGreaterThan(50);
-    const routesSrc = readFileSync(path.join(__dirname, "../../server/routes.ts"), "utf8");
-    for (const r of routes) {
-      const mounted = mounts.some((m) => r.startsWith(m)) || routesSrc.includes(`"${r}`) || routesSrc.includes(`'${r}`);
-      expect(mounted, `${r} is queued for offline replay but no mounted route serves it`).toBe(true);
+    const files = readdirSync(path.join(__dirname, "../../server")).filter((f) => /^routes.*\.ts$/.test(f));
+    const registered = files.flatMap((f) =>
+      [...readFileSync(path.join(__dirname, "../../server", f), "utf8").matchAll(/\.(post|put|patch)\(\s*["']([^"']+)["']/g)]
+        .map((m) => [m[1].toUpperCase(), m[2].replace(/:\w+/g, "1")] as const));
+    expect(registered.length).toBeGreaterThan(300);
+    for (const [method, re] of kept) {
+      const served = registered.some(([m, p]) => m === method && mounts.some((mount) => re.test(mount + p)));
+      expect(served, `${method} ${re} is kept for offline replay but no registered route serves it`).toBe(true);
     }
   });
 });
