@@ -1,10 +1,11 @@
 /**
- * Checkout return handler — mounted on /settings, the landing page for
- * every Stripe Checkout return URL the server issues:
+ * Checkout return handler — mounted on every page a Stripe Checkout return
+ * URL of ours lands on, which are Settings and the Mail credits tab:
  *
  *   - /settings?subscription=success|cancelled  (plan checkout)
  *   - /settings?credits=success|cancelled        (credit-pack purchase;
  *     success carries checkout=<the Stripe session>)
+ *   - /outreach/mail?credits=success|cancelled   (the same, from Mail credits)
  *
  * Before this component existed, those query params were written by the
  * server and read by nobody: a customer who just paid landed on Settings
@@ -24,7 +25,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearch } from "wouter";
-import { queryClient } from "@/lib/queryClient";
+import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useOrganization } from "@/hooks/use-organization";
 import { BRAND_EMAIL } from "@shared/brand";
@@ -45,6 +46,7 @@ function carriesPaidPlan(org: { subscriptionTier?: string | null; subscriptionSt
 export function CheckoutReturnHandler() {
   const search = useSearch();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const handled = useRef(false);
   const [awaitingPlan, setAwaitingPlan] = useState(false);
   const [awaitingCredits, setAwaitingCredits] = useState<string | null>(null);
@@ -130,7 +132,7 @@ export function CheckoutReturnHandler() {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [awaitingPlan, readOrganization, toast]);
+  }, [awaitingPlan, queryClient, readOrganization, toast]);
 
   useEffect(() => {
     if (!awaitingCredits) return;
@@ -145,6 +147,7 @@ export function CheckoutReturnHandler() {
       if (history.some((t) => t.stripeCheckoutSessionId === awaitingCredits)) {
         setAwaitingCredits(null);
         queryClient.invalidateQueries({ queryKey: ["/api/credits/balance"] });
+        queryClient.invalidateQueries({ queryKey: ["outreach-mail", "lane"] });
         toast({
           title: "Credits added",
           description: "They're in your balance now. Credits never expire.",
@@ -165,7 +168,7 @@ export function CheckoutReturnHandler() {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [awaitingCredits, toast]);
+  }, [awaitingCredits, queryClient, toast]);
 
   return null;
 }

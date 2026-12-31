@@ -7,6 +7,7 @@
  * link is followed in inboxLeadPopulationUi.test.tsx, the server's search
  * results in apnSearch.realdb.test.ts.)
  */
+import { readFileSync } from "node:fs";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -269,11 +270,38 @@ describe("a link from an email, the landing page or a checkout does what it says
     expect(tid("sign-up")!.textContent).toBe("ana@example.test");
   });
 
-  it.each([["success", "Checkout complete"], ["cancelled", "Checkout cancelled"]])("back from buying mail credits (%s): says so, once", async (outcome, words) => {
+  // 2026-12-30: the page uses the same return handler as Settings, so a cancelled one now reads "Purchase cancelled".
+  it.each([["success", "Checkout complete"], ["cancelled", "Purchase cancelled"]])("back from buying mail credits (%s): says so, once", async (outcome, words) => {
     answers["/api/outreach/mail/credits"] = null;
     await open(`/outreach/mail?credits=${outcome}#credits`, <><Toaster /><MailCreditsTab /></>);
     expect(document.body.textContent).toContain(words);
     expect(address()).toBe("/outreach/mail");
+  });
+
+  it("back from buying mail credits: added only once this purchase is in the history, and the bought credits are on the page", async () => {
+    answers["/api/outreach/mail/credits"] = null;
+    answers["/api/outreach/mail/credits/summary"] = {
+      tier: "pro", creditPoolMonthly: 2000, creditPoolUsedThisMonth: 100, creditPoolRemainingThisMonth: 1900,
+      daysIntoMonth: 3, daysRemainingInMonth: 28, burnRateCreditsPerDay: 33, projectedRunoutDate: null,
+    };
+    answers["/api/outreach/mail/lane"] = { purchasedCredits: 1333 };
+    answers["/api/credits/transactions"] = [{ id: 1, stripeCheckoutSessionId: "cs_last_month" }];
+    await open("/outreach/mail?credits=success&checkout=cs_now#credits", <><Toaster /><MailCreditsTab /></>);
+    await flush(50);
+    expect(address()).toBe("/outreach/mail");
+    expect(tid("credits-purchased")!.textContent).toContain("1,333 left");
+    expect(document.body.textContent).not.toContain("Credits added");
+
+    answers["/api/credits/transactions"] = [{ id: 2, stripeCheckoutSessionId: "cs_now" }];
+    answers["/api/outreach/mail/lane"] = { purchasedCredits: 2666 };
+    await flush(3_300);
+    expect(document.body.textContent).toContain("Credits added");
+    await flush(50);
+    expect(tid("credits-purchased")!.textContent, "the page's own count is read again").toContain("2,666 left");
+  });
+
+  it("the server asks Stripe to name the mail credit purchase in the address it returns to", () => {
+    expect(readFileSync("server/routes-outreach-mail.ts", "utf8")).toContain("/outreach/mail?credits=success&checkout={CHECKOUT_SESSION_ID}#credits`");
   });
 });
 
