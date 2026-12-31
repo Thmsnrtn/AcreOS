@@ -112,7 +112,7 @@ async function paidInvoices(stripe: Stripe, subscriptionId: string): Promise<Arr
 interface AfterRefund {
   /** This subscription's plan was ended by a guarantee refund. */
   refunded: boolean;
-  /** Taken after that refund, with something still left to give back. */
+  /** Taken after that refund: owed back whole, also when some or all of it has gone back since. */
   late: Array<{ invoiceId: string; charge: StripeChargeLike }>;
   unreadable: string[];
 }
@@ -129,10 +129,13 @@ async function chargesAfterGuaranteeRefund(stripe: Stripe, org: Organization, su
     .orderBy(desc(refundRequests.processedAt));
   if (refunds.length === 0) return none;
   const paid = await paidInvoices(stripe, subscriptionId);
-  // The refund was of this subscription's charge, or the plan it ended is still named on the row.
-  const refund =
-    refunds.find((r) => paid.some((p) => p.charge?.id === r.chargeId)) ??
-    (org.stripeSubscriptionId === subscriptionId && planHasEnded(org) ? refunds[0] : undefined);
+  // The refund was of this subscription's charge, or the plan it ended is still
+  // named on the row. A plan bought after that refund is not the one it ended.
+  let refund = refunds.find((r) => paid.some((p) => p.charge?.id === r.chargeId));
+  if (!refund && org.stripeSubscriptionId === subscriptionId && planHasEnded(org)) {
+    const { created } = await stripe.subscriptions.retrieve(subscriptionId);
+    if (created * 1000 <= (refunds[0].processedAt?.getTime() ?? 0)) refund = refunds[0];
+  }
   if (!refund?.processedAt) return none;
   const endedMs = refund.processedAt.getTime();
   const out: AfterRefund = { refunded: true, late: [], unreadable: [] };
@@ -140,7 +143,7 @@ async function chargesAfterGuaranteeRefund(stripe: Stripe, org: Organization, su
     if (!charge) {
       const paidAt = invoice.status_transitions?.paid_at ?? invoice.created;
       if (paidAt * 1000 > endedMs) out.unreadable.push(invoice.id ?? "(no id)");
-    } else if (charge.id !== refund.chargeId && charge.status === "succeeded" && charge.created * 1000 > endedMs && (charge.amount_refunded ?? 0) < charge.amount) {
+    } else if (charge.id !== refund.chargeId && charge.status === "succeeded" && charge.created * 1000 > endedMs) {
       out.late.push({ invoiceId: invoice.id ?? "", charge });
     }
   }
@@ -164,7 +167,8 @@ export async function noticeChargeAfterGuaranteeRefund(org: Organization, subscr
   if (!refund) return false;
   const { getUncachableStripeClient } = await import("../../stripeClient");
   const after = await chargesAfterGuaranteeRefund(await getUncachableStripeClient(), org, subscriptionId);
-  if (after.late.length + after.unreadable.length === 0) return false;
+  const toGiveBack = after.late.filter(({ charge }) => (charge.amount_refunded ?? 0) < charge.amount);
+  if (toGiveBack.length + after.unreadable.length === 0) return false;
   await raiseEndedPlanStillBilling(org, subscriptionId);
   return true;
 }
@@ -178,15 +182,16 @@ function told(outcomes: CorrectionOutcome[]): string {
     waiting: "is NOT refunded yet: it waits for you in the refund queue",
     retrying: "is on its way: it is tried again on its own",
     unknown: "may or may not have gone out: Stripe did not say, see the refund queue",
-    denied: "was not refunded: you denied it",
+    denied: "was not sent from here: you denied it",
+    by_hand: "is still owed, and cannot be sent from here: part of that charge was refunded already, and a charge gets one refund. Refund the rest in Stripe; this is checked again on its own",
     nothing_left: "had already been refunded",
   };
   return outcomes.map((o) => (o.state === "nothing_left" ? `Charge ${o.chargeId} ${say[o.state]}.` : `${dollars(o.amountCents)} of charge ${o.chargeId} ${say[o.state]}.`)).join(" ");
 }
 
-const moving = (outcomes: CorrectionOutcome[]) => outcomes.some((o) => ["waiting", "retrying", "unknown"].includes(o.state));
+const moving = (outcomes: CorrectionOutcome[]) => outcomes.some((o) => ["waiting", "retrying", "unknown", "by_hand"].includes(o.state));
 const severityOf = (outcomes: CorrectionOutcome[]): Result["severity"] =>
-  outcomes.some((o) => o.state === "waiting" || o.state === "unknown") ? "critical" : outcomes.some((o) => o.state === "retrying") ? "warning" : "info";
+  outcomes.some((o) => ["waiting", "unknown", "by_hand"].includes(o.state)) ? "critical" : outcomes.some((o) => o.state === "retrying") ? "warning" : "info";
 
 /** The Stripe account is shared with other products: only a subscription to one of our plans is ours to end. */
 async function isOurPlan(stripe: Stripe, subscription: Stripe.Subscription): Promise<boolean> {
@@ -205,6 +210,9 @@ async function linesOf(stripe: Stripe, invoice: Stripe.Invoice): Promise<Stripe.
   const id = invoice.id;
   return readAll((after) => stripe.invoices.listLineItems(id, { limit: 100, ...after }));
 }
+
+const refundLateCharge = (org: Organization, subscriptionId: string, invoiceId: string, charge: StripeChargeLike): Promise<CorrectionOutcome> =>
+  refundUnowedCharge({ organization: org, charge, owedCents: charge.amount, correction: { kind: "charged_after_refund", subscriptionId, invoiceId } });
 
 async function settleSecondSubscription(stripe: Stripe, alert: Alert, org: Organization): Promise<Result> {
   const title = `Two subscriptions for ${org.name}`;
@@ -269,7 +277,15 @@ async function settleSecondSubscription(stripe: Stripe, alert: Alert, org: Organ
   const outcomes: CorrectionOutcome[] = [];
   const unreadable: string[] = [];
   for (const s of older) {
+    // A charge taken after a guarantee refund ended that plan is owed back
+    // whole. It gets one refund, so it is asked for as that, not as its part
+    // of the overlap: settleEndedPlanStillBilling asks for the same one.
+    const { late } = await chargesAfterGuaranteeRefund(stripe, org, s.id);
     for (const { invoice, charge } of await paidInvoices(stripe, s.id)) {
+      if (charge && late.some((l) => l.charge.id === charge.id)) {
+        outcomes.push(await refundLateCharge(org, s.id, invoice.id ?? "", charge));
+        continue;
+      }
       const owedCents = paidForTimeFrom(invoice.amount_paid, await linesOf(stripe, invoice), startSec);
       if (owedCents === 0) continue;
       if (owedCents === null || !charge || charge.amount < invoice.amount_paid) {
@@ -317,7 +333,7 @@ async function settleEndedPlanStillBilling(stripe: Stripe, alert: Alert, org: Or
   const after = await chargesAfterGuaranteeRefund(stripe, org, id);
   const outcomes: CorrectionOutcome[] = [];
   for (const { invoiceId, charge } of after.late) {
-    outcomes.push(await refundUnowedCharge({ organization: org, charge, owedCents: charge.amount, correction: { kind: "charged_after_refund", subscriptionId: id, invoiceId } }));
+    outcomes.push(await refundLateCharge(org, id, invoiceId, charge));
   }
   const open = Boolean(running) || moving(outcomes);
   const message = [

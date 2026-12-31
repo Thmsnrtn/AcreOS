@@ -113,7 +113,7 @@ async function loadRow(id: number): Promise<RefundRequest | null> {
 }
 
 /** Close the notification(s) a decided request raised. Best-effort. */
-async function resolveAlertsFor(requestId: number): Promise<void> {
+export async function resolveAlertsFor(requestId: number): Promise<void> {
   try {
     await unscopedForPlatformOps(QUEUE_REASON)
       .update(systemAlerts)
@@ -137,6 +137,18 @@ export async function approveRefundRequest(id: number, founderId: string, actor?
 
 export type DenyResult = { found: false } | { found: true; denied: boolean; status: string };
 
+/** What Stripe has given back of a charge so far; 0 when that cannot be read. */
+async function refundedAtStripe(chargeId: string | null): Promise<number> {
+  if (!chargeId) return 0;
+  try {
+    const { getUncachableStripeClient } = await import("../../stripeClient");
+    return (await (await getUncachableStripeClient()).charges.retrieve(chargeId)).amount_refunded ?? 0;
+  } catch (err) {
+    logger.warn(`[Refund] could not read ${chargeId} while closing its request`, err as Error);
+    return 0;
+  }
+}
+
 /** Deny: status "denied" + deniedReason, and the customer is told. */
 export async function denyRefundRequest(id: number, founderId: string, reason: string): Promise<DenyResult> {
   const row = await loadRow(id);
@@ -156,7 +168,10 @@ export async function denyRefundRequest(id: number, founderId: string, reason: s
     const { users } = await import("@shared/models/auth");
     const [owner] = org ? await unscopedForPlatformOps(QUEUE_REASON).select({ email: users.email }).from(users).where(eq(users.id, org.ownerId)).limit(1) : [];
     if (owner?.email) {
-      const body = `Thank you for asking. After reviewing your refund request we are not able to refund this charge.\n\n${reason.trim()}\n\nIf you think we have this wrong, reply to this email and we will look again.\n\n— The RangeMeridian Team`;
+      // A request that could only be settled in Stripe is closed here too, and then money did go back.
+      const back = await refundedAtStripe(row.stripeChargeId);
+      const answer = back > 0 ? `$${(back / 100).toFixed(2)} of this charge has been refunded.` : "After reviewing your refund request we are not able to refund this charge.";
+      const body = `Thank you for asking. ${answer}\n\n${reason.trim()}\n\nIf you think we have this wrong, reply to this email and we will look again.\n\n— The RangeMeridian Team`;
       await emailService.sendEmail({
         // The deny write above is atomic on status=pending, so this notice
         // is reached at most once per request; the key covers the crash
@@ -191,7 +206,8 @@ export type ResolveUncertainFinding = "refunded" | "not_refunded";
 export type ResolveUncertainResult = { found: false } | { found: true; resolved: boolean; status: string; followUpErrors?: string[] };
 
 /**
- * The founder checked Stripe and records what it shows. The claim is kept
+ * The founder checked Stripe and records what it shows, for a request that is
+ * uncertain or stuck in "processing". The claim is kept
  * either way: the finding is written on the row, and the row never goes back to
  * the automatic path.
  *   refunded      → status processed (the refund id the founder saw, if given);
@@ -208,7 +224,7 @@ export async function resolveUncertainRefundRequest(
 ): Promise<ResolveUncertainResult> {
   const row = await loadRow(id);
   if (!row) return { found: false };
-  if (row.status !== "uncertain") return { found: true, resolved: false, status: row.status };
+  if (row.status !== "uncertain" && !isStuckProcessing(row, clock.nowMs())) return { found: true, resolved: false, status: row.status };
   const resolution = { by: founderId, at: clock.now().toISOString(), finding: finding.outcome, note: finding.note.slice(0, 1000), stripeRefundId: finding.stripeRefundId ?? null };
   const eligibility = withExecution(row.eligibility, { resolution });
   if (finding.outcome === "refunded") {
@@ -216,7 +232,7 @@ export async function resolveUncertainRefundRequest(
     const updated = await unscopedForPlatformOps(QUEUE_REASON)
       .update(refundRequests)
       .set({ status: "processed", processedAt: clock.now(), processedBy: founderId, ...(refundId ? { stripeRefundId: refundId } : {}), lastError: null, eligibility })
-      .where(and(eq(refundRequests.id, row.id), eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, "uncertain")))
+      .where(and(eq(refundRequests.id, row.id), eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, row.status)))
       .returning({ id: refundRequests.id });
     if (updated.length === 0) return { found: true, resolved: false, status: row.status };
     await resolveAlertsFor(row.id);
@@ -236,7 +252,7 @@ export async function resolveUncertainRefundRequest(
   const updated = await unscopedForPlatformOps(QUEUE_REASON)
     .update(refundRequests)
     .set({ status: "pending", brake: "B6", autoApproved: false, eligibility })
-    .where(and(eq(refundRequests.id, row.id), eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, "uncertain")))
+    .where(and(eq(refundRequests.id, row.id), eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, row.status)))
     .returning({ id: refundRequests.id });
   return { found: true, resolved: updated.length > 0, status: "pending" };
 }
@@ -291,7 +307,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
             type: "refund_stuck",
             severity: "critical",
             title: `Refund request #${r.id} is stuck in processing`,
-            message: `It was claimed over ${REFUND_STUCK_PROCESSING_AFTER_HOURS}h ago and never finished; the executor likely died mid-run, so it is UNKNOWN whether ${r.stripeChargeId} was refunded. It will not be retried automatically. Check the charge on Stripe, then approve, deny or resolve it.`,
+            message: `It was claimed over ${REFUND_STUCK_PROCESSING_AFTER_HOURS}h ago and never finished; the executor likely died mid-run, so it is UNKNOWN whether ${r.stripeChargeId} was refunded. It will not be retried automatically. Check the charge on Stripe and record what you found: POST /api/founder/refund-requests/${r.id}/resolve-uncertain.`,
             organizationId: r.organizationId,
             requestId: r.id,
           });

@@ -45,7 +45,7 @@ import { chargeFactsOf, type StripeChargeLike } from "./guaranteeFacts";
 import { brakeForFailures, evaluateChargeRefundable, type PredicateId, type RefundBrakeCode } from "./guaranteeEligibility";
 import { CORRECTION_REASON, correctionOf, isGuaranteeRefund, type Correction } from "./correctionKind";
 import { REFUND_RETRY_BASE_MS, REFUND_RETRY_MAX_MS } from "./refundConfig";
-import { raiseRefundPipelineAlert, raiseRefundQueueAlert } from "./refundAlerts";
+import { raiseRefundPipelineAlert, raiseRefundQueueAlert, settleByHand } from "./refundAlerts";
 import { queueCreditsSettlementForFounder, type CreditsSettlementHook, type CreditsSettlementOutcome } from "./creditsSettlementHook";
 import { assertWritablePatch } from "../../utils/patch";
 
@@ -104,7 +104,7 @@ export function withExecution(eligibility: unknown, execution: Record<string, un
   return { ...base, execution: { ...prior, ...execution } };
 }
 
-type ClaimResult = { kind: "claimed" } | { kind: "busy" } | { kind: "lost" };
+type ClaimResult = { kind: "claimed" } | { kind: "busy"; other: Pick<RefundRequest, "id" | "status" | "amountCents"> } | { kind: "lost" };
 
 /**
  * The claim. One transaction under an advisory lock on the CHARGE, so two
@@ -115,7 +115,7 @@ async function claim(row: RefundRequest, processedBy: string): Promise<ClaimResu
   return withTransaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`refund_charge:${row.stripeChargeId}`}))`);
     const [busy] = await tx
-      .select({ id: refundRequests.id })
+      .select({ id: refundRequests.id, status: refundRequests.status, amountCents: refundRequests.amountCents })
       .from(refundRequests)
       .where(
         and(
@@ -126,7 +126,7 @@ async function claim(row: RefundRequest, processedBy: string): Promise<ClaimResu
         ),
       )
       .limit(1);
-    if (busy) return { kind: "busy" } as const;
+    if (busy) return { kind: "busy", other: busy } as const;
     const claimed = await tx
       .update(refundRequests)
       .set(
@@ -155,7 +155,7 @@ async function releaseToQueue(row: RefundRequest, brake: RefundBrakeCode, reason
         status: "pending",
         autoApproved: false,
         brake,
-        eligibility: withExecution(row.eligibility, { releasedAt: clock.now().toISOString(), releasedBecause: reason.slice(0, 300) }),
+        eligibility: withExecution(row.eligibility, { releasedAt: clock.now().toISOString(), releasedBecause: reason.slice(0, 500) }),
       })
       .where(and(eq(refundRequests.id, row.id), eq(refundRequests.organizationId, row.organizationId), inArray(refundRequests.status, ["processing", "pending"])));
   } catch (err) {
@@ -483,7 +483,11 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
     return { outcome: "not_claimable", status: now?.status ?? "missing" };
   }
   if (claimed.kind === "busy") {
-    const reason = "another request for this charge is processed, processing or uncertain — never refunded twice";
+    const { id, status, amountCents } = claimed.other;
+    const reason =
+      status === "processed"
+        ? `request #${id} already refunded $${(amountCents / 100).toFixed(2)} of this charge, and a charge gets one refund. ${settleByHand(row.stripeChargeId, row.id)}`
+        : `request #${id} for the same charge is still ${status}. Settle that one first, then approve or deny this one.`;
     await releaseToQueue(row, "B1", reason, orgName);
     return { outcome: "queued", brake: "B1", reason };
   }
@@ -521,8 +525,9 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
     const e4 = evaluateChargeRefundable(asWorkedOut ? { ...facts, amountRefundedCents: 0 } : facts);
     if (e4.verdict === "fail") {
       const brake = brakeForFailures(new Set<PredicateId>(["E4"]), facts) as RefundBrakeCode;
-      await releaseToQueue(row, brake, e4.detail, orgName);
-      return { outcome: "queued", brake, reason: e4.detail };
+      const reason = `${e4.detail}. ${settleByHand(row.stripeChargeId, row.id)}`;
+      await releaseToQueue(row, brake, reason, orgName);
+      return { outcome: "queued", brake, reason };
     }
   } catch (err) {
     return releaseForRetry(row, err);

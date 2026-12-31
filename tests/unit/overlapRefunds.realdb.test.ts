@@ -7,7 +7,9 @@
  *   1. two paid plans at once: the newer is kept, the older ended, and what it
  *      charged for the overlap refunded;
  *   2. a refunded credit purchase takes back the credits that are not used;
- *   3. a charge after a guarantee refund ended the plan is refunded.
+ *   3. a charge after a guarantee refund ended the plan is refunded;
+ *   4. a charge that two of these reach is refunded once, for the right total,
+ *      and leaves the founder nothing that cannot be approved or closed.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
@@ -404,7 +406,7 @@ describe.runIf(realDbAvailable)("payments to us that are put right on their own"
       charge.amount_refunded = 1000;
       const before = f.refundCalls.length;
       const { approveRefundRequest } = await import("../../server/services/refunds/refundQueue");
-      await approveRefundRequest((await requests(o))[0].id, "founder");
+      expect(await approveRefundRequest((await requests(o))[0].id, "founder")).toMatchObject({ result: { outcome: "queued", reason: expect.stringContaining(`on charge ${charge.id} in Stripe`) } });
       expect(f.refundCalls).toHaveLength(before);
       expect(charge.amount_refunded).toBe(1000);
     });
@@ -724,6 +726,363 @@ describe.runIf(realDbAvailable)("payments to us that are put right on their own"
       expect(charge.amount_refunded).toBe(0);
       expect(await alerts(o, "ended_plan_still_billing")).toEqual([]);
     });
+  });
+
+  describe("4. one charge that two rules reach is refunded once, for the right total", () => {
+    const lasting = (x: ReturnType<typeof paid>, days: number) => {
+      const period = x.inv.lines.data[0].period!;
+      period.end = period.start + days * DAY;
+      return x;
+    };
+    const queue = async () => import("../../server/services/refunds/refundQueue");
+    const waiting = async (o: Made) => (await requests(o)).filter((r) => r.status === "pending");
+    const ask = async (o: Made) => {
+      const { requestGuaranteeRefund } = await import("../../server/services/refunds/requestGuaranteeRefund");
+      const org = await row(o);
+      return requestGuaranteeRefund({ organization: org as never, userId: org.ownerId, reason: "not for me", actor: { userId: org.ownerId } });
+    };
+    const point = async (o: Made, stripeSubscriptionId: string | null) => {
+      const { db, schema } = await deps();
+      await db.update(schema.organizations).set({ stripeSubscriptionId }).where(eq(schema.organizations.id, o.id));
+    };
+
+    /**
+     * Plan A was refunded under the guarantee and ended here, but Stripe went
+     * on and charged it again (`late`). Then plan B was bought. The overlap
+     * covers only part of that charge; all of it is owed back.
+     */
+    const chargedAgainThenNewPlan = async ({ cents = 4900, refundDaysAgo = 6, chargedDaysAgo = 5, boughtDaysAgo = 4, periodDays = 30 } = {}) => {
+      const { db, schema } = await deps();
+      const endedAt = new Date((nowSec - refundDaysAgo * DAY) * 1000);
+      const o = await makeOrg({ subscriptionTier: "free", subscriptionStatus: "cancelled", subscriptionEndedAt: endedAt });
+      const a = sub(o.a, o.customer, 30);
+      const first = paid(a, "1", 4900, 30);
+      Object.assign(first.charge, { amount_refunded: 4900, refunded: true });
+      await db.insert(schema.refundRequests).values({
+        organizationId: o.id, stripeChargeId: first.charge.id, amountCents: 4900, reason: "not for me", status: "processed", autoApproved: true,
+        eligibility: {}, processedAt: endedAt, dueAt: new Date(),
+      });
+      const late = lasting(paid(a, "2", cents, chargedDaysAgo), periodDays);
+      const b = sub(o.b, o.customer, boughtDaysAgo, { items: { data: [item("price_scale")] } });
+      const fresh = paid(b, "1", 14900, boughtDaysAgo);
+      return { o, a, b, first, late, fresh };
+    };
+    type Both = Awaited<ReturnType<typeof chargedAgainThenNewPlan>>;
+    const deliver = {
+      overlap: (x: Both) => send("checkout.session.completed", checkoutDone(x.o, x.b.id)),
+      late: (x: Both) => send("invoice.paid", x.late.inv),
+    };
+    /** What `requests` holds besides the guarantee refund. */
+    const made = async (o: Made) => (await requests(o)).slice(1);
+    const wholeOnce = async (x: Both, cents = 4900) => {
+      expect(x.late.charge.amount_refunded).toBe(cents);
+      expect(x.fresh.charge.amount_refunded).toBe(0);
+      expect(f.refunds.size).toBe(1);
+      expect((await made(x.o)).map((r) => [r.status, r.amountCents, r.stripeChargeId])).toEqual([["processed", cents, x.late.charge.id]]);
+      expect(mailTo(x.o).filter((m) => m.subject.includes("refund"))).toHaveLength(1);
+      expect(await row(x.o)).toMatchObject({ stripeSubscriptionId: x.o.b, subscriptionStatus: "active" });
+      expect(f.cancels).toEqual([x.o.a]);
+    };
+
+    it.each([["overlap", "late"], ["late", "overlap"]] as const)("the %s event first, then the %s one, and all of it again", async (one, two) => {
+      const x = await chargedAgainThenNewPlan();
+      await deliver[one](x);
+      await deliver[two](x);
+      await wholeOnce(x);
+      for (let i = 1; i <= 2; i++) {
+        await deliver[two](x);
+        await deliver[one](x);
+        await send("customer.subscription.updated", x.a);
+        await send("customer.subscription.created", x.b);
+        await sweep(x.o, i * 400);
+      }
+      await wholeOnce(x);
+      expect(mailTo(x.o).find((m) => m.subject.includes("refund"))!.text).toContain("charged again");
+    });
+
+    it("both events at the same moment, twice", async () => {
+      const x = await chargedAgainThenNewPlan();
+      for (let i = 0; i < 2; i++) await Promise.allSettled([deliver.overlap(x), deliver.late(x), send("customer.subscription.created", x.b), send("customer.subscription.updated", x.a), sweep(x.o)]);
+      await deliver.late(x);
+      await sweep(x.o, 60);
+      await wholeOnce(x);
+    });
+
+    it("the event of the charge never comes, and its period was over before the new plan: it still goes back whole", async () => {
+      const x = await chargedAgainThenNewPlan({ refundDaysAgo: 12, chargedDaysAgo: 11, boughtDaysAgo: 2, periodDays: 7 });
+      await deliver.overlap(x);
+      await wholeOnce(x);
+    });
+
+    it.each([
+      ["invoices.list", timeout()], ["charges.retrieve", timeout()], ["subscriptions.cancel", timeout()],
+      ["refunds.create", Object.assign(new Error("try later"), { type: "StripeRateLimitError", statusCode: 429 })],
+    ])("%s fails between the two: the whole goes back once when it works again", async (method, error) => {
+      const x = await chargedAgainThenNewPlan();
+      f.fails = { [method]: error };
+      await deliver.overlap(x);
+      await deliver.late(x).catch(() => undefined);
+      f.fails = {};
+      await deliver.late(x);
+      await sweep(x.o, 60);
+      // A failed try is tried again by the refund sweep, or sent by the founder.
+      for (const r of await waiting(x.o)) expect((await (await queue()).approveRefundRequest(r.id, "founder"))).toMatchObject({ result: { outcome: "processed" } });
+      await wholeOnce(x);
+    });
+
+    it.each([["overlap", "late"], ["late", "overlap"]] as const)("more than $500, %s first: no part of it is sent alone, one item waits, and a yes sends all of it", async (one, two) => {
+      const x = await chargedAgainThenNewPlan({ cents: 60_000, boughtDaysAgo: 1, periodDays: 10 }); // the overlap alone is $360
+      await deliver[one](x);
+      await deliver[two](x);
+      expect(f.refundCalls).toEqual([]);
+      const items = await waiting(x.o);
+      expect(items.map((r) => [r.brake, r.amountCents])).toEqual([["B8", 60_000]]);
+      expect(await (await queue()).approveRefundRequest(items[0].id, "founder")).toMatchObject({ result: { outcome: "processed", amountCents: 60_000 } });
+      await sweep(x.o, 400);
+      await wholeOnce(x, 60_000);
+      for (const type of ["second_subscription", "ended_plan_still_billing"]) for (const a of await alerts(x.o, type)) expect(a.metadata).toMatchObject({ state: "settled" });
+    });
+
+    it("while refunds are paused: one item waits, for all of it", async () => {
+      f.velocityTripped = true;
+      const x = await chargedAgainThenNewPlan();
+      await deliver.overlap(x);
+      await deliver.late(x);
+      expect(f.refundCalls).toEqual([]);
+      const items = await waiting(x.o);
+      expect(items.map((r) => [r.brake, r.amountCents])).toEqual([["B7", 4900]]);
+      await (await queue()).approveRefundRequest(items[0].id, "founder");
+      await wholeOnce(x);
+    });
+
+    it("the item waits and the founder refunds the charge in Stripe instead: it closes by itself", async () => {
+      const x = await chargedAgainThenNewPlan({ cents: 60_000 });
+      await deliver.late(x);
+      expect(await waiting(x.o)).toHaveLength(1);
+      x.late.charge.amount_refunded = 60_000;
+      await sweep(x.o, 400);
+      expect(await waiting(x.o)).toEqual([]);
+      expect((await alerts(x.o, "refund_request")).map((a) => a.status)).toEqual(["resolved"]);
+      expect((await alerts(x.o, "ended_plan_still_billing"))[0].status).toBe("resolved");
+      expect(f.refundCalls).toEqual([]);
+    });
+
+    it("the founder says no: neither rule asks again or sends anything", async () => {
+      const x = await chargedAgainThenNewPlan({ cents: 60_000, boughtDaysAgo: 1, periodDays: 10 });
+      await deliver.overlap(x);
+      const [item1] = await waiting(x.o);
+      await (await queue()).denyRefundRequest(item1.id, "founder", "Agreed with the customer.");
+      await deliver.late(x);
+      await sweep(x.o, 400);
+      expect((await made(x.o)).map((r) => [r.status, r.processedBy])).toEqual([["denied", "founder"]]);
+      expect(f.refundCalls).toEqual([]);
+    });
+
+    it("the charge was read just before another request gave it back: nothing is written or asked", async () => {
+      const { o, charge } = await twoPlans();
+      const { db, schema } = await deps();
+      await db.insert(schema.refundRequests).values({
+        organizationId: o.id, stripeChargeId: charge.id, amountCents: 4900, reason: "not for me", status: "processed", autoApproved: true, eligibility: {}, processedAt: new Date(), dueAt: new Date(),
+      });
+      const { refundUnowedCharge } = await import("../../server/services/refunds/correctionRefund");
+      const args = { organization: { id: o.id, name: o.key }, charge, owedCents: 3267, correction: { kind: "plan_overlap" as const, subscriptionId: o.a, invoiceId: `in_${o.a}_1` } };
+      expect(await refundUnowedCharge(args)).toMatchObject({ state: "nothing_left" });
+      expect(await requests(o)).toHaveLength(1);
+    });
+
+    it("only a part was sent before this rule: the stuck item is closed, the founder is told what to refund in Stripe, and it clears itself", async () => {
+      const x = await chargedAgainThenNewPlan();
+      const { db, schema } = await deps();
+      const correction = (kind: string) => ({ correction: { kind, subscriptionId: x.o.a, invoiceId: x.late.inv.id, refundedBeforeCents: 0 } });
+      const base = { organizationId: x.o.id, stripeChargeId: x.late.charge.id, reason: "x", dueAt: new Date() };
+      await db.insert(schema.refundRequests).values({ ...base, amountCents: 4737, status: "processed", autoApproved: true, processedAt: new Date(), eligibility: correction("plan_overlap") });
+      const [stuck] = await db.insert(schema.refundRequests).values({ ...base, amountCents: 163, status: "pending", autoApproved: false, brake: "B1", eligibility: correction("charged_after_refund") }).returning();
+      x.late.charge.amount_refunded = 4737;
+
+      // Approving it is refused, and says what to do instead.
+      const said = await (await queue()).approveRefundRequest(stuck.id, "founder");
+      const reason = (said as { result: { reason: string } }).result.reason;
+      expect(reason).toContain("already refunded $47.37 of this charge");
+      expect(reason).toContain(`on charge ${x.late.charge.id} in Stripe`);
+      expect(reason).toContain(`/${stuck.id}/deny`);
+      expect((await alerts(x.o, "refund_request")).at(-1)).toMatchObject({ status: "new", message: expect.stringContaining(reason) });
+
+      await deliver.late(x);
+      expect(await waiting(x.o)).toEqual([]);
+      expect((await alerts(x.o, "refund_request")).map((a) => a.status)).toEqual(["resolved"]);
+      const open = (await alerts(x.o, "ended_plan_still_billing"))[0];
+      expect(open).toMatchObject({ status: "new", severity: "critical" });
+      expect(open.message).toContain("$1.63 of charge");
+      expect(open.message).toContain("Refund the rest in Stripe");
+      await sweep(x.o, 60);
+      expect(await waiting(x.o)).toEqual([]);
+      expect((await alerts(x.o, "ended_plan_still_billing"))[0]).toMatchObject({ status: "new", severity: "critical", message: expect.stringContaining("Refund the rest in Stripe") });
+
+      x.late.charge.amount_refunded = 4900; // done in Stripe
+      await sweep(x.o, 400);
+      expect((await alerts(x.o, "ended_plan_still_billing"))[0]).toMatchObject({ status: "resolved", severity: "info" });
+      expect(f.refundCalls).toEqual([]);
+    });
+
+    describe("the customer's own request for the older plan's charge", () => {
+      /** They asked too late to be refunded on our own, so it waits; then they bought another plan. */
+      const askedThenTwoPlans = async () => {
+        const o = await makeOrg();
+        const { charge } = lasting(paid(sub(o.a, o.customer, 40), "1", 4900, 40), 60);
+        await ask(o);
+        const [request] = await waiting(o);
+        expect(request).toMatchObject({ brake: "B5", amountCents: 4900 });
+        const b = sub(o.b, o.customer, 0, { items: { data: [item("price_scale")] } });
+        paid(b, "1", 14900, 0);
+        await send("checkout.session.completed", checkoutDone(o, b.id));
+        expect(f.refundCalls).toEqual([]);
+        expect(await waiting(o)).toHaveLength(1);
+        expect((await alerts(o, "second_subscription"))[0]).toMatchObject({ severity: "critical", metadata: { state: "to_settle" } });
+        return { o, charge, request };
+      };
+
+      it("approved: the whole charge goes back, once, and the overlap adds nothing", async () => {
+        const { o, charge, request } = await askedThenTwoPlans();
+        expect(await (await queue()).approveRefundRequest(request.id, "founder")).toMatchObject({ result: { outcome: "processed" } });
+        await sweep(o, 400);
+        expect(charge.amount_refunded).toBe(4900);
+        expect(f.refunds.size).toBe(1);
+        expect(await waiting(o)).toEqual([]);
+      });
+
+      it("denied: the overlap is still owed, and goes back", async () => {
+        const { o, charge, request } = await askedThenTwoPlans();
+        await (await queue()).denyRefundRequest(request.id, "founder", "Outside the 30 days.");
+        await sweep(o, 400);
+        expect(charge.amount_refunded).toBe(1634); // 20 of 60 days, rounded up
+        expect(f.refunds.size).toBe(1);
+        expect((await alerts(o, "second_subscription"))[0]).toMatchObject({ severity: "info", metadata: { state: "settled" } });
+      });
+
+      it("asked while the overlap waits for the founder: the whole goes back, and the item closes by itself", async () => {
+        const { o, b, charge } = await twoPlans(90_000);
+        await send("checkout.session.completed", checkoutDone(o, b.id));
+        expect((await waiting(o)).map((r) => r.amountCents)).toEqual([60_000]);
+        await point(o, null); // the newer plan has ended since
+        await ask(o);
+        expect(charge.amount_refunded).toBe(90_000);
+        await sweep(o, 400);
+        expect(await waiting(o)).toEqual([]);
+        expect((await alerts(o, "refund_request")).map((a) => a.status)).toEqual(["resolved"]);
+        expect(f.refunds.size).toBe(1);
+      });
+
+      it("asked after the overlap went back: the item says what to do in Stripe, and closing it tells the customer what was refunded", async () => {
+        const { o, b, charge } = await twoPlans();
+        await send("checkout.session.completed", checkoutDone(o, b.id));
+        await point(o, null);
+        await ask(o);
+        const [request] = await waiting(o);
+        expect(request.brake).toBe("B3");
+        const [alert] = await alerts(o, "refund_request");
+        expect(alert.message).toContain(`on charge ${charge.id} in Stripe`);
+        expect(alert.message).toContain(`/${request.id}/deny`);
+        expect(await (await queue()).approveRefundRequest(request.id, "founder")).toMatchObject({ result: { outcome: "queued", reason: expect.stringContaining("in Stripe") } });
+        charge.amount_refunded = 4900; // done in Stripe
+        await (await queue()).denyRefundRequest(request.id, "founder", "Settled.");
+        expect(await waiting(o)).toEqual([]);
+        expect((await alerts(o, "refund_request")).every((a) => a.status === "resolved")).toBe(true);
+        const answer = mailTo(o).find((m) => m.subject === "Your RangeMeridian refund request")!.text;
+        expect(answer).toContain("$49.00 of this charge has been refunded");
+        expect(answer).not.toContain("not able to refund");
+      });
+    });
+
+    it("a request whose run died half way can be closed with what Stripe shows, not before an hour", async () => {
+      const o = await makeOrg();
+      const { charge } = paid(sub(o.a, o.customer, 10), "1", 4900, 10);
+      const { db, schema } = await deps();
+      const put = async (minutesAgo: number) => (await db.insert(schema.refundRequests).values({
+        organizationId: o.id, stripeChargeId: charge.id, amountCents: 3267, reason: "x", status: "processing", autoApproved: true, dueAt: new Date(),
+        eligibility: { correction: { kind: "plan_overlap", subscriptionId: o.a, invoiceId: "in_x", refundedBeforeCents: 0 }, execution: { claimedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString() } },
+      }).returning())[0].id;
+      const { resolveUncertainRefundRequest } = await queue();
+      const found = { outcome: "refunded" as const, note: "seen in Stripe", stripeRefundId: "re_x" };
+      expect(await resolveUncertainRefundRequest(await put(5), "founder", found)).toMatchObject({ resolved: false, status: "processing" });
+      expect(await resolveUncertainRefundRequest(await put(61), "founder", found)).toMatchObject({ resolved: true, status: "processed" });
+    });
+
+    it("a plan bought after an old guarantee refund, and ended since, keeps the charges it earned", async () => {
+      const { db, schema } = await deps();
+      const o = await makeOrg({ subscriptionTier: "free", subscriptionStatus: "canceled", subscriptionEndedAt: new Date() });
+      const past = paid(sub(`${o.a}_past`, o.customer, 90, { status: "canceled", ended_at: nowSec - 80 * DAY }), "1", 4900, 90);
+      Object.assign(past.charge, { amount_refunded: 4900, refunded: true });
+      await db.insert(schema.refundRequests).values({
+        organizationId: o.id, stripeChargeId: past.charge.id, amountCents: 4900, reason: "x", status: "processed", autoApproved: true,
+        eligibility: {}, processedAt: new Date((nowSec - 80 * DAY) * 1000), dueAt: new Date(),
+      });
+      const a = sub(o.a, o.customer, 60);
+      const used = paid(a, "1", 4900, 60);
+      const last = paid(a, "2", 4900, 30);
+      await send("invoice.paid", last.inv);
+      await sweep(o, 60);
+      expect([used.charge.amount_refunded, last.charge.amount_refunded]).toEqual([0, 0]);
+    });
+
+    it("seeded random runs: every charge ends at the refund worked out here, and every item can be approved", async () => {
+      // mulberry32, so a failing run can be run again.
+      let state = 20261231;
+      const random = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const int = (from: number, to: number) => from + Math.floor(random() * (to - from + 1));
+      const quarter = (from: number, to: number) => int(from * 4, to * 4) / 4; // whole seconds
+      let parts = 0;
+      let asked = 0;
+      for (let run = 0; run < 60; run++) {
+        Object.assign(f, { subs: [], invoices: [], charges: [], refundCalls: [], refunds: new Map(), cancels: [], fails: {}, refundAnswerLost: false, velocityTripped: false, sent: [] });
+        const boughtDaysAgo = quarter(0, 5);
+        const x = await chargedAgainThenNewPlan({ cents: int(500, 80_000), refundDaysAgo: 8, chargedDaysAgo: quarter(boughtDaysAgo, 7), boughtDaysAgo, periodDays: int(8, 365) });
+        // Seats bought before the guarantee refund: only their part of the overlap is owed.
+        const seats = lasting(paid(x.a, "seats", int(500, 40_000), quarter(9, 20)), int(5, 40));
+        const { start, end } = seats.inv.lines.data[0].period!;
+        const left = Math.max(0, end - Math.max(start, x.b.created!));
+        const seatsOwed = Number((BigInt(seats.charge.amount) * BigInt(left) + BigInt(end - start) - 1n) / BigInt(end - start));
+
+        const events = [
+          () => deliver.overlap(x), () => deliver.late(x), () => send("customer.subscription.created", x.b), () => send("customer.subscription.updated", x.a),
+          () => send("invoice.paid", x.fresh.inv), () => send("invoice.paid", seats.inv), () => sweep(x.o, int(0, 900)),
+        ];
+        for (let step = int(2, 7); step > 0; step--) {
+          const failing = ["invoices.list", "charges.retrieve", "subscriptions.cancel", "subscriptions.list", "refunds.create"][int(0, 4)];
+          f.fails = random() < 0.35 ? { [failing]: failing === "refunds.create" ? Object.assign(new Error("try later"), { type: "StripeRateLimitError", statusCode: 429 }) : timeout() } : {};
+          f.refundAnswerLost = random() < 0.1;
+          f.velocityTripped = random() < 0.15;
+          await Promise.allSettled(Array.from({ length: int(1, 3) }, () => events[int(0, events.length - 1)]()));
+        }
+        Object.assign(f, { fails: {}, refundAnswerLost: false, velocityTripped: false });
+        const settle = async () => { await deliver.overlap(x); await deliver.late(x); await sweep(x.o, 1000); };
+        await settle();
+        const { approveRefundRequest, resolveUncertainRefundRequest } = await queue();
+        for (const r of (await requests(x.o)).filter((r) => ["pending", "uncertain"].includes(r.status))) {
+          asked += 1;
+          if (r.status === "uncertain") await resolveUncertainRefundRequest(r.id, "founder", { outcome: "refunded", note: "seen in Stripe" });
+          else expect(await approveRefundRequest(r.id, "founder"), `run ${run}`).toMatchObject({ result: { outcome: "processed" } });
+        }
+        await settle();
+        // When the older plan was ended before anything saw the two run together, there is no overlap to put right.
+        const pair = await alerts(x.o, "second_subscription");
+        const owed = [x.late.charge.amount, pair.length > 0 ? seatsOwed : 0, 0];
+        parts += owed[1] > 0 && owed[1] < seats.charge.amount ? 1 : 0;
+        const got = [x.late.charge, seats.charge, x.fresh.charge].map((c) => c.amount_refunded);
+        expect(got, `run ${run}`).toEqual(owed);
+        const sent = owed.filter((n) => n > 0).length;
+        expect(f.refunds.size, `run ${run}`).toBe(sent);
+        expect((await made(x.o)).map((r) => r.status), `run ${run}`).toEqual(Array(sent).fill("processed"));
+        expect(mailTo(x.o).filter((m) => m.subject.includes("refund")), `run ${run}`).toHaveLength(sent);
+        for (const a of pair) expect(a.metadata, `run ${run}`).toMatchObject({ state: "settled" });
+      }
+      expect(parts).toBeGreaterThan(15);
+      expect(asked).toBeGreaterThan(10);
+    }, 600_000);
   });
 
   describe("2. a refunded credit purchase", () => {

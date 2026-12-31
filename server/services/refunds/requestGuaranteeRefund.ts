@@ -28,7 +28,7 @@ import { resolveFirstSubscriptionCharge, chargeFactsOf, type GuaranteeStripe } f
 import { isGuaranteeRefund } from "./correctionKind";
 import { executeRefundRequest, type ExecuteRefundDeps } from "./executeRefund";
 import { GUARANTEE_REFUND_VELOCITY, REFUND_DECISION_SLA_HOURS } from "./refundConfig";
-import { raiseRefundPipelineAlert, raiseRefundQueueAlert } from "./refundAlerts";
+import { raiseRefundPipelineAlert, raiseRefundQueueAlert, settleByHand } from "./refundAlerts";
 
 export interface RefundIntakeOrg {
   id: number;
@@ -281,7 +281,7 @@ export async function requestGuaranteeRefund(
     brake,
     reason: input.reason,
     note: eligibility.failed.length
-      ? `Failed predicates: ${eligibility.failed.map((id) => `${id} (${eligibility.verdicts[id].detail})`).join("; ")}`
+      ? `Failed predicates: ${eligibility.failed.map((id) => `${id} (${eligibility.verdicts[id].detail})`).join("; ")}${eligibility.failed.includes("E4") ? `. ${settleByHand(charge.id, row.id)}` : ""}`
       : "Guarantee-eligible, held by the platform velocity brake (B7).",
   });
   return responseFor({ ...row, brake }, "pending", REFUND_COPY.queued);
