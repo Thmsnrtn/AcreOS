@@ -173,6 +173,12 @@ export const propertyRepo = {
           const after = await write(tx);
           if (before && after && !(sameCoordinate(before.latitude, after.latitude) && sameCoordinate(before.longitude, after.longitude))) {
             await reopenChecklistForNewLocation(tx, after.organizationId, after.id);
+            // So is everything looked up about the old point, unless this write brings its own.
+            if (updates.enrichmentData === undefined && after.enrichmentData !== null) {
+              const gone = { enrichmentData: null, enrichmentStatus: null, enrichedAt: null };
+              await tx.update(properties).set(gone).where(and(eq(properties.id, after.id), eq(properties.organizationId, after.organizationId)));
+              return { ...after, ...gone };
+            }
           }
           return after;
         });

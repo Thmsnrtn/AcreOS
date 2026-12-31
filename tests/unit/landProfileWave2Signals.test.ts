@@ -57,7 +57,7 @@ function baseEnrichment(): EnrichmentResult {
     longitude: -97.5678,
     enrichedAt: new Date(),
     lookupTimeMs: 100,
-    hazards: { floodZone: "Zone X", wetlandsPercentage: 0 },
+    hazards: { floodZone: "Zone X", wetlandsPresent: false },
     provenance: {
       flood_zone: prov("FEMA NFHL"),
       wetlands: prov("USFWS NWI"),

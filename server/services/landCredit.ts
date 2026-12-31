@@ -274,13 +274,10 @@ export function wetlandsFromEvidence(
   enrichment: EnrichmentResult | null | undefined
 ): { score: number; provenance: FactorProvenance } {
   const hazards = enrichment?.hazards;
-  const pct = hazards?.wetlandsPercentage;
   const present =
     typeof hazards?.wetlandsPresent === "boolean"
       ? hazards.wetlandsPresent
-      : typeof pct === "number" && Number.isFinite(pct)
-        ? pct > 0
-        : null;
+      : null;
   if (present !== null) {
     const { source, asOf } = categoryProvenance(enrichment, "wetlands", "USFWS NWI");
     return { score: present ? 40 : 85, provenance: measured(source, asOf) };

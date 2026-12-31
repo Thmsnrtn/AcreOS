@@ -617,12 +617,8 @@ export function registerPropertyRoutes(app: Express): void {
         const lat = parseFloat(String(property.latitude));
         const lng = parseFloat(String(property.longitude));
         if (!isNaN(lat) && !isNaN(lng)) {
-          propertyEnrichmentService.enrichByCoordinates(lat, lng, {
-            propertyId,
-            state: property.state || undefined,
-            county: property.county || undefined,
-            apn: property.apn || undefined,
-          }).catch(err =>
+          // The readings about the old point went with it; this puts the new ones on file.
+          propertyEnrichmentService.enrichProperty(org.id, propertyId, true).catch(err =>
             logger.warn(`[AutoEnrich] Background enrichment failed for property ${propertyId}`, err instanceof Error ? err : undefined)
           );
         }

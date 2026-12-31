@@ -1193,10 +1193,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
     }
 
     // Apply GIS-based filters
-    const hasActiveGisFilters = gisFilters.excludeFloodZones ||
-      gisFilters.nearInfrastructure ||
-      gisFilters.lowHazardRiskOnly ||
-      gisFilters.minimumInvestmentScore > 0;
+    const hasActiveGisFilters = countActiveGisFilters(gisFilters) > 0;
 
     if (hasActiveGisFilters) {
       result = result.filter(lead => applyGisFiltersToLead(lead, gisFilters));
