@@ -187,7 +187,7 @@ const createRehabSchema = z.object({
   lenderRateBps: z.coerce.number().int().nonnegative().optional(),
 });
 
-const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true });
+const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true }).extend({ lenderName: z.string().nullish(), lenderLoanCents: z.coerce.number().int().nonnegative().nullish(), lenderRateBps: z.coerce.number().int().nonnegative().nullish() }); // null clears one: coerced on its own it would become $0
 
 const lineItemSchema = z.object({
   category: z.enum(REHAB_LINE_CATEGORIES),
