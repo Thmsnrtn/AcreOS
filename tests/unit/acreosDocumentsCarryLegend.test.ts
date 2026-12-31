@@ -134,6 +134,17 @@ registerDocumentRoutes(app);
 
 let seeded: any[] = [];
 
+/**
+ * 2026-12-31: a template is made whole or refused, so what these fixtures' deal
+ * and property don't say is typed in, as a person would.
+ */
+const TYPED = Object.fromEntries([
+  "seller_name", "seller_address", "buyer_address", "buyer_phone", "buyer_email", "closing_date", "legal_description",
+  "offer_date", "offer_expiration_date", "borrower_name", "borrower_address", "lender_name", "lender_address",
+  "principal_amount", "interest_rate", "monthly_payment", "term_months", "first_payment_date", "maturity_date", "note_date",
+  "deed_date", "consideration_amount",
+].map((name) => [name, "typed"]));
+
 beforeEach(async () => {
   H.inserted.length = 0;
   await (documentsRepo.seedSystemTemplates as any).call({});
@@ -164,7 +175,7 @@ describe("system templates carry the document legend", () => {
   it("POST /api/generated-documents: every seeded system template yields a body ending in the legend", async () => {
     for (let id = 1; id <= seeded.length; id++) {
       H.state.created.length = 0;
-      const res = await request(app).post("/api/generated-documents").send({ templateId: id, dealId: 5, propertyId: 9 });
+      const res = await request(app).post("/api/generated-documents").send({ templateId: id, dealId: 5, propertyId: 9, variables: TYPED });
       expect(res.status, `${seeded[id - 1].name}: ${JSON.stringify(res.body)}`).toBe(201);
       const content: string = H.state.created[0].content;
       expect(content, seeded[id - 1].name).toContain(DISCLAIMER_DOCUMENT_TEMPLATE);
@@ -179,7 +190,9 @@ describe("system templates carry the document legend", () => {
       id: 3, organizationId: 42, dealId: 5, propertyId: 9,
       documents: seeded.map((t, i) => ({ templateId: i + 1, name: t.name })),
     };
-    const res = await request(app).post("/api/document-packages/3/generate-all").send({});
+    // 2026-12-31: what is typed belongs to one template, so each is given its own.
+    const answers = Object.fromEntries(seeded.map((_t, i) => [i + 1, TYPED]));
+    const res = await request(app).post("/api/document-packages/3/generate-all").send({ answers });
     expect(res.status).toBe(200);
     expect(H.state.created).toHaveLength(seeded.length);
     for (const doc of H.state.created) {

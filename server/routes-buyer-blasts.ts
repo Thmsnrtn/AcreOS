@@ -32,6 +32,7 @@ import { leadHasOptedOut, leadNotOptedOutSql } from "./services/leadContactabili
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, asc, count, desc, eq, sql, isNull } from "drizzle-orm";
+import { customerCopyToHtml } from "@shared/outreach/plainTextHtml";
 import { db } from "./db";
 import {
   buyerBlasts,
@@ -318,7 +319,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
               const result = await sendEmail({
                 to: m.buyerEmail!,
                 subject,
-                html: body,
+                html: customerCopyToHtml(body),
                 organizationId: orgId,
                 // Deal mail: blast to the customer's buyer list — org
                 // identity required.

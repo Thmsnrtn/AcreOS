@@ -288,7 +288,9 @@ describe("campaign direct mail: no placeholder is ever printed", () => {
     expect(S.deducted).toEqual([]);
   });
 
-  // DEFECT-0169: direct mail fills no {{merge tokens}}. The form used to
+  // Rewritten 2026-12-31: a name is filled from the lead now, so only the
+  // amount is refused.
+  // DEFECT-0169: the form used to
   // advertise {{offerAmount}}; a letter containing it was printed with the
   // braces showing, paid for and impossible to recall.
   it("a letter whose content holds a {{token}} is refused before anything is claimed, charged or printed", async () => {
@@ -296,8 +298,8 @@ describe("campaign direct mail: no placeholder is ever printed", () => {
     const r = res();
     await (await handler())(req(), r);
     expect(r.statusCode).toBe(400);
-    expect(r.body?.details?.unfillableTokens).toEqual(["firstName", "offerAmount"]);
-    expect(String(r.body?.message)).toMatch(/Direct mail fills no variables/);
+    expect(r.body?.details?.unfillableTokens).toEqual(["offerAmount"]);
+    expect(String(r.body?.message)).toMatch(/Direct mail fills only/);
     expect(S.deducted).toEqual([]);
     expect(S.lobCalls).toBe(0);
   });

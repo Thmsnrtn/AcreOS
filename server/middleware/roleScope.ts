@@ -20,6 +20,7 @@ import { teamMembers } from "@shared/schema";
 import { and, eq } from "drizzle-orm";
 import type { AuthenticatedRequest } from "../types/request";
 import { Errors } from "../utils/errors";
+import { RETIRED_MEMBER_LABELS } from "@shared/teamRoles";
 import { logger } from "../utils/logger";
 
 export type Scope =
@@ -142,7 +143,10 @@ export async function userHasScope(
       ))
       .limit(1);
     if (!member) return false;
-    const scopes = ROLE_SCOPES[member.role] ?? new Set<Scope>();
+    // A retired label is a Member, here as on the team page. A word nobody ever
+    // offered still gets nothing.
+    const role = RETIRED_MEMBER_LABELS.has(member.role) ? "member" : member.role;
+    const scopes = ROLE_SCOPES[role] ?? new Set<Scope>();
     return scopes.has(scope);
   } catch (err) {
     logger.warn("[roleScope] lookup failed; falling closed", err instanceof Error ? err : undefined);

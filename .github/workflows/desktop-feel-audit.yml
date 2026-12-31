@@ -202,6 +202,8 @@ jobs:
       - name: Open issue on RED
         if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
         uses: actions/github-script@v9
+        env:
+          REASON: ${{ steps.audit.outputs.reason || 'It wrote no report, or ran no checks' }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -209,6 +211,8 @@ jobs:
             const title = `desktop-feel RED on ${process.env.TARGET_URL} @ ${new Date().toISOString().slice(0, 10)}`;
             const body = [
               `The desktop-feel audit is RED.`,
+              ``,
+              `**Why:** ${process.env.REASON}.`,
               ``,
               `**Target:** ${process.env.TARGET_URL}`,
               `**Trigger:** ${context.eventName}`,
@@ -231,7 +235,7 @@ jobs:
                 owner,
                 repo,
                 issue_number: existing.data[0].number,
-                body: `Another RED run: ${runUrl} (trigger=${context.eventName})`,
+                body: `Another RED run: ${runUrl} (trigger=${context.eventName}). ${process.env.REASON}.`,
               });
               return;
             }
@@ -245,6 +249,8 @@ jobs:
 
       - name: Re-emit audit exit code
         if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.verdict.outcome == 'failure') }}
+        env:
+          REASON: ${{ steps.audit.outputs.reason || 'It wrote no report, or ran no checks' }}
         run: |
-          echo "::error::desktop-feel audit exited RED — see issue + artifacts"
+          echo "::error::desktop-feel audit exited RED — $REASON. See issue + artifacts"
           exit 1
