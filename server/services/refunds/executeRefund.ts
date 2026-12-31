@@ -38,7 +38,8 @@ import { storage } from "../../storage";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { auditLog, AuditActions, type AuditActor } from "../../utils/auditLog";
-import { closeOpenDunningEvents, planEndedPatch } from "../planEnd";
+import { closeOpenDunningEvents, closePaymentAlerts, planEndedPatch } from "../planEnd";
+import { recordBillsOfEndedPlan, writeOffUnpaidBills } from "../planEndWriteOff";
 import { cancelSubscriptionNow, type CancelsSubscriptions } from "../platformBilling";
 import { chargeFactsOf, type StripeChargeLike } from "./guaranteeFacts";
 import { brakeForFailures, evaluateChargeRefundable, type PredicateId, type RefundBrakeCode } from "./guaranteeEligibility";
@@ -348,6 +349,14 @@ async function runBundle(row: RefundRequest, refundId: string | null, args: Exec
       ...planEndedPatch((await storage.getOrganization(org.id)) ?? org),
     });
     await closeOpenDunningEvents(db, org.id);
+    await closePaymentAlerts(org.id);
+    // A later bill can be unpaid. While the subscription may still run, the
+    // dunning sweep does this once Stripe confirms its end.
+    const endedSubscription = org.stripeSubscriptionId;
+    if (endedSubscription && !mayStillBill) {
+      await withTransaction((tx) => recordBillsOfEndedPlan(tx, { organizationId: org.id, subscriptionId: endedSubscription }));
+      await writeOffUnpaidBills(org.id, endedSubscription);
+    }
     logger.info(`[Refund] Downgraded org ${org.id} from ${previousTier} to free after refund`);
   } catch (err) {
     errors.push(`downgrade failed: ${errText(err)}`);

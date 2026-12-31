@@ -315,8 +315,9 @@ describe("guarantee-eligible first charge → processed end-to-end, at any amoun
       expect.objectContaining({ action: "billing.refund_issued", target: { type: "billing", id: 7 }, metadata: expect.objectContaining({ op: "auto_refund", amountCents, stripeRefundId: "re_1", refundRequestId: row.id }) }),
     );
     // Ledger effects live in the charge.refunded webhook: the executor posts none.
-    // (2026-12-30: a plan that ends also closes its open dunning events.)
-    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events"]));
+    // (2026-12-30: a plan that ends also closes its open dunning events and
+    // payment alerts, and has its unpaid bills written off.)
+    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events", "system_alerts"]));
     // And the customer is not told about a dollar rule.
     if (r.kind === "recorded") expect(r.message).not.toMatch(/\$50|over \$|manual approval/i);
   }
@@ -698,8 +699,9 @@ describe("credits hook — S2 settles nothing, shows the founder the position", 
     // No money moved and no credit state changed.
     expect(st.tables["credit_transactions"] ?? []).toHaveLength(0);
     expect(spies.updateOrganization.mock.calls.every(([, u]) => !("creditBalance" in u))).toBe(true);
-    // (2026-12-30: a plan that ends also closes its open dunning events.)
-    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events"]));
+    // (2026-12-30: a plan that ends also closes its open dunning events and
+    // payment alerts, and has its unpaid bills written off.)
+    expect(new Set(st.writes.map((w) => w.table))).toEqual(new Set(["refund_requests", "dunning_events", "system_alerts"]));
   });
 
   it("an org with no credit balance → nothing to settle, no noise", async () => {

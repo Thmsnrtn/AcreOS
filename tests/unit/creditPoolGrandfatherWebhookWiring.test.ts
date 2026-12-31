@@ -36,6 +36,13 @@ vi.mock("../../server/storage", () => ({
   db: new Proxy({}, { get: () => () => { throw new Error("db not available in this test"); } }),
 }));
 
+// 2026-12-30: a paid invoice is also checked against plans that have ended,
+// which reads the database. Tested in planEndWriteOff.realdb.test.ts.
+vi.mock("../../server/services/planEndWriteOff", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../server/services/planEndWriteOff")>()),
+  notePaymentAfterPlanEnd: vi.fn(async () => {}),
+}));
+
 // Stripe is asked for the subscription as it is now; the price lookup after the stamp has no answer.
 const atStripe: Record<string, unknown> = {};
 vi.mock("../../server/stripeClient", async (importOriginal) => ({

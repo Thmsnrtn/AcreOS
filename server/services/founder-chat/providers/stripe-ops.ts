@@ -218,6 +218,7 @@ export async function reactivateSubscription(subId: string): Promise<StripeCance
   const stripe = await getUncachableStripeClient();
   const updated: any = await stripe.subscriptions.update(subId, {
     cancel_at_period_end: false,
+    metadata: { atlas_cancel_reason: "" }, // the cancellation it explained is undone
   });
   return {
     id: updated.id,

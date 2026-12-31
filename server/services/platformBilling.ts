@@ -103,9 +103,15 @@ export async function expireOlderPlanCheckouts(
 
 /**
  * Collect an invoice. One that was paid in the meantime is money received,
- * not a failed charge, though Stripe answers the attempt with an error.
+ * not a failed charge, though Stripe answers the attempt with an error. One
+ * that was written off or voided is refused: Stripe would still charge the card for it.
  */
 export async function payInvoice(stripe: Stripe, id: string): Promise<"paid_now" | "already_paid"> {
+  const { status } = await stripe.invoices.retrieve(id);
+  if (status === "paid") return "already_paid";
+  if (status === "uncollectible" || status === "void") {
+    throw new Error("This bill was written off or cancelled, so the card was not tried.");
+  }
   try {
     await stripe.invoices.pay(id);
     return "paid_now";

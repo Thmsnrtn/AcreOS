@@ -564,7 +564,9 @@ describe.runIf(realDbAvailable)("erasing an organization ends its billing first 
       // An ordinary cancellation still downgrades the org.
       await deliver("customer.subscription.deleted", event(null));
       expect((await snapshot(org.id)).org[0]).toMatchObject({ subscriptionTier: "free", subscriptionStatus: "cancelled" });
-      expect(await rowsFor(org.id)).toBe(3);
+      // Org, event and history, and (2026-12-30) the note to write off what is
+      // unpaid: it waits, because this fake Stripe still has the subscription running.
+      expect(await rowsFor(org.id)).toBe(4);
     });
 
     it("the marker the webhook reads is the one the erasure stamps", async () => {

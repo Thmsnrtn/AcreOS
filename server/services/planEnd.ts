@@ -13,6 +13,7 @@ import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/system
 import { dunningEvents, organizations, systemAlerts } from "@shared/schema";
 import { db } from "../db";
 import { clock } from "../utils/clock";
+import { logger } from "../utils/logger";
 import { SUBSCRIPTION_ENDED_STATUSES, subscriptionEndedPatch, subscriptionHasEnded } from "./borrower/servicingPhase";
 
 export interface PlanFacts {
@@ -56,17 +57,55 @@ export function planEndedPatch(org: PlanFacts): { dunningStage: "cancelled"; dun
   };
 }
 
-/** Close the organization's open dunning events. The invoice at Stripe is not touched: not collected, not voided. */
+/**
+ * Close the organization's open dunning events, or only those of one
+ * subscription. The unpaid invoice itself is written off by `planEndWriteOff.ts`.
+ */
 export async function closeOpenDunningEvents(
   executor: Pick<typeof db, "update">,
   organizationId: number,
   resolutionType: "subscription_cancelled" | "auto_recovered" = "subscription_cancelled",
+  subscriptionId?: string,
 ): Promise<void> {
   const now = clock.now();
   await executor
     .update(dunningEvents)
     .set({ status: "resolved", resolvedAt: now, resolutionType, nextRetryAt: null, updatedAt: now })
-    .where(and(eq(dunningEvents.organizationId, organizationId), inArray(dunningEvents.status, ["pending", "scheduled_retry"])));
+    .where(
+      and(
+        eq(dunningEvents.organizationId, organizationId),
+        inArray(dunningEvents.status, ["pending", "scheduled_retry"]),
+        ...(subscriptionId ? [eq(dunningEvents.stripeSubscriptionId, subscriptionId)] : []),
+      ),
+    );
+}
+
+/**
+ * The payment trouble is over, one way or the other: close the alerts
+ * `createRevenueAtRiskAlert` (dunning.ts) raised about it. Only those. Other
+ * alerts on the organization share the "revenue_at_risk" label (its own
+ * borrowers' loans, its stuck deals), and its bill with us says nothing about
+ * them.
+ *
+ * Never throws: the callers have just taken money or ended a plan, and a
+ * failure here must not be read as a failure of that.
+ */
+export async function closePaymentAlerts(organizationId: number): Promise<void> {
+  try {
+    await db
+      .update(systemAlerts)
+      .set({ status: "resolved", resolvedAt: clock.now() })
+      .where(
+        and(
+          eq(systemAlerts.organizationId, organizationId),
+          eq(systemAlerts.type, "revenue_at_risk"),
+          eq(systemAlerts.autoResolveAction, "payment_received"),
+          inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
+        ),
+      );
+  } catch (error) {
+    logger.error(`[Dunning] The payment alerts of org ${organizationId} could not be closed`, error);
+  }
 }
 
 /**

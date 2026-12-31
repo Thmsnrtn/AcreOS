@@ -43,13 +43,13 @@ export const dunningEvents = pgTable("dunning_events", {
   stripeCustomerId: text("stripe_customer_id"),
   
   // Event details
-  eventType: text("event_type").notNull(), // payment_failed, payment_succeeded, subscription_cancelled, etc.
+  eventType: text("event_type").notNull(), // payment_failed, plan_end_write_off, etc.
   attemptNumber: integer("attempt_number").notNull().default(1),
   amountDueCents: integer("amount_due_cents"),
   amountPaidCents: integer("amount_paid_cents"),
   
   // Status tracking
-  status: text("status").notNull().default("pending"), // pending, scheduled_retry, resolved, failed_final, escalated
+  status: text("status").notNull().default("pending"), // pending, scheduled_retry, write_off_pending, resolved, failed_final, escalated
   dunningStage: text("dunning_stage").notNull().default("grace_period"), // current stage at time of event
   
   // Retry scheduling
@@ -66,7 +66,7 @@ export const dunningEvents = pgTable("dunning_events", {
   
   // Resolution
   resolvedAt: timestamp("resolved_at"),
-  resolutionType: text("resolution_type"), // auto_recovered, manual_payment, subscription_cancelled, escalated
+  resolutionType: text("resolution_type"), // auto_recovered, manual_payment, subscription_cancelled, written_off, escalated
 
   // Phase 3 W10 — SMS leg throttle. Set the first time a dunning SMS is
   // dispatched in a sequence; checked before sending again so we never spam.

@@ -3,13 +3,12 @@ import { MAIN_DOMAIN } from "@shared/brand";
 import { appOrigin } from "../utils/appOrigin";
 import { storage } from "../storage";
 import { db, withTransaction } from "../db";
-import { eq, and, or, desc, sql, count, inArray, isNotNull, notInArray } from "drizzle-orm";
+import { eq, and, or, desc, sql, count, isNotNull, notInArray } from "drizzle-orm";
 import {
   DUNNING_CONFIG,
   DUNNING_STAGES,
   dunningEvents,
   organizations,
-  systemAlerts,
   type DunningStage,
   type DunningEvent,
   type InsertDunningEvent,
@@ -17,7 +16,6 @@ import {
   type Organization
 } from "@shared/schema";
 import { users } from "@shared/models/auth";
-import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
 import { logActivity } from "./systemActivityLogger";
 import { logger } from "../utils/logger";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -29,7 +27,8 @@ import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 // them — stated here through the sanctioned hatch rather than implied.
 const DUNNING_CONSOLE_REASON =
   "founder dunning console: platform subscription-billing queue, one dunning event addressed by id";
-import { closeOpenDunningEvents, planEndedPatch, planHasEnded, planHasEndedFilter } from "./planEnd";
+import { closeOpenDunningEvents, closePaymentAlerts, planEndedPatch, planHasEnded, planHasEndedFilter } from "./planEnd";
+import { pendingWriteOffs, recordBillsOfEndedPlan, unpaidInvoiceIds, writeOffUnpaidBills } from "./planEndWriteOff";
 import { cancelSubscriptionNow, isResourceMissing, payInvoice, TERMINAL_SUBSCRIPTION_STATUSES } from "./platformBilling";
 import { subscriptionIsPaidUp } from "./stripeSubscriptionState";
 import { clock } from "../utils/clock";
@@ -303,7 +302,7 @@ class DunningService {
         lastPaymentFailedAt: null,
       });
 
-      await this.closePaymentAlerts(organizationId);
+      await closePaymentAlerts(organizationId);
 
       // "Your account is fully active" is not true of a plan that has ended,
       // and the old overdue invoice can still be paid after it did.
@@ -603,7 +602,7 @@ class DunningService {
             dunningStartedAt: null,
             lastPaymentFailedAt: null,
           });
-          await this.closePaymentAlerts(org.id);
+          await closePaymentAlerts(org.id);
 
           logger.info(`[Dunning] Auto-retry day ${dueDay} SUCCEEDED for org ${org.id} (invoice ${latestEvent.stripeInvoiceId}, ${paid})`);
           logActivity({
@@ -651,12 +650,12 @@ class DunningService {
     }
   }
 
-  /** "paid" or "void" when there is nothing left to chase on the invoice; null when there is, or Stripe is not configured. */
-  private async invoiceSettledAtStripe(invoiceId: string): Promise<"paid" | "void" | null> {
+  /** How the invoice was settled when there is nothing left to chase on it; null when there is, or Stripe is not configured. */
+  private async invoiceSettledAtStripe(invoiceId: string): Promise<"paid" | "void" | "uncollectible" | null> {
     const stripe = await this.stripeIfConfigured();
     if (!stripe) return null;
     const { status } = await stripe.invoices.retrieve(invoiceId);
-    return status === "paid" || status === "void" ? status : null;
+    return status === "paid" || status === "void" || status === "uncollectible" ? status : null;
   }
 
   /**
@@ -666,27 +665,32 @@ class DunningService {
    *    Nothing is cancelled for a debt that no longer exists.
    *  - "not_configured": this server has no Stripe key.
    *  - "unreachable": Stripe did not confirm. Nothing may be called cancelled.
+   *
+   * `unpaid` names the bills that were unpaid just before the cancellation.
    */
-  private async endSubscriptionAtStripe(org: Organization): Promise<"ended" | "running" | "not_configured" | "unreachable"> {
+  private async endSubscriptionAtStripe(
+    org: Organization,
+  ): Promise<{ state: "ended" | "running" | "not_configured" | "unreachable"; unpaid: string[] }> {
     const subscriptionId = org.stripeSubscriptionId;
-    if (!subscriptionId) return "ended";
+    if (!subscriptionId) return { state: "ended", unpaid: [] };
     const stripe = await this.stripeIfConfigured();
-    if (!stripe) return "not_configured";
+    if (!stripe) return { state: "not_configured", unpaid: [] };
     try {
       const subscription = await stripe.subscriptions.retrieve(subscriptionId).catch((err: unknown) => {
         if (isResourceMissing(err)) return null;
         throw err;
       });
-      if (!subscription || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) return "ended";
+      if (!subscription || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) return { state: "ended", unpaid: [] };
       if (org.dunningStartedAt && subscriptionIsPaidUp(subscription.status)) {
         await this.restorePaidUpPlan(org.id, subscription);
-        return "running";
+        return { state: "running", unpaid: [] };
       }
+      const unpaid = await unpaidInvoiceIds(stripe, subscriptionId);
       await cancelSubscriptionNow(stripe, subscriptionId);
-      return "ended";
+      return { state: "ended", unpaid };
     } catch (err) {
       logger.error(`[Dunning] Stripe did not confirm that subscription ${subscriptionId} of org ${org.id} has ended — trying again at the next sweep`, err);
-      return "unreachable";
+      return { state: "unreachable", unpaid: [] };
     }
   }
 
@@ -715,16 +719,22 @@ class DunningService {
         .where(eq(organizations.id, organizationId));
       await closeOpenDunningEvents(tx, organizationId, "auto_recovered");
     });
-    await this.closePaymentAlerts(organizationId);
+    await closePaymentAlerts(organizationId);
   }
 
   /**
-   * Write the end of the plan and close its dunning, in one transaction.
-   * Answers false, writing nothing, when the row has moved on since `seen` was
-   * read: a new subscription, or a payment that ended the dunning.
+   * Write the end of the plan and close its dunning, in one transaction, then
+   * write off what is unpaid on it. Answers false, moving nobody, when the row
+   * has moved on since `seen` was read: a new subscription, or a payment that
+   * ended the dunning.
    */
-  private async recordPlanEnd(seen: Organization, atStripe: "ended" | "not_configured"): Promise<boolean> {
-    return withTransaction(async (tx) => {
+  private async recordPlanEnd(seen: Organization, atStripe: "ended" | "not_configured", unpaid: string[]): Promise<boolean> {
+    const subscriptionId = seen.stripeSubscriptionId;
+    const recorded = await withTransaction(async (tx) => {
+      // Over at Stripe is over, even when the customer has moved on to a new subscription.
+      if (subscriptionId && atStripe === "ended") {
+        await recordBillsOfEndedPlan(tx, { organizationId: seen.id, subscriptionId, unpaidInvoiceIds: unpaid });
+      }
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, seen.id)).for("update");
       const sameSubscription = !org?.stripeSubscriptionId || org.stripeSubscriptionId === seen.stripeSubscriptionId;
       if (!org || !sameSubscription || !(planHasEnded(org) || org.dunningStartedAt)) return false;
@@ -742,13 +752,16 @@ class DunningService {
       await closeOpenDunningEvents(tx, org.id);
       return true;
     });
+    if (recorded) await closePaymentAlerts(seen.id);
+    if (subscriptionId) await writeOffUnpaidBills(seen.id, subscriptionId);
+    return recorded;
   }
 
   /** The last step for an unpaid plan, once DUNNING_CONFIG.finalCancellationDays have passed. */
   private async endPlanForNonPayment(org: Organization): Promise<void> {
-    const atStripe = await this.endSubscriptionAtStripe(org);
+    const { state: atStripe, unpaid } = await this.endSubscriptionAtStripe(org);
     if (atStripe === "unreachable" || atStripe === "running") return;
-    if (!(await this.recordPlanEnd(org, atStripe))) return;
+    if (!(await this.recordPlanEnd(org, atStripe, unpaid))) return;
     logger.info(`[Dunning] Ended org ${org.id}'s plan for non-payment (Stripe: ${atStripe})`);
 
     await this.createRevenueAtRiskAlert(org.id, 0, "Subscription cancelled due to non-payment after dunning period");
@@ -787,7 +800,7 @@ class DunningService {
   async settleEndedPlans(): Promise<void> {
     for (const org of await this.getEndedPlansToSettle()) {
       try {
-        const atStripe = await this.endSubscriptionAtStripe(org);
+        const { state: atStripe, unpaid } = await this.endSubscriptionAtStripe(org);
         // Unconfirmed: left as it is (the lists above no longer chase it), and tried again next time.
         if (atStripe !== "ended") continue;
         // While our row still names the subscription: was it paid after a guarantee refund, with no event reaching us?
@@ -795,13 +808,18 @@ class DunningService {
           const { noticeChargeAfterGuaranteeRefund } = await import("./refunds/openCorrections");
           await noticeChargeAfterGuaranteeRefund(org, org.stripeSubscriptionId);
         }
-        if (await this.recordPlanEnd(org, atStripe)) {
+        if (await this.recordPlanEnd(org, atStripe, unpaid)) {
           logger.info(`[Dunning] Org ${org.id}'s plan has ended — dunning stopped, nothing left running in Stripe`);
         }
       } catch (err) {
         logger.error(`[Dunning] Could not settle the ended plan of org ${org.id}`, err);
       }
     }
+  }
+
+  /** Write-offs Stripe has not confirmed yet. */
+  async getPendingWriteOffs(): Promise<Array<{ organizationId: number; subscriptionId: string }>> {
+    return pendingWriteOffs();
   }
 
   // -------------------------------------------------------------------
@@ -816,6 +834,13 @@ class DunningService {
       await this.settleEndedPlans().catch((err) =>
         logger.error("[Dunning] Settling ended plans failed (continuing)", err),
       );
+      try {
+        for (const { organizationId, subscriptionId } of await this.getPendingWriteOffs()) {
+          await writeOffUnpaidBills(organizationId, subscriptionId);
+        }
+      } catch (err) {
+        logger.error("[Dunning] The pending write-offs could not be read (continuing)", err);
+      }
 
       // D1: attempt the unattended retry ladder first, so a recovered org
       // drops out of dunning before this cycle sends it another notice.
@@ -1035,6 +1060,11 @@ class DunningService {
       return { success: false, message: "No Stripe invoice associated with this event" };
     }
 
+    const chased = await storage.getOrganization(event.organizationId);
+    if (chased && planHasEnded(chased)) {
+      return { success: false, message: "This customer's plan has ended, so its unpaid bill is written off, not collected." };
+    }
+
     try {
       const { getUncachableStripeClient } = await import("../stripeClient");
       const stripe = await getUncachableStripeClient();
@@ -1054,7 +1084,7 @@ class DunningService {
           dunningStartedAt: null,
           lastPaymentFailedAt: null,
         });
-        await this.closePaymentAlerts(event.organizationId);
+        await closePaymentAlerts(event.organizationId);
       }
 
       return { success: true, message: paid === "already_paid" ? "This invoice was already paid" : "Payment retry successful" };
@@ -1082,7 +1112,7 @@ class DunningService {
         dunningStartedAt: null,
         lastPaymentFailedAt: null,
       });
-      await this.closePaymentAlerts(event.organizationId);
+      await closePaymentAlerts(event.organizationId);
     }
 
     return { success: true, message: "Dunning case cancelled" };
@@ -1112,7 +1142,7 @@ class DunningService {
         dunningStartedAt: null,
         lastPaymentFailedAt: null,
       });
-      await this.closePaymentAlerts(event.organizationId);
+      await closePaymentAlerts(event.organizationId);
     }
 
     return { success: true, message: "Dunning case resolved manually" };
@@ -1170,33 +1200,6 @@ class DunningService {
       logger.info(`[Dunning] Created revenue at risk alert for org ${organizationId}: $${formattedAmount}`);
     } catch (error) {
       logger.error(`[Dunning] Error creating revenue at risk alert for org ${organizationId}`, error);
-    }
-  }
-
-  /**
-   * The payment trouble is over: close the alerts `createRevenueAtRiskAlert`
-   * raised about it. Only those. Other alerts on the organization share the
-   * "revenue_at_risk" label (its own borrowers' loans, its stuck deals), and
-   * its paying us says nothing about them.
-   *
-   * Never throws: the callers have just taken money, and a failure here must
-   * not be read as a failed charge.
-   */
-  private async closePaymentAlerts(organizationId: number): Promise<void> {
-    try {
-      await db
-        .update(systemAlerts)
-        .set({ status: "resolved", resolvedAt: clock.now() })
-        .where(
-          and(
-            eq(systemAlerts.organizationId, organizationId),
-            eq(systemAlerts.type, "revenue_at_risk"),
-            eq(systemAlerts.autoResolveAction, "payment_received"),
-            inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
-          ),
-        );
-    } catch (error) {
-      logger.error(`[Dunning] The payment alerts of org ${organizationId} could not be closed`, error);
     }
   }
 

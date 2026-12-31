@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
-import { formatDate } from "@/lib/format";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { formatDate, usd } from "@/lib/format";
 import {
   Dialog,
   DialogContent,
@@ -49,6 +49,60 @@ function suggestedDowngradeTier(currentTier: string): Tier | null {
   return null;
 }
 
+/** What the server says cancelling would do (GET /api/subscription/cancellation-context). */
+interface CancellationEnding {
+  when: "now" | "period_end" | "unknown";
+  unpaidCents: number | null;
+}
+
+interface CancelResult {
+  portalUrl?: string;
+  cancelled?: boolean;
+  endsAt?: string | null;
+  /** The customer was behind on payment, so the plan has already ended. */
+  endedNow?: boolean;
+  writtenOffCents?: number | null;
+  paidAtTheLastMoment?: boolean;
+}
+
+/** " $49.00", or nothing when the amount isn't known. */
+const amount = (cents: number | null | undefined) => (cents ? ` ${usd(cents / 100)}` : "");
+
+/** What happens on "Confirm cancellation". Until the server has said, both cases are spelled out. */
+export function cancellationConsequence(ending: CancellationEnding | undefined): string {
+  if (ending?.when === "now") {
+    return (
+      `Your plan ends today, because your last payment didn't go through. Your unpaid${amount(ending.unpaidCents)} bill is written off and you won't be charged for it. ` +
+      "You move to the Free plan. Your data stays, and you can subscribe again at any time."
+    );
+  }
+  if (ending?.when === "period_end") {
+    return (
+      "Your subscription will remain active until the end of your current billing period. " +
+      (ending.unpaidCents ? `Your unpaid${amount(ending.unpaidCents)} bill is still due. ` : "") +
+      "Your data will be preserved, and you can re-subscribe at any time."
+    );
+  }
+  return (
+    "If your last payment went through, you keep your plan until the end of the period you paid for. " +
+    "If it didn't, your plan ends today and the unpaid bill is written off, so you won't be charged for it. " +
+    "Either way your data stays, and you can subscribe again at any time."
+  );
+}
+
+/** What did happen, said after the server's answer. */
+export function cancellationOutcome(result: CancelResult): string {
+  if (result.endedNow) {
+    if (result.paidAtTheLastMoment) {
+      return "You're on the Free plan and your data is still here. Your card was charged just as the plan ended. We've been told, and nothing more will be charged.";
+    }
+    return `You're on the Free plan and your data is still here. Your unpaid${amount(result.writtenOffCents)} bill won't be charged.`;
+  }
+  return result.endsAt
+    ? `It won't renew. You keep full access until ${formatDate(result.endsAt)}.`
+    : "It won't renew. You keep full access until the end of the period you paid for.";
+}
+
 interface CancellationDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -77,6 +131,8 @@ export function CancellationDialog({ open, onOpenChange, currentTier, onDowngrad
       return res.json();
     },
     enabled: open,
+    // What cancelling does depends on the last payment, so it is read each time.
+    staleTime: 0,
   });
 
   // allow-no-invalidation: redirects to the Stripe portal (window.location.href) — cache resets on return
@@ -86,16 +142,16 @@ export function CancellationDialog({ open, onOpenChange, currentTier, onDowngrad
         reason: reason || undefined,
         feedback: feedback || undefined,
       }, { idempotent: true });
-      return res.json() as Promise<{ portalUrl?: string; cancelled?: boolean; endsAt?: string | null }>;
+      return res.json() as Promise<CancelResult>;
     },
     onSuccess: (data) => {
       if (data.cancelled) {
         toast({
           title: "Subscription cancelled",
-          description: data.endsAt
-            ? `It won't renew. You keep full access until ${formatDate(data.endsAt)}.`
-            : "It won't renew. You keep full access until the end of the period you paid for.",
+          description: cancellationOutcome(data),
         });
+        // The plan has already changed: read it again everywhere it shows.
+        if (data.endedNow) void queryClient.invalidateQueries({ queryKey: ["/api/organization"] });
         handleClose();
         return;
       }
@@ -287,8 +343,7 @@ export function CancellationDialog({ open, onOpenChange, currentTier, onDowngrad
             <DialogHeader>
               <DialogTitle>Confirm cancellation</DialogTitle>
               <DialogDescription>
-                Your subscription will remain active until the end of your current billing period.
-                Your data will be preserved, and you can re-subscribe at any time.
+                {cancellationConsequence(contextQuery.isFetching ? undefined : contextQuery.data?.ending)}
               </DialogDescription>
             </DialogHeader>
 

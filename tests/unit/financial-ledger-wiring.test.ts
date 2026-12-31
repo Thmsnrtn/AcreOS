@@ -201,6 +201,10 @@ vi.mock("../../server/services/credits", () => ({
   creditService: { applyCreditPackPurchase: vi.fn() },
 }));
 
+// 2026-12-30: a paid invoice is also checked against plans that have ended,
+// which reads the database. Tested in planEndWriteOff.realdb.test.ts.
+vi.mock("../../server/services/planEndWriteOff", () => ({ notePaymentAfterPlanEnd: vi.fn(async () => {}) }));
+
 vi.mock("../../server/services/dunning", () => ({
   dunningService: {
     handlePaymentFailed: vi.fn(),

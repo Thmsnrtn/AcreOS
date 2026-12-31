@@ -16,9 +16,10 @@ import Stripe from 'stripe';
 import { logger } from './utils/logger';
 import { postBorrowerPortalCheckoutPayment } from './services/borrower/portalPaymentPosting';
 import { recordSense } from './services/autopilot/perception';
-import { closeOpenDunningEvents, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
+import { closeOpenDunningEvents, closePaymentAlerts, planEndedPatch, planHasEnded, raiseEndedPlanStillBilling } from './services/planEnd';
+import { cancelsAtPeriodEnd, endUnpaidPlanNow, notePaymentAfterPlanEnd, recordBillsOfEndedPlan, writeOffUnpaidBills } from './services/planEndWriteOff';
 import { isResourceMissing, TERMINAL_SUBSCRIPTION_STATUSES } from './services/platformBilling';
-import { storedSubscriptionStatus, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
+import { storedSubscriptionStatus, subscriptionIsBehind, subscriptionIsPaidUp, subscriptionIsRunning, tierForStripePrice } from "./services/stripeSubscriptionState";
 import { clock } from "./utils/clock";
 import { ORG_ERASURE_CANCELLATION_COMMENT } from "./services/orgErasureBilling";
 
@@ -640,6 +641,8 @@ export class WebhookHandlers {
             // This event can arrive after the one of a plan bought later: that one stays.
             stripeSubscriptionId: newer ?? subscriptionId,
             subscriptionStatus: 'active',
+            // Back after a plan that ended: nothing of the old one's dunning is left.
+            dunningStage: sql`CASE WHEN ${organizations.dunningStage} = 'cancelled' THEN 'none' ELSE ${organizations.dunningStage} END`,
             trialUsed: true, // Mark here, not at checkout creation — abandoned checkouts must not consume the trial
             updatedAt: clock.now(),
           })
@@ -1032,6 +1035,7 @@ export class WebhookHandlers {
 
         logger.info(`Payment succeeded, dunning resolved: Org ${org.id}, Amount: $${invoice.amount_paid / 100}`);
       }
+      await notePaymentAfterPlanEnd(org.id, invoice);
     } catch (err) {
       logger.error('Error processing payment succeeded', err instanceof Error ? err : undefined);
       // State-critical (risk-money audit M7): rethrow so processWebhook
@@ -1061,6 +1065,8 @@ export class WebhookHandlers {
         return;
       }
 
+      const endedAt = subscription.ended_at ? new Date(subscription.ended_at * 1000) : undefined;
+
       // The org is found by CUSTOMER, and a customer can hold more than one
       // subscription (risk-money audit M1). When the org names a different
       // one, this deletion is of a subscription it no longer runs on: ending
@@ -1070,6 +1076,10 @@ export class WebhookHandlers {
           `[webhook] subscription ${subscription.id} ended, but org ${org.id} runs on ${org.stripeSubscriptionId} — not downgrading`,
           { metadata: { orgId: org.id, endedSubscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
         );
+        // Its own unpaid bill is still written off: this event can arrive
+        // after the customer has bought a new plan.
+        await withTransaction((tx) => recordBillsOfEndedPlan(tx, { organizationId: org.id, subscriptionId: subscription.id, endedAt }));
+        await writeOffUnpaidBills(org.id, subscription.id);
         return;
       }
 
@@ -1078,7 +1088,21 @@ export class WebhookHandlers {
       // W1.8: downgrade + both audit rows commit atomically. A crash
       // mid-sequence used to leave an org on the free tier with no cancel
       // event and no lifecycle history — tenure/churn math silently wrong.
-      await withTransaction(async (tx) => {
+      // Answers false when this end is already on record: a customer who
+      // cancels while behind on payment is moved to Free on the spot, and
+      // Stripe's own event for it follows.
+      const firstTime = await withTransaction(async (tx) => {
+        await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, org.id)).for('update');
+        const [onRecord] = await tx
+          .select({ id: subscriptionHistory.id })
+          .from(subscriptionHistory)
+          .where(and(
+            eq(subscriptionHistory.organizationId, org.id),
+            eq(subscriptionHistory.eventType, 'canceled'),
+            sql`${subscriptionHistory.metadata}->>'stripeSubscriptionId' = ${subscription.id}`,
+            sql`${subscriptionHistory.metadata}->>'source' = 'webhook:customer.subscription.deleted'`,
+          ))
+          .limit(1);
         // Update org to free tier
         await tx
           .update(organizations)
@@ -1094,6 +1118,8 @@ export class WebhookHandlers {
           })
           .where(eq(organizations.id, org.id));
         await closeOpenDunningEvents(tx, org.id);
+        if (onRecord) return false;
+        await recordBillsOfEndedPlan(tx, { organizationId: org.id, subscriptionId: subscription.id, endedAt });
 
         // Log the subscription end. A trial that ended without paying is a
         // trial_end, not a cancel: churn counts cancels, and counting trial
@@ -1117,12 +1143,20 @@ export class WebhookHandlers {
             source: 'webhook:customer.subscription.deleted',
           } as any,
         });
+        return true;
       });
+      const { writtenOffCents } = await writeOffUnpaidBills(org.id, subscription.id);
+      if (!firstTime) return;
+      // Dunning's last step has already closed them, and raised the one that says the plan ended.
+      if (!planHasEnded(org)) await closePaymentAlerts(org.id);
 
       // Send cancellation confirmation email
       try {
         // An unpaid plan was moved to Free a week before it ended.
         const planName = previousTier === 'free' ? 'RangeMeridian' : `RangeMeridian ${previousTier}`;
+        const writtenOff = writtenOffCents
+          ? `Your unpaid bill of $${(writtenOffCents / 100).toFixed(2)} was written off. You won't be charged for it.`
+          : null;
         const { emailService } = await import('./services/emailService');
         const { users } = await import('@shared/models/auth');
         const { eq } = await import('drizzle-orm');
@@ -1134,11 +1168,12 @@ export class WebhookHandlers {
             html: `
               <h2>Subscription Cancelled</h2>
               <p>Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.</p>
+              ${writtenOff ? `<p>${writtenOff}</p>` : ''}
               <p>Your data is preserved — you can re-subscribe at any time to pick up where you left off.</p>
               <p><a href="${appOrigin()}/settings">Re-subscribe</a></p>
               <p>— The RangeMeridian Team</p>
             `,
-            text: `Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.\n\nYour data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
+            text: `Your ${planName} subscription has been cancelled. Your account has been moved to the Free tier.\n\n${writtenOff ? `${writtenOff}\n\n` : ''}Your data is preserved — re-subscribe any time: ${appOrigin()}/settings\n\n— The RangeMeridian Team`,
           });
         }
       } catch (emailErr) {
@@ -1280,6 +1315,20 @@ export class WebhookHandlers {
       // A plan that has ended comes back only with a subscription that is paid
       // up, and one suspended for non-payment only when the payment is made.
       const ended = planHasEnded(org);
+      // The customer cancelled in Stripe's billing portal while behind on
+      // payment: the plan ends now, as it does from our own Cancel button
+      // (founder decision 2026-12-30). A date the founder set through Atlas stands.
+      if (
+        !ended &&
+        org.stripeSubscriptionId === subscription.id &&
+        subscriptionIsBehind(subscription.status) &&
+        cancelsAtPeriodEnd(subscription) &&
+        !subscription.metadata?.atlas_cancel_reason &&
+        (await endUnpaidPlanNow(org.id, subscription))
+      ) {
+        logger.info(`[webhook] org ${org.id} cancelled while behind on payment — plan ended, unpaid bill written off`);
+        return;
+      }
       if ((ended || (org.subscriptionStatus === 'suspended' && !isOver)) && !subscriptionIsPaidUp(subscription.status)) {
         logger.info(`[webhook] ${subscription.status} subscription ${subscription.id} does not bring back org ${org.id}'s ${org.subscriptionStatus} plan`);
         return;
@@ -1308,6 +1357,13 @@ export class WebhookHandlers {
           `[webhook] ${subscription.status} subscription ${subscription.id} is not org ${org.id}'s current ${org.stripeSubscriptionId} — not applied`,
           { metadata: { orgId: org.id, subscriptionId: subscription.id, currentSubscriptionId: org.stripeSubscriptionId } },
         );
+        return;
+      }
+
+      // The plan they run on has ended, told as an update: the same end as a
+      // deletion, on record once whichever comes first.
+      if (subscription.status === 'canceled' && org.stripeSubscriptionId === subscription.id) {
+        await WebhookHandlers.processSubscriptionCancelled(subscription);
         return;
       }
 
@@ -1368,6 +1424,10 @@ export class WebhookHandlers {
         subscriptionStatus: storedSubscriptionStatus(subscription.status),
         stripeSubscriptionId: subscription.id,
       };
+      // Back on a paid plan after one that ended: nothing of the old one's dunning is left.
+      if (org.dunningStage === 'cancelled' && subscriptionIsPaidUp(subscription.status)) {
+        Object.assign(updates, { dunningStage: 'none', dunningStartedAt: null, lastPaymentFailedAt: null });
+      }
       // A subscription that ENDS through an update (status → canceled) ends
       // the plan like a deletion does: borrower wind-down (ruling #3), no dunning.
       if (isOver) {
@@ -1426,6 +1486,11 @@ export class WebhookHandlers {
         }
         if (isOver) {
           await closeOpenDunningEvents(tx, org.id);
+          await recordBillsOfEndedPlan(tx, {
+            organizationId: org.id,
+            subscriptionId: subscription.id,
+            endedAt: subscription.ended_at ? new Date(subscription.ended_at * 1000) : undefined,
+          });
         }
 
         if (tierChanged) {
@@ -1457,6 +1522,10 @@ export class WebhookHandlers {
           });
         }
       });
+      if (isOver) {
+        await closePaymentAlerts(org.id);
+        await writeOffUnpaidBills(org.id, subscription.id);
+      }
       logger.info(`[webhook] Subscription updated: Org ${org.id}, Status: ${subscription.status}${newTier ? `, Tier: ${newTier}` : ''}`);
 
       // Founder notification: new paid signup or upgrade
@@ -1761,6 +1830,7 @@ export class WebhookHandlers {
           });
         }
       }
+      await notePaymentAfterPlanEnd(org.id, invoice);
     } catch (err) {
       logger.error('Error processing invoice paid', err instanceof Error ? err : undefined);
       // State-critical (risk-money audit M7): rethrow so processWebhook

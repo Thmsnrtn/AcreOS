@@ -42,6 +42,8 @@ const FOUNDER_ONLY_TYPES = [
   "erased_org_charged",
   // Double and late charges, and refunded credits that were already used: put right for the customer, told to the founder
   "second_subscription", "ended_plan_still_billing", "refund_correction_made", "refunded_credits_already_used",
+  // A bill paid after its plan had ended: refund it or start the plan again is the founder's decision
+  "paid_after_plan_ended",
   // Platform operation
   "system_error", "api_error", "service_degraded", "data_source_down", "health_check_failure", "invariant_breach",
   "cost_optimizer_margin", "agent_anomaly", "breach_notification", "dsar_breach",
@@ -302,6 +304,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/alertPolicy.ts": "internal",
   "server/services/finance/costWarning.ts": "internal", // its own type: was the founder told in the last 30 days?
   "server/services/planEnd.ts": "internal", // its own type: is the founder already told about this subscription?
+  "server/services/planEndWriteOff.ts": "internal", // its own type: is the founder already told about this payment?
   "server/services/unitEconomics.ts": "internal",
   "server/services/usageLimits.ts": "internal",
   "server/services/churnEngine.ts": "internal",

@@ -151,18 +151,22 @@ async function chargesAfterGuaranteeRefund(stripe: Stripe, org: Organization, su
  * A subscription was paid, or was just ended by the dunning sweep. If a
  * guarantee refund had already ended that plan, write the work item. Throws
  * when Stripe cannot be read, so that the event is delivered again.
+ *
+ * True when there is such a charge: it is refunded, so nobody has to decide.
  */
-export async function noticeChargeAfterGuaranteeRefund(org: Organization, subscriptionId: string): Promise<void> {
-  if (org.stripeSubscriptionId === subscriptionId && !planHasEnded(org)) return; // the plan they are on
+export async function noticeChargeAfterGuaranteeRefund(org: Organization, subscriptionId: string): Promise<boolean> {
+  if (org.stripeSubscriptionId === subscriptionId && !planHasEnded(org)) return false; // the plan they are on
   const [refund] = await db
     .select({ id: refundRequests.id })
     .from(refundRequests)
     .where(and(eq(refundRequests.organizationId, org.id), eq(refundRequests.status, "processed"), isGuaranteeRefund()))
     .limit(1);
-  if (!refund) return;
+  if (!refund) return false;
   const { getUncachableStripeClient } = await import("../../stripeClient");
   const after = await chargesAfterGuaranteeRefund(await getUncachableStripeClient(), org, subscriptionId);
-  if (after.late.length + after.unreadable.length > 0) await raiseEndedPlanStillBilling(org, subscriptionId);
+  if (after.late.length + after.unreadable.length === 0) return false;
+  await raiseEndedPlanStillBilling(org, subscriptionId);
+  return true;
 }
 
 // ── Putting it right ────────────────────────────────────────────────────────
