@@ -963,8 +963,8 @@ export async function saveTwilioCredentials(
   // vault, as the tuple "<accountSid>:<authToken>:<phoneNumber>" every
   // twilio reader parses — never again sealed into the legacy
   // organizationIntegrations bag. A number it replaces stays the customer's.
-  const { saveTwilioLogin } = await import("./sms/orgPhoneNumbers");
-  await saveTwilioLogin(organizationId, { accountSid, authToken, phoneNumber: fromPhoneNumber });
+  const { saveTwilioConnection } = await import("./sms/orgPhoneNumbers");
+  await saveTwilioConnection(organizationId, { accountSid, authToken, phoneNumber: fromPhoneNumber });
 
   // The legacy row's NON-credential state is preserved exactly as before
   // (enabled + validation stamps — status surfaces read them); only the

@@ -10,7 +10,7 @@
  * It is also how an incoming text finds its organization, so replacing it must
  * not lose the old one: people texted before the change answer the old number,
  * and some of them answer STOP. Every change of number goes through
- * `saveTwilioLogin`, which keeps the old one as a number of the customer's.
+ * `saveTwilioConnection`, which keeps the old one as a number of the customer's.
  */
 import { getByokCredential, setByokCredential } from "../byok/key-vault";
 import type { ByokCredentialMetadata } from "../byok/key-vault";
@@ -101,7 +101,7 @@ export async function releaseFromTwilio(login: TwilioLogin | null, numberSid: st
  */
 async function keepNumber(organizationId: number, login: TwilioLogin, phoneNumber: string, unchanged: string): Promise<void> {
   const listed = await storage.getProvisionedPhoneNumbers(organizationId);
-  if (listed.some((n) => n.status === "active" && sameNumber(n.phoneNumber, phoneNumber))) return;
+  if (listed.some((row) => row.status === "active" && sameNumber(row.phoneNumber, phoneNumber))) return;
   const digits = phoneNumber.replace(/\D/g, "");
   const url = new URL(twilioAccountUrl(login.accountSid, "IncomingPhoneNumbers.json"));
   url.searchParams.set("PhoneNumber", digits.length === 10 ? `+1${digits}` : `+${digits}`);
@@ -121,7 +121,7 @@ async function keepNumber(organizationId: number, login: TwilioLogin, phoneNumbe
 }
 
 /** The one way a customer's Twilio login, and with it their sending number, is changed. */
-export async function saveTwilioLogin(
+export async function saveTwilioConnection(
   organizationId: number,
   next: TwilioLogin & { phoneNumber: string },
   unchanged = "nothing was changed",
@@ -150,5 +150,5 @@ export async function sendFromNumber(organizationId: number, number: { phoneNumb
   const { status } = await callTwilio(login, numberUrl(login, number.twilioSid), "POST", { SmsUrl: inboundSmsWebhook(), SmsMethod: "POST" });
   if (status === 404) throw new PhoneNumberRefused("This number isn't on the Twilio account you have connected, so your texts still go out from the old one.");
   if (status < 200 || status >= 300) throw new PhoneNumberRefused(sayWhy(status, unchanged));
-  if (!sameNumber(current, number.phoneNumber)) await saveTwilioLogin(organizationId, { ...login, phoneNumber: number.phoneNumber }, unchanged);
+  if (!sameNumber(current, number.phoneNumber)) await saveTwilioConnection(organizationId, { ...login, phoneNumber: number.phoneNumber }, unchanged);
 }

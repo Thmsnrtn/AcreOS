@@ -166,16 +166,16 @@ describe("twilio write freeze + reader flip (source population)", () => {
     expect(pointer).toContain("BYOK hub");
   });
 
-  // 2026-12-31: the write itself moved into saveTwilioLogin, which first keeps
+  // 2026-12-31: the write itself moved into saveTwilioConnection, which first keeps
   // the number being replaced. The tuple and the vault are what they were.
   it("saveTwilioCredentials vaults the verified tuple via setByokCredential and never seals into the legacy bag", () => {
     const src = read("server/services/smsService.ts");
     const at = src.indexOf("export async function saveTwilioCredentials");
     expect(at).toBeGreaterThan(-1);
     const segment = src.slice(at);
-    expect(segment).toContain("saveTwilioLogin(organizationId, { accountSid, authToken, phoneNumber: fromPhoneNumber })");
+    expect(segment).toContain("saveTwilioConnection(organizationId, { accountSid, authToken, phoneNumber: fromPhoneNumber })");
     const numbers = read("server/services/sms/orgPhoneNumbers.ts");
-    const login = numbers.slice(numbers.indexOf("export async function saveTwilioLogin"));
+    const login = numbers.slice(numbers.indexOf("export async function saveTwilioConnection"));
     expect(login).toContain("setByokCredential");
     expect(login).toContain("`${next.accountSid}:${next.authToken}:${next.phoneNumber}`");
     expect(segment).not.toContain("sealIntegrationCredentials");
