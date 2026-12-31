@@ -775,6 +775,8 @@ async function processCommunicationsImport(
   errors: Array<{ row: number; error: string }>;
   /** Leads whose own uploaded texts told the customer to stop. */
   optedOut: number;
+  /** The same, but with no phone number saved, so there was nothing to mark. */
+  stopsWithoutPhone: string[];
 }> {
   const rows = parseCSV(decodeCsvText(payload));
   let success = 0;
@@ -788,7 +790,7 @@ async function processCommunicationsImport(
   const threads = new Map<string, { id: number; lastMessageAt: Date | null }>();
   // How many of the same message were here before this file, and how many of them the file has named so far.
   const same = new Map<string, { before: number; seen: number }>();
-  const lastWord = new Map<number, { phone: string; body: string; sentAt: Date }>();
+  const lastWord = new Map<number, LastWord>();
 
   for (let i = 0; i < rows.length; i += IMPORT_CHUNK_SIZE) {
     const chunk = rows.slice(i, i + IMPORT_CHUNK_SIZE);
@@ -831,10 +833,10 @@ async function processCommunicationsImport(
         }
 
         // Asked even of a message already here: an import that stopped half way is finished by uploading it again.
-        if (channel === "sms" && direction === "inbound" && lead.phone) {
+        if (channel === "sms" && direction === "inbound") {
           const said = detectOptKeyword(body);
           const last = lastWord.get(lead.id);
-          if ((said === "opt_out" || said === "opt_in") && (!last || last.sentAt <= sentAt)) lastWord.set(lead.id, { phone: lead.phone, body, sentAt });
+          if ((said === "opt_out" || said === "opt_in") && (!last || last.sentAt <= sentAt)) lastWord.set(lead.id, { phone: lead.phone, email, body, sentAt });
         }
 
         const key = JSON.stringify([convo.id, direction, sentAt.getTime(), body]);
@@ -906,8 +908,15 @@ async function processCommunicationsImport(
     errorCount,
     duplicatesSkipped: duplicates,
     errors: errorSamples,
-    optedOut: await honorImportedStops(job.organizationId, lastWord),
+    ...(await honorImportedStops(job.organizationId, lastWord)),
   };
+}
+
+interface LastWord {
+  phone: string | null;
+  email: string;
+  body: string;
+  sentAt: Date;
 }
 
 /**
@@ -915,17 +924,22 @@ async function processCommunicationsImport(
  * or took it back, in the uploaded texts decides; written permission given to this
  * company since then stands.
  */
-async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<number, { phone: string; body: string; sentAt: Date }>): Promise<number> {
-  let stopped = 0;
-  for (const [leadId, { phone, body, sentAt }] of lastWord) {
+async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<number, LastWord>): Promise<{ optedOut: number; stopsWithoutPhone: string[] }> {
+  let optedOut = 0;
+  const stopsWithoutPhone: string[] = [];
+  for (const [leadId, { phone, email, body, sentAt }] of lastWord) {
     if (detectOptKeyword(body) !== "opt_out") continue;
     const lead = await storage.getLead(organizationId, leadId);
     if (!lead || leadHasOptedOut(lead)) continue;
     if (hasWrittenSmsConsent(lead) && lead.consentDate && lead.consentDate > sentAt) continue;
+    if (!phone?.replace(/\D/g, "")) {
+      stopsWithoutPhone.push(email);
+      continue;
+    }
     await processOptKeyword(organizationId, phone, body, `an imported text of ${sentAt.toISOString().slice(0, 10)}`);
-    stopped++;
+    optedOut++;
   }
-  return stopped;
+  return { optedOut, stopsWithoutPhone: stopsWithoutPhone.slice(0, 50) };
 }
 
 async function processDocumentImport(
@@ -1057,6 +1071,7 @@ async function markImportComplete(
     suppressedSkipped?: number;
     skipReasons?: ImportSkipReason[];
     optedOut?: number;
+    stopsWithoutPhone?: string[];
   }
 ): Promise<void> {
   const completed = await unscopedForPlatformOps(IMPORT_QUEUE_REASON)

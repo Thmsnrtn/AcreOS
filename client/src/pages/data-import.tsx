@@ -48,6 +48,8 @@ interface ImportJob {
     undoneAt?: string;
     /** Messages: leads who had said stop in the uploaded texts. */
     optedOut?: number;
+    /** Messages: leads who had said stop but have no phone number saved, by email address. */
+    stopsWithoutPhone?: string[];
   } | null;
   createdAt: string;
 }
@@ -325,6 +327,12 @@ export default function DataImportPage() {
                         <p className="mt-2 text-xs text-muted-foreground">
                           {job.result.optedOut.toLocaleString()} {job.result.optedOut === 1 ? "lead" : "leads"} had asked you to stop in these texts and{" "}
                           {job.result.optedOut === 1 ? "is" : "are"} now marked do not contact.
+                        </p>
+                      )}
+                      {!!job.result?.stopsWithoutPhone?.length && (
+                        <p className="mt-2 text-xs text-destructive">
+                          These leads also asked you to stop, but have no phone number saved, so nothing was marked:{" "}
+                          {job.result.stopsWithoutPhone.join(", ")}. Add their number, then upload this file again.
                         </p>
                       )}
                       {job.kind !== "documents" && !!job.errors?.length && (

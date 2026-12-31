@@ -145,11 +145,12 @@ describe("/import", () => {
   });
 
   it("says which rows of a message history were left out, and who had said stop", async () => {
-    replies["GET /api/import/jobs"] = { body: { jobs: [job({ kind: "communications", errorCount: 412, result: { optedOut: 2 }, errors: [{ row: 7, error: "The date is empty" }] })] } };
+    replies["GET /api/import/jobs"] = { body: { jobs: [job({ kind: "communications", errorCount: 412, result: { optedOut: 2, stopsWithoutPhone: ["jo@x.test"] }, errors: [{ row: 7, error: "The date is empty" }] })] } };
     await render(<DataImportPage />);
     await settle(() => /Row 7: The date is empty/.test(text()));
     expect(text()).toContain("And 411 more.");
     expect(text()).toContain("2 leads had asked you to stop in these texts and are now marked do not contact.");
+    expect(text()).toContain("have no phone number saved, so nothing was marked: jo@x.test. Add their number, then upload this file again.");
   });
 
   it("offers no undo for a leads import, and says why its rows were skipped", async () => {

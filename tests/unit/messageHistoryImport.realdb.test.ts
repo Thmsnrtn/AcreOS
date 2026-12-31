@@ -164,6 +164,23 @@ describe.runIf(realDbAvailable)("importing a message history", () => {
     expect((await flag(mine.id)).doNotContact).toBeFalsy();
   });
 
+  // The audit of 2026-12-31: a date with no year was read as 2001, older than any permission, so the STOP was ignored.
+  it("a STOP whose date has no year is left out and listed, not filed under 2001", async () => {
+    const jane = await lead({ tcpaConsent: true, consentDate: new Date("2026-01-01"), consentSource: "website" });
+    const job = await upload(HEAD, `${jane.email},sms,STOP,"Mar 14, 4:05 PM",received`);
+    expect(job).toMatchObject({ successCount: 0, errorCount: 1, errors: [{ row: 2, error: expect.stringContaining("can't be read") }] });
+    expect(await thread(jane.id)).toEqual([]);
+  });
+
+  it("a STOP from a lead with no phone number is named, and counts once the number is there", async () => {
+    const jane = await lead({ phone: null, phoneNormalized: null });
+    const row = `${jane.email},sms,STOP,2025-02-02 10:00,received`;
+    expect(await upload(HEAD, row)).toMatchObject({ successCount: 1, result: { optedOut: 0, stopsWithoutPhone: [jane.email] } });
+    await storage.updateLead(jane.id, { phone: "5125557777" }, org);
+    expect(await upload(HEAD, row)).toMatchObject({ duplicatesSkipped: 1, result: { optedOut: 1, stopsWithoutPhone: [] } });
+    expect((await storage.getLead(org, jane.id))!.doNotContact).toBe(true);
+  });
+
   it("never files one company's messages under another's lead", async () => {
     const [theirs] = await db.insert(s.leads).values({ organizationId: orgs[1], firstName: "T", lastName: tag, email: `theirs@${tag}.test` } as never).returning();
     expect(await upload(HEAD, `theirs@${tag}.test,email,hi,2025-01-02,received`)).toMatchObject({ successCount: 0, errorCount: 1 });
