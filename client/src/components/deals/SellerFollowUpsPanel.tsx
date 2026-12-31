@@ -158,8 +158,7 @@ export function SellerFollowUpsPanel({ dealId }: { dealId: number }) {
     },
   });
 
-  const businessType = (org?.settings as { businessType?: string } | null | undefined)?.businessType;
-  const isWholesaler = businessType === "residential_wholesaler";
+  const isWholesaler = org?.onboardingData?.businessType === "residential_wholesaler";
   const hasRecords = (drafts?.length ?? 0) > 0;
   const visible = isWholesaler || hasRecords;
 

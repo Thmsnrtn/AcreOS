@@ -738,6 +738,8 @@ export async function paxGenerateScheduledRentCharges(
     typeof args.through_date === "string" && DATE.test(args.through_date)
       ? args.through_date
       : await orgTodayIso(orgId);
+  const { leasesOnSoldProperty } = await import("../services/rental/leaseDirectory");
+  const onSold = [...(await leasesOnSoldProperty(orgId, await orgTodayIso(orgId)))].filter(([id]) => !leaseId || id === leaseId);
   const { generateScheduledCharges } = await import("../services/rental/rentChargeGenerator");
   const result = await generateScheduledCharges({
     organizationId: orgId,
@@ -756,6 +758,9 @@ export async function paxGenerateScheduledRentCharges(
         "not posted this way; the landlord can post those under Rent due on the Rent roll." +
         (result.creditAppliedCents > 0
           ? " Money the tenant had already paid ahead was applied to the open charges."
+          : "") +
+        (onSold.length > 0
+          ? ` ${onSold.length} running ${onSold.length === 1 ? "lease is" : "leases are"} on a property marked sold: no rent is posted for a month that starts after the sale, or at all while no sold date is recorded. The landlord should add any missing sold date and end the lease on the Leases page.`
           : ""),
       throughDate,
       leaseId: leaseId ?? null,

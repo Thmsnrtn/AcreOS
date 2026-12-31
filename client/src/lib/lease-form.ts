@@ -142,7 +142,12 @@ export function patchJson<T>(url: string, body: unknown): Promise<T> {
   return sendJson("PATCH", url, body);
 }
 
-async function sendJson<T>(method: "POST" | "PUT" | "PATCH", url: string, body: unknown): Promise<T> {
+/** The same for a DELETE that takes one record back. */
+export function deleteJson<T>(url: string): Promise<T> {
+  return sendJson("DELETE", url);
+}
+
+async function sendJson<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, credentials: "include", headers: csrf(), body: JSON.stringify(body) }).catch(() => {
     throw new Error("We couldn't reach RangeMeridian, so nothing was saved. Check your connection and try again.");
   });

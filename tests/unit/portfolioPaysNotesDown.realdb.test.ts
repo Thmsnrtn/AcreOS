@@ -145,6 +145,17 @@ describe.runIf(realDbAvailable)("Portfolio and Forecast pay the same notes down 
     expect(body.dueAtMaturity).toEqual({ notes: 2, amount: 52_500 });
   });
 
+  it("a lump due in the last month shown is mentioned, and one a month later is not", async () => {
+    const org = await customer();
+    const interestOnly = { interestRate: "12", currentBalance: "10000", monthlyPayment: "100" };
+    await lend(org.id, { ...interestOnly, maturityDate: at("2027-12-15") });
+    await lend(org.id, { ...interestOnly, currentBalance: "20000", monthlyPayment: "200", maturityDate: at("2028-01-15") });
+    setNow();
+    const body = await get("/api/finance/projections");
+    expect(body.projectedIncome.at(-1)).toMatchObject({ month: "Dec 27", expectedPayments: 300 });
+    expect(body.dueAtMaturity).toEqual({ notes: 1, amount: 10_000 });
+  });
+
   it("a loan that would never be paid off leaves what remains unknown, not zero", async () => {
     const org = await customer();
     await lend(org.id, { interestRate: "12", monthlyPayment: "50", maturityDate: null });

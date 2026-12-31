@@ -32,6 +32,11 @@
  *    tenant is entered with their real start date, sometimes years back. The
  *    daily job passes `notBeforeMonth` so it never turns that history into
  *    rent owed; the operator can still post those months by hand (`fromMonth`).
+ * 5. NOTHING POSTED FOR A MONTH THAT STARTS AFTER THE PROPERTY WAS SOLD (founder
+ *    decision 2026-12-30). The month the sale falls in is posted whole: a part
+ *    month is never invented. Months are withheld, not marked: once the sold
+ *    mark goes or its date moves later, the next run finds them missing from the
+ *    ledger and posts them like any other gap.
  *
  * Pure module: no DB, no I/O. `throughDate` is passed in, never read from the
  * clock, so the planner is deterministic and testable.
@@ -41,6 +46,7 @@ import {
   effectiveBaseRentForMonth,
   type RentScheduleStepInput,
 } from "./rentEscalation";
+import { recordedDay } from "../dates/periods";
 
 export interface LeaseScheduleInput {
   /** YYYY-MM-DD, first day of the tenancy. */
@@ -63,6 +69,31 @@ export interface LeaseScheduleInput {
   isSection8?: boolean;
   hapPortionCents?: number | null;
   tenantPortionCents?: number | null;
+  /** Set while the property is marked sold (`propertySaleOf`). */
+  propertySale?: PropertySale | null;
+}
+
+export interface PropertySale {
+  /**
+   * YYYY-MM-DD, or null when no sold date is recorded. Without one nothing new
+   * is posted: a withheld month is posted as soon as the date is given, but one
+   * posted in error stays on the tenant's ledger until somebody voids it.
+   */
+  soldOn: string | null;
+}
+
+/** What a property's own record says about a sale; null unless it is marked sold. */
+export function propertySaleOf(
+  property: { status: string | null; soldDate: Date | null } | null | undefined,
+  timeZone: string | null | undefined,
+): PropertySale | null {
+  if (property?.status !== "sold") return null;
+  return { soldOn: property.soldDate ? recordedDay(property.soldDate, timeZone) : null };
+}
+
+/** Is no rent posted for the month starting on this day (YYYY-MM-01), because the property was sold before it? */
+export function withheldBySale(monthStart: string, sale: PropertySale | null | undefined): boolean {
+  return !!sale && (sale.soldOn === null || monthStart > sale.soldOn);
 }
 
 export interface PlannedRentCharge {
@@ -209,7 +240,7 @@ export function planRentCharges(args: {
 
   const create: PlannedRentCharge[] = [];
   const skipped: SkippedRentPeriod[] = [];
-  const periods = monthSpan(firstKey, lastKey);
+  const periods = monthSpan(firstKey, lastKey).filter((key) => !withheldBySale(key, lease.propertySale));
 
   for (const key of periods) {
     if (existing.has(key)) {
@@ -315,6 +346,8 @@ export function earlierStartNotice(args: {
   const startKey = monthKeyOf(lease.startDate);
   const from = firstMonthOnLedger(args.existingMonths) ?? args.trackedFromMonth;
   if (!startKey || startKey >= from) return null;
+  // Sold before then: nothing is posted from there on, and the lease page says why.
+  if (withheldBySale(from, lease.propertySale)) return null;
 
   // The whole months before `from`. A part-month is never posted by anyone.
   const before = planRentCharges({ lease, existingMonths: [], throughDate: from })
