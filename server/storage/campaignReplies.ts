@@ -25,8 +25,8 @@ const EVENTS_NOT_SENT = ["failed", "skipped", "deferred"];
 const list = (values: readonly (string | number)[]): SQL =>
   sql.join(values.map((v) => sql`${v}`), sql`, `);
 
-/** Every send of these campaigns: campaign, lead, when. */
-const sendsOf = (organizationId: number, campaignId?: number): SQL => sql`(
+/** Every send of these campaigns, or only those since `since`: campaign, lead, when. */
+const sendsOf = (organizationId: number, campaignId?: number, since?: Date): SQL => sql`(
       SELECT o.campaign_id, p.lead_id, p.created_at AS sent_at
         FROM mailing_order_pieces p
         JOIN mailing_orders o ON o.id = p.mailing_order_id
@@ -35,6 +35,7 @@ const sendsOf = (organizationId: number, campaignId?: number): SQL => sql`(
          AND p.lead_id IS NOT NULL
          AND p.status NOT IN (${list(PIECES_NOT_MAILED)})
          ${campaignId === undefined ? sql`` : sql`AND o.campaign_id = ${campaignId}`}
+         ${since === undefined ? sql`` : sql`AND p.created_at >= ${since.toISOString()}::timestamp`}
       UNION ALL
       SELECT c.id, e.lead_id, e.sent_at
         FROM campaign_delivery_events e
@@ -43,6 +44,7 @@ const sendsOf = (organizationId: number, campaignId?: number): SQL => sql`(
          AND e.sent_at IS NOT NULL
          AND e.status NOT IN (${list(EVENTS_NOT_SENT)})
          ${campaignId === undefined ? sql`` : sql`AND c.id = ${campaignId}`}
+         ${since === undefined ? sql`` : sql`AND e.sent_at >= ${since.toISOString()}::timestamp`}
     )`;
 
 /**
@@ -86,6 +88,19 @@ export async function withLoggedReplies<T extends { id: number; totalResponded: 
   `);
   const counts = new Map(result.rows.map((r) => [Number(r.campaign_id), Number(r.leads)]));
   return campaigns.map((c) => ({ ...c, totalResponded: counts.get(c.id) ?? 0 }));
+}
+
+/**
+ * What went out since `since`, and how many leads replied in that time. A reply
+ * counts in the week it came in, whenever the letter it answers went out.
+ */
+export async function campaignActivitySince(organizationId: number, since: Date): Promise<{ sent: number; responded: number }> {
+  const result = await db.execute(sql`
+    SELECT (SELECT count(*)::int FROM ${sendsOf(organizationId, undefined, since)} s) AS sent,
+           (SELECT count(DISTINCT (campaign_id, lead_id))::int FROM ${repliesTo(organizationId)} r
+             WHERE at >= ${since.toISOString()}::timestamp) AS responded
+  `);
+  return { sent: Number(result.rows[0]?.sent ?? 0), responded: Number(result.rows[0]?.responded ?? 0) };
 }
 
 export interface LoggedReply {

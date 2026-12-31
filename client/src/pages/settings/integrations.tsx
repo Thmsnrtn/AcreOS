@@ -47,7 +47,7 @@ const ALL_EVENTS = ["deal_closed", "big_lead_arrived", "offer_pending_approval"]
 // contract; the label is what a person reads. Never render the enum.
 const EVENT_LABEL: Record<string, string> = {
   deal_closed: "A deal closes",
-  big_lead_arrived: "A big lead comes in",
+  big_lead_arrived: "A lead scores 80 or more",
   offer_pending_approval: "An offer is waiting for your approval",
 };
 
@@ -72,6 +72,11 @@ export default function IntegrationsSettingsPage() {
       return json.integrations;
     },
   });
+
+  // A company has one channel per service: saving a second one takes the
+  // first one's place, so the form says so before the button is pressed.
+  const providerName = provider === "teams" ? "Microsoft Teams" : "Slack";
+  const alreadyConnected = integrations.find((i) => i.provider === provider);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -181,11 +186,16 @@ export default function IntegrationsSettingsPage() {
                 ))}
               </div>
             </div>
+            {alreadyConnected && (
+              <p className="text-sm text-muted-foreground" data-testid="channel-will-be-replaced">
+                Messages already go to {alreadyConnected.channelName || `a ${providerName} channel`}. You can have one {providerName} channel, so saving replaces it.
+              </p>
+            )}
             <Button
               onClick={() => saveMutation.mutate()}
               disabled={saveMutation.isPending || !webhookUrl}
             >
-              {saveMutation.isPending ? "Saving…" : "Start sending to this channel"}
+              {saveMutation.isPending ? "Saving…" : alreadyConnected ? `Replace the ${providerName} channel` : "Start sending to this channel"}
             </Button>
           </CardContent>
         </Card>
@@ -225,7 +235,7 @@ export default function IntegrationsSettingsPage() {
               <EmptyState
                 icon={Webhook}
                 headline="No webhooks configured yet"
-                subtitle="Send RangeMeridian events to Slack or Microsoft Teams. Add a webhook above to start receiving deal-closed, big-lead, and approval notifications."
+                subtitle="Send RangeMeridian events to Slack or Microsoft Teams. Add a channel above to start."
                 // TODO(cta): the "Add webhook" form is already on this page above — no separate action needed
                 cta={{ label: "", _noOp: true }}
                 testId="integrations-empty"

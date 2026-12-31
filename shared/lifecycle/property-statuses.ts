@@ -31,6 +31,18 @@ export const PROPERTY_STATUS_LABELS: Record<PropertyStatus, string> = {
  */
 const LEGACY_PRE_HELD_PROPERTY_STATUSES = ["available", "closing"] as const;
 
+/**
+ * The status a person or a file means: "Owned", "Under Contract" and
+ * "due-diligence" are the stored "owned", "under_contract" and
+ * "due_diligence". Null when it is none of ours, so the caller can say so
+ * instead of storing a word no filter or total looks for.
+ */
+export function readPropertyStatus(typed: string): PropertyStatus | null {
+  const word = typed.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if ((LEGACY_PRE_HELD_PROPERTY_STATUSES as readonly string[]).includes(word)) return "prospect";
+  return PROPERTY_STATUSES.find((s) => s === word) ?? null;
+}
+
 /** In the acquisition pipeline, not yet held. */
 const PRE_HELD_PROPERTY_STATUSES = ["prospect", "due_diligence", "offer_sent", "under_contract"] as const;
 

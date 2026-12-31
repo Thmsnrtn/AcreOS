@@ -167,7 +167,6 @@ const COUNTS = "answers with how many it did; names no person and no record";
 /** Read by a person. There is no kind for a known gap: fix the route instead. */
 export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own"; why: string }> = {
   "server/routes-analytics.ts GET /api/tasks/my": { kind: "own", why: "only the tasks given to the person asking" },
-  "server/routes-campaigns.ts POST /api/campaigns/:id/pre-send-check": { kind: "gate", why: BODY },
   "server/routes-team-messaging.ts POST /api/offer-letters/batch": { kind: "gate", why: `${BODY}; the property is each lead's own` },
   "server/routes-va-engine.ts POST /api/seller-communications": { kind: "gate", why: BODY },
   "server/routes.ts POST /api/leads/merge": { kind: "gate", why: BODY },

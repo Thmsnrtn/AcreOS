@@ -78,7 +78,6 @@ const REMAINING: Readonly<Record<string, string>> = {
   "command-center.tsx": "Only ancillary reads (suggestions, conversation list, current conversation) behind a chat shell; no primary list whose failure reads as an empty state. The Pax needs-you strip handles its own failure.",
   "pax.tsx": "Ancillary reads only (greeting message, usage limits, health, conversations); no primary data load.",
   "onboarding-v2.tsx": "Wizard: reads are ancillary (import-job polling, AI-disclosure status, org name); a failure must not block onboarding and needs a flow decision.",
-  "outreach/mail/eddm.tsx": "The target-counties read feeds a picker inside a larger composer; failure needs a decision on whether the composer should still open.",
 };
 
 describe("customer pages with useQuery render QueryErrorState", () => {
@@ -91,7 +90,7 @@ describe("customer pages with useQuery render QueryErrorState", () => {
 
   it("known-good pages are in the population and counted as covered", () => {
     const byName = new Map(population.map((f) => [f.rel, f]));
-    for (const good of ["goals.tsx", "leases.tsx", "tenants.tsx", "rehabs.tsx", "settings/api-keys.tsx"]) {
+    for (const good of ["settings/organization-sections.tsx", "leases.tsx", "tenants.tsx", "rehabs.tsx", "settings/api-keys.tsx"]) {
       expect(byName.get(good), `${good} missing from the population`).toBeDefined();
       expect(byName.get(good)!.rendersErrorState, good).toBe(true);
     }

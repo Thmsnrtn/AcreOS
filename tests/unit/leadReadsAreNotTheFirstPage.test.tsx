@@ -224,6 +224,8 @@ describe("DEFECT-0169 — no new picker, lookup or count on the first page", () 
     const src = stripComments(readFileSync(resolve(ROOT, "client/src/components/campaigns-content.tsx"), "utf8"));
     expect(src).not.toMatch(/\{leads\?\.length \|\| 0\}/);
     expect(src).not.toMatch(/leadCount = Array\.isArray\(leads\) \? leads\.length/);
-    expect(src.match(/total: leadTotal/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // 3 until 2026-12-31: the third was the old mail dialog, which ticked the
+    // loaded leads. It now uses the paged recipient picker.
+    expect(src.match(/total: leadTotal/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 });

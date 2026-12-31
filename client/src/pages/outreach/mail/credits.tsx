@@ -201,7 +201,7 @@ export default function CreditsTab() {
           <CardHeader>
             <CardTitle>What costs what</CardTitle>
             <CardDescription>
-              Roughly what your monthly pool buys at each channel.
+              Roughly what your monthly pool buys if you spend it all on one thing. Postcards and letters are paid from credits you buy, not from the pool.
             </CardDescription>
           </CardHeader>
           <CardContent>

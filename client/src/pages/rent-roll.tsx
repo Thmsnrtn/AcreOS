@@ -1159,7 +1159,8 @@ function LeaseLedgerSection({
             testId="ledger-query-error"
           />
         ) : ledger.data ? (
-          <LedgerBody ledger={ledger.data} />
+          // One form per lease: an amount typed for one must not be recorded on the next.
+          <LedgerBody key={ledger.data.lease.id} ledger={ledger.data} />
         ) : null}
       </CardContent>
     </Card>

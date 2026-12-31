@@ -15,11 +15,13 @@ import { LEAD_STATUSES, isLeadStatus, validateLeadTransition } from "@shared/lif
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { idempotencyMiddleware } from "./middleware/idempotency";
+import { madeAt } from "./utils/keptSave";
 import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, refusePlanLimit, aiByokThresholdGate } from "./middleware/usageLimitGate";
 import { requireScope } from "./middleware/roleScope";
 import { leadNurturerService } from "./services/leadNurturer";
 import { leadScoringService } from "./services/leadScoring";
+import { tellTeamOfBigLeads } from "./services/leads/bigLeadAlert";
 import { skipTracingService, type SkipTraceResult } from "./services/skipTracingService";
 import { attachPermissionContext, type UserPermissionContext } from "./utils/permissions";
 import { refuseUnpermittedAssignment } from "./utils/leadAssignmentGate";
@@ -701,28 +703,6 @@ export function registerLeadRoutes(app: Express): void {
         }
       })();
 
-      // Phase 5 §5 Part D (team readiness) — fire big_lead_arrived event
-      // when score >= 80. Non-blocking; failures are swallowed inside the
-      // dispatcher.
-      const leadScore = (lead as any).score ?? null;
-      if (leadScore != null && leadScore >= 80) {
-        void (async () => {
-          try {
-            const { dispatchTeamEvent } = await import("./services/teamWebhookDispatcher");
-            await dispatchTeamEvent(org.id, "big_lead_arrived", {
-              title: "High-score lead arrived",
-              body: `Lead #${lead.id} (${(lead as any).firstName ?? ""} ${(lead as any).lastName ?? ""}) scored ${leadScore}.`,
-              context: {
-                leadId: lead.id,
-                score: leadScore,
-                source: (lead as any).source ?? null,
-                state: (lead as any).state ?? null,
-              },
-            });
-          } catch { /* non-fatal */ }
-        })();
-      }
-
       // T3-3E Phase 3 — contract response validation. dev/test throws on a
       // drift between this handler and the contract; prod warns + sends the
       // payload unchanged. Does NOT alter the response shape.
@@ -1150,6 +1130,7 @@ export function registerLeadRoutes(app: Express): void {
     "/api/leads/:id/contact-event",
     isAuthenticated,
     getOrCreateOrg,
+    idempotencyMiddleware,
     async (req, res) => {
       try {
         const org = (req as AuthenticatedRequest).organization;
@@ -1172,7 +1153,9 @@ export function registerLeadRoutes(app: Express): void {
           );
         }
         const { channel, method, outcome } = parsed.data;
-        const now = clock.now();
+        // A call logged without signal arrives later; it is dated when it was made.
+        const at = madeAt(req);
+        const lastContactedAt = existing.lastContactedAt && existing.lastContactedAt > at ? existing.lastContactedAt : at;
         const performedBy = await teamMemberIdOf(org.id, userId);
 
         // 1) Bump lastContactedAt on the lead row. We do this even for
@@ -1181,7 +1164,7 @@ export function registerLeadRoutes(app: Express): void {
         //    no-outcome path).
         const updated = await storage.updateLead(
           leadId,
-          { lastContactedAt: now } as any,
+          { lastContactedAt } as any,
           org.id,
         );
 
@@ -1203,9 +1186,10 @@ export function registerLeadRoutes(app: Express): void {
             method,
             source: "tap-to-call",
             outcome: outcome ?? null,
-            at: now.toISOString(),
+            at: at.toISOString(),
           },
           performedBy,
+          createdAt: at,
         } as any);
 
         // 3) Stop-on-reply (gap slice 1). A logged outcome where a human on
@@ -1220,8 +1204,9 @@ export function registerLeadRoutes(app: Express): void {
             organizationId: org.id,
             type: `${channel}_response`,
             description: `Lead responded by ${channel === "phone" ? "phone" : "text"} (logged outcome: ${outcome})`,
-            metadata: { channel, method, source: "tap-to-call", outcome, at: now.toISOString() },
+            metadata: { channel, method, source: "tap-to-call", outcome, at: at.toISOString() },
             performedBy,
+            createdAt: at,
           });
           await pauseSequencesOnResponse(org.id, leadId);
         }
@@ -1475,6 +1460,7 @@ export function registerLeadRoutes(app: Express): void {
     }
 
     const scoredLead = await leadNurturerService.scoreLead(lead);
+    void tellTeamOfBigLeads(org.id, [{ lead, before: lead.score ?? null, after: scoredLead.score ?? 0 }]);
     res.json({
       lead: scoredLead,
       score: scoredLead.score,
@@ -1494,6 +1480,7 @@ export function registerLeadRoutes(app: Express): void {
     
     try {
       const result = await leadScoringService.scoreLead(leadId, org.id, triggerSource);
+      void tellTeamOfBigLeads(org.id, [result.saved]);
       res.json({
         success: true,
         score: result.score,

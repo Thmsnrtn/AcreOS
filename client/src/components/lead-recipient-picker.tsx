@@ -1,5 +1,5 @@
 /**
- * Choose several leads to reach: used by the campaign send and by sequence
+ * Choose several leads to reach: used by the campaign sends and by sequence
  * enrollment. The search runs on the server, so a lead past the first page is
  * found, and a choice made on one page survives a new search.
  *
@@ -28,11 +28,22 @@ function leadName(l: Lead): string {
   return `${l.firstName ?? ""} ${l.lastName ?? ""}`.trim() || "Unnamed lead";
 }
 
-function cannotReach(l: Lead, channel: "email" | "sms" | "any"): string | null {
+type PickerChannel = "email" | "sms" | "mail" | "any";
+
+function cannotReach(l: Lead, channel: PickerChannel): string | null {
   if (l.doNotContact) return "Do not contact";
+  if (channel === "mail" && (l.optOutDate || l.mailOptOutDate)) return "Asked not to be mailed";
+  if (channel === "mail" && !(l.address && l.city && l.state && l.zip)) return "No complete mailing address";
   if (channel === "email" && !l.email?.trim()) return "No email address";
   if (channel === "sms" && !l.phone?.trim()) return "No phone number";
   return null;
+}
+
+/** What the row shows under the name: where this channel would reach them. */
+function reachedAt(l: Lead, channel: PickerChannel): string | null {
+  if (channel === "sms") return l.phone;
+  if (channel === "mail") return `${l.address}, ${l.city}, ${l.state} ${l.zip}`;
+  return l.email || l.phone;
 }
 
 export function LeadRecipientPicker({
@@ -40,7 +51,7 @@ export function LeadRecipientPicker({
   chosen,
   onChange,
 }: {
-  channel: "email" | "sms" | "any";
+  channel: PickerChannel;
   chosen: ChosenLeads;
   onChange: (next: ChosenLeads) => void;
 }) {
@@ -58,7 +69,10 @@ export function LeadRecipientPicker({
   const rows = (q.data?.data ?? []) as Lead[];
   const total = q.data?.total ?? 0;
   const totalPages = q.data?.totalPages ?? 1;
-  const reachable = rows.filter((l) => !cannotReach(l, channel));
+  // Most mail is written to sellers and each piece costs money, so a buyer is
+  // mailed only when they are ticked by name.
+  const buyersByName = channel === "mail";
+  const reachable = rows.filter((l) => !cannotReach(l, channel) && !(buyersByName && l.type === "buyer"));
   const allOnPage = reachable.length > 0 && reachable.every((l) => chosen.has(l.id));
 
   const set = (leads: Lead[], on: boolean) => {
@@ -105,7 +119,7 @@ export function LeadRecipientPicker({
               onCheckedChange={(on) => set(reachable, on === true)}
               data-testid="checkbox-recipient-all"
             />
-            <Label htmlFor="recipient-all">Everyone on this page who can be reached ({reachable.length})</Label>
+            <Label htmlFor="recipient-all">Everyone on this page who can be reached{buyersByName && ", except buyers"} ({reachable.length})</Label>
           </div>
           <ul className="max-h-64 overflow-y-auto rounded-card border divide-y" data-testid="list-recipients">
             {rows.map((l) => {
@@ -122,8 +136,9 @@ export function LeadRecipientPicker({
                   />
                   <Label htmlFor={id} className="flex-1 font-normal">
                     {leadName(l)}
+                    {buyersByName && l.type === "buyer" && <span className="ml-2 text-xs text-muted-foreground">Buyer</span>}
                     <span className="block text-xs text-muted-foreground">
-                      {why ?? (channel === "sms" ? l.phone : l.email || l.phone)}
+                      {why ?? reachedAt(l, channel)}
                     </span>
                   </Label>
                 </li>

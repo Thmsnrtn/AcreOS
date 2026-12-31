@@ -25,8 +25,9 @@ import {
 import { QueryErrorFor } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
-import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
+import { Verbs } from "@/lib/labels";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { TableScroll } from "@/components/ui/table";
 
@@ -49,11 +50,6 @@ interface Tenant {
 
 const STATUSES = ["applicant", "approved", "active", "former", "denied", "eviction"] as const;
 
-function csrf(): Record<string, string> {
-  const m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-  return { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(m?.[1] ?? "") };
-}
-
 function statusTone(s: string): "default" | "secondary" | "outline" | "destructive" {
   if (s === "active") return "secondary";
   if (s === "denied" || s === "eviction") return "destructive";
@@ -65,6 +61,8 @@ export default function TenantsPage() {
   useDocumentTitle("Tenants — RangeMeridian");
   const { toast } = useToast();
   const [showCreate, setShowCreate] = useState(false);
+  // The tenant whose details are in the form; null while adding a new one.
+  const [editing, setEditing] = useState<Tenant | null>(null);
   const [isEntity, setIsEntity] = useState(false);
   const [company, setCompany] = useState("");
   const [first, setFirst] = useState("");
@@ -89,32 +87,34 @@ export default function TenantsPage() {
     },
   });
 
-  const create = useMutation({
-    mutationFn: async () => {
+  const fill = (t: Tenant | null) => {
+    setEditing(t);
+    setIsEntity(t?.isEntity ?? false); setCompany(t?.companyName ?? "");
+    setFirst(t?.firstName ?? ""); setLast(t?.lastName ?? "");
+    setEmail(t?.email ?? ""); setPhone(t?.phone ?? ""); setSmsConsent(t?.smsConsent ?? false);
+  };
+
+  const save = useMutation({
+    mutationFn: async (tenantId: string | null) => {
       // For an entity tenant send companyName + isEntity and OMIT the person
       // names; for a person send first/last. Never send an empty person name as
       // a placeholder — the server rejects a blank required field.
       const body = isEntity
         ? { isEntity: true, companyName: company, email, phone, smsConsent }
         : { firstName: first, lastName: last, email, phone, smsConsent };
-      const res = await fetch("/api/tenants", {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`Failed (${res.status})`);
-      return res.json();
+      if (tenantId) await apiRequest("PATCH", `/api/tenants/${tenantId}`, { isEntity: false, ...body });
+      else await apiRequest("POST", "/api/tenants", body);
     },
-    onSuccess: () => {
-      toast({ title: "Tenant added" });
+    onSuccess: (_done, tenantId) => {
+      toast({ title: tenantId ? "Tenant saved" : "Tenant added" });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants"] });
+      // A lease is named after the people on it.
+      if (tenantId) queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
       setShowCreate(false);
-      setIsEntity(false); setCompany("");
-      setFirst(""); setLast(""); setEmail(""); setPhone(""); setSmsConsent(false);
+      fill(null);
     },
-    onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
+    onError: (error, tenantId) => {
+      toast({ title: tenantId ? "Tenant not saved" : "Tenant not added", description: refusalMessage(error), variant: "destructive" });
     },
   });
 
@@ -139,9 +139,9 @@ export default function TenantsPage() {
               {STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Button onClick={() => setShowCreate((v) => !v)}>
+          <Button onClick={() => { fill(null); setShowCreate((v) => !v); }}>
             <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
-            {showCreate ? "Cancel" : "Add tenant"}
+            {showCreate ? Verbs.CANCEL : "Add tenant"}
           </Button>
         </div>
       </div>
@@ -149,7 +149,7 @@ export default function TenantsPage() {
       {showCreate && (
         <Card className="mb-6">
           <CardHeader>
-            <CardTitle className="text-base">New tenant</CardTitle>
+            <CardTitle className="text-base">{editing ? `Edit ${tenantDisplayName(editing) ?? "tenant"}` : "New tenant"}</CardTitle>
             <CardDescription>SMS consent is required before sending text reminders (TCPA).</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -187,7 +187,9 @@ export default function TenantsPage() {
               </label>
             </div>
             <div className="col-span-full">
-              <Button disabled={!canSubmit || create.isPending} onClick={() => create.mutate()}>Add tenant</Button>
+              <Button disabled={!canSubmit || save.isPending} onClick={() => save.mutate(editing?.id ?? null)} data-testid="button-save-tenant">
+                {editing ? "Save changes" : "Add tenant"}
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -210,6 +212,7 @@ export default function TenantsPage() {
                   <th className="px-3 py-2 text-left font-medium">Status</th>
                   <th className="px-3 py-2 text-right font-medium">Credit</th>
                   <th className="px-3 py-2 text-left font-medium">Flags</th>
+                  <th className="px-3 py-2"><span className="sr-only">Edit</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -227,6 +230,17 @@ export default function TenantsPage() {
                       {!t.smsConsent && <Badge variant="outline" className="text-micro">no SMS</Badge>}
                       {t.adverseActionNoticeSentAt && <Badge variant="destructive" className="text-micro"><AlertTriangle className="w-3 h-3 mr-1" />adverse-action sent</Badge>}
                       {t.screeningCriteriaMet === false && <Badge variant="destructive" className="text-micro">criteria not met</Badge>}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Edit ${tenantDisplayName(t) ?? "this tenant"}`}
+                        data-testid={`button-edit-tenant-${t.id}`}
+                        onClick={() => { fill(t); setShowCreate(true); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}
+                      >
+                        {Verbs.EDIT}
+                      </Button>
                     </td>
                   </tr>
                 ))}
