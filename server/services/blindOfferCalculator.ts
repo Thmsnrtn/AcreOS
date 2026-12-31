@@ -62,6 +62,8 @@ import {
   type LandDealDefaults,
 } from "./landDealDefaults";
 import { computeLandDeal } from "@shared/calculators/landDeal";
+import { calculateMonthlyPayment } from "@shared/notes/monthlyPayment";
+import { monthlyInterestCents } from "@shared/notes/installmentDue";
 import { clock } from "../utils/clock";
 
 const LAND_DEFAULT_KEYS = Object.keys(PLATFORM_LAND_DEFAULTS) as Array<
@@ -125,12 +127,14 @@ export interface OfferTier {
 
 export interface OwnerFinanceScenario {
   salePrice: number; // What you list it for
-  downPayment: number; // Down = acquisition cost (capital recovery day 1)
+  downPayment: number; // The org's saved percent, or the acquisition cost when nothing is saved
   loanAmount: number; // What the buyer finances
-  interestRate: number; // 9% per industry-standard methodology
-  termMonths: number; // 84 months (7 years) standard
+  interestRate: number; // The org's saved rate, or 9%
+  termMonths: number; // The org's saved term, or 84 months
+  /** True: the payments are interest only and the whole loan is due at the end. */
+  balloon: boolean;
   monthlyPayment: number;
-  totalCollected: number; // Down + all monthly payments
+  totalCollected: number; // Down + all monthly payments + the balloon, when there is one
   netProfit: number; // Total collected − acquisition cost
   roi: number; // Net profit / acquisition cost × 100
   passiveIncomeYears: number; // Years of monthly payments
@@ -783,7 +787,6 @@ function buildCashFlipScenario(
 const LEGACY_OWNER_FINANCE_DEFAULTS = {
   apr: 9,
   termMonths: 84,
-  downPaymentPct: 0, // 0 means "downpayment = acquisition cost" (legacy behavior)
   balloon: false,
 };
 
@@ -793,27 +796,23 @@ function buildOwnerFinanceScenario(
   acres: number,
   defaults?: { apr: number; termMonths: number; downPaymentPct: number; balloon: boolean },
 ): OwnerFinanceScenario {
-  const cfg = defaults ?? LEGACY_OWNER_FINANCE_DEFAULTS;
+  const terms = defaults ?? LEGACY_OWNER_FINANCE_DEFAULTS;
   // Industry standard: list at 2-3x acquisition price; down = acquisition cost
   const salePrice = Math.max(medianMarketPerAcre * acres * 1.1, acquisition * 3);
-  // Down payment: when downPaymentPct > 0 (explicit org default), use a
-  // percentage of sale price. When 0 (legacy fallback), recover the full
-  // acquisition cost at closing — that's the original behavior.
-  const downPayment = cfg.downPaymentPct > 0
-    ? salePrice * (cfg.downPaymentPct / 100)
-    : acquisition;
+  // Down payment: the org's saved percent of the sale price, a saved 0%
+  // included. With nothing saved, the full acquisition cost comes back at
+  // closing.
+  const downPayment = defaults ? salePrice * (defaults.downPaymentPct / 100) : acquisition;
   const loanAmount = Math.max(0, salePrice - downPayment);
 
-  const r = (cfg.apr / 100) / 12;
-  const n = cfg.termMonths;
-  const monthlyPayment = loanAmount > 0
-    ? loanAmount * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1)
-    : 0;
-
-  // With a balloon, the borrower pays interest-only (approx) for n months
-  // and the principal balloons at term end. We still credit the full
-  // collected amount but flag the structure via the regNotes string.
-  const totalCollected = downPayment + (monthlyPayment * n) + (cfg.balloon ? loanAmount : 0);
+  const n = terms.termMonths;
+  // With a balloon the payments are interest only and the principal comes at
+  // the end, once. Until 2026-12-30 the payments also paid the loan off, so
+  // the total counted the principal twice; and a 0% rate came out NaN.
+  const monthlyPayment = terms.balloon
+    ? monthlyInterestCents(Math.round(loanAmount * 100), terms.apr * 100) / 100
+    : calculateMonthlyPayment(loanAmount, terms.apr, n);
+  const totalCollected = downPayment + (monthlyPayment * n) + (terms.balloon ? loanAmount : 0);
   const netProfit = totalCollected - acquisition;
   const roi = acquisition > 0 ? (netProfit / acquisition) * 100 : 800;
 
@@ -822,15 +821,16 @@ function buildOwnerFinanceScenario(
   const breakEvenMonth = downPayment >= acquisition
     ? 0
     : monthlyPayment > 0
-      ? Math.ceil((acquisition - downPayment) / monthlyPayment)
-      : 0;
+      // Never later than the end of the term, when a balloon pays the rest.
+      ? Math.min(n, Math.ceil((acquisition - downPayment) / monthlyPayment))
+      : n;
 
   // Note market value: typical note buyers pay 70-85 cents on the dollar
   const noteValue = loanAmount * 0.75;
 
   const cashFlowYear1 = monthlyPayment * 12;
 
-  const balloonNote = cfg.balloon
+  const balloonNote = terms.balloon
     ? " A balloon payment for the remaining principal is due at term end."
     : "";
 
@@ -838,13 +838,14 @@ function buildOwnerFinanceScenario(
     salePrice: Math.round(salePrice),
     downPayment: Math.round(downPayment),
     loanAmount: Math.round(loanAmount),
-    interestRate: cfg.apr,
-    termMonths: cfg.termMonths,
+    interestRate: terms.apr,
+    termMonths: n,
+    balloon: terms.balloon,
     monthlyPayment: Math.round(monthlyPayment),
     totalCollected: Math.round(totalCollected),
     netProfit: Math.round(netProfit),
     roi: Math.round(roi),
-    passiveIncomeYears: Math.round(cfg.termMonths / 12),
+    passiveIncomeYears: Math.round(n / 12),
     breakEvenMonth,
     noteValue: Math.round(noteValue),
     cashFlowYear1: Math.round(cashFlowYear1),
@@ -878,7 +879,12 @@ function buildHybridRecommendation(
       : "the assumed hold";
 
   if (preferOwnerFinance || ownerFinance.roi > cashFlip.roi * 1.5) {
-    return `Owner Finance (Recommended): ${ownerFinance.roi}% ROI over 7 years vs. ${cashFlip.roi}% ROI from a cash flip. Down payment of $${ownerFinance.downPayment.toLocaleString()} comes in at closing, then $${ownerFinance.monthlyPayment.toLocaleString()}/month for 84 months. These figures assume the buyer makes every payment.`;
+    const n = ownerFinance.termMonths;
+    const years = n % 12 === 0 ? `${n / 12} ${n === 12 ? "year" : "years"}` : `${n} months`;
+    const balloon = ownerFinance.balloon
+      ? ` and a balloon of $${ownerFinance.loanAmount.toLocaleString()} at the end`
+      : "";
+    return `Owner Finance (Recommended): ${ownerFinance.roi}% ROI over ${years} vs. ${cashFlip.roi}% ROI from a cash flip. Down payment of $${ownerFinance.downPayment.toLocaleString()} comes in at closing, then $${ownerFinance.monthlyPayment.toLocaleString()}/month for ${n} months${balloon}. These figures assume the buyer makes every payment.`;
   }
   // The hold reads from the scenario rather than a literal "~45 days": the hold
   // is now an operator-settable rule, and a sentence that contradicts the

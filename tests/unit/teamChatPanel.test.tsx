@@ -53,6 +53,9 @@ function installFetchMock() {
         }),
       );
 
+    if (init?.method === "POST" && url.endsWith("/messages")) {
+      return json({ id: 9, senderId: "user-me", body: JSON.parse(String(init.body)).body, mentions: [], createdAt: "2026-12-31T12:00:00.000Z" });
+    }
     if (init?.method === "POST") return json({ ok: true });
     if (url.startsWith("/api/team-messaging/channels")) {
       return json([
@@ -155,5 +158,29 @@ describe("TeamChatPanel — self-contained extraction", () => {
     expect(container!.querySelector("nav")).toBeNull();
     expect(container!.querySelector("aside")).not.toBeNull();
     expect(container!.querySelector("main")).not.toBeNull();
+  });
+
+  it("keeps what is typed in one channel out of the next, and sends to the channel on screen", async () => {
+    const fetchMock = installFetchMock();
+    await act(async () => { root!.render(wrap(React.createElement(TeamChatPanel))); });
+    await flush();
+    const box = () => container!.querySelector("main input") as HTMLInputElement;
+    const type = (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), value);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const click = async (label: string) => {
+      await act(async () => { container!.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(); });
+      await flush();
+    };
+    await type("For general");
+    await click("Channel: random");
+    expect(box().value).toBe("");
+    await type("For random");
+    await click("Send message to random");
+    const sent = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST" && String(init.body).includes("For ")).map(([url, init]) => [String(url), JSON.parse(String(init!.body))]);
+    expect(sent).toEqual([["/api/team-messaging/conversations/2/messages", { body: "For random" }]]);
+    await click("Channel: general");
+    expect(box().value).toBe("For general");
   });
 });

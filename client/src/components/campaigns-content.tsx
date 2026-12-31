@@ -1,4 +1,5 @@
-import { useCampaigns, useCreateCampaign, useUpdateCampaign, useDirectMailStatus, useUpdateMailMode, useSendDirectMail, useMailEstimate, useCampaignOptimizations, useOptimizeCampaign, useMarkOptimizationImplemented, useCampaignResponseTrend, useMailAttribution, useTestSendCampaign } from "@/hooks/use-campaigns";
+import { useCampaigns, useCreateCampaign, useUpdateCampaign, useDirectMailStatus, useUpdateMailMode, useCampaignOptimizations, useOptimizeCampaign, useMarkOptimizationImplemented, useCampaignResponseTrend, useMailAttribution, useTestSendCampaign } from "@/hooks/use-campaigns";
+import { Verbs } from "@/lib/labels";
 import { refusalMessage } from "@/lib/error-utils";
 import { usd } from "@/lib/format";
 import { useLeads } from "@/hooks/use-leads";
@@ -19,7 +20,8 @@ import { CampaignVariantsPanel } from "@/components/campaign-variants-panel";
 
 import { SendCampaignDialog } from "@/components/send-campaign-dialog";
 import { useUserPermissions } from "@/hooks/use-organization";
-import { MailLaneCard } from "@/components/settings/mail-lane-card";
+import { SendMailCampaignDialog } from "@/components/send-mail-campaign-dialog";
+import { CampaignCopyHint, EditCampaignDialog } from "@/components/edit-campaign-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +42,6 @@ import { Switch } from "@/components/ui/switch";
 import { format } from "date-fns";
 import { calendarDateFromInput, calendarDateToInput, formatCalendarDate } from "@/lib/calendar-date";
 import { useToast } from "@/hooks/use-toast";
-import { Verbs } from "@/lib/labels";
 import { fillableMergeTokens, isCampaignChannel } from "@shared/outreach/campaignMergeTokens";
 import { campaignEngagementNotTrackedSentence } from "@shared/outreach/campaignEngagement";
 import { NO_REPLIES_LOGGED, campaignRepliesCountedSentence, campaignReplyRate } from "@shared/outreach/campaignReplies";
@@ -58,13 +59,6 @@ const statusColors: Record<string, string> = {
   paused: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink',
   completed: 'bg-acr-brand-soft text-acr-brand-soft-ink dark:bg-acr-brand-soft/30 dark:text-acr-brand-soft-ink',
 };
-
-const pieceTypes = [
-  { value: 'postcard_4x6', label: 'Postcard 4x6', cost: 0.75 },
-  { value: 'postcard_6x9', label: 'Postcard 6x9', cost: 0.95 },
-  { value: 'postcard_6x11', label: 'Postcard 6x11', cost: 1.15 },
-  { value: 'letter_1_page', label: 'Letter (1 page)', cost: 1.25 },
-] as const;
 
 // Stock templates live in ONE registry (shared/outreach/templates.ts), in
 // English and Spanish, so the ethical-outreach test reads the exact copy this
@@ -406,6 +400,12 @@ function MailModeIndicator() {
   );
 }
 
+/**
+ * Some of it has reached somebody. Nothing ever ends a campaign (no code writes
+ * the status `completed`), so the last tab is what was sent, not what is over.
+ */
+const wasSent = (c: Campaign) => (c.totalSent ?? 0) > 0 || c.status === 'sent' || c.status === 'completed';
+
 export function CampaignsContent() {
   const { data: campaigns, isLoading, error, refetch } = useCampaigns();
   // The server's count of the whole book (DEFECT-0169): the loaded list
@@ -522,7 +522,7 @@ export function CampaignsContent() {
           <TabsTrigger value="all">All campaigns</TabsTrigger>
           <TabsTrigger value="active">Active</TabsTrigger>
           <TabsTrigger value="scheduled">Planned</TabsTrigger>
-          <TabsTrigger value="completed">Completed</TabsTrigger>
+          <TabsTrigger value="sent">Sent</TabsTrigger>
         </TabsList>
 
         <TabsContent value="all" className="mt-4">
@@ -547,21 +547,26 @@ export function CampaignsContent() {
         <TabsContent value="scheduled" className="mt-4">
           <CampaignList 
             campaigns={campaigns?.filter(c =>
-              c.status === 'scheduled' ||
-              (!!c.scheduledDate && c.status !== 'sent' && c.status !== 'completed')
+              !wasSent(c) && (c.status === 'scheduled' || !!c.scheduledDate)
             ) || []}
             isLoading={isLoading}
             onSelect={setSelectedCampaign}
             onCreateNew={() => setIsCreateOpen(true)}
           />
         </TabsContent>
-        <TabsContent value="completed" className="mt-4">
+        <TabsContent value="sent" className="mt-4">
+          {campaigns?.length && !campaigns.some(wasSent) ? (
+            <p className="p-8 text-center text-sm text-muted-foreground" data-testid="text-no-sent-campaigns">
+              Nothing sent yet. A campaign shows here once it has gone out to somebody.
+            </p>
+          ) : (
           <CampaignList 
-            campaigns={campaigns?.filter(c => c.status === 'completed') || []} 
+            campaigns={campaigns?.filter(wasSent) || []} 
             isLoading={isLoading}
             onSelect={setSelectedCampaign}
             onCreateNew={() => setIsCreateOpen(true)}
           />
+          )}
         </TabsContent>
       </Tabs>
 
@@ -589,7 +594,8 @@ export function CampaignsContent() {
           }
         >
           <CampaignDetailDrawer
-            campaign={selectedCampaign}
+            // The list's own row, so a change made here shows here at once.
+            campaign={campaigns?.find((c) => c.id === selectedCampaign.id) ?? selectedCampaign}
             onClose={() => setSelectedCampaign(null)}
           />
         </ErrorBoundary>
@@ -672,220 +678,15 @@ function CampaignList({ campaigns, isLoading, onSelect, onCreateNew }: {
   );
 }
 
-function SendMailDialog({ 
-  campaign, 
-  availableLeads, 
-  leadsShortOfBook,
-  mailStatus, 
-  onClose 
-}: { 
-  campaign: Campaign; 
-  availableLeads: any[]; 
-  /** Set when the loaded leads are fewer than the book (DEFECT-0169). */
-  leadsShortOfBook: { loaded: number; total: number } | null;
-  mailStatus: { isConfigured: boolean; currentMode: 'test' | 'live' };
-  onClose: () => void;
-}) {
-  const { toast } = useToast();
-  const sendMutation = useSendDirectMail();
-  const estimateMutation = useMailEstimate();
-  const [pieceType, setPieceType] = useState<string>('postcard_4x6');
-  const [selectedLeadIds, setSelectedLeadIds] = useState<number[]>(availableLeads.map(l => l.id));
-  
-  const fetchEstimate = () => {
-    if (selectedLeadIds.length > 0) {
-      estimateMutation.mutate({
-        pieceType,
-        recipientCount: selectedLeadIds.length,
-      });
-    }
-  };
-
-  useEffect(() => {
-    fetchEstimate();
-  }, []);
-
-  const handlePieceTypeChange = (newType: string) => {
-    setPieceType(newType);
-    if (selectedLeadIds.length > 0) {
-      estimateMutation.mutate({
-        pieceType: newType,
-        recipientCount: selectedLeadIds.length,
-      });
-    }
-  };
-
-  const handleSend = async () => {
-    try {
-      const result = await sendMutation.mutateAsync({
-        campaignId: campaign.id,
-        pieceType,
-        leadIds: selectedLeadIds,
-      });
-
-      toast({
-        title: result.isTestMode ? 'Test mail sent' : 'Mail sent',
-        description: result.message,
-      });
-      onClose();
-    } catch (error: any) {
-      toast({
-        title: 'Failed to send mail',
-        description: error.message,
-        variant: 'destructive',
-      });
-    }
-  };
-
-  const isTestMode = mailStatus.currentMode === 'test';
-  const selectedPiece = pieceTypes.find(p => p.value === pieceType);
-  const estimatedCost = selectedPiece ? selectedLeadIds.length * selectedPiece.cost : 0;
-
-  return (
-    <Dialog open={true} onOpenChange={() => onClose()}>
-      <DialogContent className="sm:max-w-[500px]">
-        <DialogHeader>
-          <DialogTitle>Send direct mail</DialogTitle>
-          <DialogDescription>
-            Send mail pieces for campaign: {campaign.name}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4 py-4">
-          {/* Own Lob key (no credits) or RangeMeridian mail (credits) — founder decision 2026-10-17. */}
-          <MailLaneCard compact showRates={false} />
-          <div className="space-y-2">
-            <Label htmlFor="piece-type-trigger">Mail piece type</Label>
-            <Select value={pieceType} onValueChange={handlePieceTypeChange}>
-              <SelectTrigger id="piece-type-trigger" aria-label="Mail piece type" data-testid="select-piece-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {pieceTypes.map(type => (
-                  <SelectItem key={type.value} value={type.value}>
-                    {type.label} (${type.cost.toFixed(2)} each)
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Card className={isTestMode ? 'border-acr-accent dark:border-acr-accent' : 'border-acr-warn-soft dark:border-acr-warn-soft'}>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                {isTestMode ? (
-                  <TestTube className="w-5 h-5 text-acr-accent" aria-hidden="true" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5 text-acr-warn" aria-hidden="true" />
-                )}
-                <div>
-                  <p className="font-medium">
-                    {isTestMode ? 'Test mode active' : 'Live mode active'}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {isTestMode
-                      ? 'No actual mail will be sent or charged.'
-                      : <>Real mail will be sent. Estimated cost: <span className="tabular-nums font-medium">${estimatedCost.toFixed(2)}</span> ({selectedLeadIds.length.toLocaleString()} recipients).</>}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {leadsShortOfBook && (
-            <p className="text-sm text-muted-foreground" role="note" data-testid="text-send-mail-partial">
-              These recipients come from the first {leadsShortOfBook.loaded.toLocaleString()} of your{" "}
-              {leadsShortOfBook.total.toLocaleString()} leads. Leads beyond them are not in this send.
-            </p>
-          )}
-
-          {estimateMutation.isPending && (
-            <Card className="border-muted">
-              <CardContent className="p-3">
-                <div className="flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-hidden="true" />
-                  <span className="text-sm text-muted-foreground">Checking credit balance…</span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {estimateMutation.error && (
-            <Card className="border-acr-neg-soft dark:border-acr-neg-soft" role="alert">
-              <CardContent className="p-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-acr-neg" aria-hidden="true" />
-                  <span className="text-sm text-acr-neg dark:text-acr-neg">
-                    Couldn't check your credit balance. Please try again.
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {estimateMutation.data && !estimateMutation.isPending && (
-            <Card className={estimateMutation.data.hasEnoughCredits ? 'border-acr-pos-soft dark:border-acr-pos-soft' : 'border-acr-neg-soft dark:border-acr-neg-soft'}>
-              <CardContent className="p-3">
-                <div className="flex items-center gap-2">
-                  {estimateMutation.data.hasEnoughCredits ? (
-                    <CheckCircle className="w-4 h-4 text-acr-pos" aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-acr-neg" aria-hidden="true" />
-                  )}
-                  <span className="text-sm">
-                    {estimateMutation.data.hasEnoughCredits
-                      ? <>You have enough credits — <span className="tabular-nums font-medium">${(estimateMutation.data.creditBalance / 100).toFixed(2)}</span> available.</>
-                      : <>Insufficient credits — need <span className="tabular-nums font-medium">${(estimateMutation.data.creditsNeeded / 100).toFixed(2)}</span> more.</>}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} data-testid="button-cancel-send">
-            {Verbs.CANCEL}
-          </Button>
-          <Button
-            onClick={handleSend}
-            disabled={
-              sendMutation.isPending ||
-              selectedLeadIds.length === 0 ||
-              estimateMutation.isPending ||
-              !!estimateMutation.error ||
-              (estimateMutation.data && !estimateMutation.data.hasEnoughCredits)
-            }
-            data-testid="button-confirm-send"
-          >
-            {sendMutation.isPending ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                Sending…
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4 mr-2" aria-hidden="true" />
-                {isTestMode ? 'Send test mail' : 'Send mail'}
-              </>
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   // Leads with a logged reply; 0 means none logged, not a measured 0%.
   const replies = campaign.totalResponded || 0;
   const replyRate = campaignReplyRate(replies, campaign.totalSent || 0);
   const { mutate: updateCampaign, isPending } = useUpdateCampaign();
-  const { data: leads, total: leadTotal, isPartial: leadsPartial } = useLeads();
-  const { data: mailStatus } = useDirectMailStatus();
   const { data: mailAttribution } = useMailAttribution(campaign.id);
   const [showSendDialog, setShowSendDialog] = useState(false);
   const [showMessageSend, setShowMessageSend] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
   // Sending needs the role that may create a campaign; the server checks it on
   // every request. Unknown (loading, or a failed read) leaves the button live.
   const canSend = useUserPermissions().data?.permissions.canCreateCampaign !== false;
@@ -899,11 +700,11 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
   const titleId = `campaign-detail-title-${campaign.id}`;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !showSendDialog && !showMessageSend) onClose();
+      if (e.key === "Escape" && !showSendDialog && !showMessageSend && !showEdit) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, showSendDialog, showMessageSend]);
+  }, [onClose, showSendDialog, showMessageSend, showEdit]);
 
   const toggleStatus = () => {
     const newStatus = campaign.status === 'active' ? 'paused' : 'active';
@@ -934,7 +735,7 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
         toast({ title: "Test email sent", description: `Sent to ${data.to}` });
       },
       onError: (err: any) => {
-        toast({ title: "Couldn't send test email", description: `${err.message} — no email was sent.`, variant: "destructive" });
+        toast({ title: "Couldn't send test email", description: refusalMessage(err), variant: "destructive" });
       },
     });
   };
@@ -942,7 +743,8 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
   const isDirectMail = campaign.type === 'direct_mail';
   const isEmail = campaign.type === 'email';
   const messageChannel = isEmail ? 'email' as const : campaign.type === 'sms' ? 'sms' as const : null;
-  const availableLeads = leads?.filter((l: any) => l.address && l.city && l.state && l.zip) || [];
+  // Once somebody has received it, the message is a record.
+  const canEdit = canSend && (campaign.totalSent || 0) === 0;
 
   return (
     <div className="fixed inset-0 z-floating bg-black/50 backdrop-blur-sm" onClick={onClose}>
@@ -985,12 +787,18 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
                   <Send className="w-4 h-4 mr-2" aria-hidden="true" /> {isEmail ? 'Send email' : 'Send texts'}
                 </Button>
               )}
-              {isDirectMail && mailStatus?.isConfigured && (
+              {isDirectMail && (
                 <Button
                   onClick={() => setShowSendDialog(true)}
+                  disabled={!canSend}
                   data-testid="button-send-mail"
                 >
                   <Mail className="w-4 h-4 mr-2" aria-hidden="true" /> Send mail
+                </Button>
+              )}
+              {canEdit && (
+                <Button variant="outline" onClick={() => setShowEdit(true)} data-testid="button-edit-campaign">
+                  <FileText className="w-4 h-4 mr-2" aria-hidden="true" /> {Verbs.EDIT}
                 </Button>
               )}
               {campaign.status !== 'completed' && (
@@ -1017,21 +825,17 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
         </div>
 
         {showSendDialog && (
-          <SendMailDialog 
-            campaign={campaign}
-            availableLeads={availableLeads}
-            leadsShortOfBook={leadsPartial ? { loaded: leads?.length ?? 0, total: leadTotal ?? 0 } : null}
-            mailStatus={mailStatus!}
-            onClose={() => setShowSendDialog(false)}
-          />
+          <SendMailCampaignDialog campaign={campaign} onClose={() => setShowSendDialog(false)} />
         )}
 
         {showMessageSend && messageChannel && (
           <SendCampaignDialog campaign={campaign} channel={messageChannel} onClose={() => setShowMessageSend(false)} />
         )}
 
+        {showEdit && <EditCampaignDialog campaign={campaign} onClose={() => setShowEdit(false)} />}
+
         <div className="p-6 space-y-6">
-          {messageChannel && !canSend && (
+          {!canSend && (
             <p className="text-sm text-muted-foreground" data-testid="text-send-needs-role">
               Sending a campaign needs an owner or admin.
             </p>
@@ -1208,13 +1012,9 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
 
           <OptimizerSuggestionsPanel campaign={campaign} />
 
-          <div className="pt-4 border-t">
-            <AbTestManager campaign={campaign} />
-          </div>
-
-          <div className="pt-4 border-t">
-            <CampaignVariantsPanel campaign={campaign} />
-          </div>
+          {/* Records of tests from before; each shows nothing when there is none. */}
+          <AbTestManager campaign={campaign} />
+          <CampaignVariantsPanel campaign={campaign} />
 
           <div className="pt-4 border-t">
             <h3 className="text-lg font-semibold mb-4">Response analytics</h3>
@@ -1464,11 +1264,11 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
         </div>
         {/* Rendered from the same table the send routes fill from and refuse
             against (DEFECT-0169). It used to list twelve variables, most of
-            which no channel filled, and direct mail fills none. */}
+            which no channel filled. */}
         <p className="text-xs text-muted-foreground mt-2" data-testid="text-campaign-variables">
           {isCampaignChannel(campaignType) && fillableMergeTokens(campaignType).length > 0
             ? `Variables: ${fillableMergeTokens(campaignType).map((t) => `{{${t}}}`).join(", ")}. Any other {{…}} is refused at send.`
-            : "Direct mail is printed exactly as written: it fills no {{…}} variables, and a campaign containing one is refused at send."}
+            : null}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
           To make per-parcel offers from assessed values, use the{" "}
@@ -1488,7 +1288,10 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
       {campaignType !== "sms" && (
         <div className="space-y-2">
           <Label htmlFor="campaign-subject">
-            Subject <span className="text-muted-foreground font-normal">(email and direct mail)</span>
+            Subject{" "}
+            <span className="text-muted-foreground font-normal">
+              {campaignType === "direct_mail" ? "(printed on the back of a postcard)" : "(email)"}
+            </span>
           </Label>
           <Input
             id="campaign-subject"
@@ -1513,6 +1316,7 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
           required
           data-testid="input-content"
         />
+        <CampaignCopyHint channel={campaignType} texts={[campaignType === "sms" ? null : form.watch("subject"), form.watch("content")]} />
       </div>
 
       {campaignType === "sms" && (
@@ -1556,7 +1360,7 @@ function CampaignForm({ onSuccess }: { onSuccess: () => void }) {
         </Button>
         <div className="text-xs text-muted-foreground text-center space-y-1" data-testid="text-campaign-costs">
           <p>Sending costs: email $0.01 each, SMS $0.03 each, MMS (with image) $0.05 each.</p>
-          <p>Direct mail: $0.75–$1.25 per piece (varies by size).</p>
+          <p>Direct mail: you see the price before you send. Mail on your own mail account is billed by that account.</p>
         </div>
       </div>
     </form>

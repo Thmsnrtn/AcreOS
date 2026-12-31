@@ -90,7 +90,7 @@ describe("customer pages with useQuery render QueryErrorState", () => {
 
   it("known-good pages are in the population and counted as covered", () => {
     const byName = new Map(population.map((f) => [f.rel, f]));
-    for (const good of ["goals.tsx", "leases.tsx", "tenants.tsx", "rehabs.tsx", "settings/api-keys.tsx"]) {
+    for (const good of ["settings/organization-sections.tsx", "leases.tsx", "tenants.tsx", "rehabs.tsx", "settings/api-keys.tsx"]) {
       expect(byName.get(good), `${good} missing from the population`).toBeDefined();
       expect(byName.get(good)!.rendersErrorState, good).toBe(true);
     }

@@ -152,5 +152,20 @@ describe.runIf(realDbAvailable)("gapped workflow runs are server truth", () => {
     expect(r.body.summary).toMatchObject({ totalRuns: 4, successfulRuns: 1, gappedRuns: 1, failedRuns: 1, overallSuccessRate: 25 });
     const w = r.body.workflows.find((x: any) => x.id === gapped);
     expect(w).toMatchObject({ runCount: 2, successCount: 1, gappedCount: 1, failureCount: 0, successRate: 50 });
+
+    // A run ended because its workflow was turned off is neither (2026-12-31).
+    await mkRun(gapped, { status: "stopped", startedAt: new Date(Date.UTC(2026, 11, 12, 9)) });
+    const again = await request(app).get("/api/workflows/analytics").set(as(ownerA));
+    expect(again.body.summary).toMatchObject({ totalRuns: 5, successfulRuns: 1, gappedRuns: 1, failedRuns: 1, stoppedRuns: 1 });
+    expect(again.body.workflows.find((x: any) => x.id === gapped)).toMatchObject({ stoppedCount: 1, failureCount: 0 });
+  });
+
+  it("the builder's Pax skills come from the registry", async () => {
+    const r = await request(app).get("/api/workflows/trigger-types").set(as(ownerA));
+    expect(r.status).toBe(200);
+    const { skillRegistry } = await import("../../server/services/agent-skills");
+    expect(r.body.skills.length).toBeGreaterThan(0);
+    for (const skill of r.body.skills) expect(skillRegistry.getSkillById(skill.id)?.name, skill.id).toBe(skill.name);
+    expect(r.body.skills.find((s: any) => s.id === "scoreLead")).toMatchObject({ records: ["lead"], aliases: ["score_lead"] });
   });
 });

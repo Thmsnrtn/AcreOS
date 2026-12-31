@@ -166,7 +166,8 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
   // allow-no-invalidation: AI generation result lands in wizard-local state (setLetterContent) — no cached reads change
   const generateLetterMutation = useMutation({
     mutationFn: async () => {
-      const offerAmount = selectedOffer?.offerAmount || Number(customOfferAmount);
+      // What the box says. Picking a suggestion fills the box, and it can be changed after.
+      const offerAmount = Number(customOfferAmount);
       const res = await apiRequest("POST", "/api/ai/generate-letter", {
         property: propertyData,
         offerAmount,
@@ -628,7 +629,7 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
 
             <Button
               onClick={() => generateLetterMutation.mutate()}
-              disabled={generateLetterMutation.isPending || !buyerName || !customOfferAmount}
+              disabled={generateLetterMutation.isPending || !buyerName || !(Number(customOfferAmount) > 0)}
               className="w-full"
               data-testid="button-generate-letter"
             >

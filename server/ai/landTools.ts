@@ -135,7 +135,8 @@ function shapeListing(row: ListingRow) {
     minimumPrice: row.minimumPrice ?? null,
     status: row.status,
     sellerFinancingAvailable: row.sellerFinancingAvailable === true,
-    downPaymentMin: row.downPaymentMin ?? null,
+    // A percent of the asking price, named so: "10" was there to be read as $10.
+    downPaymentMinPercent: row.downPaymentMin ?? null,
     monthlyPaymentMin: row.monthlyPaymentMin ?? null,
     interestRate: row.interestRate ?? null,
     termMonths: row.termMonths ?? null,

@@ -1687,6 +1687,7 @@
       "completeEnrollment",
       "completeTask",
       "computedScoreSql",
+      "countCustomFieldRecords",
       "countFieldScoutVisits",
       "countInboxMessages",
       "countSampleTaxRows",

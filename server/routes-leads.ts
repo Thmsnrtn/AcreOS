@@ -15,6 +15,7 @@ import { LEAD_STATUSES, isLeadStatus, validateLeadTransition } from "@shared/lif
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { idempotencyMiddleware } from "./middleware/idempotency";
+import { madeAt } from "./utils/keptSave";
 import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, refusePlanLimit, aiByokThresholdGate } from "./middleware/usageLimitGate";
 import { requireScope } from "./middleware/roleScope";
@@ -1129,6 +1130,7 @@ export function registerLeadRoutes(app: Express): void {
     "/api/leads/:id/contact-event",
     isAuthenticated,
     getOrCreateOrg,
+    idempotencyMiddleware,
     async (req, res) => {
       try {
         const org = (req as AuthenticatedRequest).organization;
@@ -1151,7 +1153,9 @@ export function registerLeadRoutes(app: Express): void {
           );
         }
         const { channel, method, outcome } = parsed.data;
-        const now = clock.now();
+        // A call logged without signal arrives later; it is dated when it was made.
+        const at = madeAt(req);
+        const lastContactedAt = existing.lastContactedAt && existing.lastContactedAt > at ? existing.lastContactedAt : at;
         const performedBy = await teamMemberIdOf(org.id, userId);
 
         // 1) Bump lastContactedAt on the lead row. We do this even for
@@ -1160,7 +1164,7 @@ export function registerLeadRoutes(app: Express): void {
         //    no-outcome path).
         const updated = await storage.updateLead(
           leadId,
-          { lastContactedAt: now } as any,
+          { lastContactedAt } as any,
           org.id,
         );
 
@@ -1182,9 +1186,10 @@ export function registerLeadRoutes(app: Express): void {
             method,
             source: "tap-to-call",
             outcome: outcome ?? null,
-            at: now.toISOString(),
+            at: at.toISOString(),
           },
           performedBy,
+          createdAt: at,
         } as any);
 
         // 3) Stop-on-reply (gap slice 1). A logged outcome where a human on
@@ -1199,8 +1204,9 @@ export function registerLeadRoutes(app: Express): void {
             organizationId: org.id,
             type: `${channel}_response`,
             description: `Lead responded by ${channel === "phone" ? "phone" : "text"} (logged outcome: ${outcome})`,
-            metadata: { channel, method, source: "tap-to-call", outcome, at: now.toISOString() },
+            metadata: { channel, method, source: "tap-to-call", outcome, at: at.toISOString() },
             performedBy,
+            createdAt: at,
           });
           await pauseSequencesOnResponse(org.id, leadId);
         }

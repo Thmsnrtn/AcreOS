@@ -36,6 +36,7 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { teamRoleLabel } from "@shared/teamRoles";
 
 interface OrgMembership {
   id: number;
@@ -155,7 +156,7 @@ export function OrgSwitcher({ compact = false }: { compact?: boolean }) {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate">{o.name}</div>
                       <div className="text-caption text-muted-foreground capitalize">
-                        {o.role}
+                        {teamRoleLabel(o.role)}
                         {o.isOwner ? " · owner" : ""}
                       </div>
                     </div>

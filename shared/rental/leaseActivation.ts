@@ -47,7 +47,7 @@ export const GENERATABLE_LEASE_STATUSES = ["active", "pending_signature"] as con
 export const LEASE_ACTIVATION_TARGET = "active" as const satisfies LeaseStatus;
 
 /** Statuses a lease may be activated FROM. Terminal/superseded states refuse. */
-const LEASE_ACTIVATABLE_FROM_STATUSES = ["draft", "pending_signature"] as const;
+export const LEASE_ACTIVATABLE_FROM_STATUSES = ["draft", "pending_signature"] as const;
 
 export type LeaseActivationRefusalCode =
   | "LEASE_NOT_ACTIVATABLE_FROM_STATUS"
