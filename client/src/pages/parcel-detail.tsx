@@ -15,7 +15,7 @@
  */
 
 import { useState } from "react";
-import { useRoute, Link } from "wouter";
+import { useRoute, useSearch, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
@@ -72,6 +72,7 @@ import { buildBlindOfferPrefillSearch } from "@shared/blindOfferPrefill";
 import { landStatusCategory, landStatusHoldReason } from "@shared/land-status-copy";
 import { SubdivisionTab } from "@/components/parcels/subdivision-tab";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
+import { CompsAnalysis } from "@/components/comps-analysis";
 import { LandSnapshot } from "@/components/parcels/land-snapshot";
 import { ParcelBiography } from "@/components/parcels/parcel-biography";
 import { DocumentsPanel } from "@/components/documents-panel";
@@ -145,9 +146,9 @@ export default function ParcelDetailPage() {
   // Mobile gets a phone-shaped surface; ?desktop=1 forces the full
   // widget grid (linked from the mobile header's external icon).
   const { isMobile } = useIsMobile();
-  const wantsDesktop =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("desktop") === "1";
+  // useSearch, not window.location: the phone page's Comps button and full-view
+  // link change only the part after the "?", which re-renders nothing by itself.
+  const wantsDesktop = new URLSearchParams(useSearch()).get("desktop") === "1";
   if (id != null && !Number.isNaN(id) && isMobile && !wantsDesktop) {
     return <MobilePropertyDetail propertyId={id} />;
   }
@@ -297,13 +298,14 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
         </div>
 
         {/* Tabbed sections */}
-        <Tabs defaultValue="overview" className="space-y-4">
+        <Tabs defaultValue={window.location.hash === "#comps" ? "comps" : "overview"} className="space-y-4">
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="diligence">Due diligence</TabsTrigger>
             <TabsTrigger value="financial">Financial</TabsTrigger>
             <TabsTrigger value="land-status">Land status</TabsTrigger>
             <TabsTrigger value="subdivision">Subdivision</TabsTrigger>
+            <TabsTrigger value="comps">Comparables</TabsTrigger>
             <TabsTrigger value="arv">ARV</TabsTrigger>
             <TabsTrigger value="actions">Actions</TabsTrigger>
           </TabsList>
@@ -432,6 +434,10 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
 
           <TabsContent value="subdivision" className="space-y-4">
             <SubdivisionTab parentParcelId={property.id} />
+          </TabsContent>
+
+          <TabsContent value="comps" className="space-y-4">
+            <CompsAnalysis property={property} />
           </TabsContent>
 
           <TabsContent value="arv" className="space-y-4">

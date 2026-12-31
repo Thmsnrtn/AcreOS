@@ -42,38 +42,27 @@ describe("CREDIT_WEIGHTS", () => {
   }
 });
 
-describe("creditExamples(750) — Starter $20 → 750 credits breakdown", () => {
+// 2026-12-31: the examples were texts, campaign emails, EDDM postcards and
+// presort letters. The pool pays for only the first of those (mail is bought
+// credits or the customer's own account, EDDM can't be sent, campaign email is
+// the customer's own). The list is now things the pool is charged for.
+describe("creditExamples(750): what the monthly pool really buys", () => {
   const examples = creditExamples(750);
 
-  it("returns exactly 4 illustrative breakdowns", () => {
-    expect(examples).toHaveLength(4);
+  it("names only things the pool pays for, with how many it buys", () => {
+    expect(examples.map((e) => [e.action, e.quantity])).toEqual([
+      ["sms_outbound", 750],
+      ["ai_turn_avg", 500],
+      ["skip_trace", 25],
+      ["parcel_lookup_paid", 75],
+    ]);
   });
 
-  it("includes ~24 EDDM postcards (750 / 31 = 24.19 → floor 24)", () => {
-    const eddm = examples.find((e) => e.action === "postcard_eddm");
-    expect(eddm).toBeDefined();
-    expect(eddm!.quantity).toBe(24);
+  it("never offers mail, which the pool cannot pay for", () => {
+    for (const e of examples) expect(`${e.action} ${e.label}`).not.toMatch(/postcard|letter|eddm|marketing/i);
   });
 
-  it("includes 750 SMS messages (1 credit each)", () => {
-    const sms = examples.find((e) => e.action === "sms_outbound");
-    expect(sms).toBeDefined();
-    expect(sms!.quantity).toBe(750);
-  });
-
-  it("includes 37,500 emails (750 / 0.02 = 37,500)", () => {
-    const email = examples.find((e) => e.action === "email_outbound");
-    expect(email).toBeDefined();
-    expect(email!.quantity).toBe(37_500);
-  });
-
-  it("includes 23 presort letters (750 / 32 = 23.43 → floor 23)", () => {
-    const letter = examples.find((e) => e.action === "letter_presort");
-    expect(letter).toBeDefined();
-    expect(letter!.quantity).toBe(23);
-  });
-
-  it("every example labels its credit consumption as the full pool", () => {
+  it("every example spends the whole pool on one thing", () => {
     for (const e of examples) {
       expect(e.creditsConsumed).toBe(750);
       expect(e.label).toBeTruthy();

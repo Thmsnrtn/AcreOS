@@ -33,6 +33,7 @@ import { clock } from "../utils/clock";
 import { countyAttributeFacts } from "./countyParcelAttributes";
 import { coerceSaleDate } from "./data-cache/observation-log";
 import { isDelinquentStatus } from "./parcel-biography";
+import { tellTeamOfBigLeads, type ScoredLead } from "./leads/bigLeadAlert";
 interface ScoreFactorResult {
   value: number | boolean | string;
   score: number;
@@ -49,6 +50,8 @@ interface ScoringResult {
   factors: Record<string, ScoreFactorResult>;
   enrichmentData: EnrichmentData;
   scoredAt: Date;
+  /** The score out of 100 this run replaced and the one it saved, for the team's message. */
+  saved: ScoredLead;
 }
 
 /**
@@ -329,9 +332,10 @@ export class LeadScoringService {
       triggerSource,
     });
     
+    const outOf100 = Math.round((normalizedScore + 400) / 8);
     await db.update(leads)
       .set({
-        score: Math.round((normalizedScore + 400) / 8),
+        score: outOf100,
         lastScoreAt: clock.now(),
         nurturingStage: recommendation === "mail" ? "hot" : recommendation === "maybe" ? "warm" : "cold",
       })
@@ -345,6 +349,7 @@ export class LeadScoringService {
       factors,
       enrichmentData,
       scoredAt: clock.now(),
+      saved: { lead, before: lead.score ?? null, after: outOf100 },
     };
   }
 
@@ -364,6 +369,7 @@ export class LeadScoringService {
       }
     }
     
+    void tellTeamOfBigLeads(organizationId, results.map((r) => r.saved));
     return results;
   }
 
