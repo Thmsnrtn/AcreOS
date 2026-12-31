@@ -693,6 +693,13 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
 
   it("restoring a version of someone else's document answers a VA like a version that does not exist", async () => {
     const restore = (u: string, id: number) => post(u, `/api/documents/versions/${id}/restore`, {});
+    const both = inArray(schema.generatedDocuments.id, [own.document, theirs.document]);
+    // 2026-12-31: a document out for signature can't go back to earlier wording, whoever
+    // asks. The requests above send both, so they are drafts again for the rest of this.
+    await db.update(schema.generatedDocuments).set({ status: "pending_signature" }).where(both);
+    const sent = await restore(owner, own.version);
+    expect.soft([sent.status, sent.body.message]).toEqual([400, expect.stringContaining("Only a draft can go back")]);
+    await db.update(schema.generatedDocuments).set({ status: "draft" }).where(both);
     const [hidden, missing] = [await restore(va, theirs.version), await restore(va, nowhere.version)];
     expect.soft([hidden.status, hidden.body.message]).toEqual([missing.status, missing.body.message]);
     expect.soft([(await restore(va, own.version)).status, (await restore(owner, theirs.version)).status, (await restore(teammate, theirs.version)).status]).toEqual([200, 200, 200]);

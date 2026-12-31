@@ -289,11 +289,15 @@ export default function OnboardingV2() {
     enabled: !disclosureRequired,
   });
 
+  // Once: filling it in whenever the box was empty put the old name straight
+  // back as its last letter was deleted.
+  const nameFilledIn = useRef(false);
   useEffect(() => {
-    if (orgData?.name && !workspaceName) {
-      setWorkspaceName(orgData.name);
-    }
-  }, [orgData, workspaceName]);
+    const name = orgData?.name;
+    if (!name || nameFilledIn.current) return;
+    nameFilledIn.current = true;
+    setWorkspaceName((typed) => typed || name);
+  }, [orgData]);
 
   // ── Re-run prefill ────────────────────────────────────────────────────────
   // POST /api/onboarding/reset preserves businessType/noteRole in the org's

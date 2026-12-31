@@ -239,9 +239,15 @@ export function CsvImportSheet({ open, onOpenChange, onImported, onLeadsChanged 
           const done = batch.offset > 0
             ? `Rows 1–${batch.offset.toLocaleString()} were imported (${total.imported.toLocaleString()} new leads). `
             : "";
+          // Only a row with an APN is recognised as already imported.
+          const noApn = mappedRows.slice(0, batch.offset).filter((r) => !(r.apn ?? "").trim()).length;
+          const next = batch.offset === 0
+            ? "Try again."
+            : noApn === 0
+              ? "Re-importing the same file is safe — rows already imported are skipped by APN."
+              : `Take rows 1–${batch.offset.toLocaleString()} out of the file before importing it again: ${noApn.toLocaleString()} of them ${noApn === 1 ? "has" : "have"} no APN, so ${noApn === 1 ? "it" : "they"} would be added twice.`;
           throw new Error(
-            `${done}Rows ${first.toLocaleString()}–${mappedRows.length.toLocaleString()} were not imported: ${err?.message ?? "the request failed"}. ` +
-              (batch.offset > 0 ? `Re-importing the same file is safe — rows already imported are skipped by APN.` : "Try again."),
+            `${done}Rows ${first.toLocaleString()}–${mappedRows.length.toLocaleString()} were not imported: ${err?.message ?? "the request failed"}. ${next}`,
           );
         }
         total.imported += data.imported;

@@ -174,14 +174,20 @@ describe.runIf(realDbAvailable)("rent receipt facts", () => {
 
   it("the last payment on a loan is not told of a next one", async () => {
     const sent = await email("tpl_note_payment_received_receipt", {
+      // 2026-12-31: a name with no value now fails the step, so the facts here
+      // include the note's id, as the real event does.
+      noteId: "n-1",
       borrowerName: "Bo", borrowerEmail: "bo@example.test", amount: 800, periodLabel: "May 2026", remainingPrincipal: 0, nextAmount: null, nextDueDate: null, orgName: "Cedar",
     });
     expect(sent.text).toContain("after this payment: $0.\n\nThank you");
     expect(sent.text).not.toContain("Next payment");
   });
 
-  it("a variable the event never sent still shows its placeholder", async () => {
-    const sent = await email("tpl_landlord_rent_received_receipt", { tenantEmail: "maria@example.test" });
-    expect(sent.text).toContain("Next payment due {{nextDueDate}}.");
+  // 2026-12-31: this pinned the placeholder being mailed to the tenant as typed.
+  // A fact the event never sent is still not hidden: the step fails and names it.
+  it("a variable the event never sent is named, and the tenant gets no email", async () => {
+    const facts = { tenantName: "Maria", tenantEmail: "maria@example.test", propertyAddress: "12 Oak St", rentAmount: 1400, rentPeriodLabel: "May 2026", ytdPaid: 7000, orgName: "Cedar" };
+    await expect(email("tpl_landlord_rent_received_receipt", facts)).rejects.toThrow("{{nextDueDate}}");
+    expect(H.sendEmail).not.toHaveBeenCalled();
   });
 });

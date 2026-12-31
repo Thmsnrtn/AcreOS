@@ -254,6 +254,8 @@ describe.runIf(realDbAvailable)("seller follow-up drafts (§6.2) — real databa
     const { pool } = await import("../../server/db");
     for (const o of [org, other].filter(Boolean)) {
       await q`DELETE FROM generated_documents WHERE organization_id = ${o}`;
+      // 2026-12-31: a reworded draft keeps the wording it replaced.
+      await q`DELETE FROM document_versions WHERE organization_id = ${o}`;
       await q`DELETE FROM offer_templates WHERE organization_id = ${o}`;
       await q`DELETE FROM deals WHERE organization_id = ${o}`;
       await q`DELETE FROM properties WHERE organization_id = ${o}`;
