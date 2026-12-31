@@ -1,8 +1,8 @@
 /**
  * Reads the REAL records behind the customer outcome metric
  * (shared/outcomes/customerOutcome.ts): closed, non-deleted deals; the
- * properties they closed on; and which of those properties carry a seller-
- * financed note. Nothing else feeds the number.
+ * properties they closed on; what those properties' rehab projects recorded;
+ * and which of them carry a seller-financed note. Nothing else feeds the number.
  */
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../../db";
@@ -12,6 +12,7 @@ import {
   aggregateCustomerOutcomes,
   computeCustomerOutcome,
   type CustomerOutcome,
+  type OutcomeDealRecord,
   type PlatformOutcomeAggregate,
 } from "@shared/outcomes/customerOutcome";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
@@ -19,8 +20,10 @@ import { realDeal } from "../onboarding/sampleFilters";
 import { liveNote } from "../../storage/liveNotes";
 import { liveDeal } from "../../storage/liveBook";
 import { dealsAssignedAway } from "../../storage/assignedAway";
+import { readRehabCosts } from "../../storage/rehabCosts";
 
-export async function customerOutcomeForOrg(organizationId: number): Promise<CustomerOutcome> {
+/** The closed deals an organization's results are counted from. */
+export async function closedDealsForOutcome(organizationId: number): Promise<OutcomeDealRecord[]> {
   const closedDeals = await db
     .select({
       id: deals.id,
@@ -34,8 +37,13 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
     // Real records only: the "Try with sample data" book is not an outcome.
     .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal()));
   const assignedAway = await dealsAssignedAway(organizationId, closedDeals.filter((d) => d.type === "acquisition"));
+  return closedDeals.map((d) => ({ ...d, assignedAway: assignedAway.has(d.id) }));
+}
+
+export async function customerOutcomeForOrg(organizationId: number): Promise<CustomerOutcome> {
+  const closedDeals = await closedDealsForOutcome(organizationId);
   const propertyIds = Array.from(new Set(closedDeals.map((d) => d.propertyId)));
-  const [props, noted] = propertyIds.length
+  const [props, noted, rehabs] = propertyIds.length
     ? await Promise.all([
         db
           .select({ id: properties.id, purchasePrice: properties.purchasePrice, soldPrice: properties.soldPrice })
@@ -45,12 +53,14 @@ export async function customerOutcomeForOrg(organizationId: number): Promise<Cus
           .select({ propertyId: notes.propertyId })
           .from(notes)
           .where(and(eq(notes.organizationId, organizationId), inArray(notes.propertyId, propertyIds), liveNote())),
+        readRehabCosts(organizationId),
       ])
-    : [[], []];
+    : [[], [], undefined];
   return computeCustomerOutcome({
-    closedDeals: closedDeals.map((d) => ({ ...d, assignedAway: assignedAway.has(d.id) })),
+    closedDeals,
     properties: props,
     ownerFinancedPropertyIds: noted.map((n) => n.propertyId).filter((x): x is number => x != null),
+    rehabs,
   });
 }
 

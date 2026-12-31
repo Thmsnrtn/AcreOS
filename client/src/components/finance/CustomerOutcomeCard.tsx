@@ -2,7 +2,8 @@
  * Deals closed and realised profit (W5b, Finance door) — from closed-deal
  * records only, with the label of what is counted. When any counted sale has
  * no purchase price on record, NO profit figure is shown: the card says which
- * record is missing instead (shared/outcomes/customerOutcome.ts).
+ * record is missing instead (shared/outcomes/customerOutcome.ts). A rehab sale
+ * with a cost not recorded is shown beside the profit, never in it.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,9 +59,19 @@ export function CustomerOutcomeCard() {
               <>
                 <p className="text-2xl font-semibold tabular-nums" data-testid="outcome-profit">{usd(p.cents / 100, { noCents: true })}</p>
                 <p className="text-xs text-muted-foreground">from {p.salesCounted} completed sale{p.salesCounted === 1 ? "" : "s"}</p>
+                {o.salesPriceOnly > 0 && (
+                  <p className="text-xs text-muted-foreground" data-testid="outcome-price-only">
+                    Only the purchase price and recorded closing costs are taken off {o.salesPriceOnly === p.salesCounted ? (o.salesPriceOnly === 1 ? "it" : "them") : `${o.salesPriceOnly} of them`}.
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-sm" data-testid="outcome-profit-refused">{p.reason}</p>
+            )}
+            {o.beforeCosts && (
+              <p className="text-xs text-muted-foreground mt-1" data-testid="outcome-before-costs">
+                {p.status === "shown" ? "Not in it: " : ""}{usd(o.beforeCosts.cents / 100, { noCents: true })} from {o.beforeCosts.sales} rehab sale{o.beforeCosts.sales === 1 ? "" : "s"}, before costs not recorded: {o.beforeCosts.missing.join(", ")}.
+              </p>
             )}
           </div>
         </div>
