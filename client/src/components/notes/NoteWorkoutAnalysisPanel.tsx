@@ -30,6 +30,7 @@ import { Verbs } from "@/lib/labels";
 import type { CostLine, PathResult, WorkoutRunResult } from "@shared/notes/workoutEngine";
 import { CONVENTIONS } from "@shared/notes/workoutEngine";
 import type { InputProvenance, WorkoutRunRecord } from "@shared/notes/workoutRunRecord";
+import { TableScroll } from "@/components/ui/table";
 
 type RunWithReproduction = WorkoutRunRecord & { reproduction?: { status: string } };
 
@@ -306,6 +307,7 @@ function Sensitivity({ result }: { result: WorkoutRunResult }) {
         const tfs = [...new Set(s.cells.map((c) => c.timelineFactor))];
         const vfs = [...new Set(s.cells.map((c) => c.valueFactor))];
         return (
+          <TableScroll>
           <table key={s.path} className="w-full text-xs tabular-nums">
             <caption className="text-left text-xs font-medium">{label(s.path)} — NPV by collateral value (columns) and timeline (rows)</caption>
             <thead>
@@ -323,6 +325,7 @@ function Sensitivity({ result }: { result: WorkoutRunResult }) {
               ))}
             </tbody>
           </table>
+          </TableScroll>
         );
       })}
     </div>
@@ -350,10 +353,12 @@ function RunView({ run }: { run: RunWithReproduction }) {
           {run.context.paidThroughDate ? `, paid through ${formatDate(run.context.paidThroughDate)}` : ""}.
         </p>
       )}
+      <TableScroll>
       <table className="w-full">
         <caption className="mb-1 text-left text-sm font-medium">Inputs</caption>
         <tbody>{Object.entries(run.provenance).map(([k, p]) => <InputRow key={k} k={k} p={p} />)}</tbody>
       </table>
+      </TableScroll>
       {run.context.citations.foreclosure && <p className={MUTED}>Foreclosure timeline source, as you entered it: {run.context.citations.foreclosure}</p>}
       {r.status === "refused" ? (
         <p className="text-sm" role="alert">Not computed: {r.refusedFor.join(", ")} not available.</p>

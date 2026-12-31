@@ -97,11 +97,42 @@ describe.runIf(realDbAvailable)("assignment fees are income, once — real datab
     app.use(express.json());
     (await import("../../server/routes-finance")).registerFinanceRoutes(app);
     app.use("/api/portfolio-pnl", (await import("../../server/routes-portfolio-pnl")).default);
+    (await import("../../server/routes-wholesaler-dashboard")).registerWholesalerDashboardRoutes(app);
   });
   afterAll(async () => {
     vi.restoreAllMocks();
     await deleteOrgRows(db, orgs).catch(() => undefined);
     await (await import("../../server/db")).pool.end();
+  });
+
+  // Founder decision 2026-12-30: one fee per deal, the latest signed one, everywhere it is shown.
+  it("the dashboard shows Finance's fee, even when the recorded sale named an earlier assignment", async () => {
+    const org = await newOrg();
+    const closed = await newDeal(org);
+    await assign(org, closed.id, "signed", 900_000);
+    await assign(org, closed.id, "signed", 1_200_000);
+    await assign(org, closed.id, "cancelled", 5_000_000);
+    const [decision] = await db.insert(s.decisionSnapshots).values({
+      organizationId: org.id, subjectType: "property", subjectId: closed.propertyId, kind: "offer", choice: "assign", rationale: "test",
+      actorType: "user", actorRef: "u1", authority: "owner", evidenceAsOf: TODAY, resolutionPolicyVersion: 1,
+    }).returning();
+    await db.insert(s.outcomes).values({
+      decisionSnapshotId: decision.id, organizationId: org.id, subjectType: "property", subjectId: closed.propertyId, kind: "sold", observedAt: TODAY,
+      summary: "Exit: assigned on 2026-12-20, 10 days after the decision. Realised fee $9,000.",
+      actuals: [{ id: "assignment_fee", value: 900_000, unit: "cents" }, { id: "profit", value: 900_000, unit: "cents" }],
+    });
+    const open = await newDeal(org, { status: "in_escrow", closingDate: null });
+    await assign(org, open.id, "signed", 400_000);
+    await assign(org, open.id, "signed", 300_000);
+    await assign(org, (await newDeal(org, { status: "cancelled" })).id, "signed", 8_000_000);
+    await assign(await newOrg(), closed.id, "signed", 6_000_000);
+
+    const dashboard = await get(org, "/api/wholesaler/dashboard");
+    expect(dashboard).toMatchObject({
+      feePerCloseCents: 1_200_000, feePerCloseCount: 1,
+      assignmentFeesCents: 1_500_000, avgAssignmentFeeCents: 750_000, signedAssignmentCount: 2, assignmentFeeSource: "assignments",
+    });
+    expect((await ask(org)).fees).toEqual(everywhere(12_000));
   });
 
   it("a closed assignment earned its fee: income in every answer, on its own line", async () => {

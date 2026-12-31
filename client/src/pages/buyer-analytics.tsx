@@ -28,6 +28,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
+import { TableScroll } from "@/components/ui/table";
 
 interface PerBlast {
   blastId: string;
@@ -90,7 +91,7 @@ export default function BuyerAnalyticsPage() {
 
   return (
     <PageShell label="Buyer analytics">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -157,6 +158,7 @@ export default function BuyerAnalyticsPage() {
           ) : !analytics.data || analytics.data.perBlast.length === 0 ? (
             <p className="text-sm text-muted-foreground">No blasts in the selected window.</p>
           ) : (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground">
@@ -183,6 +185,7 @@ export default function BuyerAnalyticsPage() {
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           )}
         </div>
       </Card>

@@ -25,6 +25,7 @@ import {
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { TableScroll } from "@/components/ui/table";
 
 interface RehabRow {
   id: string;
@@ -116,7 +117,7 @@ export default function RehabsPage() {
 
   return (
     <PageShell label="Active rehabs">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Hammer className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -127,7 +128,7 @@ export default function RehabsPage() {
             holding-cost meter — the morning-dashboard view a flipper actually opens.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           {/* Pre-acquisition entry point: /flip-analyzer computes the MAO from a
               real ARV before you own the house. Discoverable from here because
               the flip module has no room for a new nav entry (five-door rule). */}
@@ -202,6 +203,7 @@ export default function RehabsPage() {
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.rehabs.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -239,6 +241,7 @@ export default function RehabsPage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No active rehabs yet. Create one above to start tracking budget, line items, and contractor draws.

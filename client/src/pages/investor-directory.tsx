@@ -171,12 +171,12 @@ export default function InvestorDirectoryPage() {
 
   return (
     <PageShell label="Investor directory">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold">Investor network</h1>
           <p className="text-muted-foreground text-sm mt-0.5">Your investor profile and verified land investor directory</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap gap-2">
           {myProfile?.verificationStatus !== "verified" && (
             <Button variant="outline" onClick={() => setVerifyOpen(true)}>
               <BadgeCheck className="h-4 w-4 mr-2" aria-hidden="true" />

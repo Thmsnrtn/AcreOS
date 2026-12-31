@@ -218,7 +218,7 @@ export default function NoteAcquisitionDetailPage() {
     <PageShell>
       <BackButton />
 
-      <div className="flex items-start justify-between gap-3 mb-6">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{acq.payerName}</h1>
           {acq.propertyAddress?.line1 && (
@@ -233,7 +233,7 @@ export default function NoteAcquisitionDetailPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Select
             value={acq.stage}
             onValueChange={(v) => patchMutation.mutate({ stage: v as NoteAcquisitionStage })}

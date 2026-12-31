@@ -31,6 +31,7 @@ import { queryClient } from "@/lib/queryClient";
 import { InspectionForm, type InspectionValues } from "@/components/rentals/inspection-form";
 import { formatCalendarDate } from "@/lib/calendar-date";
 import { formatDate } from "@/lib/format";
+import { TableScroll } from "@/components/ui/table";
 import { patchJson, postJson, refusalFrom } from "@/lib/lease-form";
 import { formatCents } from "@shared/finance/cents";
 import { INSPECTION_KIND_NAMES, ROOM_CONDITION_NAMES, type InspectedRoom } from "@shared/rental/inspections";
@@ -174,6 +175,7 @@ export default function InspectionDetailPage() {
               {inspection.checklist.length === 0 ? (
                 <p className="px-4 pb-4 text-sm text-muted-foreground">No rooms were rated.</p>
               ) : (
+                <TableScroll>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -192,6 +194,7 @@ export default function InspectionDetailPage() {
                     ))}
                   </tbody>
                 </table>
+                </TableScroll>
               )}
               {inspection.notes && <p className="px-4 py-3 text-sm whitespace-pre-wrap">{inspection.notes}</p>}
             </>
