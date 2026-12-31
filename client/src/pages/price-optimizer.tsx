@@ -18,6 +18,7 @@ import {
   TrendingUp, TrendingDown, DollarSign, Target, BarChart3, CheckCircle, Loader2
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { okOrThrow } from "@/lib/fetch-honesty";
 import { Verbs } from "@/lib/labels";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
 
@@ -232,9 +233,9 @@ export default function PriceOptimizerPage() {
   });
   const { data: recommendations, isLoading: recsLoading } = recsQuery;
 
-  const { data: accuracyData } = useQuery<{ metrics: AccuracyMetrics }>({
+  const accuracyQuery = useQuery<{ metrics: AccuracyMetrics }>({
     queryKey: ["/api/price-optimizer/accuracy/stats"],
-    queryFn: () => fetch("/api/price-optimizer/accuracy/stats").then(r => r.json()),
+    queryFn: async () => (await okOrThrow(await fetch("/api/price-optimizer/accuracy/stats"))).json(),
   });
 
   const reassurance = "Your inputs are unchanged — try again. The property's existing recommendations stay intact.";
@@ -289,7 +290,7 @@ export default function PriceOptimizerPage() {
       }),
   });
 
-  const metrics = accuracyData?.metrics;
+  const metrics = accuracyQuery.data?.metrics;
 
   return (
     <PageShell label="Price optimizer">
@@ -301,6 +302,8 @@ export default function PriceOptimizerPage() {
           Pricing for acquisitions, dispositions, and counter-offers.
         </p>
       </div>
+
+      {accuracyQuery.isLoadingError && <QueryErrorFor q={accuracyQuery} what="your past results" />}
 
       {metrics && metrics.totalRecommendations > 0 && (
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">

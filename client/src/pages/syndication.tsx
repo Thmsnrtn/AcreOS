@@ -110,9 +110,10 @@ export default function SyndicationPage() {
   // The route takes a LISTING id (DEFECT-0182): this page sent the selected
   // property's id, so it syndicated whichever listing happened to share that
   // number — or 404'd.
-  const { data: listingsData } = useQuery<Array<{ id: number; propertyId: number; status: string }>>({
+  const listingsQuery = useQuery<Array<{ id: number; propertyId: number; status: string }>>({
     queryKey: ["/api/listings"],
   });
+  const listingsData = listingsQuery.data;
 
   async function syndicateProperty() {
     if (!selectedPropertyId || selectedPlatforms.length === 0) return;
@@ -288,6 +289,11 @@ export default function SyndicationPage() {
                     ))}
                   </ul>
                 </fieldset>
+              )}
+              {listingsQuery.isLoadingError && (
+                <div className="mt-4" data-testid="error-state-syndication-listings">
+                  <QueryErrorFor q={listingsQuery} what="your listings" />
+                </div>
               )}
               <Button
                 className="w-full mt-4"
