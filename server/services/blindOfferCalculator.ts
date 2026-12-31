@@ -36,7 +36,7 @@
 
 import { getCachedCountySnapshot, getCachedLandTrend } from "./usdaNassService";
 import { compExclusion, describeCompExclusion, OFFER_TIER_PCT, type CompExclusion, type OfferTierKey } from "@shared/blindOfferComps";
-import { median } from "@shared/forecasting/stats";
+import { median } from "@shared/median";
 import { dollarsInWords } from "@shared/blindOfferWords";
 
 // ---------------------------------------------------------------------------

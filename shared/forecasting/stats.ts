@@ -2,6 +2,9 @@
  * The few statistics the forecasting models need, written out so every
  * number can be explained. Pure; browser-safe.
  */
+import { median } from "../median";
+
+export { median };
 
 /** Standard normal CDF (Abramowitz & Stegun 7.1.26; |error| < 1.5e-7). */
 export function normalCdf(z: number): number {
@@ -10,13 +13,6 @@ export function normalCdf(z: number): number {
   const t = 1 / (1 + 0.3275911 * x);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
   return z >= 0 ? 0.5 * (1 + y) : 0.5 * (1 - y);
-}
-
-export function median(xs: readonly number[]): number | null {
-  const v = xs.filter(Number.isFinite).slice().sort((a, b) => a - b);
-  if (v.length === 0) return null;
-  const m = Math.floor(v.length / 2);
-  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
 /** Robust standard deviation: 1.4826 × median absolute deviation from the median. */
