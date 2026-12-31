@@ -109,6 +109,9 @@ function idOf(pred: (t: any) => boolean): number {
   return i + 1;
 }
 
+const everyField = (id: number): Record<string, string> =>
+  Object.fromEntries((seeded[id - 1].variables as { name: string }[]).map((v) => [v.name, "typed"]));
+
 describe("assignment compliance gate", () => {
   it("the seeder produces templates and an assignment one of type 'assignment' (vacuity)", () => {
     expect(seeded.length).toBeGreaterThanOrEqual(5);
@@ -141,7 +144,8 @@ describe("assignment compliance gate", () => {
 
   it("control: a non-assignment seeded template generates (the harness works)", async () => {
     const id = idOf((t) => t.type === "promissory_note");
-    const res = await request(app).post("/api/generated-documents").send({ templateId: id, variables: { state: "IL" } });
+    // 2026-12-31: a document is made whole or refused, so every field is typed in.
+    const res = await request(app).post("/api/generated-documents").send({ templateId: id, variables: { ...everyField(id), state: "IL" } });
     expect(res.status).toBe(201);
     expect(H.state.created).toHaveLength(1);
   });
@@ -153,7 +157,8 @@ describe("assignment compliance gate", () => {
       id: 9, organizationId: 42, dealId: null, propertyId: null,
       documents: [{ templateId: assignment, name: "Assignment" }, { templateId: note, name: "Note" }],
     };
-    const res = await request(app).post("/api/document-packages/9/generate-all").send({ variables: { state: "IL" } });
+    // 2026-12-31: what is typed belongs to one template, so each is given its own.
+    const res = await request(app).post("/api/document-packages/9/generate-all").send({ answers: { [assignment]: { ...everyField(assignment), state: "IL" }, [note]: { ...everyField(note), state: "IL" } } });
     expect(res.status).toBe(200);
     expect(H.state.created.map((d) => d.type)).toEqual(["promissory_note"]);
     const docs = H.state.pkgUpdate.documents;
