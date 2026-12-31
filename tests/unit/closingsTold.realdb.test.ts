@@ -373,7 +373,8 @@ describe.runIf(realDbAvailable)("closings told truthfully (real DB)", () => {
       expect(await parcel(d.propertyId)).toEqual({ status: "owned", price: 80000, date: null });
     });
 
-    it("a move that was not a close, and a sale, leave the parcel alone", async () => {
+    // 2026-12-30: a sale now marks its property sold (saleMarksPropertySold.realdb.test.ts); undone, it is as it was.
+    it("a move that was not a close leaves the parcel alone, and a sale undone leaves it as it was", async () => {
       const early = await escrow({}, { status: "accepted" });
       await send("post", "/api/deals/bulk-stage-update", { ids: [early.dealId], newStage: "in_escrow", confirmed: true });
       const sale = await escrow({ status: "listed" }, { type: "disposition" });

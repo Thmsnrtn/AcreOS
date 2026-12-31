@@ -335,7 +335,8 @@ class TaxOptimizerService {
 
     // Unrealized gain estimate from current holdings
     const unrealizedGains = orgProperties
-      .filter(p => !p.soldDate)
+      // A sale can be marked before its date is known; it is still not a holding.
+      .filter(p => !p.soldDate && p.status !== "sold")
       .reduce((sum, p) => {
         const currentVal = p.marketValue ? parseFloat(p.marketValue.toString()) : 0;
         const purchaseVal = p.purchasePrice ? parseFloat(p.purchasePrice.toString()) : 0;

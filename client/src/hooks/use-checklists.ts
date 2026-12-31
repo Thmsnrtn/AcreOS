@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
+import { isPaidCompsRead, SALE_KEYS } from "@/lib/propertyReads";
 import type { ChecklistTemplate, DealChecklist, DealChecklistItem } from "@shared/schema";
 import { stageDetailsBody, type StageDetails } from "@/components/deals/StageDetailsDialog";
 
@@ -87,6 +88,7 @@ export function useUpdateDealStage(dealId: number) {
     detailKey: () => ["/api/deals", dealId],
     getId: () => dealId,
     buildPatch: ({ stage }) => ({ status: stage }),
-    extraInvalidateKeys: [["/api/today"], [`/api/deals/${dealId}/track`]],
+    extraInvalidateKeys: [["/api/today"], [`/api/deals/${dealId}/track`], ...SALE_KEYS],
+    skipInvalidate: isPaidCompsRead,
   });
 }

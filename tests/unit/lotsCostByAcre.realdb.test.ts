@@ -75,7 +75,8 @@ describe.runIf(realDbAvailable)("a parcel's cost, by acres (real database)", () 
     ({ db } = await import("../../server/db"));
     ({ storage } = await import("../../server/storage"));
   });
-  afterAll(async () => { if (orgs.length) await deleteOrgRows(db, orgs); });
+  // One at a time: closing a deal writes audit_log, which is hash-chained and stays, so that organization stays as an empty shell.
+  afterAll(async () => { for (const id of orgs) await deleteOrgRows(db, [id]).catch(() => undefined); }, 120_000);
 
   it("$12,000 a lot and $80,000 on the 40 acres kept, on every screen that shows it", async () => {
     const p = await project();
@@ -183,6 +184,10 @@ describe.runIf(realDbAvailable)("a parcel's cost, by acres (real database)", () 
       "the bulk route": (p, lot) => p.api.post("/api/bulk/properties/update").send({ ids: [lot], updates: { status: "sold" } }),
       "the lot's own route": (p, lot) => p.api.patch(`/api/lots/${lot}`).send({ status: "sold", soldPrice: 30000 }),
       "the recorded sale": (p, lot) => p.api.post(`/api/lots/${lot}/realize-cogs`).send({ salePriceCents: 3_000_000 }),
+      "a sale deal that closes": async (p, lot) => {
+        const [deal] = await db.insert(schema.deals).values({ organizationId: p.org, propertyId: lot, type: "disposition", status: "in_escrow", acceptedAmount: "30000" }).returning();
+        return storage.updateDeal(deal.id, { status: "closed" });
+      },
     };
     it.each(Object.entries(WAYS))("sold through %s, then the parcel's price is corrected", async (_name, sell) => {
       const p = await project({ count: 2 });

@@ -10,14 +10,14 @@
 - The cost now follows the acres (founder decision 2026-12-30). The same parcel shows $12,000 a lot and $80,000 on the land kept. One function, `splitParcelCost`, owns the split. The Subdivision tab, the cost table, the project estimate, Finance and a sold lot's profit all read it.
 - Each cost says how it was made, such as "6 of 100 acres". The land not in a lot has its own tile and row. The cents always add up to the parcel's cost.
 - A purchase price typed on a lot is used as it is. The rest of the cost is split over the acres that are left.
-- A sold lot keeps the cost it sold with, whichever of the five ways it was marked sold, even if the parcel's price changes or the cost is split again. Before, splitting again replaced it.
+- A sold lot keeps the cost it sold with, whichever of the six ways it was marked sold, a sale deal that closes included, even if the parcel's price changes or the cost is split again. Before, splitting again replaced it.
 - Adding, removing or deleting a lot changes the split at once. Nobody has to run it again. A lot added after a split by road feet, value or typed shares is the exception: it is named as having no share until the cost is split again.
 - Road feet, value and typed shares still work. They now divide the lots' part, and the land kept always goes by acres.
 - Missing acres are named, and any figure that needs them is left blank. Lots that add up to more acres than the parcel share its whole cost, with a note.
 
 **Proof.**
 
-- `lotsCostByAcre.realdb.test.ts` runs the example through the real routes on a real database, with missing acres, typed costs, added and deleted lots, and all five ways of marking a lot sold. `basisAllocation.test.ts` checks rounding and adds up the cents over 400 made-up parcels.
+- `lotsCostByAcre.realdb.test.ts` runs the example through the real routes on a real database, with missing acres, typed costs, added and deleted lots, and all six ways of marking a lot sold. `basisAllocation.test.ts` checks rounding and adds up the cents over 400 made-up parcels.
 - 27 deliberate breaks of the rule: 26 were caught. The other removed one of two checks that keep organizations apart, and the second check still held.
 - 24 test files that touch lots, 329 tests, pass.
 - Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
