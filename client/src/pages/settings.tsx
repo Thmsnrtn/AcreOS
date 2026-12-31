@@ -55,6 +55,7 @@ import { ProviderSettings } from "@/components/provider-settings";
 import { AICostDashboard } from "@/components/ai-cost-dashboard";
 import { SettingsQuickFind } from "@/components/settings/SettingsQuickFind";
 import { TeamInviteCard } from "@/components/settings/TeamInviteCard";
+import { CompanyContactCard } from "@/components/settings/CompanyContactCard";
 import { lazy, Suspense } from "react";
 
 // Lazy-loaded to keep it out of the entry chunk (bundle budget: index ≤ 628 KB).
@@ -953,6 +954,7 @@ export default function Settings() {
 
             <TabsContent value="organization" className="space-y-8 mt-6" data-testid="tab-content-organization">
               <TeamInviteCard />
+              <CompanyContactCard />
               <Suspense fallback={<Skeleton className="h-48 w-full" announceText="Loading branding settings" />}>
                 <BrandingEditor />
               </Suspense>

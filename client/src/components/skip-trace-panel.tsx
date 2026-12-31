@@ -32,6 +32,7 @@ import {
 import { GlossaryTerm } from "@/components/Glossary";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import { StatusBadge } from "@/components/StatusBadge";
+import { QueryErrorState } from "@/components/query-error-state";
 import type { Lead } from "@shared/schema";
 import { formatDate } from "@/lib/format";
 
@@ -64,7 +65,7 @@ export function SkipTracePanel({ lead }: { lead: Lead }) {
   const purposeReady =
     purposeOfUse !== "" && justification.trim().length >= MIN_JUSTIFICATION_CHARS;
 
-  const { data: skipTrace, isLoading, refetch } = useQuery<SkipTrace | null>({
+  const { data: skipTrace, isLoading, isLoadingError, error, refetch } = useQuery<SkipTrace | null>({
     queryKey: ['/api/skip-traces/lead', lead.id],
   });
 
@@ -179,6 +180,19 @@ export function SkipTracePanel({ lead }: { lead: Lead }) {
           <Skeleton announce={false} className="h-4 w-3/4 max-w-64" />
         </CardContent>
       </Card>
+    );
+  }
+
+  // Whether this lead has already been traced is unknown, so no button that charges for another one.
+  if (isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={error}
+        onRetry={() => void refetch()}
+        title="Couldn't load this lead's skip trace"
+        testId="error-state-skip-trace"
+      />
     );
   }
 

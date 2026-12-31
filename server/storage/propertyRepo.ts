@@ -64,6 +64,13 @@ async function reopenChecklistForNewLocation(tx: Tx, organizationId: number, pro
   }
 }
 
+/** A lot marked sold keeps what it cost that day (services/subdivision/lotCosts.ts). */
+async function lotsSelling(orgId: number, ids: number[], status: unknown): Promise<(() => Promise<void>) | null> {
+  if (status !== "sold") return null;
+  const { lotsBeingSold } = await import("../services/subdivision/lotCosts");
+  return lotsBeingSold(orgId, ids, status);
+}
+
 export const propertyRepo = {
   async getProperties(this: DatabaseStorage, orgId: number): Promise<Property[]> {
     // Task 223: exclude soft-deleted properties from list queries
@@ -157,6 +164,7 @@ export const propertyRepo = {
       .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(...conditions))
       .returning())[0];
+    const keepSaleCosts = organizationId ? await lotsSelling(organizationId, [id], updates.status) : null;
     const updated = updates.latitude === undefined && updates.longitude === undefined
       ? await write(db)
       : await db.transaction(async (tx) => {
@@ -168,6 +176,7 @@ export const propertyRepo = {
           }
           return after;
         });
+    if (updated) await keepSaleCosts?.();
     // Land that is no longer held comes off the market (DEFECT-0181).
     if (updated && updates.status !== undefined) {
       const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
@@ -257,10 +266,12 @@ export const propertyRepo = {
     if (ids.length === 0) return 0;
     assertWritableLandStatus(updates);
     await assertParentParcelInOrganization(updates, orgId);
+    const keepSaleCosts = await lotsSelling(orgId, ids, updates.status);
     const updated = await db.update(properties)
       .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(eq(properties.organizationId, orgId), inArray(properties.id, ids)))
       .returning({ id: properties.id, status: properties.status });
+    await keepSaleCosts?.();
     // A bulk status change that ends the holding withdraws the listings
     // (DEFECT-0181 audit: this path left sold land live).
     if (updates.status !== undefined) {

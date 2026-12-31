@@ -49,6 +49,10 @@ interface ChildLot {
   daysOnMarket: number | null;
   allocatedBasisCents: number | null;
   allocationMethod: string | null;
+  /** The lot's own purchase price: a cost typed there wins over the split. */
+  purchasePrice?: string | null;
+  /** How the cost was made, in words: "6 of 100 acres". */
+  costHow?: string | null;
   /** null while unsold. A null figure inside it was not recorded. */
   sale?: { priceCents: number | null; costCents: number | null; gainCents: number | null } | null;
 }
@@ -75,10 +79,21 @@ interface SubdivisionResponse {
     soldProceedsCents: number;
     remainingChildCount: number;
     remainingChildAcres: number;
+    /** The lots' part of the parcel's cost; the land not in a lot keeps the rest. */
+    lotsCostCents?: number | null;
+    keptLand?: KeptLand | null;
     blendedCostPerRemainingAcreCents: number | null;
     breakevenAtCurrentAskingCents: number | null;
     pipelineCounts: Record<string, number>;
   };
+  /** What is missing or doesn't fit in the split of the cost, one sentence each. */
+  costNotes?: string[];
+}
+
+interface KeptLand {
+  acres: number;
+  costCents: number;
+  how: string;
 }
 
 function fmtUsdCents(cents: number | null): string {
@@ -146,6 +161,8 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
     onSuccess: (r) => {
       toast({ title: `${r.created.length} lot${r.created.length === 1 ? "" : "s"} created` });
       queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId, "subdivision"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId, "basis-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/lots/economics-summary"] });
       setShowAdd(false);
       setDraftLots([{ childLotNumber: "", sizeAcres: "", listPrice: "" }]);
     },
@@ -185,6 +202,9 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   // stated as if it were complete.
   const unpriced = m.soldWithoutPriceCount;
   const unpricedNote = `Sold price not recorded on ${unpriced} lot${unpriced === 1 ? "" : "s"}`;
+  const kept = m.keptLand && m.keptLand.acres > 0 ? m.keptLand : null;
+  const lotsCostUnknown = m.childCount > 0 && m.parentBasisCents !== null && m.lotsCostCents === null;
+  const costNotes = data.costNotes ?? [];
 
   return (
     <div className="space-y-4">
@@ -199,22 +219,30 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
             Parent {fmtAcres(data.parent.sizeAcres)} → {m.childCount} child lot{m.childCount === 1 ? "" : "s"} ({fmtAcres(m.totalChildAcres)} cut)
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Tile label="Parent basis" value={fmtUsdCents(m.parentBasisCents)} />
-          <Tile
-            label="Sold proceeds"
-            value={unpriced > 0 && unpriced === m.soldChildCount ? "Not recorded" : fmtUsdCents(m.soldProceedsCents)}
-            sub={unpriced > 0
-              ? `${m.soldChildCount} of ${m.childCount} sold. ${unpricedNote}`
-              : `${m.soldChildCount} of ${m.childCount} sold (${remainingPct}% recovered)`}
-          />
-          <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={fmtAcres(m.remainingChildAcres) + " left" + (unpriced > 0 ? `. ${unpricedNote}` : "")} />
-          <Tile
-            label="Breakeven gap"
-            value={fmtUsdCents(m.breakevenAtCurrentAskingCents)}
-            sub={unpriced > 0 ? unpricedNote : m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
-            tone={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "pos" : "warn"}
-          />
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Tile label="Parent basis" value={fmtUsdCents(m.parentBasisCents)} sub={kept && m.lotsCostCents != null ? `${fmtUsdCents(m.lotsCostCents)} on the lots` : undefined} />
+            {kept && <Tile label="Land not in a lot" value={fmtUsdCents(kept.costCents)} sub={`${kept.how}. Includes any roads and easements.`} />}
+            <Tile
+              label="Sold proceeds"
+              value={unpriced > 0 && unpriced === m.soldChildCount ? "Not recorded" : fmtUsdCents(m.soldProceedsCents)}
+              sub={unpriced > 0
+                ? `${m.soldChildCount} of ${m.childCount} sold. ${unpricedNote}`
+                : `${m.soldChildCount} of ${m.childCount} sold (${remainingPct}% recovered)`}
+            />
+            <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={lotsCostUnknown ? "Not known yet" : fmtAcres(m.remainingChildAcres) + " left in lots" + (unpriced > 0 ? `. ${unpricedNote}` : "")} />
+            <Tile
+              label="Breakeven gap"
+              value={fmtUsdCents(m.breakevenAtCurrentAskingCents)}
+              sub={unpriced > 0 ? unpricedNote : lotsCostUnknown ? "Not known yet" : m.childCount === 0 ? "No lots yet" : m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
+              tone={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "pos" : "warn"}
+            />
+          </div>
+          {costNotes.length > 0 && (
+            <ul className="space-y-1 text-xs text-muted-foreground" data-testid="lot-cost-notes">
+              {costNotes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          )}
         </CardContent>
       </Card>
 
@@ -395,7 +423,7 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
         onOpenChange={(open) => !open && setRemoving(null)}
         title={`Remove lot ${removing?.childLotNumber ?? removing?.apn ?? ""}?`}
         description={`It leaves this subdivision and your properties, and can't be brought back.${
-          data.children.some((c) => c.allocatedBasisCents !== null) ? " Run the basis allocation again afterwards, so the remaining lots carry the whole cost." : ""
+          data.children.some((c) => c.allocatedBasisCents !== null) ? " Its acres go back to the land not in a lot, and the cost is split again." : ""
         }`}
         confirmLabel="Remove lot"
         isLoading={removeLot.isPending}
@@ -717,6 +745,16 @@ interface AllocationRow {
   denominator: string;
   sharePct: string;
   allocatedBasisCents: number;
+  /** "6 of 100 acres" */
+  how?: string | null;
+  /** The lot sold with this cost, so it is not split again. */
+  sold?: boolean;
+}
+
+interface CostTable {
+  allocations: AllocationRow[];
+  keptLand?: KeptLand | null;
+  notes?: string[];
 }
 
 function BasisAllocationSection({
@@ -736,7 +774,7 @@ function BasisAllocationSection({
   const [appraisals, setAppraisals] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
 
-  const allocs = useQuery<{ allocations: AllocationRow[] }>({
+  const allocs = useQuery<CostTable>({
     queryKey: ["/api/parcels", parentParcelId, "basis-allocation"],
     queryFn: async () => {
       const res = await fetch(`/api/parcels/${parentParcelId}/basis-allocation`, { credentials: "include" });
@@ -745,11 +783,17 @@ function BasisAllocationSection({
     },
   });
 
+  const allocByChild = useMemo(() => {
+    const m = new Map<number, AllocationRow>();
+    for (const a of allocs.data?.allocations ?? []) m.set(a.childParcelId, a);
+    return m;
+  }, [allocs.data]);
+
+  // A cost typed on the lot, or the one its sale was shown with, is not split again.
+  const splitting = children.filter((c) => !c.purchasePrice && !allocByChild.get(c.id)?.sold);
   // Override shares must sum to ~1.0; surface a live total for the operator.
-  const overrideSum = useMemo(
-    () => Object.values(overrides).reduce((s, v) => s + (parseFloat(v) || 0), 0),
-    [overrides],
-  );
+  const overrideSum = splitting.reduce((s, c) => s + (parseFloat(overrides[String(c.id)] ?? "") || 0), 0);
+  const kept = allocs.data?.keptLand && allocs.data.keptLand.acres > 0 ? allocs.data.keptLand : null;
 
   const allocate = useMutation({
     mutationFn: async () => {
@@ -757,15 +801,15 @@ function BasisAllocationSection({
       const body: Record<string, unknown> = { method };
       if (method === "frontage") {
         const fts: Record<string, number> = {};
-        for (const c of children) fts[String(c.id)] = parseFloat(frontages[String(c.id)] ?? "") || 0;
+        for (const c of splitting) fts[String(c.id)] = parseFloat(frontages[String(c.id)] ?? "") || 0;
         body.frontages = fts;
       } else if (method === "appraisal") {
         const aps: Record<string, number> = {};
-        for (const c of children) aps[String(c.id)] = parseFloat(appraisals[String(c.id)] ?? "") || 0;
+        for (const c of splitting) aps[String(c.id)] = parseFloat(appraisals[String(c.id)] ?? "") || 0;
         body.appraisals = aps;
       } else if (method === "override") {
         const ovs: Record<string, number> = {};
-        for (const c of children) ovs[String(c.id)] = parseFloat(overrides[String(c.id)] ?? "") || 0;
+        for (const c of splitting) ovs[String(c.id)] = parseFloat(overrides[String(c.id)] ?? "") || 0;
         body.overrides = ovs;
       }
       const res = await fetch(`/api/parcels/${parentParcelId}/basis-allocation`, {
@@ -788,20 +832,15 @@ function BasisAllocationSection({
     onError: (err: any) => toast({ title: "Could not allocate", description: err.message, variant: "destructive" }),
   });
 
-  const allocByChild = useMemo(() => {
-    const m = new Map<number, AllocationRow>();
-    for (const a of allocs.data?.allocations ?? []) m.set(a.childParcelId, a);
-    return m;
-  }, [allocs.data]);
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Basis allocation (COGS at sale)</CardTitle>
         <CardDescription>
-          Splits the parent's purchase price across child lots so your CPA gets
-          basis-per-lot at every closing. Lots held as inventory aren't depreciated —
-          basis converts to COGS when the lot sells.
+          Splits the parcel's purchase price by acres. Land not in a lot keeps its
+          share, and the method you pick divides the lots' part. A purchase price
+          typed on a lot is used as it is, and a sold lot keeps the cost it sold with.
+          Check the method with your accountant before using it on a tax return.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -847,7 +886,7 @@ function BasisAllocationSection({
                   Road frontage in feet per lot. CPAs often prefer this for road-front lots.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
+                  {splitting.map((c) => (
                     <div key={c.id} className="flex items-center gap-2">
                       <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
                       <Input
@@ -870,10 +909,10 @@ function BasisAllocationSection({
             {method === "appraisal" && (
               <div className="rounded-md border border-border/60 p-2">
                 <p className="text-xs text-muted-foreground mb-2">
-                  Appraised value per lot (dollars). Shares are normalized at allocation.
+                  Appraised value per lot (dollars). Each lot takes its part of the total.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
+                  {splitting.map((c) => (
                     <div key={c.id} className="flex items-center gap-2">
                       <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
                       <Input
@@ -896,10 +935,10 @@ function BasisAllocationSection({
             {method === "override" && (
               <div className="rounded-md border border-border/60 p-2">
                 <p className="text-xs text-muted-foreground mb-2">
-                  Per-lot share as a decimal (e.g. 0.15 = 15%). Total must equal 1.0.
+                  Each lot's share of the lots' part, as a decimal (e.g. 0.15 = 15%). Total must equal 1.0.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
+                  {splitting.map((c) => (
                     <div key={c.id} className="flex items-center gap-2">
                       <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
                       <Input
@@ -929,7 +968,7 @@ function BasisAllocationSection({
                   <thead>
                     <tr className="text-muted-foreground border-b border-border/60">
                       <th className="px-2 py-1 text-left font-medium">Lot</th>
-                      <th className="px-2 py-1 text-right font-medium">Share</th>
+                      <th className="px-2 py-1 text-left font-medium">Share</th>
                       <th className="px-2 py-1 text-right font-medium">Allocated basis</th>
                       <th className="px-2 py-1 text-right font-medium">Sale</th>
                       <th className="px-2 py-1 text-right font-medium">Gain</th>
@@ -942,7 +981,7 @@ function BasisAllocationSection({
                       return (
                         <tr key={c.id} className="border-b border-border/40">
                           <td className="px-2 py-1 font-medium">{c.childLotNumber ?? c.apn}</td>
-                          <td className="px-2 py-1 text-right">{a ? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
+                          <td className="px-2 py-1 text-left text-muted-foreground">{a ? a.how ?? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
                           <td className="px-2 py-1 text-right">{fmtUsdCents(a?.allocatedBasisCents ?? null)}</td>
                           <td className="px-2 py-1 text-right">{c.sale && c.sale.priceCents === null ? "Not recorded" : fmtUsdCents(c.sale?.priceCents ?? null)}</td>
                           <td className={`px-2 py-1 text-right ${gain != null && gain > 0 ? "text-acr-pos" : gain != null && gain < 0 ? "text-acr-neg" : ""}`}>
@@ -951,6 +990,15 @@ function BasisAllocationSection({
                         </tr>
                       );
                     })}
+                    {kept && (
+                      <tr data-testid="row-kept-land">
+                        <td className="px-2 py-1 font-medium">Land not in a lot</td>
+                        <td className="px-2 py-1 text-left text-muted-foreground">{kept.how}</td>
+                        <td className="px-2 py-1 text-right">{fmtUsdCents(kept.costCents)}</td>
+                        <td className="px-2 py-1 text-right">—</td>
+                        <td className="px-2 py-1 text-right">—</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
                 {children.some((c) => c.sale && c.sale.gainCents === null) && (

@@ -101,8 +101,12 @@ export async function settlePropertyOnSale(organizationId: number, sale: ClosedS
     const soldOn = sale.closingDate && recordedDay(sale.closingDate, org?.timezone) <= zoneTodayIso(org?.timezone) ? sale.closingDate : null;
     const mine = event === "filled" ? (await changeSinceClose(organizationId, propertyId, sale.id))?.after : undefined;
 
+    // A lot keeps what it cost on the day it sold. Read before the write, stored after it.
+    const { lotsBeingSold } = await import("../services/subdivision/lotCosts");
+    const keepSaleCosts = await lotsBeingSold(organizationId, [propertyId], "sold");
     const marked = await withTransaction((tx) => writeSale(tx, organizationId, propertyId, sale, event, { price, soldOn, mine }));
     if (!marked) return;
+    await keepSaleCosts();
     const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
     await withdrawListingsForUnheldProperty(organizationId, propertyId, "sold");
   } catch (err) {

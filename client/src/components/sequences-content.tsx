@@ -72,7 +72,7 @@ export function SequencesContent() {
   const canSend = roleUnknown || userPermissions.data?.permissions.canCreateCampaign !== false;
   const canDelete = roleUnknown || userPermissions.data?.permissions.canDeleteCampaign !== false;
 
-  const { data: stats } = useQuery<{ sequenceId: number; name: string; totalEnrollments: number; activeEnrollments: number; completedEnrollments: number }[]>({
+  const { data: stats, isLoadingError: statsFailed } = useQuery<{ sequenceId: number; name: string; totalEnrollments: number; activeEnrollments: number; completedEnrollments: number }[]>({
     queryKey: ["/api/sequences/stats"],
   });
 
@@ -427,7 +427,9 @@ export function SequencesContent() {
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mb-4">
                         <div className="flex items-center gap-1">
                           <Users className="w-4 h-4" />
-                          <span>{sequenceStats?.totalEnrollments || 0} enrolled</span>
+                          <span data-testid={`text-enrolled-${sequence.id}`}>
+                            {statsFailed ? "Enrolled count didn't load" : stats ? `${sequenceStats?.totalEnrollments || 0} enrolled` : "Counting…"}
+                          </span>
                         </div>
                         <Badge variant="outline" data-testid={`badge-trigger-${sequence.id}`}>{triggerLabel(sequence.enrollmentTrigger)}</Badge>
                       </div>

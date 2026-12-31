@@ -45,7 +45,7 @@
 import { db } from "../db";
 import { computePayoffQuote } from "./notePaymentMath";
 import { deals, notes, payments, organizations, properties } from "@shared/schema";
-import { eq, and, desc, gte, inArray, sql } from "drizzle-orm";
+import { eq, and, gte, inArray } from "drizzle-orm";
 import { addDays, addMonths, format, differenceInDays } from "date-fns";
 
 import { calculateDealPnL as bookkeepingDealPnL, type DealExpense } from "./bookkeeping";

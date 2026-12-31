@@ -156,7 +156,9 @@ export function DriveMode() {
         lat: fix.lat,
         lng: fix.lng,
         accuracy: fix.accuracy,
-      });
+        // One key for this tap: if the server got it but the answer was lost,
+        // the kept copy is recognised and doesn't make a second lead.
+      }, { idempotent: true });
       const body = await res.json();
       // A11-03: offline, the service worker queues the POST and answers
       // 202 { offline: true, queued: true } — there is NO lead yet and

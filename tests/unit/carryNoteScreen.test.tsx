@@ -41,6 +41,7 @@ vi.mock("@/components/deal-calculator", () => ({ DealCalculator: none }));
 vi.mock("@/components/activity-timeline", () => ({ ActivityTimeline: none }));
 import { TooltipProvider } from "../../client/src/components/ui/tooltip";
 import { DealDetailContent } from "../../client/src/components/deal-detail-content";
+import { getQueryFn } from "../../client/src/lib/queryClient";
 import { mapDealToNoteFields } from "../../server/routes-notes";
 
 // The mapper lives in the route file; nothing here may reach a database.
@@ -67,7 +68,8 @@ const type = (name: string, value: string) =>
 const helpOf = (name: string) => document.getElementById(field(name).getAttribute("aria-describedby") ?? "")?.textContent ?? "";
 
 const show = async (over: Record<string, unknown> = {}) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => { throw new Error("off the subject"); } }, mutations: { retry: false } } });
+  // 2026-12-31: the loan link is read by the app's own query function now, so this client has it too.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: "throw" }) }, mutations: { retry: false } } });
   await act(async () => root.render(<QueryClientProvider client={client}><TooltipProvider><DealDetailContent deal={{ ...sale, ...over } as never} /></TooltipProvider></QueryClientProvider>));
   await settle();
   await act(async () => { $("tab-deal-details")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
