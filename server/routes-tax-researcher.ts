@@ -65,6 +65,8 @@ import { orgTodayIso, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { DISCARD_REASONS, DISCARD_REASON_LABEL, deriveMaxBid, type RightsStackInput } from "@shared/tax/maxBid";
 import { basisAfterManualMax, bidStanding, discardLot, recordMaxBid, reopenLot } from "./services/tax/bidDiscipline";
 import { routeParam } from "./utils/routeParams";
+import { madeAt } from "./utils/keptSave";
+import { idempotencyMiddleware } from "./middleware/idempotency";
 import { isLocalTime, isValidTimeZone, REGISTRATION_ITEMS, type AuctionCalendarRecord, type RegistrationItem } from "@shared/tax/auctionCalendar";
 import { auctionRegistrationGate, getAuctionCalendar, setAuctionCalendar, updateRegistrationItem } from "./services/tax/auctionCalendar";
 import { buildLotRecord, LOT_RECORD_FIELDS, recordCountyValue } from "./services/tax/lotRecord";
@@ -1017,7 +1019,7 @@ router.get('/listings/:id/bid-log', async (req: Request, res: Response) => {
 });
 
 // POST /tax-researcher/listings/:id/bid-log — log an action
-router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
+router.post('/listings/:id/bid-log', idempotencyMiddleware, async (req: Request, res: Response) => {
   try {
     const org = req.organization;
     const id = parseInt(routeParam(req.params.id), 10);
@@ -1110,10 +1112,14 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
     }
 
     const userId = req.user?.id || req.user?.id || null;
+    // A result logged at the courthouse without signal arrives later, often the
+    // next day. It is dated when it was made, and so is a won lot's certificate.
+    const at = madeAt(req);
 
     const [entry] = await drizzleDb
       .insert(auctionBidLog)
       .values({
+        performedAt: at,
         organizationId: org.id,
         listingId: id,
         action: parsed.data.action,
@@ -1134,7 +1140,7 @@ router.post('/listings/:id/bid-log', async (req: Request, res: Response) => {
           status: "won",
           winningBid: centsToNumeric(parsed.data.amountCents ?? null) ?? undefined,
           bidAmount: centsToNumeric(parsed.data.amountCents ?? null) ?? undefined,
-          bidDate: clock.now(),
+          bidDate: at,
           updatedAt: clock.now(),
         })
         .where(eq(taxSaleListings.id, id));

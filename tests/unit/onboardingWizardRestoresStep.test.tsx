@@ -196,6 +196,31 @@ describe("onboarding-v2 — a returning user resumes at the server's step (CJ3)"
     expect(wentToToday(loc)).toBe(false);
   });
 
+  // 2026-12-31: emptying the box put the old name straight back, so it could only be typed over.
+  it("the workspace name is filled in once, and can then be cleared and replaced", async () => {
+    await mountWizard();
+    await answerStatus({ completed: false, currentStep: 0, data: {} });
+    const box = () => container.querySelector<HTMLInputElement>('[data-testid="input-org-name"]')!;
+    const type = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), value);
+        box().dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+      });
+    };
+    expect(box().value).toBe("Acme Land");
+    await type("");
+    expect(box().value).toBe("");
+    // The company is read again in the background while the box is empty.
+    await act(async () => {
+      queryClient.setQueryData(["/api/organization"], { name: "Acme Land", readAgain: true });
+      await flush();
+    });
+    expect(box().value).toBe("");
+    await type("Longview");
+    expect(box().value).toBe("Longview");
+  });
+
   it("currentStep: 0 → step 1, as before (fresh signup and Settings re-run alike)", async () => {
     const loc = await mountWizard();
     await answerStatus({ completed: false, currentStep: 0, data: {} });

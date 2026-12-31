@@ -116,6 +116,39 @@ describe.runIf(realDbAvailable)("campaign responses are logged replies (real dat
     }
   });
 
+  // 2026-12-31: the weekly email printed each campaign's all-time total (9 sent, 4 replied,
+  // here) under a one-week heading, every week.
+  it("the weekly digest counts only what went out, and who replied, in its week", async () => {
+    const { db } = await import("../../server/db");
+    const s = await import("@shared/schema");
+    const { eq, inArray } = await import("drizzle-orm");
+    const { digestService } = await import("../../server/services/digest");
+    const [org, other] = orgs;
+    const week = async (o = org) => (await digestService.generateWeeklyDigest(o)).campaigns;
+    expect(await week()).toEqual({ sent: 0, responded: 0 });
+
+    const ago = (days: number) => new Date(Date.now() - days * DAY);
+    const made = await db.insert(s.leads).values(["Old text", "New text", "Failed text"].map((firstName) => ({ organizationId: org, firstName, lastName: "Owner" }))).returning();
+    const [old, fresh, failed] = made.map((l) => l.id);
+    const events = await db.insert(s.campaignDeliveryEvents).values([
+      { campaignId: texts, leadId: old, channel: "sms", status: "sent", sentAt: ago(12) },
+      { campaignId: texts, leadId: fresh, channel: "sms", status: "sent", sentAt: ago(2) },
+      { campaignId: texts, leadId: failed, channel: "sms", status: "failed", sentAt: ago(2) },
+    ]).returning();
+    // An answer this week to something sent before it, twice, and an older one.
+    await db.insert(s.leadActivities).values([1, 2, 9].map((days) => ({ organizationId: org, leadId: old, type: "sms_received", description: "yes", createdAt: ago(days) })));
+    try {
+      expect(await week()).toEqual({ sent: 1, responded: 1 });
+      expect(await week(other)).toEqual({ sent: 0, responded: 0 });
+      const html = digestService.formatDigestEmail(await digestService.generateWeeklyDigest(org));
+      expect(html).toMatch(/<div class="stat-value">1<\/div>\s*<div class="stat-label">Sent<\/div>/);
+    } finally {
+      await db.delete(s.campaignDeliveryEvents).where(inArray(s.campaignDeliveryEvents.id, events.map((e) => e.id)));
+      await db.delete(s.leadActivities).where(eq(s.leadActivities.leadId, old));
+      await db.delete(s.leads).where(inArray(s.leads.id, [old, fresh, failed]));
+    }
+  });
+
   it("direct mail counts the three leads with a logged reply, not the edited ones", async () => {
     const a = await get("/api/campaigns/:id/mail-attribution", mail);
     // Texted (once), Called, Logged. Six pieces went out; one failed.
@@ -144,14 +177,11 @@ describe.runIf(realDbAvailable)("campaign responses are logged replies (real dat
     expect((await get("/api/campaigns/:id/analytics", quiet)).metrics).toMatchObject({ responsesCount: 0, responseRate: null });
   });
 
-  it("the reports page, the weekly digest and Pax read the same count", async () => {
+  it("the reports page and Pax read the same count", async () => {
     const { storage } = await import("../../server/storage");
     const m = await storage.getCampaignMetrics(orgs[0], { startDate: SENT, endDate: new Date() });
     expect(m.campaigns.find((c) => c.id === mail)).toMatchObject({ responses: 3, responseRate: 60 });
     expect(m.campaigns.find((c) => c.id === quiet)).toMatchObject({ responses: 0, responseRate: null });
-
-    const { digestService } = await import("../../server/services/digest");
-    expect((await digestService.generateWeeklyDigest(orgs[0])).campaigns).toMatchObject({ sent: 9, responded: 4 });
 
     const { readCampaignsForPax } = await import("../../server/services/paxAccountReads");
     const pax = await readCampaignsForPax(orgs[0]);

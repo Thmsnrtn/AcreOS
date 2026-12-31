@@ -234,7 +234,8 @@ const REGISTER: Row[] = [
   // picker searches on the server through record-pickers.
   // uses 9 -> 10 (2026-12-20, DEFECT-0171): the tiles read the whole-book figures (useFinanceBookFigures); its error renders QueryErrorState and the tiles say "—".
   { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 10, violations: 5, blind: 1 },
-  { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
+  // uses 4 -> 5 (2026-12-31): the open email is read on its own, so its Star and Mark read say what is true now; its error renders QueryErrorState.
+  { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 5, violations: 0, blind: 1 },
   { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
   { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },
   { file: "client/src/pages/pax.tsx", doors: ["Pax"], uses: 7, violations: 4, blind: 2 },

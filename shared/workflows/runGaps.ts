@@ -12,6 +12,10 @@
  * skipped half its work looked exactly like one that did it.
  */
 
+/** The stored reason on a run whose workflow was turned off before it finished. */
+export const WORKFLOW_TURNED_OFF =
+  "Stopped because this workflow was turned off. The steps that were left did not run.";
+
 /** A step status that means the step did not run. The engine's gap rule. */
 export function isGapStepStatus(status: unknown): boolean {
   return status === "unavailable" || status === "blocked";
@@ -38,19 +42,20 @@ export type LatestWorkflowRun = {
   gapCount: number;
 };
 
-export type RunTally = { total: number; succeeded: number; gapped: number; failed: number };
+export type RunTally = { total: number; succeeded: number; gapped: number; failed: number; stopped: number };
 
 /**
  * Bucket runs by outcome. A gapped run is its own bucket — never a success,
  * never silently dropped from every bucket but the total.
  */
 export function tallyRunStatuses(runs: ReadonlyArray<{ status: string }>): RunTally {
-  const t: RunTally = { total: 0, succeeded: 0, gapped: 0, failed: 0 };
+  const t: RunTally = { total: 0, succeeded: 0, gapped: 0, failed: 0, stopped: 0 };
   for (const r of runs) {
     t.total++;
     if (r.status === "completed") t.succeeded++;
     else if (r.status === "completed_with_gaps") t.gapped++;
     else if (r.status === "failed") t.failed++;
+    else if (r.status === "stopped") t.stopped++;
   }
   return t;
 }
@@ -79,6 +84,8 @@ export function latestRunLine(run: LatestWorkflowRun | null | undefined): Latest
     }
     case "failed":
       return { tone: "bad", text: "Last run failed", detail };
+    case "stopped":
+      return { tone: "neutral", text: "Last run stopped early", detail };
     case "waiting":
       return { tone: "neutral", text: "Running: waiting on a delay step", detail: null };
     case "pending":
