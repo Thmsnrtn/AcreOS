@@ -1,10 +1,10 @@
 import type { Express } from "express";
 import { storage, db } from "./storage";
 import { z } from "zod";
-import { and, eq, notInArray, sql, isNull } from "drizzle-orm";
-import { leads, deals, properties, payments, notes, activityLog, goals, insertGoalSchema } from "@shared/schema";
+import { and, desc, eq, notInArray, sql, isNull } from "drizzle-orm";
+import { leads, deals, properties, payments, goals, insertGoalSchema } from "@shared/schema";
 import { countedPayment } from "./storage/countedPayments";
-import { gte, lt, count as sqlCount } from "drizzle-orm";
+import { gte, lt } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { runPortfolioHealthJob, getActiveAlerts, dismissAlert, alertIsHidden } from "./services/portfolioHealth";
@@ -16,9 +16,9 @@ import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { routeParam } from "./utils/routeParams";
-import { liveNote } from "./storage/liveNotes";
-import { openNote } from "./storage/openNotes";
 import { monthsUpTo, recordedDay } from "@shared/dates/periods";
+import { goalProblem } from "@shared/goals/goalTypes";
+import { goalProgress } from "./services/goalProgress";
 const serverStartTime = clock.nowMs();
 
 export function registerDashboardRoutes(app: Express): void {
@@ -168,57 +168,18 @@ export function registerDashboardRoutes(app: Express): void {
   // GOALS
   // ============================================
 
-  // GET /api/goals — list goals with computed current_value
+  // GET /api/goals: each goal with what was done inside its own dates
   api.get("/api/goals", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const now = clock.now();
-
       const orgGoals = await db
         .select()
         .from(goals)
-        .where(eq(goals.organizationId, org.id));
-
-      // Compute current values dynamically per goal type
-      const [
-        dealsClosedRow,
-        notesDeployedRow,
-        revenueEarnedRow,
-        leadsContactedRow,
-      ] = await Promise.all([
-        db.select({ count: sqlCount() }).from(deals)
-          .where(and(eq(deals.organizationId, org.id), eq(deals.status, "closed"))),
-        db.select({ count: sqlCount() }).from(notes)
-          .where(and(eq(notes.organizationId, org.id), openNote(), liveNote())),
-        db.select({ total: sql<number>`coalesce(sum(amount::numeric), 0)` }).from(payments)
-          .where(and(eq(payments.organizationId, org.id), countedPayment())),
-        db.select({ count: sqlCount() }).from(activityLog)
-          .where(and(eq(activityLog.organizationId, org.id), eq(activityLog.action, "contact_logged"))),
-      ]);
-
-      const currentValues: Record<string, number> = {
-        deals_closed: Number(dealsClosedRow[0]?.count ?? 0),
-        notes_deployed: Number(notesDeployedRow[0]?.count ?? 0),
-        revenue_earned: Number(revenueEarnedRow[0]?.total ?? 0),
-        leads_contacted: Number(leadsContactedRow[0]?.count ?? 0),
-      };
-
-      const result = orgGoals.map(g => ({
-        ...g,
-        currentValue: currentValues[g.goalType] ?? 0,
-        progressPct: Math.min(100, Math.round(
-          (currentValues[g.goalType] ?? 0) / Number(g.targetValue) * 100
-        )),
-        isActive: new Date(g.periodStart) <= now && now <= new Date(g.periodEnd),
-      }));
-
-      res.json(result);
+        .where(eq(goals.organizationId, org.id))
+        .orderBy(desc(goals.id));
+      res.json(await Promise.all(orgGoals.map(async (g) => ({ ...g, ...(await goalProgress(org, g)) }))));
     } catch (err) {
-      // The old comment said the quiet part out loud — *"Return empty goals
-      // array so the page still renders"* — and that is the trade: the page
-      // renders, and it tells a customer with four active goals that they have
-      // none. A rendered lie is worse than an error state the client already
-      // knows how to draw.
+      // Never an empty list: that tells a customer with four goals they have none.
       Errors.internal(res, err);
     }
   });
@@ -229,6 +190,8 @@ export function registerDashboardRoutes(app: Express): void {
       const org = req.organization;
       const parsed = insertGoalSchema.safeParse({ ...req.body, organizationId: org.id });
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
+      const problem = goalProblem(parsed.data);
+      if (problem) return Errors.badRequest(res, problem);
 
       const [goal] = await db.insert(goals).values(parsed.data).returning();
       res.status(201).json(goal);
@@ -241,8 +204,13 @@ export function registerDashboardRoutes(app: Express): void {
   api.delete("/api/goals/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const id = parseInt(routeParam(req.params.id));
-      await db.delete(goals).where(and(eq(goals.id, id), eq(goals.organizationId, org.id)));
+      const id = Number(routeParam(req.params.id));
+      if (!Number.isInteger(id)) return Errors.notFound(res, "Goal");
+      const removed = await db
+        .delete(goals)
+        .where(and(eq(goals.id, id), eq(goals.organizationId, org.id)))
+        .returning({ id: goals.id });
+      if (removed.length === 0) return Errors.notFound(res, "Goal");
       res.json({ success: true });
     } catch (err) {
       Errors.internal(res, err);
