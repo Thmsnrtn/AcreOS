@@ -22,7 +22,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, notInArray, sql } from "drizzle-orm";
+import { and, eq, desc, notInArray } from "drizzle-orm";
 import { db } from "./db";
 import {
   maintenanceTickets,
@@ -92,7 +92,10 @@ export function registerMaintenanceTicketRoutes(app: Express): void {
       // organization, so a link to another account's row shows nothing.
       const rows = await db.select({
         ticket: maintenanceTickets,
+        // The id comes first: when the first column is empty the whole group reads
+        // as no property, and land often has no street address.
         property: {
+          id: properties.id,
           address: properties.address, city: properties.city, state: properties.state,
           zip: properties.zip, county: properties.county, apn: properties.apn,
         },

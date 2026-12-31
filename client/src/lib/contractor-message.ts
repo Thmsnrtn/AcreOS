@@ -37,11 +37,14 @@ function jobLines(job: RepairJob): string[] {
   return [...(place ? [`Property: ${place}`] : []), `Problem: ${job.title.trim()}`, ...(details ? [`Details: ${details}`] : [])];
 }
 
-/** The number to dial, without an extension; null when it is too short to be one. */
+/** The number to dial, without an extension; the first when two were saved; null when it can't be one. */
 function dialable(phone: string | null | undefined): string | null {
   const main = (phone ?? "").split(/\s*(?:ext\.?|x|#)\s*\d/i)[0];
-  const digits = main.replace(/\D/g, "");
-  return digits.length >= 7 ? `${main.trim().startsWith("+") ? "+" : ""}${digits}` : null;
+  const count = (v: string) => v.replace(/\D/g, "").length;
+  // More digits than one number has: two were saved, so take the first.
+  const one = count(main) > 11 ? main.split(/[/,;&]|\bor\b/i).find((p) => count(p) >= 7) ?? main : main;
+  const digits = one.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15 ? `${one.trim().startsWith("+") ? "+" : ""}${digits}` : null;
 }
 
 export function contractorLinks(

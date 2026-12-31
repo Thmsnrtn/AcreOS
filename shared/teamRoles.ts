@@ -19,11 +19,10 @@ export const TEAM_ROLES: ReadonlyArray<{ value: TeamRole; label: string; can: st
 /** Ownership is handed over by the owner in the role box, never by an invitation. */
 export const INVITABLE_ROLES = ["admin", "member", "va", "viewer"] as const satisfies readonly TeamRole[];
 
-/**
- * The role a saved value really is. Acquisitions, Marketing and Finance were
- * offered until 2026-12-31 and have always had a Member's access, as does any
- * other word this list does not know.
- */
+/** Offered until 2026-12-31, and never different from a Member. People saved with one keep working as a Member. */
+export const RETIRED_MEMBER_LABELS: ReadonlySet<string> = new Set(["acquisitions", "marketing", "finance"]);
+
+/** The role a saved value really is: a retired label, or a word this list does not know, reads as a Member. */
 export function toTeamRole(saved: string): TeamRole {
   return TEAM_ROLES.find((r) => r.value === saved)?.value ?? "member";
 }

@@ -76,6 +76,17 @@ describe.runIf(realDbAvailable)("who has a maintenance job", () => {
     });
   });
 
+  // The audit of 2026-12-31: with no street address the whole place read as nothing.
+  it("land with no street address is still named, by its parcel number", async () => {
+    const [land] = await db.insert(s.properties).values({
+      organizationId: orgIds[0], apn: "12-34-567", county: "Travis", state: "TX", sizeAcres: "5",
+    } as never).returning();
+    const row = await listed(await ticket({ propertyId: land.id }));
+    expect(row.property).toMatchObject({ address: null, apn: "12-34-567", county: "Travis", state: "TX" });
+    const { jobPlace } = await import("../../client/src/lib/contractor-message");
+    expect(jobPlace(row)).toBe("Parcel 12-34-567, Travis County, TX");
+  });
+
   it("the choice can be changed, and cleared back to open", async () => {
     const id = await ticket();
     await give(id, who.roberto);

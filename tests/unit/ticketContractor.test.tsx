@@ -166,6 +166,11 @@ describe("reaching them", () => {
     const call = (phone: string) => contractorLinks({ phone, email: null }, JOB).call;
     expect(call("+1 (512) 555-0100 x12")).toBe("tel:+15125550100");
     expect(call("512.555.0100 ext. 7")).toBe("tel:5125550100");
+    // 2026-12-31: two numbers in the box ran together into one link.
+    expect(call("512-555-0100 / 512-555-0199")).toBe("tel:5125550100");
+    expect(call("555-0100 or 555-0199")).toBe("tel:5550100");
+    expect(call("512/555-0100")).toBe("tel:5125550100");
+    expect(call("512-555-0100 512-555-0199")).toBeNull();
     expect(call("n/a")).toBeNull();
   });
 
