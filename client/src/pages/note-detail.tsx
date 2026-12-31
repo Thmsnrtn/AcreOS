@@ -48,6 +48,7 @@ import { CORRECT_PAID_THROUGH, NoteLifecycleCard } from "@/components/notes/Note
 import { NoteDelinquencyLadderPanel } from "@/components/notes/NoteDelinquencyLadderPanel";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { delinquencyIsDeterminable } from "@shared/notes/delinquency";
+import { escrowInPaymentsCents } from "@shared/notes/paymentEscrow";
 import { isEndedNoteStatus, noteStatusLabel, type NoteEnding, type NoteStatus } from "@shared/notes/acquiredNoteStatus";
 
 export interface AcquiredNote {
@@ -93,6 +94,8 @@ export interface AcquiredNote {
   lateFeeAdvisory?: { assessable: boolean; reason: string } | null;
   status: NoteStatus;
   firstPaymentDate: string | null;
+  /** The organization's day, 'YYYY-MM-DD'. */
+  today: string;
   /** How an ended note ended, from its history; null while it is open. */
   ending: NoteEnding | null;
   payerName: string;
@@ -108,6 +111,8 @@ export interface AcquiredNote {
   insuranceAnnualPremiumCents: number | null;
   taxEscrowEnabled: boolean;
   taxEscrowBalanceCents: number;
+  /** The day the hand-typed balance was last changed; null when not recorded. */
+  taxEscrowBalanceChangedOn: string | null;
   taxDisbursementDueDate: string | null;
   taxDisbursementAmountCents: number | null;
   taxAuthorityName: string | null;
@@ -493,7 +498,7 @@ function BoughtNotePage({ id }: { id: string | null }) {
     enabled: !!id,
   });
 
-  const { data: paymentsData } = useQuery<PaymentsResponse>({
+  const { data: paymentsData, isError: paymentsFailed } = useQuery<PaymentsResponse>({
     queryKey: ["/api/notes", id, "payments"],
     queryFn: async () => {
       const res = await fetch(`/api/notes/${id}/payments`, { credentials: "include" });
@@ -870,12 +875,15 @@ function BoughtNotePage({ id }: { id: string | null }) {
       {/* Compliance — hazard insurance + property-tax escrow. */}
       <NoteComplianceCard
         noteId={note.id}
+        today={note.today}
         insuranceStatus={note.insuranceStatus}
         insuranceCarrier={note.insuranceCarrier}
         insurancePolicyNumber={note.insurancePolicyNumber}
         insuranceExpiresAt={note.insuranceExpiresAt}
         taxEscrowEnabled={note.taxEscrowEnabled}
         taxEscrowBalanceCents={note.taxEscrowBalanceCents}
+        taxEscrowBalanceChangedOn={note.taxEscrowBalanceChangedOn}
+        escrowInPaymentsCents={paymentsFailed ? null : paymentsData && escrowInPaymentsCents(paymentsData.payments)}
         taxDisbursementDueDate={note.taxDisbursementDueDate}
         taxDisbursementAmountCents={note.taxDisbursementAmountCents}
         taxAuthorityName={note.taxAuthorityName}
