@@ -43,6 +43,28 @@ export function isOfflineQueuedResponse(
   return b.offline === true && b.queued === true;
 }
 
+/** What a screen says when a save was only kept. Never "saved", "logged" or "recorded". */
+export const KEPT_NOT_RECORDED = {
+  title: "Kept on this phone — not recorded yet",
+  description: "Reopen RangeMeridian with signal to send it. If it's refused then, you'll be told.",
+};
+
+/**
+ * Texts and changes an earlier version kept on this device (2026-12-31). They
+ * are not sent: what a person typed days ago shouldn't go out by itself.
+ */
+export function toastNotSent({ texts, changes }: { texts: number; changes: number }): void {
+  if (texts + changes === 0) return;
+  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const what = [texts > 0 && many(texts, "text"), changes > 0 && many(changes, "change")].filter(Boolean).join(" and ");
+  toast({
+    title: `${what} made without signal ${texts + changes === 1 ? "was" : "were"} not sent`,
+    description: `RangeMeridian no longer sends these by itself later.${texts > 0 ? " Send a text again if you still want it to go." : ""}${changes > 0 ? " Check your records and make a change again if it's missing." : ""}`,
+    variant: "destructive",
+    duration: 15000,
+  });
+}
+
 /**
  * Ask the service worker to replay ITS queue (the 'pending-requests'
  * store drained by sw.js). Service workers receive no 'online' event,
@@ -114,17 +136,18 @@ export function countKeptSaves(): Promise<number> {
 }
 
 /**
- * Kept saves that were refused while no window was open (the worker counts
- * them under 'refused'). Reading empties the store, which also removes the
- * copies of records that older versions of this hook left there.
+ * Kept saves dropped while no window was open, as the worker counted them.
+ * Reading empties the store, which also removes the copies of records that
+ * older versions of this hook left there.
  */
-function takeRefusedWhileClosed(): Promise<number> {
+function takeDroppedWhileClosed(): Promise<{ refused: number; texts: number; changes: number }> {
   return withDb((db) => new Promise((resolve, reject) => {
     const tx = db.transaction('cache', 'readwrite');
     const store = tx.objectStore('cache');
-    const req = store.get('refused');
-    req.onsuccess = () => store.clear();
-    tx.oncomplete = () => resolve(Number((req.result as { value?: number } | undefined)?.value) || 0);
+    const [refused, texts, changes] = ['refused', 'unsent-texts', 'unsent-changes'].map((key) => store.get(key));
+    changes.onsuccess = () => store.clear();
+    const count = (req: IDBRequest) => Number((req.result as { value?: number } | undefined)?.value) || 0;
+    tx.oncomplete = () => resolve({ refused: count(refused), texts: count(texts), changes: count(changes) });
     tx.onerror = () => reject(tx.error);
   }));
 }
@@ -183,8 +206,11 @@ export function useOfflineSync(): UseOfflineSyncResult {
     }, RECHECK_MS);
 
     if (typeof indexedDB !== 'undefined') {
-      takeRefusedWhileClosed()
-        .then((refused) => {
+      takeDroppedWhileClosed()
+        .then(({ refused, texts, changes }) => {
+          // One message shows at a time, and texts matter most. A refused save
+          // beside them is a change that didn't go through either.
+          if (texts + changes > 0) return toastNotSent({ texts, changes: changes + refused });
           if (refused === 0) return;
           toast({
             title: refused === 1 ? "A saved change wasn't accepted" : `${refused} saved changes weren't accepted`,

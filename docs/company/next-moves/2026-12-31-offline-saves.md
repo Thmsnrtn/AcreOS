@@ -19,6 +19,11 @@ that every change they made offline was kept.
 - The worker keeps four saves, each by its exact method and address: Drive
   Mode's lead, the courthouse bid result, the "you called or texted" record, and
   the phone inbox's "handled" swipe. Anything else fails and its screen says so.
+- Texts and changes the old worker had already kept on a phone are dropped, not
+  sent, and the app says how many and what to do.
+- The auction worksheet's own Bid, Won, Pass and Outbid buttons say a result was
+  kept on the phone, not recorded yet. They said "logged" and "recorded", and a
+  win went on to ask about a certificate that did not exist.
 - A save made on a screen while the phone is offline is tried at once. It used
   to be held with a spinner and sent whenever the connection returned.
 - The banner counts the worker's queue, updates as it changes, and "Sync now"
@@ -39,6 +44,7 @@ type-checked it. CI runs the rest. New tests run the real worker file and the
 real banner; a real browser run offline and back online shows the same result.
 The phone-browser suite CI already runs for offline maps (`tests/e2e-offline`) now also
 checks the saves: it passes on this worker and fails on the old one.
+Eleven deliberate breaks of the last two fixes each fail a test.
 
 **Left open.**
 

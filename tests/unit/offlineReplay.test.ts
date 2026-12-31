@@ -163,13 +163,13 @@ function makeSw(opts: {
     return k;
   };
   const row = (over: any = {}) => ({
-    url: "/api/leads",
+    url: "https://x.test/api/field-scout/quick-add",
     method: "POST",
     headers: { "content-type": "application/json", "x-csrf-token": "stale" },
     body: "{}",
     idempotencyKey: "K1",
     retries: 0,
-    data: { pathname: "/api/leads" },
+    data: { pathname: "/api/field-scout/quick-add" },
     ...over,
   });
   const types = () => posted.map((m) => m.type);
@@ -230,6 +230,46 @@ describe("only four saves are kept", () => {
     await sw.replay();
     expect(sw.store.size).toBe(0);
     expect(sw.fetches).toEqual([]);
+  });
+});
+
+// 2026-12-31: the list was asked only when a save was kept, so what an earlier
+// version had already kept on a phone still went out.
+describe("the list is asked again before anything is sent", () => {
+  const old = (method: string, path: string, over = {}) => ({ method, url: `https://x.test${path}`, data: { pathname: path }, ...over });
+
+  it("texts, calls, deletes and edits from an earlier version are dropped, and said once", async () => {
+    const sw = makeSw({ responses: [201] });
+    sw.seed(sw.row(old("POST", "/api/leads/5/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/6/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/5/call")));
+    sw.seed(sw.row(old("POST", "/api/leads/bulk-delete")));
+    sw.seed(sw.row(old("PUT", "/api/leads/5")));
+    sw.seed(sw.row(old("POST", "/api/leads/5/contact-event")));
+    await sw.replay();
+    expect(sw.fetches.map((f) => f.url)).toEqual(["https://x.test/api/leads/5/contact-event"]);
+    expect(sw.store.size).toBe(0);
+    expect(sw.posted).toEqual([{ type: "OFFLINE_NOT_SENT", texts: 2, changes: 3 }, { type: "OFFLINE_SYNC_COMPLETE", count: 1 }]);
+    expect(sw.cache.size).toBe(0);
+  });
+
+  it("with the app closed they are counted for the next visit, added to any count already there", async () => {
+    const sw = makeSw({ responses: [], noWindow: true });
+    sw.cache.set("unsent-texts", { key: "unsent-texts", value: 1 });
+    sw.seed(sw.row(old("POST", "/api/leads/5/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/6/sms")));
+    sw.seed(sw.row(old("POST", "/api/leads/merge")));
+    await sw.replay();
+    expect(sw.fetches).toEqual([]);
+    expect([...sw.cache.values()]).toEqual([{ key: "unsent-texts", value: 3 }, { key: "unsent-changes", value: 1 }]);
+  });
+
+  it("a kept form with a file in it is not sent either, whatever case its header is in", async () => {
+    const sw = makeSw({ responses: [] });
+    sw.seed(sw.row({ headers: { "Content-Type": "multipart/form-data; boundary=x" } }));
+    await sw.replay();
+    expect(sw.fetches).toEqual([]);
+    expect(sw.posted).toEqual([{ type: "OFFLINE_NOT_SENT", texts: 0, changes: 1 }]);
   });
 });
 

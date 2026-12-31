@@ -17,6 +17,7 @@ vi.mock("@/hooks/use-toast", () => ({ toast: (t: unknown) => toast(t), useToast:
 
 import { OfflineIndicator } from "../../client/src/components/offline-indicator";
 import { queryClient } from "../../client/src/lib/queryClient";
+import { usePWA } from "../../client/src/hooks/use-pwa";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -157,6 +158,29 @@ describe("saves refused while the app was closed", () => {
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls[0][0].title).toBe("2 saved changes weren't accepted");
     expect(stores.cache.size).toBe(0);
+  });
+
+  it("texts and changes an earlier version kept are said not to have been sent", async () => {
+    stores.cache.set("unsent-texts", { key: "unsent-texts", value: 2 });
+    stores.cache.set("unsent-changes", { key: "unsent-changes", value: 1 });
+    stores.cache.set("refused", { key: "refused", value: 1 });
+    await mount();
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0].title).toBe("2 texts and 2 changes made without signal were not sent");
+    expect(toast.mock.calls[0][0].description).toContain("Send a text again if you still want it to go.");
+    expect(stores.cache.size).toBe(0);
+  });
+
+  it("the same is said at once when the app is open", async () => {
+    function Listener() { usePWA(); return null; }
+    host = document.createElement("div");
+    root = createRoot(host);
+    Object.assign(navigator.serviceWorker, { register: async () => ({ scope: "/" }) });
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    await act(async () => { root!.render(<Listener />); });
+    await act(async () => { workerListeners.forEach((l) => l({ data: { type: "OFFLINE_NOT_SENT", texts: 1, changes: 0 } })); });
+    expect(toast.mock.calls.map(([t]) => t.title)).toEqual(["1 text made without signal was not sent"]);
+    expect(toast.mock.calls[0][0].description).not.toContain("Check your records");
   });
 
   it("say nothing when there were none", async () => {

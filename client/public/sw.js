@@ -96,6 +96,16 @@ function isOfflineQueueable(method, pathname, contentType) {
   return OFFLINE_QUEUEABLE.some(([m, path]) => m === method && path.test(pathname));
 }
 
+function pathOf(entry) {
+  return new URL(entry.url, 'https://kept.invalid').pathname;
+}
+
+// Is a kept row still one of the four? Asked again before it is sent.
+function mayBeSent(entry) {
+  const type = Object.entries(entry.headers || {}).find(([name]) => name.toLowerCase() === 'content-type');
+  return isOfflineQueueable(entry.method, pathOf(entry), type && type[1]);
+}
+
 // ---------------------------------------------------------------------------
 // IndexedDB helpers for offline queue
 // ---------------------------------------------------------------------------
@@ -205,17 +215,18 @@ async function announceQueueChanged() {
   clients.forEach((client) => client.postMessage({ type: 'OFFLINE_QUEUE_CHANGED' }));
 }
 
-// A refused save is normally reported to an open window. When none is open the
-// refusal is counted here, in the store the app reads (and empties) when it
-// next opens, so a dropped save is never dropped silently.
-async function rememberRefusal() {
+// A dropped save is normally reported to an open window. When none is open it is
+// counted here, in the store the app reads (and empties) when it next opens, so
+// a save is never dropped silently. 'refused': the server said no. 'unsent-texts'
+// and 'unsent-changes': kept by an earlier version, and never sent.
+async function rememberDropped(what, count) {
   const db = await openOfflineDb();
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction('cache', 'readwrite');
       const store = tx.objectStore('cache');
-      const read = store.get('refused');
-      read.onsuccess = () => store.put({ key: 'refused', value: ((read.result && read.result.value) || 0) + 1 });
+      const read = store.get(what);
+      read.onsuccess = () => store.put({ key: what, value: ((read.result && read.result.value) || 0) + count });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -323,6 +334,24 @@ async function getCurrentCsrfToken() {
   }
 }
 
+// The list decides what is SENT as well as what is kept. Before 2026-12-31 this
+// worker kept texts, calls, deletes and edits too, and a phone can still be
+// holding some. They are dropped before anything is sent, and said so.
+async function dropWhatIsNotOnTheList() {
+  const unsent = { texts: 0, changes: 0 };
+  for (const { key, value } of await getAllOfflineRequestsWithKeys()) {
+    if (mayBeSent(value)) continue;
+    await deleteOfflineRequest(key);
+    unsent[pathOf(value).endsWith('/sms') ? 'texts' : 'changes']++;
+  }
+  if (unsent.texts + unsent.changes === 0) return;
+  const clients = await self.clients.matchAll({ type: 'window' });
+  clients.forEach((client) => client.postMessage({ type: 'OFFLINE_NOT_SENT', ...unsent }));
+  if (clients.length === 0) {
+    for (const kind of ['texts', 'changes']) if (unsent[kind]) await rememberDropped(`unsent-${kind}`, unsent[kind]);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Replay queued requests when back online
 // ---------------------------------------------------------------------------
@@ -348,6 +377,7 @@ async function replayOfflineQueue() {
       let successCount = 0;
       let stop = false;
       let pass = 0;
+      await dropWhatIsNotOnTheList();
 
       // OFF-DEF-1 §2A: bounded end-of-drain re-read (<= MAX_DRAIN_PASSES) so
       // rows queued during a drain are drained in the same wake.
@@ -521,7 +551,7 @@ async function replayOfflineQueue() {
   async function notifyPermanentFailure(entry, status) {
     console.warn(`[SW] Dropped offline request ${entry.url} — permanent ${status}`);
     const clients = await self.clients.matchAll({ type: 'window' });
-    if (clients.length === 0) await rememberRefusal();
+    if (clients.length === 0) await rememberDropped('refused', 1);
     clients.forEach((client) => {
       client.postMessage({
         type: 'OFFLINE_SYNC_FAILED',

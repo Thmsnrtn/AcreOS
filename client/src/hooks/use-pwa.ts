@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { clientLogger } from "@/lib/clientLogger";
 import { toast } from "@/hooks/use-toast";
+import { toastNotSent } from "@/hooks/useOfflineSync";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -74,6 +75,9 @@ export function usePWA() {
           description: "Your saved changes are kept on this device until you do.",
           duration: 8000,
         });
+      }
+      if (event.data?.type === "OFFLINE_NOT_SENT") {
+        toastNotSent({ texts: Number(event.data.texts) || 0, changes: Number(event.data.changes) || 0 });
       }
       if (event.data?.type === "OFFLINE_SYNC_FAILED") {
         clientLogger.warn("[PWA] Offline request permanently failed:", event.data.url);

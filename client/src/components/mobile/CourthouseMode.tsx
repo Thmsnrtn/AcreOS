@@ -52,6 +52,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { MaxBidLine, OverMaxFlag, overMaxBlocks } from "@/components/tax/BidDiscipline";
 import { isDiscarded, type DiscardRecord, type MaxBidRecord } from "@shared/tax/maxBid";
 import { useToast } from "@/hooks/use-toast";
+import { isOfflineQueuedResponse, KEPT_NOT_RECORDED } from "@/hooks/useOfflineSync";
 import { cn } from "@/lib/utils";
 
 interface CourthouseListing {
@@ -176,11 +177,11 @@ export function CourthouseMode({ listings, onAdvance }: CourthouseModeProps) {
         ...(vars.ownerOccupiedAtSale ? { ownerOccupiedAtSale: true } : {}),
       });
       const body = (await res.json().catch(() => null)) as { queued?: boolean; certificate?: { status?: string } | null } | null;
-      return { queued: res.status === 202 && body?.queued === true, certificate: body?.certificate ?? null };
+      return { queued: isOfflineQueuedResponse(res.status, body), certificate: body?.certificate ?? null };
     },
     onSuccess: (r, vars) => {
       if (r.queued) {
-        toast({ title: "Kept on this phone — not recorded yet", description: "Reopen RangeMeridian with signal to send it. If it's refused then, you'll be told." });
+        toast(KEPT_NOT_RECORDED);
       } else if (vars.action === "won" && r.certificate?.status === "blocked") {
         toast({ title: "Win recorded", description: "The certificate needs one more detail — tap Finish the certificate on the auction worksheet." });
       }
