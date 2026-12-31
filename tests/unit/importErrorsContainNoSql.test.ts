@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ createProperty: vi.fn() }));
 vi.mock("../../server/storage", () => ({ storage: { createProperty: h.createProperty } }));
-vi.mock("../../server/db", () => ({ db: {} }));
+// 2026-12-31: a property import first reads which parcels are on file. None are here.
+vi.mock("../../server/db", () => ({ db: { select: () => ({ from: () => ({ where: async () => [] }) }) } }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { importNotesFromCSV, importProperties, importRowError } from "../../server/services/importExport";
