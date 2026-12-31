@@ -77,7 +77,7 @@ describe("engine assumptions are printed in their unit", () => {
   it("never carries cents without saying so", () => {
     const bare = /\w*Cents\b/;
     expect(
-      all.filter((a) => bare.test(a.value) && a.unit?.split(" ")[0] !== "cents" && !/(formatCents|usd)\(/.test(a.value)),
+      all.filter((a) => bare.test(a.value) && a.unit?.split(" ")[0] !== "cents" && !/(exactDollars|usd)\(/.test(a.value)),
     ).toEqual([]);
   });
 

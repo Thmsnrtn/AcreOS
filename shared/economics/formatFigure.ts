@@ -63,6 +63,6 @@ export function formatAssumption(a: { value: string | number | boolean; unit?: s
 }
 
 /** Cents an engine writes into a sentence, printed exactly. */
-export function formatCents(cents: number): string {
+export function exactDollars(cents: number): string {
   return dollars(cents, true);
 }
