@@ -66,9 +66,38 @@ export function packageItems(pkg: Pick<DocumentPackage, "documents"> | null | un
   }));
 }
 
-/** Each missing field once, however many of the package's documents ask for it. */
-export function packageMissing(items: readonly PackageItem[]): MissingField[] {
-  return [...new Map(items.flatMap((i) => i.missing ?? []).map((m) => [m.field, m])).values()];
+/** One box in a package, and the templates its answer goes to. */
+export interface PackageBox extends MissingField {
+  key: string;
+  templateIds: number[];
+  /** Whose field this is, when it is one document's own. */
+  forDocument?: string;
+}
+
+/** What was typed for each template, by its id. */
+export type PackageAnswers = Record<string, Record<string, string>>;
+
+/**
+ * What a package still needs. A value kept in one place in the app is asked for
+ * once, however many documents print it. Anything else is asked for by the
+ * document that needs it: two documents can use one name for different things.
+ */
+export function packageMissing(items: readonly PackageItem[], nameOf: (item: PackageItem) => string): PackageBox[] {
+  const boxes = new Map<string, PackageBox>();
+  for (const item of items) {
+    for (const m of item.missing ?? []) {
+      const key = `${m.field}-${m.fixAt ? m.fixAt.replace(/\W+/g, "-") : item.templateId}`;
+      const box = boxes.get(key) ?? { ...m, key, templateIds: [], ...(m.fixAt ? {} : { forDocument: nameOf(item) }) };
+      if (!box.templateIds.includes(item.templateId)) box.templateIds.push(item.templateId);
+      boxes.set(key, box);
+    }
+  }
+  return [...boxes.values()];
+}
+
+/** The answers with this box's value given to every template that asked. */
+export function withAnswer(answers: PackageAnswers, box: PackageBox, value: string): PackageAnswers {
+  return { ...answers, ...Object.fromEntries(box.templateIds.map((id) => [id, { ...answers[id], [box.field]: value }])) };
 }
 
 /** What a package's documents add up to, for the message after making them. */
@@ -83,9 +112,10 @@ export function MissingFieldBoxes({
   onChange,
   idPrefix,
 }: {
-  missing: readonly MissingField[];
+  missing: readonly (MissingField & { key?: string; forDocument?: string })[];
   values: Record<string, string>;
-  onChange: (field: string, value: string) => void;
+  /** Told the box's `key`, or its field when it has none. */
+  onChange: (key: string, value: string) => void;
   idPrefix: string;
 }) {
   if (missing.length === 0) return null;
@@ -93,20 +123,24 @@ export function MissingFieldBoxes({
     <div role="alert" className="space-y-3 rounded-md border border-acr-warn/50 bg-acr-warn/10 p-3" data-testid={`${idPrefix}-missing`}>
       <p className="text-sm font-medium">Still needed</p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {missing.map((m) => (
-          <div key={m.field} className="space-y-1">
-            <Label htmlFor={`${idPrefix}-${m.field}`} className="text-xs">{m.label}</Label>
-            <Input
-              id={`${idPrefix}-${m.field}`}
-              type={m.type === "date" ? "date" : "text"}
-              inputMode={m.type === "currency" ? "decimal" : undefined}
-              value={values[m.field] ?? ""}
-              onChange={(e) => onChange(m.field, e.target.value)}
-              data-testid={`${idPrefix}-${m.field}`}
-            />
-            {m.fixAt && <p className="text-xs text-muted-foreground">Or fill it in for good at {m.fixAt}.</p>}
-          </div>
-        ))}
+        {missing.map((m) => {
+          const key = m.key ?? m.field;
+          const id = `${idPrefix}-${key}`;
+          return (
+            <div key={key} className="space-y-1">
+              <Label htmlFor={id} className="text-xs">{m.forDocument ? `${m.label} (${m.forDocument})` : m.label}</Label>
+              <Input
+                id={id}
+                type={m.type === "date" ? "date" : "text"}
+                inputMode={m.type === "currency" ? "decimal" : undefined}
+                value={values[key] ?? ""}
+                onChange={(e) => onChange(key, e.target.value)}
+                data-testid={id}
+              />
+              {m.fixAt && <p className="text-xs text-muted-foreground">Or fill it in for good at {m.fixAt}.</p>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

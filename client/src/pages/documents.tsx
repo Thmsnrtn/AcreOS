@@ -19,7 +19,7 @@ import { TemplateEditor } from "@/components/template-editor";
 import { RequestSignaturesDialog } from "@/components/request-signatures-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
-  MissingFieldBoxes, StateRuleNotice, packageItems, packageMissing, packageOutcome, whatItNeeds,
+  MissingFieldBoxes, StateRuleNotice, packageItems, packageMissing, packageOutcome, whatItNeeds, withAnswer, type PackageAnswers,
   type MissingField, type StateRule,
 } from "@/components/documents/what-it-needs";
 import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
@@ -123,7 +123,7 @@ export default function DocumentsPage() {
   const [isCreatePackageOpen, setIsCreatePackageOpen] = useState(createPackageFromUrl);
   const [isPackageDetailOpen, setIsPackageDetailOpen] = useState(false);
   const [openedPackage, setSelectedPackage] = useState<DocumentPackage | null>(null);
-  const [packageValues, setPackageValues] = useState<Record<string, string>>({});
+  const [packageAnswers, setPackageAnswers] = useState<PackageAnswers>({});
   const [stillNeeded, setStillNeeded] = useState<MissingField[]>([]);
   const [stateRule, setStateRule] = useState<StateRule | null>(null);
   const [packageName, setPackageName] = useState("");
@@ -192,6 +192,7 @@ export default function DocumentsPage() {
   // The list's own copy: after its documents are made, this dialog shows them.
   const selectedPackage = openedPackage && (packages.find((p) => p.id === openedPackage.id) ?? openedPackage);
   const selectedItems = packageItems(selectedPackage);
+  const packageBoxes = packageMissing(selectedItems, (i) => i.name || templates.find((t) => t.id === i.templateId)?.name || `Document ${i.order}`);
   const selectedRules = selectedItems.flatMap((i) => (i.stateRule ? [i.stateRule] : []));
   const packagesLoading = overviewLoading;
   const packagesError = overviewError;
@@ -375,7 +376,7 @@ export default function DocumentsPage() {
   });
 
   const generateAllDocsMutation = useMutation({
-    mutationFn: async ({ id, ...body }: { id: number; variables?: Record<string, string>; ackComplianceWarning?: boolean }) => {
+    mutationFn: async ({ id, ...body }: { id: number; answers?: PackageAnswers; ackComplianceWarning?: boolean }) => {
       const res = await apiRequest("POST", `/api/document-packages/${id}/generate-all`, body);
       return res.json() as Promise<{ package: DocumentPackage }>;
     },
@@ -429,7 +430,7 @@ export default function DocumentsPage() {
 
   const handleViewPackage = (pkg: DocumentPackage) => {
     setSelectedPackage(pkg);
-    setPackageValues({});
+    setPackageAnswers({});
     setIsPackageDetailOpen(true);
   };
 
@@ -1598,9 +1599,12 @@ export default function DocumentsPage() {
                   </div>
                 </div>
                 <MissingFieldBoxes
-                  missing={packageMissing(selectedItems)}
-                  values={packageValues}
-                  onChange={(field, value) => setPackageValues((prev) => ({ ...prev, [field]: value }))}
+                  missing={packageBoxes}
+                  values={Object.fromEntries(packageBoxes.map((b) => [b.key, packageAnswers[b.templateIds[0]]?.[b.field] ?? ""]))}
+                  onChange={(key, value) => {
+                    const box = packageBoxes.find((b) => b.key === key);
+                    if (box) setPackageAnswers((prev) => withAnswer(prev, box, value));
+                  }}
                   idPrefix="input-package"
                 />
                 {selectedRules.length > 0 && <StateRuleNotice rule={selectedRules[0]} testId="package-state-rule" />}
@@ -1626,7 +1630,7 @@ export default function DocumentsPage() {
               {selectedPackage && selectedRules.some((r) => r.kind === "warn") && (
                 <Button
                   variant="outline"
-                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, variables: packageValues, ackComplianceWarning: true })}
+                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, answers: packageAnswers, ackComplianceWarning: true })}
                   disabled={generateAllDocsMutation.isPending}
                   data-testid="button-generate-all-anyway"
                 >
@@ -1635,7 +1639,7 @@ export default function DocumentsPage() {
               )}
               {selectedPackage && selectedItems.some((i) => !i.documentId) && (
                 <Button
-                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, variables: packageValues })}
+                  onClick={() => generateAllDocsMutation.mutate({ id: selectedPackage.id, answers: packageAnswers })}
                   disabled={generateAllDocsMutation.isPending}
                   data-testid="button-generate-all-detail"
                 >

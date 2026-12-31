@@ -169,11 +169,51 @@ describe.runIf(realDbAvailable)("documents are filled from the deal, or refused"
       expect(res.body.content).toContain("$5,000.50");
     });
 
+    it("an assignment from a sale deal says where the original price is kept, not the sale's own amount", async () => {
+      const unpriced = (await add(schema.properties, { organizationId: mine.id, apn: `${tag}-u`, address: "9 Gate Rd", city: "Waco", state: "TN", county: "Maury", sizeAcres: "3", status: "owned", sellerId: ids.seller })).id;
+      const resale = (await add(schema.deals, { organizationId: mine.id, propertyId: unpriced, type: "disposition", status: "in_escrow", acceptedAmount: "25000" })).id;
+      const res = await make({ templateId: builtIn.assignment.id, dealId: resale, ackComplianceWarning: true });
+      expect(res.status).toBe(422);
+      const price = res.body.details.missing.find((m: Row) => m.field === "purchase_price");
+      expect(price).toMatchObject({ label: "Original purchase price", fixAt: `Property #${unpriced} → Purchase price` });
+    });
+
     it("a sale contract with an assignment clause is still a sale contract", async () => {
       const t = await template("Seller {{seller_name}}, price {{purchase_price}}. No assignment of this agreement, and no assignment of the agreement, without consent.");
       const res = await make({ templateId: t.id, dealId: ids.sale, ackComplianceWarning: true });
       expect(res.status, JSON.stringify(res.body)).toBe(201);
       expect(res.body.content).toContain("Seller Longview Land LLC, price $25,000.50.");
+    });
+  });
+
+  describe("the state's assignment rule", () => {
+    // Illinois blocks an assignment; Tennessee only warns.
+    let inIllinois: number;
+    let unplaced: number;
+    beforeAll(async () => {
+      const land = async (state: string, apn: string) =>
+        (await add(schema.properties, { organizationId: mine.id, apn: `${tag}-${apn}`, address: "3 Mill Rd", city: "Quincy", state, county: "Adams", sizeAcres: "4", status: "prospect", purchasePrice: "9000", sellerId: ids.seller })).id;
+      inIllinois = await land("IL", "il");
+      unplaced = await land("", "none");
+    });
+    const assign = (variables: Row, propertyId = inIllinois) => make({ templateId: builtIn.assignment.id, propertyId, variables, ackComplianceWarning: true });
+
+    it.each(["state", "property_state", "property.state", "Property_State"])("typing another state as %s does not get past the one on the property", async (field) => {
+      const res = await assign({ [field]: "TN" });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("wholesaler_compliance_blocked");
+    });
+
+    it.each(["state", "property_state", "property.state", "Property_State", " state "])("a state typed as %s is checked when the property has none", async (field) => {
+      expect((await assign({ [field]: "il" }, unplaced)).body.error).toBe("wholesaler_compliance_blocked");
+      // Tennessee gets as far as asking for the rest.
+      expect((await assign({ [field]: "TN" }, unplaced)).status).toBe(422);
+    });
+
+    it("a package holds back the assignment the same way", async () => {
+      const pkg = await add(schema.documentPackages, { organizationId: mine.id, name: "Assign", propertyId: inIllinois, status: "draft", documents: [{ templateId: builtIn.assignment.id, order: 1, status: "pending" }] });
+      const res = await request(app).post(`/api/document-packages/${pkg.id}/generate-all`).send({ answers: { [builtIn.assignment.id]: { property_state: "TN" } }, ackComplianceWarning: true });
+      expect(res.body.package.documents[0]).toMatchObject({ status: "blocked", compliance: expect.objectContaining({ error: "wholesaler_compliance_blocked" }) });
     });
   });
 
@@ -246,11 +286,23 @@ describe.runIf(realDbAvailable)("documents are filled from the deal, or refused"
       expect(held.reason).toContain("Down payment");
       expect(held.documentId).toBeUndefined();
 
-      const second = await request(app).post(`/api/document-packages/${pkg.id}/generate-all`).send({ variables: { down_payment: "$2,000" } });
+      const second = await request(app).post(`/api/document-packages/${pkg.id}/generate-all`).send({ answers: { [blank.id]: { down_payment: "$2,000" } } });
       expect(second.body.package.status).toBe("complete");
       // The first is not made twice, and what held the second is not kept on it.
       expect(second.body.package.documents[0].documentId).toBe(made.documentId);
       expect(second.body.package.documents[1]).toEqual({ templateId: blank.id, order: 2, name: "Note terms", status: "generated", documentId: expect.any(Number) });
+    });
+
+    it("an answer goes only to the document that asked for it", async () => {
+      const says = async (content: string, name: string) => ({ templateId: (await template(content)).id, order: 1, status: "pending", name });
+      const [sale, theirs, ours] = [await says("Sold to {{buyer_name}}", "Sale"), await says("Deposit {{amount}}", "Deposit"), await says("Fee {{amount}} from {{buyer_name}}", "Fee")];
+      const pkg = await pack([sale, theirs, ours]);
+      const res = await request(app).post(`/api/document-packages/${pkg.id}/generate-all`).send({
+        answers: { [theirs.templateId]: { amount: "$500", buyer_name: "Not the buyer" }, [ours.templateId]: { amount: "$75", buyer_name: "A Broker" } },
+      });
+      expect(res.body.package.status, JSON.stringify(res.body.package.documents)).toBe("complete");
+      const wrote = await Promise.all(res.body.package.documents.map(async (d: Row) => (await db.select().from(schema.generatedDocuments).where(eq(schema.generatedDocuments.id, d.documentId)))[0].content));
+      expect(wrote).toEqual(["Sold to Buying Person", "Deposit $500", "Fee $75 from A Broker"]);
     });
 
     it("prints the same price and address a single document does", async () => {

@@ -22,7 +22,7 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", email: 
 
 import DocumentsPage from "@/pages/documents";
 import { TemplateEditor } from "@/components/template-editor";
-import { MissingFieldBoxes, packageItems, packageMissing, packageOutcome, whatItNeeds } from "@/components/documents/what-it-needs";
+import { MissingFieldBoxes, packageItems, packageMissing, packageOutcome, whatItNeeds, withAnswer } from "@/components/documents/what-it-needs";
 import { queryClient } from "@/lib/queryClient";
 import { fieldsIn, fillTemplate } from "../../server/services/documents/fillTemplate";
 
@@ -150,9 +150,10 @@ describe("a package", () => {
       overview.packages = [pkg([MADE, { ...MADE, order: 2, documentId: 32 }], "complete")];
       return [200, { success: true, package: overview.packages[0] }];
     };
-    await type("input-package-down_payment", "$500");
+    await type("input-package-down_payment-Deal-7-Terms", "$500");
+    expect(tid<HTMLInputElement>("input-package-down_payment-Deal-7-Terms")?.value).toBe("$500");
     await click("button-generate-all-detail");
-    expect(sent.at(-1)).toMatchObject({ url: "/api/document-packages/9/generate-all", body: { variables: { down_payment: "$500" } } });
+    expect(sent.at(-1)).toMatchObject({ url: "/api/document-packages/9/generate-all", body: { answers: { 4: { down_payment: "$500" } } } });
     expect(toasts.at(-1)?.title).toBe("Documents generated successfully");
     expect(tid("button-generate-all-detail")).toBeNull();
     expect(tid("input-package-missing")).toBeNull();
@@ -179,10 +180,35 @@ describe("a package", () => {
 });
 
 describe("the pieces", () => {
-  it("each missing field is asked for once, whichever documents need it", () => {
-    const items = packageItems(pkg([HELD, { ...HELD, order: 3 }, MADE]) as never);
-    expect(packageMissing(items)).toEqual([NEEDS]);
+  const boxesFor = (documents: unknown[]) => packageMissing(packageItems(pkg(documents) as never), (i) => i.name ?? "?");
+
+  it("a value kept in one place is asked for once, and its answer goes to every document that prints it", () => {
+    const boxes = boxesFor([HELD, { ...HELD, order: 3 }, { ...HELD, templateId: 6, order: 4 }, MADE]);
+    expect(boxes).toEqual([{ ...NEEDS, key: "down_payment-Deal-7-Terms", templateIds: [4, 6] }]);
+    expect(withAnswer({ 4: { other: "x" } }, boxes[0], "$5")).toEqual({ 4: { other: "x", down_payment: "$5" }, 6: { down_payment: "$5" } });
     expect(packageOutcome(pkg([HELD, MADE]) as never)).toEqual({ made: 1, of: 2 });
+  });
+
+  it("anything else is asked for by each document: one name can mean two things", async () => {
+    const amount = { field: "amount", label: "Amount", type: "text" };
+    overview.packages = [pkg([{ templateId: 4, order: 1, status: "blocked", name: "Deposit", missing: [amount] }, { templateId: 6, order: 2, status: "blocked", name: "Fee", missing: [amount] }])];
+    navigate("/documents?packageId=9");
+    await show(<DocumentsPage />);
+    expect(document.querySelector('label[for="input-package-amount-4"]')?.textContent).toBe("Amount (Deposit)");
+    expect(document.querySelector('label[for="input-package-amount-6"]')?.textContent).toBe("Amount (Fee)");
+    await type("input-package-amount-4", "$500");
+    expect(tid<HTMLInputElement>("input-package-amount-6")?.value).toBe("");
+    await type("input-package-amount-6", "$75");
+    await click("button-generate-all-detail");
+    expect(sent.at(-1)?.body.answers).toEqual({ 4: { amount: "$500" }, 6: { amount: "$75" } });
+  });
+
+  it("two places for one field are two boxes", () => {
+    const at = (label: string, fixAt: string) => ({ field: "purchase_price", label, fixAt });
+    expect(boxesFor([
+      { templateId: 4, order: 1, status: "blocked", missing: [at("Sale price", "Deal #7 → Accepted amount")] },
+      { templateId: 6, order: 2, status: "blocked", missing: [at("Original purchase price", "Property #3 → Purchase price")] },
+    ]).map((b) => [b.label, b.templateIds])).toEqual([["Sale price", [4]], ["Original purchase price", [6]]]);
   });
 
   it("an ordinary failure is not read as something to fill in", () => {

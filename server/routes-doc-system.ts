@@ -143,11 +143,12 @@ function documentFrom(
   known: WhatIsKnown,
   typed: unknown,
 ): { ok: true; content: string; variables: Record<string, string> } | { ok: false; missing: MissingField[] } {
-  const variables: Record<string, string> = { ...known.values };
   // What the person typed wins; a box left empty is not an answer.
+  const answers = new Map(Object.entries(known.values));
   for (const [name, value] of Object.entries(typed && typeof typed === "object" ? typed : {})) {
-    if ((typeof value === "string" || typeof value === "number") && String(value).trim() !== "") variables[name] = String(value);
+    if ((typeof value === "string" || typeof value === "number") && String(value).trim() !== "") answers.set(name, String(value));
   }
+  const variables = Object.fromEntries(answers);
   const declared = (Array.isArray(template.variables) ? template.variables : []).map((v) =>
     v?.name in ASSIGNMENT_PARTY_HINTS ? { ...v, required: true } : v,
   );
@@ -160,39 +161,58 @@ type AssignmentGateOutcome =
   | { ok: true }
   | { ok: false; status: 409 | 503; body: { error: string; message: string; statusCode: number } & Record<string, unknown> };
 
+/** What a template may call the state its property is in. */
+const PROPERTY_STATE_FIELDS = new Set(["state", "property_state", "property.state"]);
+
 /**
- * Run the wholesaler state-rule check for an assignment template. An
+ * Every state an assignment is about: the one on the property's record and any
+ * that was typed. A typed one is checked as well as the record's, never instead
+ * of it. Nothing to go on is one unnamed state, which the rules warn about.
+ */
+function statesOf(known: WhatIsKnown, typed: unknown): (string | undefined)[] {
+  const named = Object.entries(typed && typeof typed === "object" ? typed : {}).filter(([name]) => PROPERTY_STATE_FIELDS.has(name.trim().toLowerCase()));
+  const states = [known.values.state, ...named.map(([, value]) => value)].map((v) => String(v ?? "").trim().toUpperCase()).filter(Boolean);
+  return states.length > 0 ? [...new Set(states)] : [undefined];
+}
+
+/**
+ * Run the wholesaler state-rule check for an assignment template, over every
+ * state it is about: one that blocks blocks it, whatever the others say. An
  * acknowledged warn is RECORDED (audit_log) before generation proceeds, and
  * refused when it cannot be recorded (wholesale package, Leg 3).
  */
 async function assignmentComplianceGate(
-  state: string | undefined,
+  states: readonly (string | undefined)[],
   ackComplianceWarning: boolean,
   ack: Omit<ComplianceAckContext, "state">,
 ): Promise<AssignmentGateOutcome> {
   const { checkAssignmentCompliance } = await import("./routes-wholesaler-rules");
-  const result = await checkAssignmentCompliance(state);
-  if (result.blocked) {
+  const checked: { state: string | undefined; result: Awaited<ReturnType<typeof checkAssignmentCompliance>> }[] = [];
+  for (const state of states) checked.push({ state, result: await checkAssignmentCompliance(state) });
+  const blocked = checked.find((c) => c.result.blocked)?.result;
+  if (blocked) {
     return {
       ok: false,
       status: 409,
       body: {
         error: "wholesaler_compliance_blocked",
-        message: result.summary,
-        recommendation: result.recommendation,
-        citation: result.citation,
-        attorneyReviewed: result.attorneyReviewed,
+        message: blocked.summary,
+        recommendation: blocked.recommendation,
+        citation: blocked.citation,
+        attorneyReviewed: blocked.attorneyReviewed,
         statusCode: 409,
       },
     };
   }
-  if (result.warn && !ackComplianceWarning) {
+  const warned = checked.filter((c) => c.result.warn);
+  if (warned.length > 0 && !ackComplianceWarning) {
+    const { result } = warned[0];
     return {
       ok: false,
       status: 409,
       body: {
         error: "wholesaler_compliance_warn",
-        message: result.summary,
+        message: warned.map((w) => w.result.summary).join(" "),
         recommendation: result.recommendation,
         citation: result.citation,
         attorneyReviewed: result.attorneyReviewed,
@@ -201,7 +221,7 @@ async function assignmentComplianceGate(
       },
     };
   }
-  if (result.warn) {
+  for (const { state, result } of warned) {
     try {
       await recordComplianceAck({ ...ack, state }, result);
     } catch (err) {
@@ -435,7 +455,11 @@ async function resolveContextVariables(
     // made from a sale deal is still about what the purchase contract says.
     const dealPrice = ctx['accepted_amount'] || ctx['offer_amount'];
     if (dealPrice && !(forAssignment && deal.type === "disposition")) ctx['purchase_price'] = dealPrice;
-    hints['purchase_price'] = { label: side === "selling" ? "Sale price" : "Purchase price", fixAt: `Deal #${deal.id} → Accepted amount` };
+    if (!(forAssignment && deal.type === "disposition")) {
+      hints['purchase_price'] = { label: side === "selling" ? "Sale price" : "Purchase price", fixAt: `Deal #${deal.id} → Accepted amount` };
+    } else if (prop) {
+      hints['purchase_price'] = { label: "Original purchase price", fixAt: `Property #${prop.id} → Purchase price` };
+    }
     if (deal.closingDate) ctx['closing_date'] = formatDate(new Date(deal.closingDate), 'MMMM d, yyyy');
     hints['closing_date'] = { label: "Closing date", fixAt: `Deal #${deal.id} → Closing date` };
     ctx['deal_type'] = deal.type ?? '';
@@ -1105,9 +1129,8 @@ export function registerDocSystemRoutes(app: Express): void {
       // state requires a license; warn (with ack) when restrictions apply
       // but assignment may still be permissible.
       if (isAssignmentTemplate(template)) {
-        const typed = variables && typeof variables === "object" ? variables : {};
         const gate = await assignmentComplianceGate(
-          typed.state || typed.property_state || known.values.state,
+          statesOf(known, variables),
           !!ackComplianceWarning,
           {
             organizationId: org.id,
@@ -2032,7 +2055,9 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.notFound(res, "Document package");
       }
 
-      const { variables } = req.body;
+      // What was typed for each template, by its id: two documents may use one
+      // field name for different things, so an answer goes only where it was asked.
+      const answers = new Map<string, unknown>(Object.entries(req.body?.answers ?? {}));
       const viewer = await leadViewerForRequest(req);
       const currentDocs = pkg.documents || [];
       const generatedDocs: any[] = [];
@@ -2056,15 +2081,15 @@ export function registerDocSystemRoutes(app: Express): void {
         // raw copies of the deal and property over them, so an amount printed as
         // 15000.00 and the address lost its city, state and ZIP.
         const known = await resolveContextVariables(org.id, pkg.dealId, pkg.propertyId, viewer, passesOnThePurchase(template));
-        const made = documentFrom(template, known, variables);
+        const typed = answers.get(String(templateId));
+        const made = documentFrom(template, known, typed);
 
         // W-1 wholesaler gate — this bulk path generated assignment documents
         // with no state-rule check at all. Same canonical predicate as POST
         // /api/generated-documents; a refused item is reported, not generated.
         if (isAssignmentTemplate(template)) {
-          const typed = variables && typeof variables === "object" ? variables : {};
           const gate = await assignmentComplianceGate(
-            typed.state || typed.property_state || known.values.state,
+            statesOf(known, typed),
             !!req.body?.ackComplianceWarning,
             {
               organizationId: org.id,

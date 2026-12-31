@@ -190,7 +190,9 @@ describe("system templates carry the document legend", () => {
       id: 3, organizationId: 42, dealId: 5, propertyId: 9,
       documents: seeded.map((t, i) => ({ templateId: i + 1, name: t.name })),
     };
-    const res = await request(app).post("/api/document-packages/3/generate-all").send({ variables: TYPED });
+    // 2026-12-31: what is typed belongs to one template, so each is given its own.
+    const answers = Object.fromEntries(seeded.map((_t, i) => [i + 1, TYPED]));
+    const res = await request(app).post("/api/document-packages/3/generate-all").send({ answers });
     expect(res.status).toBe(200);
     expect(H.state.created).toHaveLength(seeded.length);
     for (const doc of H.state.created) {

@@ -555,7 +555,8 @@ const DRIVES: Record<string, (app: express.Express) => Promise<{ status: number;
     H.state.pkg = { id: 9, organizationId: 42, dealId: null, propertyId: null, documents: [{ templateId: 1, name: "Assignment" }] };
     const res = await request(app)
       .post("/api/document-packages/9/generate-all")
-      .send({ variables: { state: "GA", assignor_name: "Trey Wholesale LLC", assignee_name: "Eve Buyer LLC" } });
+      // 2026-12-31: what is typed belongs to one template, by its id.
+      .send({ answers: { 1: { state: "GA", assignor_name: "Trey Wholesale LLC", assignee_name: "Eve Buyer LLC" } } });
     return { status: res.status, wrote: H.state.created.length > 0 };
   },
   "server/routes-contract-chain.ts::POST /api/deals/:id/contract": async (app) => {
