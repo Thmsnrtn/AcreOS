@@ -242,9 +242,6 @@ function readQueryFns(name: string, source: string) {
   return { fetching, blind };
 }
 
-/** Waiting for a pull request already open that fixes them. Only ever shorter. */
-const WAITING = ["components/attribution-analytics.tsx", "components/cohort-analytics.tsx"];
-
 describe("no query hands a refusal to the screen as data", () => {
   it("every inline query function that fetches looks at the answer", () => {
     let fetching = 0;
@@ -253,7 +250,7 @@ describe("no query hands a refusal to the screen as data", () => {
       const rel = path.relative(SRC, f);
       const r = readQueryFns(rel, readFileSync(f, "utf8"));
       fetching += r.fetching;
-      if (!WAITING.includes(rel)) found.push(...r.blind.map((line) => `${rel}:${line}`));
+      found.push(...r.blind.map((line) => `${rel}:${line}`));
     }
     expect(found, "use the app's default query function, or okOrThrow (@/lib/fetch-honesty)").toEqual([]);
     expect(fetching, "population floor: the scan must still find these").toBeGreaterThanOrEqual(250);
