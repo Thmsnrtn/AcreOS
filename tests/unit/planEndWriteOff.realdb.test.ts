@@ -6,7 +6,8 @@
  * (no key, no network), and email is recorded instead of sent.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, is, sql } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type Stripe from "stripe";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
 
@@ -690,11 +691,14 @@ describe.runIf(realDbAvailable)("a plan that ends with a bill unpaid", () => {
 
   it("a write-off books no income and no loss", async () => {
     const { o, s } = await behind();
-    const { db } = await deps();
+    const { db, schema } = await deps();
     const booked = async () => {
-      const { rows } = await db.execute(sql`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'organization_id' AND table_name ~ '(ledger|journal|revenue|gl_)'`);
-      const names = [...new Set((rows as Array<{ table_name: string }>).map((r) => r.table_name))];
-      expect(names.length).toBeGreaterThan(0);
+      const names = Object.values(schema as Record<string, unknown>)
+        .filter((t): t is PgTable => is(t, PgTable))
+        .map((t) => getTableConfig(t))
+        .filter((t) => /(ledger|journal|revenue|gl_)/.test(t.name) && t.columns.some((c) => c.name === "organization_id"))
+        .map((t) => t.name);
+      expect(names).toEqual(expect.arrayContaining(["financial_ledger", "account_ledger_entries"]));
       const counts = await Promise.all(names.map((n) => db.execute(sql`SELECT count(*)::int AS n FROM ${sql.identifier(n)} WHERE organization_id::text = ${String(o.id)}`)));
       return Object.fromEntries(names.map((n, i) => [n, (counts[i].rows[0] as { n: number }).n]));
     };
