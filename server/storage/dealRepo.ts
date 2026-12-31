@@ -20,6 +20,7 @@ import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 import { contractWasAssignedAway } from "./assignedAway";
+import { settlePropertyOnSale } from "./saleAtClose";
 import { recordParcelChange } from "./parcelAtClose";
 
 /**
@@ -380,6 +381,8 @@ export const dealRepo = {
     // after the transaction returns — routes-deals.ts does exactly that for
     // emitDealCreated already.
     if (newDeal && tx === db) publishDealLifecycle(newDeal.organizationId, null, newDeal);
+    // A past sale added from a file sold its property too; samples are not sales.
+    if (newDeal?.status === "closed" && opts.source === "historical_import" && tx === db) await settlePropertyOnSale(newDeal.organizationId, newDeal, "imported");
     return newDeal;
   },
 
@@ -504,6 +507,11 @@ export const dealRepo = {
       (before?.status !== updated.status || updates.acceptedAmount !== undefined || updates.closingDate !== undefined)
     ) {
       await fillBlankPurchaseFromDeal(updated.organizationId, updated);
+    }
+    // A sale marks its property sold, the same way and at the same moments.
+    if (before && updated?.status === "closed") {
+      if (before.status !== "closed") await settlePropertyOnSale(updated.organizationId, updated, "closed");
+      else if (updates.acceptedAmount !== undefined || updates.closingDate !== undefined) await settlePropertyOnSale(updated.organizationId, updated, "filled");
     }
 
     return updated;
@@ -676,17 +684,20 @@ export const dealRepo = {
         });
       }
 
-      // The agent's commission, exactly as a single close records it: after the
-      // move is saved, and only for a deal this call closed, so a repeat of the
-      // same request adds nothing. One at a time: the records are one list.
+      // The agent's commission and the sold property, exactly as a single close
+      // records them: after the move is saved, and only for a deal this call
+      // closed, so a repeat of the same request adds nothing. One at a time: the
+      // records are one list.
       const closedNow = new Map(beforeRows.filter((b) => b.status !== "closed").map((b) => [b.id, b.status]));
       try {
         for (const deal of await this.getDealsByIds(orgId, [...closedNow.keys()])) {
           await recordCommissionOnClose(orgId, closedNow.get(deal.id), deal);
+          // Sales after the purchases above, so land bought and resold in one move ends up sold.
+          await settlePropertyOnSale(orgId, deal, "closed");
         }
       } catch (err) {
         // The deals are closed; a failed read must not report that they are not.
-        logger.warn(`[storage.bulkUpdateDeals] commissions not recorded for ${closedNow.size} closed deal(s): ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[storage.bulkUpdateDeals] commissions and sold properties not recorded for ${closedNow.size} closed deal(s): ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

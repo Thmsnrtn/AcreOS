@@ -255,7 +255,7 @@ export default function PipelinePage() {
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: deals = [] } = useQuery<Deal[]>({
+  const { data: deals = [], isLoadingError: dealsFailed, error: dealsErrorObj, refetch: refetchDeals, isRefetching: dealsRefetching } = useQuery<Deal[]>({
     queryKey: ["/api/deals"],
     queryFn: () => fetchAllPages<Deal>("/api/deals"),
     staleTime: 2 * 60 * 1000,
@@ -326,6 +326,8 @@ export default function PipelinePage() {
                   {" "}across leads, properties, and outreach.
                 </span>
               </>
+            ) : dealsFailed ? (
+              <>Your deal machine.</>
             ) : (
               <>
                 Your deal machine.
@@ -349,7 +351,19 @@ export default function PipelinePage() {
       )}
 
       {/* Pipeline intelligence header (funnel + velocity) */}
-      <PipelineIntelligenceHeader leads={leads} deals={deals} />
+      {dealsFailed ? (
+        <QueryErrorState
+          error={dealsErrorObj}
+          onRetry={() => void refetchDeals()}
+          isRetrying={dealsRefetching}
+          compact
+          title="Couldn't load your deals"
+          description="Deal counts and values are left out until this loads. Your data is safe. Try again."
+          testId="pipeline-deals-error"
+        />
+      ) : (
+        <PipelineIntelligenceHeader leads={leads} deals={deals} />
+      )}
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6" data-testid="tabs-pipeline">
         <TabsList className="w-full sm:w-auto overflow-x-auto flex-nowrap" data-testid="tabs-list-pipeline">

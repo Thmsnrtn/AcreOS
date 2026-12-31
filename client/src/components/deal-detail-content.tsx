@@ -31,7 +31,10 @@ import {
   ResponsiveModalDescription,
 } from "@/components/ui/responsive-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { packageOutcome } from "@/components/documents/what-it-needs";
+import { QueryErrorState } from "@/components/query-error-state";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DealNextAction } from "@/components/deals/DealNextAction";
 import { DealTermsCard } from "@/components/deals/DealTermsCard";
@@ -49,7 +52,7 @@ import { DealCalculator, type AnalysisResults } from "@/components/deal-calculat
 import { useUpdateDeal, useSaveDealAnalysis } from "@/hooks/use-deals";
 import { useDealChecklist, useChecklistTemplates, useApplyChecklistTemplate, useUpdateChecklistItem, useStageGate, useUpdateDealStage } from "@/hooks/use-checklists";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { format } from "date-fns";
@@ -103,8 +106,8 @@ interface PricingRecommendation {
 export function DealDetailContent({ deal, onDelete, headerActions }: { deal: DealWithProperty; onDelete?: () => void; headerActions?: React.ReactNode }) {
   const { mutate: updateDeal, isPending } = useUpdateDeal();
   const { mutate: saveAnalysis, isPending: isSavingAnalysis } = useSaveDealAnalysis();
-  const { data: checklist, isLoading: isChecklistLoading } = useDealChecklist(deal.id);
-  const { data: templates } = useChecklistTemplates();
+  const { data: checklist, isLoading: isChecklistLoading, isLoadingError: checklistFailed, error: checklistError, refetch: refetchChecklist, isRefetching: isChecklistRetrying } = useDealChecklist(deal.id);
+  const { data: templates, isLoadingError: templatesFailed, error: templatesError, refetch: refetchTemplates, isRefetching: isTemplatesRetrying } = useChecklistTemplates();
   const { mutate: applyTemplate, isPending: isApplyingTemplate } = useApplyChecklistTemplate(deal.id);
   const { mutate: updateChecklistItem, isPending: isUpdatingItem } = useUpdateChecklistItem(deal.id);
   const { data: stageGate } = useStageGate(deal.id);
@@ -242,24 +245,25 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
 
   // Close & Carry — reverse link: the note (if any) originated from this deal.
   const [isCarryOpen, setIsCarryOpen] = useState(false);
-  const { data: carriedNote } = useQuery<{ note: Note | null }>({
+  const { data: carriedNote, isLoading: isCarriedNoteLoading, isLoadingError: carriedNoteFailed, error: carriedNoteError, refetch: refetchCarriedNote, isRefetching: isCarriedNoteRetrying } = useQuery<{ note: Note | null }>({
     queryKey: ["/api/notes/from-deal", deal.id],
-    queryFn: async () => {
-      const response = await fetch(`/api/notes/from-deal/${deal.id}`, { credentials: 'include' });
-      if (!response.ok) throw new Error(`Failed to load originated note (${response.status})`);
-      return response.json();
-    },
   });
   const originatedNote = carriedNote?.note ?? null;
+  // Only the owner and admins may read or set up the loan.
+  const carryIsNotTheirs = carriedNoteError instanceof ApiError && carriedNoteError.status === 403;
 
   const generateAllMutation = useMutation({
-    mutationFn: async ({ id, variables }: { id: number; variables?: Record<string, any> }) => {
-      return apiRequest("POST", `/api/document-packages/${id}/generate-all`, { variables });
+    mutationFn: async ({ id }: { id: number }) => {
+      const res = await apiRequest("POST", `/api/document-packages/${id}/generate-all`, {});
+      return res.json() as Promise<{ package: DocumentPackage }>;
     },
-    onSuccess: () => {
+    onSuccess: ({ package: pkg }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/document-packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/documents/overview"] });
-      toast({ title: "Documents generated successfully" });
+      const { made, of } = packageOutcome(pkg);
+      toast(made === of
+        ? { title: "Documents generated successfully" }
+        : { title: `${made} of ${of} documents made`, description: "Open the package to see what the rest still need." });
     },
     onError: (error: any) => {
       toast({ title: "Couldn't generate documents", description: `${error.message} — the document package is unchanged.`, variant: "destructive" });
@@ -469,6 +473,22 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                           </Link>
                         </Button>
                       </div>
+                    ) : isCarriedNoteLoading ? (
+                      <Skeleton className="h-11 w-full" />
+                    ) : carryIsNotTheirs ? (
+                      <p className="text-sm text-muted-foreground" data-testid="text-carry-owner-only">
+                        The account owner or an admin sets up the buyer's loan.
+                      </p>
+                    ) : carriedNoteFailed ? (
+                      <QueryErrorState
+                        error={carriedNoteError}
+                        onRetry={() => void refetchCarriedNote()}
+                        isRetrying={isCarriedNoteRetrying}
+                        title="Couldn't check for a loan on this deal"
+                        description="It may already have one, so setting one up is off until this loads. Try again."
+                        compact
+                        testId="error-state-carried-note"
+                      />
                     ) : (
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-sm text-muted-foreground">
@@ -842,7 +862,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                                   <span className="sr-only sm:not-sr-only sm:inline">View</span>
                                 </Link>
                               </Button>
-                              {pkg.status === "draft" && docsCount > 0 && (
+                              {generatedCount < docsCount && (
                                 <Button
                                   size="sm"
                                   className="min-h-[44px] min-w-[44px]"
@@ -908,6 +928,16 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
 
               {isChecklistLoading ? (
                 <ListSkeleton count={4} variant="compact" />
+              ) : checklistFailed ? (
+                <QueryErrorState
+                  error={checklistError}
+                  onRetry={() => void refetchChecklist()}
+                  isRetrying={isChecklistRetrying}
+                  title="Couldn't load this deal's checklist"
+                  description="It may already have one. Nothing on it has changed. Try again."
+                  compact
+                  testId="error-state-deal-checklist"
+                />
               ) : !checklist ? (
                 <Card className="shadow-acr-1">
                   <CardContent className="p-6 text-center space-y-4">
@@ -916,6 +946,16 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
                       <h3 className="font-medium">No checklist applied</h3>
                       <p className="text-sm text-muted-foreground">Select a template to start tracking due diligence items.</p>
                     </div>
+                    {templatesFailed && (
+                      <QueryErrorState
+                        error={templatesError}
+                        onRetry={() => void refetchTemplates()}
+                        isRetrying={isTemplatesRetrying}
+                        title="Couldn't load the checklist templates"
+                        compact
+                        testId="error-state-checklist-templates"
+                      />
+                    )}
                     <Select
                       onValueChange={(templateId) => applyTemplate(Number(templateId))}
                       disabled={isApplyingTemplate}

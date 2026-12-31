@@ -22,6 +22,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { motion } from "@/lib/motion-features";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { SALES_BY_LEAD, SALES_MEAN, salesLeftOut, salesText } from "@/lib/sales-figures";
 import { Users, DollarSign, TrendingUp, BarChart3, Calendar } from "lucide-react";
 
 interface RetentionPoint {
@@ -35,8 +36,9 @@ interface CohortData {
   cohortDate: string;
   signups: number;
   retention: RetentionPoint[];
-  revenue: number;
-  closedDeals: number;
+  sales: number | null;
+  salesCount: number;
+  salesWithoutPrice: number;
   totalLeads: number;
   contacted: number;
   converted: number;
@@ -48,6 +50,7 @@ interface CohortDashboardResponse {
   granularity: string;
   weeksBack: number;
   cohorts: CohortData[];
+  salesWithoutLead: number;
   generatedAt: string;
 }
 
@@ -151,10 +154,15 @@ export function CohortRetentionDashboard() {
 
   // Compute summary stats
   const totalSignups = cohorts.reduce((s, c) => s + c.signups, 0);
-  const totalRevenue = cohorts.reduce((s, c) => s + c.revenue, 0);
+  const withSales = cohorts.filter((c) => c.salesCount > 0);
+  const totalSales = withSales.length > 0 && withSales.every((c) => c.sales === null) ? null : withSales.reduce((s, c) => s + (c.sales ?? 0), 0);
+  const leftOut = salesLeftOut({
+    withoutPrice: cohorts.reduce((s, c) => s + c.salesWithoutPrice, 0),
+    withoutLead: data?.salesWithoutLead,
+  });
   const totalConverted = cohorts.reduce((s, c) => s + c.converted, 0);
   const avgConversionRate = totalSignups > 0 ? totalConverted / totalSignups : 0;
-  const avgRevenuePerLead = totalSignups > 0 ? totalRevenue / totalSignups : 0;
+  const avgSalesPerLead = totalSales === null ? null : totalSignups > 0 ? totalSales / totalSignups : 0;
 
   // Determine max weeks across all cohorts for retention table columns
   const maxWeeks = Math.min(
@@ -214,41 +222,41 @@ export function CohortRetentionDashboard() {
           </Card>
         </li>
         <li>
-          <Card aria-label={`Total revenue: ${formatCurrency(totalRevenue)} from closed deals`}>
+          <Card aria-label={`Sales: ${salesText(totalSales, formatCurrency)} on property bought from these leads`}>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total revenue</CardTitle>
+              <CardTitle className="text-sm font-medium">Sales</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold tabular-nums" aria-hidden="true">{formatCurrency(totalRevenue)}</div>
+              <div className="text-2xl font-bold tabular-nums" aria-hidden="true">{salesText(totalSales, formatCurrency)}</div>
               <p className="text-xs text-muted-foreground m-0" aria-hidden="true">
-                From closed deals
+                On property bought from these leads
               </p>
             </CardContent>
           </Card>
         </li>
         <li>
-          <Card aria-label={`Average conversion rate: ${pct(avgConversionRate)}, leads to closed deals`}>
+          <Card aria-label={`Close rate: ${pct(avgConversionRate)} of these leads have a closed deal`}>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Avg conversion rate</CardTitle>
+              <CardTitle className="text-sm font-medium">Close rate</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold tabular-nums" aria-hidden="true">{pct(avgConversionRate)}</div>
               <p className="text-xs text-muted-foreground m-0" aria-hidden="true">
-                Leads to closed deals
+                Share of these leads with a closed deal
               </p>
             </CardContent>
           </Card>
         </li>
         <li>
-          <Card aria-label={`Revenue per lead: ${formatCurrency(avgRevenuePerLead)} average across all cohorts`}>
+          <Card aria-label={`Sales per lead: ${salesText(avgSalesPerLead, formatCurrency)} average across all cohorts`}>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Revenue per lead</CardTitle>
+              <CardTitle className="text-sm font-medium">Sales per lead</CardTitle>
               <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold tabular-nums" aria-hidden="true">{formatCurrency(avgRevenuePerLead)}</div>
+              <div className="text-2xl font-bold tabular-nums" aria-hidden="true">{salesText(avgSalesPerLead, formatCurrency)}</div>
               <p className="text-xs text-muted-foreground m-0" aria-hidden="true">
                 Average across all cohorts
               </p>
@@ -266,7 +274,7 @@ export function CohortRetentionDashboard() {
               Retention curves
             </CardTitle>
             <CardDescription>
-              Percentage of each cohort still active (created deals) after N weeks
+              Share of each cohort last updated that many weeks after its leads were added
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -300,7 +308,7 @@ export function CohortRetentionDashboard() {
                           const point = retentionMap.get(w);
                           const rate = point?.rate ?? 0;
                           return (
-                            <TableCell key={w} className="text-center p-1" aria-label={point ? `Week ${w}: ${pct(rate)} retained` : `Week ${w}: no data`}>
+                            <TableCell key={w} className="text-center p-1" aria-label={point ? `Week ${w}: ${pct(rate)} last updated` : `Week ${w}: no data`}>
                               {point ? (
                                 <span
                                   aria-hidden="true"
@@ -324,31 +332,31 @@ export function CohortRetentionDashboard() {
         </Card>
       </motion.div>
 
-      {/* Revenue & Conversion by Cohort */}
+      {/* Sales & closes by cohort */}
       <motion.div variants={staggerItem}>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <DollarSign className="h-5 w-5" aria-hidden="true" />
-              Revenue and conversion by cohort
+              Sales and closed leads by cohort
             </CardTitle>
-            <CardDescription>
-              Revenue, deals closed, and conversion rates per signup cohort
+            <CardDescription data-testid="text-retention-sales-meaning">
+              {[SALES_MEAN, SALES_BY_LEAD, ...leftOut].join(" ")}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
-              <Table aria-label="Revenue and conversion by cohort">
+              <Table aria-label="Sales and closed leads by cohort">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Cohort</TableHead>
                     <TableHead className="text-right">Leads</TableHead>
                     <TableHead className="text-right">Contacted</TableHead>
                     <TableHead className="text-right">Contact rate</TableHead>
-                    <TableHead className="text-right">Converted</TableHead>
-                    <TableHead className="text-right">Conv. rate</TableHead>
-                    <TableHead className="text-right">Revenue</TableHead>
-                    <TableHead className="text-right">Rev/lead</TableHead>
+                    <TableHead className="text-right">Closed</TableHead>
+                    <TableHead className="text-right">Close rate</TableHead>
+                    <TableHead className="text-right">Sales</TableHead>
+                    <TableHead className="text-right">Sales/lead</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -387,12 +395,12 @@ export function CohortRetentionDashboard() {
                         </span>
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
-                        {formatCurrency(cohort.revenue)}
+                        {salesText(cohort.sales, formatCurrency)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {cohort.totalLeads > 0
-                          ? formatCurrency(cohort.revenue / cohort.totalLeads)
-                          : "-"}
+                        {cohort.totalLeads > 0 && cohort.sales !== null
+                          ? formatCurrency(cohort.sales / cohort.totalLeads)
+                          : "—"}
                       </TableCell>
                     </TableRow>
                   ))}

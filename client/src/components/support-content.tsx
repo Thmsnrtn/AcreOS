@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { useToast } from "@/hooks/use-toast";
+import { useDrafts } from "@/hooks/use-drafts";
 import { MessageSquare, Plus, Send, CheckCircle, User, Bot, Star, Loader2, ArrowLeft, Headphones, Lightbulb } from "lucide-react";
 import type { SupportCase, SupportMessage, FeatureRequest } from "@shared/schema";
 import { Verbs } from "@/lib/labels";
@@ -143,7 +144,9 @@ export function SupportContent() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newSubject, setNewSubject] = useState("");
   const [newMessage, setNewMessage] = useState("");
-  const [replyMessage, setReplyMessage] = useState("");
+  // What is typed in one case stays in that case.
+  const replies = useDrafts("");
+  const replyMessage = activeCaseId ? replies.read(activeCaseId) : "";
   const [rating, setRating] = useState(0);
   const [showRating, setShowRating] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -247,10 +250,10 @@ export function SupportContent() {
       const res = await apiRequest("POST", `/api/support/cases/${data.caseId}/messages`, { message: data.message });
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/support/cases", activeCaseId] });
+    onSuccess: (_sent, { caseId }) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/support/cases", caseId] });
       queryClient.invalidateQueries({ queryKey: ["/api/support/cases"] });
-      setReplyMessage("");
+      replies.change(caseId, () => "");
     },
     onError: (err: any) => {
       toast({
@@ -470,6 +473,7 @@ export function SupportContent() {
                       onClick={() => {
                         setActiveCaseId(c.id);
                         setShowRating(false);
+                        setRating(0);
                       }}
                       className={`w-full p-4 text-left hover-elevate transition-colors ${
                         activeCaseId === c.id ? "bg-accent" : ""
@@ -677,7 +681,7 @@ export function SupportContent() {
                       aria-label="Reply message"
                       placeholder="Type your message…"
                       value={replyMessage}
-                      onChange={(e) => setReplyMessage(e.target.value)}
+                      onChange={(e) => { const text = e.target.value; replies.change(activeCaseId, () => text); }}
                       className="min-h-[60px] resize-none"
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {

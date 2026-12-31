@@ -93,6 +93,16 @@ import {
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { staggerContainer, staggerItem } from "@/lib/animations";
+import { parseDollarsInput, type DollarsInput } from "@/lib/dollars-input";
+import {
+  RULE_FIELDS,
+  planRuleSave,
+  ruleFieldError,
+  ruleFormFrom,
+  type FlipRuleForm,
+  type FlipRuleValues,
+  type RuleSavePlan,
+} from "@/lib/flip-rules";
 import { dollars, formatDate, percent } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
 import { apiRequest, fetchJsonArray, queryClient } from "@/lib/queryClient";
@@ -101,17 +111,13 @@ import type { Property } from "@shared/schema";
 // ── server contracts (server/routes-flip-analyzer.ts) ──────────────────────
 
 type RuleSource = "org_rule" | "platform_default";
-type FigureSource = RuleSource | "operator_input" | "saved_arv" | "rehab_budget" | "not_set";
-
-interface FlipRuleValues {
-  maoRulePct: number;
-  rehabContingencyPct: number;
-  sellingCostPct: number;
-  purchaseClosingPct: number;
-  holdMonths: number;
-  monthlyHoldingCostCents: number;
-  targetProfitPct: number;
-}
+type FigureSource =
+  | RuleSource
+  | "operator_input"
+  | "saved_arv"
+  | "rehab_budget"
+  | "rehab_project"
+  | "not_set";
 
 interface DefaultsResponse {
   values: FlipRuleValues;
@@ -211,11 +217,23 @@ interface RentalResponse {
   monthlyRentCents: number;
   annualNoiCents: number;
   monthlyCashFlowCents: number;
-  capRatePct: number;
   grossRentMultiplier: number;
   expenseBasis: "operator" | "assumed_40pct";
-  cashOnCashNote: string;
+  /** Null when no rehab estimate was entered. */
+  rehabWithContingencyCents: number | null;
+  purchaseClosingCents: number;
+  totalCostCents: number;
+  returnOnTotalCostPct: number;
   missing: string[];
+}
+
+/** The exact request the displayed rental comparison was computed from. */
+interface RentalRequest {
+  purchasePriceCents: number;
+  monthlyRentCents: number;
+  monthlyExpensesCents: number | null;
+  /** Before contingency; null when the field is blank. */
+  rehabEstimateCents: number | null;
 }
 
 interface OfferResponse {
@@ -228,6 +246,8 @@ interface OfferResponse {
     offerPctOfArv: number;
     netProfitCents: number | null;
   };
+  /** The draft on the Offers page; null when the property has no seller linked. */
+  letterId: number | null;
   note: string;
 }
 
@@ -242,21 +262,13 @@ interface MaoRequest {
 
 // ── money boundary (dollars typed by a human ⇄ integer cents on the wire) ──
 
-function dollarsToCents(value: string): number | null {
-  const cleaned = value.replace(/[$,\s]/g, "");
-  if (cleaned === "") return null;
-  const n = Number(cleaned);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
+/** Cents when an amount was typed. A blank or unreadable field is null, never $0. */
+function centsOf(typed: DollarsInput): number | null {
+  return typed.kind === "amount" ? typed.cents : null;
 }
 
 function centsToDollarField(cents: number): string {
   return (Math.round(cents) / 100).toFixed(2);
-}
-
-function numberField(value: string): number | null {
-  const n = Number(value.replace(/[%,\s]/g, ""));
-  return Number.isFinite(n) ? n : null;
 }
 
 // ── provenance badges ──────────────────────────────────────────────────────
@@ -267,6 +279,7 @@ const SOURCE_LABEL: Record<FigureSource, string> = {
   operator_input: "You entered this",
   saved_arv: "From your saved ARV",
   rehab_budget: "From the rehab budget",
+  rehab_project: "From this property's rehab project",
   not_set: "Not set — excluded",
 };
 
@@ -352,21 +365,51 @@ function GapNotice({
   );
 }
 
-const RULE_FIELDS: Array<{
-  key: keyof FlipRuleValues;
+/**
+ * A dollar field that says when it can't read what was typed. An unreadable
+ * amount used to count as $0, which made the MAO too high.
+ */
+function MoneyField({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+  testId,
+  children,
+}: {
+  id: string;
   label: string;
-  hint: string;
-  kind: "percent" | "months" | "money";
-}> = [
-  { key: "maoRulePct", label: "MAO rule (% of ARV)", hint: "70 is the classic 70% rule.", kind: "percent" },
-  { key: "rehabContingencyPct", label: "Rehab contingency (%)", hint: "Added on top of your rehab estimate.", kind: "percent" },
-  { key: "sellingCostPct", label: "Selling cost (% of ARV)", hint: "Agent, closing, concessions on the resale.", kind: "percent" },
-  { key: "purchaseClosingPct", label: "Acquisition closing (% of price)", hint: "What it costs you to buy.", kind: "percent" },
-  { key: "holdMonths", label: "Hold (months)", hint: "Close to resale.", kind: "months" },
-  { key: "monthlyHoldingCostCents", label: "Monthly holding cost ($)", hint: "Taxes, insurance, utilities, interest. Left unset, carry is EXCLUDED from net profit rather than guessed.", kind: "money" },
-  { key: "targetProfitPct", label: "Target profit (% of ARV)", hint: "The minimum net you will accept.", kind: "percent" },
-];
-
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  testId: string;
+  children?: ReactNode;
+}) {
+  const invalid = parseDollarsInput(value).kind === "invalid";
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        className="tabular-nums"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        data-testid={testId}
+      />
+      {invalid ? (
+        <p id={`${id}-error`} role="alert" className="text-xs text-destructive" data-testid={`${testId}-error`}>
+          We can't read this amount. Type it in full, like 45,000.
+        </p>
+      ) : null}
+      {children}
+    </div>
+  );
+}
 
 export default function FlipAnalyzerPage() {
   useDocumentTitle("Flip analyzer — MAO");
@@ -399,22 +442,25 @@ export default function FlipAnalyzerPage() {
   const [arvPrefilledFrom, setArvPrefilledFrom] = useState<FigureSource | null>(null);
 
   // Rules form (seeded from the server, saved back explicitly).
-  const [ruleForm, setRuleForm] = useState<Record<keyof FlipRuleValues, string> | null>(null);
+  const [ruleForm, setRuleForm] = useState<FlipRuleForm | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
 
   // Explicit-action gates: comps cost a provider lookup, so they are pulled
   // only when asked; the MAO is only shown for inputs the operator committed.
   const [compsRequestedFor, setCompsRequestedFor] = useState<number | null>(null);
   const [maoRequest, setMaoRequest] = useState<MaoRequest | null>(null);
+  /** The draft just saved, so its link stays on screen after the toast is gone. */
+  const [savedOffer, setSavedOffer] = useState<{
+    propertyId: number;
+    offerCents: number;
+    letterId: number | null;
+    note: string;
+  } | null>(null);
 
   // Buy-and-hold comparison (same subject, different exit).
   const [rentField, setRentField] = useState("");
   const [expensesField, setExpensesField] = useState("");
-  const [rentalRequest, setRentalRequest] = useState<{
-    purchasePriceCents: number;
-    monthlyRentCents: number;
-    monthlyExpensesCents: number | null;
-  } | null>(null);
+  const [rentalRequest, setRentalRequest] = useState<RentalRequest | null>(null);
 
   // The subject property, by id (DEFECT-0168). This read the bare list —
   // the newest 25 — so an older house could be neither picked nor found.
@@ -480,16 +526,7 @@ export default function FlipAnalyzerPage() {
   // Seed the rules form once the org's real rules arrive.
   useEffect(() => {
     if (!defaultsQuery.data || ruleForm !== null) return;
-    const v = defaultsQuery.data.values;
-    setRuleForm({
-      maoRulePct: String(v.maoRulePct),
-      rehabContingencyPct: String(v.rehabContingencyPct),
-      sellingCostPct: String(v.sellingCostPct),
-      purchaseClosingPct: String(v.purchaseClosingPct),
-      holdMonths: String(v.holdMonths),
-      monthlyHoldingCostCents: centsToDollarField(v.monthlyHoldingCostCents),
-      targetProfitPct: String(v.targetProfitPct),
-    });
+    setRuleForm(ruleFormFrom(defaultsQuery.data.values));
   }, [defaultsQuery.data, ruleForm]);
 
   // Pre-fill from the SUBJECT's real records — and badge where each came from.
@@ -515,28 +552,22 @@ export default function FlipAnalyzerPage() {
       subject.priceCandidates.purchasePriceCents ?? subject.priceCandidates.listPriceCents;
     setPriceField(price !== null ? centsToDollarField(price) : "");
     setMaoRequest(null);
+    setRentalRequest(null);
   }, [subject]);
 
   const saveRules = useMutation({
-    mutationFn: async (patch: Partial<FlipRuleValues>) => {
+    mutationFn: async (patch: RuleSavePlan["patch"]) => {
       const res = await apiRequest("PATCH", "/api/flip-analyzer/defaults", patch);
       return res.json() as Promise<DefaultsResponse>;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/flip-analyzer/defaults"] });
       queryClient.invalidateQueries({ queryKey: ["/api/flip-analyzer/mao"] });
-      setRuleForm({
-        maoRulePct: String(data.values.maoRulePct),
-        rehabContingencyPct: String(data.values.rehabContingencyPct),
-        sellingCostPct: String(data.values.sellingCostPct),
-        purchaseClosingPct: String(data.values.purchaseClosingPct),
-        holdMonths: String(data.values.holdMonths),
-        monthlyHoldingCostCents: centsToDollarField(data.values.monthlyHoldingCostCents),
-        targetProfitPct: String(data.values.targetProfitPct),
-      });
+      queryClient.invalidateQueries({ queryKey: ["/api/flip-analyzer/rental"] });
+      setRuleForm(ruleFormFrom(data.values));
       toast({
         title: "Rules saved.",
-        description: "Every figure on this page now uses your own numbers.",
+        description: "Every figure on this page now uses them.",
       });
     },
     onError: (error: Error) => {
@@ -569,7 +600,13 @@ export default function FlipAnalyzerPage() {
       });
       return res.json() as Promise<OfferResponse>;
     },
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
+      setSavedOffer({
+        propertyId: input.propertyId,
+        offerCents: input.offerCents,
+        letterId: data.letterId,
+        note: data.note,
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/offer-letters"] });
       queryClient.invalidateQueries({ queryKey: ["/api/flip-analyzer/subject", propertyId] });
       toast({ title: "Draft offer saved.", description: data.note });
@@ -583,27 +620,65 @@ export default function FlipAnalyzerPage() {
     },
   });
 
-  const arvCents = dollarsToCents(arvField);
-  const rehabCents = dollarsToCents(rehabField) ?? 0;
-  const priceCents = dollarsToCents(priceField);
-  const feeCents = dollarsToCents(feeField) ?? 0;
+  const arvTyped = parseDollarsInput(arvField);
+  const rehabTyped = parseDollarsInput(rehabField);
+  const priceTyped = parseDollarsInput(priceField);
+  const feeTyped = parseDollarsInput(feeField);
+  const arvCents = centsOf(arvTyped);
+  const rehabCents = centsOf(rehabTyped);
+  const priceCents = centsOf(priceTyped);
+  const feeCents = centsOf(feeTyped) ?? 0;
+  /** An amount we can't read stops the calculation. It is never read as $0. */
+  const inputsUnreadable = [arvTyped, rehabTyped, priceTyped, feeTyped].some(
+    (t) => t.kind === "invalid",
+  );
 
   const pendingRequest: MaoRequest | null =
-    arvCents !== null && arvCents > 0
+    !inputsUnreadable && arvCents !== null && arvCents > 0
       ? {
           propertyId,
           arvCents,
-          rehabEstimateCents: rehabCents,
+          rehabEstimateCents: rehabCents ?? 0,
           purchasePriceCents: priceCents,
           feeCents,
         }
       : null;
 
-  /** True when the visible inputs no longer match the computed MAO. */
-  const maoIsStale = useMemo(() => {
-    if (!maoRequest || !pendingRequest) return false;
-    return JSON.stringify(maoRequest) !== JSON.stringify(pendingRequest);
-  }, [maoRequest, pendingRequest]);
+  /**
+   * True when the visible inputs no longer match the computed MAO. Inputs that
+   * can't make a request at all (unreadable, or no ARV) don't match it either.
+   */
+  const maoIsStale =
+    maoRequest !== null && JSON.stringify(maoRequest) !== JSON.stringify(pendingRequest);
+
+  // The rental comparison: the price being tested, or the MAO when none is typed.
+  const rentTyped = parseDollarsInput(rentField);
+  const expensesTyped = parseDollarsInput(expensesField);
+  const rentCents = centsOf(rentTyped);
+  const rentalPriceCents =
+    priceTyped.kind === "blank" && !maoIsStale ? (maoQuery.data?.maoCents ?? null) : priceCents;
+  const pendingRental: RentalRequest | null =
+    rentCents !== null &&
+    expensesTyped.kind !== "invalid" &&
+    rehabTyped.kind !== "invalid" &&
+    rentalPriceCents !== null &&
+    rentalPriceCents > 0
+      ? {
+          purchasePriceCents: rentalPriceCents,
+          monthlyRentCents: rentCents,
+          monthlyExpensesCents: centsOf(expensesTyped),
+          rehabEstimateCents: rehabCents,
+        }
+      : null;
+  const rentalIsStale =
+    rentalRequest !== null && JSON.stringify(rentalRequest) !== JSON.stringify(pendingRental);
+
+  const rulePlan: RuleSavePlan =
+    ruleForm && defaultsQuery.data
+      ? planRuleSave(ruleForm, defaultsQuery.data)
+      : { patch: {}, invalid: [] };
+  const rulesChanged = Object.keys(rulePlan.patch).length > 0;
+  const projectHoldingCents = subject?.monthlyHoldingCostCents ?? 0;
 
   const compMedianPerSqftCents = useMemo(() => {
     const comps = compsQuery.data?.status === "ok" ? compsQuery.data.comps : [];
@@ -637,6 +712,11 @@ export default function FlipAnalyzerPage() {
   };
 
   const selectedProperty = selectedPropertyQuery.data ?? null;
+  /** The draft on screen is the one already saved, so a second press adds nothing. */
+  const offerIsSaved =
+    savedOffer !== null &&
+    savedOffer.propertyId === propertyId &&
+    savedOffer.offerCents === maoQuery.data?.priceUsedCents;
 
   return (
     <PageShell label="Flip analyzer">
@@ -679,11 +759,13 @@ export default function FlipAnalyzerPage() {
                   setPropertyId(id);
                   setCompsRequestedFor(null);
                   setMaoRequest(null);
+                  setRentalRequest(null);
                 }}
                 onClear={() => {
                   setPropertyId(null);
                   setCompsRequestedFor(null);
                   setMaoRequest(null);
+                  setRentalRequest(null);
                 }}
                 placeholder="No property — manual entry"
                 aria-label="Property"
@@ -935,66 +1017,53 @@ export default function FlipAnalyzerPage() {
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <Label htmlFor="flip-arv">After-repair value (your ARV estimate, $)</Label>
-                <Input
-                  id="flip-arv"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={arvField}
-                  onChange={(e) => {
-                    setArvField(e.target.value);
-                    setArvPrefilledFrom(null);
-                    setArvBasisNote(null);
-                  }}
-                  placeholder="285,000"
-                  data-testid="input-flip-arv"
-                />
+              <MoneyField
+                id="flip-arv"
+                label="After-repair value (your ARV estimate, $)"
+                value={arvField}
+                onChange={(v) => {
+                  setArvField(v);
+                  setArvPrefilledFrom(null);
+                  setArvBasisNote(null);
+                }}
+                placeholder="285,000"
+                testId="input-flip-arv"
+              >
                 {arvPrefilledFrom ? (
                   <SourceBadge
                     source={arvPrefilledFrom}
                     sourceAsOf={subject?.arv?.calculatedAt ?? null}
                   />
                 ) : null}
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="flip-rehab">Your rehab estimate ($)</Label>
-                <Input
-                  id="flip-rehab"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={rehabField}
-                  onChange={(e) => setRehabField(e.target.value)}
-                  placeholder="45,000"
-                  data-testid="input-flip-rehab"
-                />
+              </MoneyField>
+              <MoneyField
+                id="flip-rehab"
+                label="Your rehab estimate ($)"
+                value={rehabField}
+                onChange={setRehabField}
+                placeholder="45,000"
+                testId="input-flip-rehab"
+              >
                 <p className="text-xs text-muted-foreground">Before contingency.</p>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="flip-price">Price being tested ($, optional)</Label>
-                <Input
-                  id="flip-price"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={priceField}
-                  onChange={(e) => setPriceField(e.target.value)}
-                  placeholder="Leave blank to model at the MAO"
-                  data-testid="input-flip-price"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="flip-fee">Assignment fee ($, optional)</Label>
-                <Input
-                  id="flip-fee"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={feeField}
-                  onChange={(e) => setFeeField(e.target.value)}
-                  placeholder="0"
-                  data-testid="input-flip-fee"
-                />
+              </MoneyField>
+              <MoneyField
+                id="flip-price"
+                label="Price being tested ($, optional)"
+                value={priceField}
+                onChange={setPriceField}
+                placeholder="Leave blank to model at the MAO"
+                testId="input-flip-price"
+              />
+              <MoneyField
+                id="flip-fee"
+                label="Assignment fee ($, optional)"
+                value={feeField}
+                onChange={setFeeField}
+                placeholder="0"
+                testId="input-flip-fee"
+              >
                 <p className="text-xs text-muted-foreground">Carved out of the MAO.</p>
-              </div>
+              </MoneyField>
             </div>
 
             {arvBasisNote ? (
@@ -1012,7 +1081,9 @@ export default function FlipAnalyzerPage() {
               </Button>
               {pendingRequest === null ? (
                 <span className="text-sm text-muted-foreground">
-                  Enter an ARV — the MAO cannot be estimated without one.
+                  {inputsUnreadable
+                    ? "Fix the amount marked above to calculate."
+                    : "Enter an ARV — the MAO cannot be estimated without one."}
                 </span>
               ) : null}
               {maoIsStale ? (
@@ -1065,50 +1136,84 @@ export default function FlipAnalyzerPage() {
                   className="mt-4 space-y-4"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const patch: Partial<FlipRuleValues> = {};
-                    for (const field of RULE_FIELDS) {
-                      const raw = ruleForm[field.key];
-                      const parsed =
-                        field.kind === "money" ? dollarsToCents(raw) : numberField(raw);
-                      if (parsed === null) continue;
-                      patch[field.key] = parsed;
-                    }
-                    if (Object.keys(patch).length > 0) saveRules.mutate(patch);
+                    if (rulesChanged && rulePlan.invalid.length === 0) saveRules.mutate(rulePlan.patch);
                   }}
                 >
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {RULE_FIELDS.map((field) => (
-                      <div key={field.key} className="space-y-1">
-                        <Label htmlFor={`flip-rule-${field.key}`}>{field.label}</Label>
-                        <Input
-                          id={`flip-rule-${field.key}`}
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={ruleForm[field.key]}
-                          onChange={(e) =>
-                            setRuleForm((prev) =>
-                              prev === null ? prev : { ...prev, [field.key]: e.target.value },
-                            )
-                          }
-                          data-testid={`input-flip-rule-${field.key}`}
-                        />
-                        <div className="flex flex-wrap items-center gap-1">
-                          <SourceBadge
-                            source={
-                              field.key === "monthlyHoldingCostCents" &&
-                              defaultsQuery.data.values.monthlyHoldingCostCents === 0
-                                ? "not_set"
-                                : defaultsQuery.data.sources[field.key]
+                    {RULE_FIELDS.map((field) => {
+                      const id = `flip-rule-${field.key}`;
+                      const invalid = rulePlan.invalid.includes(field.key);
+                      const isHolding = field.key === "monthlyHoldingCostCents";
+                      const blank = ruleForm[field.key].trim() === "";
+                      const fallback = ruleFormFrom(defaultsQuery.data.platformDefaults)[field.key];
+                      return (
+                        <div key={field.key} className="space-y-1">
+                          <Label htmlFor={id}>{field.label}</Label>
+                          <Input
+                            id={id}
+                            inputMode="decimal"
+                            className="tabular-nums"
+                            value={ruleForm[field.key]}
+                            onChange={(e) =>
+                              setRuleForm((prev) =>
+                                prev === null ? prev : { ...prev, [field.key]: e.target.value },
+                              )
                             }
+                            placeholder={fallback === "" ? "Not set" : `${fallback} (default)`}
+                            aria-invalid={invalid}
+                            aria-describedby={invalid ? `${id}-error` : `${id}-hint`}
+                            data-testid={`input-flip-rule-${field.key}`}
                           />
+                          {invalid ? (
+                            <p
+                              id={`${id}-error`}
+                              role="alert"
+                              className="text-xs text-destructive"
+                              data-testid={`input-flip-rule-${field.key}-error`}
+                            >
+                              {ruleFieldError(field)}
+                            </p>
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-1">
+                            <SourceBadge
+                              source={
+                                isHolding && (blank || defaultsQuery.data.values[field.key] === 0)
+                                  ? "not_set"
+                                  : blank
+                                    ? "platform_default"
+                                    : defaultsQuery.data.sources[field.key]
+                              }
+                            />
+                          </div>
+                          <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+                            {field.hint}
+                          </p>
+                          {isHolding && projectHoldingCents > 0 ? (
+                            <p className="text-xs" data-testid="flip-project-holding-cost">
+                              This property's rehab project says {dollars(projectHoldingCents)} a month,
+                              so that is used here instead.
+                            </p>
+                          ) : null}
                         </div>
-                        <p className="text-xs text-muted-foreground">{field.hint}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
-                  <Button type="submit" disabled={saveRules.isPending} data-testid="button-save-rules">
-                    {saveRules.isPending ? "Saving…" : `${Verbs.SAVE} rules`}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="submit"
+                      disabled={saveRules.isPending || !rulesChanged || rulePlan.invalid.length > 0}
+                      data-testid="button-save-rules"
+                    >
+                      {saveRules.isPending ? "Saving…" : `${Verbs.SAVE} rules`}
+                    </Button>
+                    <span className="text-xs text-muted-foreground" data-testid="text-rules-state">
+                      {rulePlan.invalid.length > 0
+                        ? "Fix the rule marked above to save."
+                        : rulesChanged
+                          ? "Not saved yet. The numbers on this page still use your saved rules."
+                          : "Leave a rule blank to use the default."}
+                    </span>
+                  </div>
                 </form>
               )
             ) : null}
@@ -1332,8 +1437,9 @@ export default function FlipAnalyzerPage() {
               {/* Draft offer — a record, not a send, and never a payment. */}
               <div className="border-t border-border pt-4">
                 <p className="text-sm text-muted-foreground">
-                  Saving a draft offer records the number on this property. It
-                  sends nothing, and no money moves through RangeMeridian — payment
+                  Saving records the number on this property and, when a seller is
+                  linked to it, starts a draft letter under Offers for you to write.
+                  It sends nothing, and no money moves through RangeMeridian — payment
                   happens between you and the seller at closing.
                 </p>
                 {/* WHEN WILL YOU KNOW? Asked at the moment the operator actually
@@ -1346,6 +1452,7 @@ export default function FlipAnalyzerPage() {
                     propertyId === null ||
                     reviewInDays === undefined ||
                     createDraftOffer.isPending ||
+                    offerIsSaved ||
                     maoIsStale ||
                     (maoQuery.data.profitBasis === "operator_price" && !maoQuery.data.atOrBelowMao)
                   }
@@ -1353,10 +1460,7 @@ export default function FlipAnalyzerPage() {
                     if (propertyId === null || !maoQuery.data || reviewInDays === undefined) return;
                     createDraftOffer.mutate({
                       propertyId,
-                      offerCents:
-                        maoQuery.data.profitBasis === "operator_price"
-                          ? maoQuery.data.priceUsedCents
-                          : maoQuery.data.maoCents,
+                      offerCents: maoQuery.data.priceUsedCents,
                       mao: maoQuery.data,
                       reviewInDays,
                     });
@@ -1366,12 +1470,22 @@ export default function FlipAnalyzerPage() {
                   <FileText className="mr-2 h-4 w-4" aria-hidden="true" />
                   {createDraftOffer.isPending
                     ? "Saving draft…"
-                    : `Save draft offer at ${dollars(
-                        maoQuery.data.profitBasis === "operator_price"
-                          ? maoQuery.data.priceUsedCents
-                          : maoQuery.data.maoCents,
-                      )}`}
+                    : offerIsSaved
+                      ? `Draft offer saved at ${dollars(maoQuery.data.priceUsedCents)}`
+                      : `Save draft offer at ${dollars(maoQuery.data.priceUsedCents)}`}
                 </Button>
+                {offerIsSaved && savedOffer ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-3" role="status" data-testid="flip-offer-saved">
+                    <p className="text-sm">{savedOffer.note}</p>
+                    <Button asChild variant="outline" size="sm">
+                      {savedOffer.letterId !== null ? (
+                        <Link href="/offers">Write the letter</Link>
+                      ) : (
+                        <Link href={`/parcels/${savedOffer.propertyId}`}>Open the property</Link>
+                      )}
+                    </Button>
+                  </div>
+                ) : null}
                 {propertyId === null ? (
                   <p className="mt-2 text-sm text-muted-foreground">
                     A draft offer needs a property — pick one above.
@@ -1395,9 +1509,9 @@ export default function FlipAnalyzerPage() {
             If you kept it instead
           </CardTitle>
           <CardDescription>
-            The same house as a rental, at the price you are testing. Expenses
-            you don't enter are replaced by a stated 40%-of-rent assumption, and
-            labelled as one.
+            The same house as a rental, at the price you are testing and with the
+            rehab above. Expenses you don't enter are replaced by a stated
+            40%-of-rent assumption, and labelled as one.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1405,51 +1519,48 @@ export default function FlipAnalyzerPage() {
             className="grid gap-4 sm:grid-cols-3"
             onSubmit={(e) => {
               e.preventDefault();
-              const price = priceCents ?? maoQuery.data?.maoCents ?? null;
-              const rent = dollarsToCents(rentField);
-              if (price === null || price <= 0 || rent === null) return;
-              setRentalRequest({
-                purchasePriceCents: price,
-                monthlyRentCents: rent,
-                monthlyExpensesCents: dollarsToCents(expensesField),
-              });
+              if (pendingRental) setRentalRequest(pendingRental);
             }}
           >
-            <div className="space-y-1">
-              <Label htmlFor="flip-rent">Monthly rent ($)</Label>
-              <Input
-                id="flip-rent"
-                inputMode="decimal"
-                className="tabular-nums"
-                value={rentField}
-                onChange={(e) => setRentField(e.target.value)}
-                placeholder="1,850"
-                data-testid="input-flip-rent"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="flip-expenses">Monthly operating expenses ($)</Label>
-              <Input
-                id="flip-expenses"
-                inputMode="decimal"
-                className="tabular-nums"
-                value={expensesField}
-                onChange={(e) => setExpensesField(e.target.value)}
-                placeholder="Leave blank to see the assumption"
-                data-testid="input-flip-expenses"
-              />
-            </div>
+            <MoneyField
+              id="flip-rent"
+              label="Monthly rent ($)"
+              value={rentField}
+              onChange={setRentField}
+              placeholder="1,850"
+              testId="input-flip-rent"
+            />
+            <MoneyField
+              id="flip-expenses"
+              label="Monthly operating expenses ($)"
+              value={expensesField}
+              onChange={setExpensesField}
+              placeholder="Leave blank to see the assumption"
+              testId="input-flip-expenses"
+            />
             <div className="flex items-end">
               <Button
                 type="submit"
                 variant="outline"
-                disabled={dollarsToCents(rentField) === null}
+                disabled={pendingRental === null}
                 data-testid="button-compute-rental"
               >
                 Compare as a rental
               </Button>
             </div>
           </form>
+          {rentCents !== null && pendingRental === null ? (
+            <p className="text-sm text-muted-foreground" data-testid="text-rental-blocked">
+              {[priceTyped, rehabTyped, expensesTyped].some((t) => t.kind === "invalid")
+                ? "Fix the marked amount to compare."
+                : "Enter a price above, or calculate the MAO first, to compare."}
+            </p>
+          ) : null}
+          {rentalIsStale ? (
+            <Badge variant="outline" data-testid="badge-rental-stale">
+              Inputs changed — compare again
+            </Badge>
+          ) : null}
 
           {rentalRequest === null ? null : rentalQuery.isPending ? (
             <div className="space-y-2" aria-busy="true">
@@ -1480,13 +1591,24 @@ export default function FlipAnalyzerPage() {
                   value={dollars(rentalQuery.data.monthlyCashFlowCents)}
                 />
                 <FigureRow
-                  label="Cap rate"
-                  value={percent(rentalQuery.data.capRatePct, { decimals: 1 })}
-                  note={rentalQuery.data.cashOnCashNote}
+                  label={
+                    rentalQuery.data.rehabWithContingencyCents === null
+                      ? "Yearly return on price and closing, without rehab"
+                      : "Yearly return on everything you'd spend"
+                  }
+                  value={percent(rentalQuery.data.returnOnTotalCostPct, { decimals: 1 })}
+                  note={`Annual NOI on ${dollars(rentalQuery.data.totalCostCents)}: price ${dollars(
+                    rentalQuery.data.purchasePriceCents,
+                  )}${
+                    rentalQuery.data.rehabWithContingencyCents === null
+                      ? ""
+                      : `, rehab with contingency ${dollars(rentalQuery.data.rehabWithContingencyCents)}`
+                  }, closing ${dollars(rentalQuery.data.purchaseClosingCents)}. No loan is counted.`}
                 />
                 <FigureRow
                   label="Gross rent multiplier"
                   value={rentalQuery.data.grossRentMultiplier.toFixed(1)}
+                  note="Price alone against a year's rent."
                 />
               </dl>
               {rentalQuery.data.missing.map((m) => (
@@ -1505,7 +1627,7 @@ export default function FlipAnalyzerPage() {
         savedArvCents={subject?.arv?.arvCents ?? null}
         arvFromCompMedian={arvBasisNote !== null}
         rehabProjectId={subject?.rehabProjectId ?? null}
-        rehabFieldCents={dollarsToCents(rehabField)}
+        rehabFieldCents={rehabCents}
         purchasePriceCents={priceCents}
         feeCents={feeCents}
         holdComparisonSeen={
@@ -1513,7 +1635,8 @@ export default function FlipAnalyzerPage() {
             ? {
                 purchasePriceCents: rentalRequest.purchasePriceCents,
                 monthlyRentCents: rentalRequest.monthlyRentCents,
-                monthlyExpensesCents: rentalRequest.monthlyExpensesCents ?? null,
+                monthlyExpensesCents: rentalRequest.monthlyExpensesCents,
+                rehabEstimateCents: rentalRequest.rehabEstimateCents,
               }
             : null
         }

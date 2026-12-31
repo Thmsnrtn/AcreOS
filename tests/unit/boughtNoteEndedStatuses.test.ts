@@ -96,7 +96,6 @@ const ALLOWED: Array<{ file: string; kind: Hit["kind"]; words: string; why: stri
   // Words offered to a model as filters over BOTH books; not a rule about what is over.
   { file: "server/ai/tools.ts", kind: "list", words: "charged_off,foreclosed,paid_off,sold", why: "filter words for both books" },
   { file: "server/ai/supportAgent.ts", kind: "list", words: "foreclosed,paid_off,sold", why: "filter words for both books (does not offer written off yet)" },
-  { file: "server/routes-finance.ts", kind: "still-live", words: "sold", why: "a subdivision project's status" },
   // "Is it PAID OFF?" and nothing else.
   { file: "server/routes-notes.ts", kind: "still-live", words: "paid_off", why: "a bounced payoff reopens a paid-off note" },
   { file: "server/services/settlementRail/lienRelease.ts", kind: "still-live", words: "paid_off", why: "only a paid-off note gets a lien release" },

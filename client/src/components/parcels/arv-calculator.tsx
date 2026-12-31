@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 
@@ -139,6 +140,14 @@ export function ArvCalculator({ propertyId, rehabId }: { propertyId: number; reh
 
       {current.isLoading ? (
         <Skeleton className="h-32" />
+      ) : current.isLoadingError ? (
+        <QueryErrorState
+          compact
+          error={current.error}
+          onRetry={() => void current.refetch()}
+          title="Couldn't load the saved ARV"
+          testId="error-state-arv"
+        />
       ) : current.data?.arv ? (
         <Card>
           <CardHeader>

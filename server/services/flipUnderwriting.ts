@@ -105,7 +105,8 @@ export function calculateFlipAnalysis(
  *
  * NOTE on cashOnCashReturn: with no financing, cash-on-cash IS the cap rate.
  * The two fields are the SAME number under two names, not two independent
- * derivations. `computeRentalReturns` labels it accordingly.
+ * derivations, and both leave out rehab and closing. A return on everything
+ * spent is `computeHoldComparison`.
  */
 export function calculateRentalAnalysis(
   purchasePrice: number,
@@ -175,7 +176,7 @@ export const PLATFORM_FLIP_DEFAULTS: FlipDefaults = {
   targetProfitPct: 15,
 };
 
-export type DefaultSource = "org_rule" | "platform_default";
+export type DefaultSource = "org_rule" | "platform_default" | "rehab_project";
 
 export interface ResolvedFlipDefaults {
   values: FlipDefaults;
@@ -214,6 +215,23 @@ export function resolveFlipDefaults(
   return { values, sources, isCustomised: customised };
 }
 
+/**
+ * The rules for ONE property: its rehab project's own monthly holding cost
+ * stands in for the org-wide rule. The house's own figure beats a figure for
+ * any house. 0 or null on the project means nobody set it, so the rule stays.
+ */
+export function withProjectHoldingCost(
+  resolved: ResolvedFlipDefaults,
+  projectMonthlyCents: number | null | undefined,
+): ResolvedFlipDefaults {
+  if (!projectMonthlyCents || projectMonthlyCents <= 0) return resolved;
+  return {
+    ...resolved,
+    values: { ...resolved.values, monthlyHoldingCostCents: projectMonthlyCents },
+    sources: { ...resolved.sources, monthlyHoldingCostCents: "rehab_project" },
+  };
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // MAO
 // ────────────────────────────────────────────────────────────────────────────
@@ -225,6 +243,7 @@ export type FigureSource =
   | "platform_default"
   | "saved_arv"
   | "rehab_budget"
+  | "rehab_project"
   | "not_set";
 
 export interface FlipAssumption {
@@ -519,11 +538,10 @@ export interface RentalResult {
    * rendered as an assumption, never as a measured figure.
    */
   expenseBasis: "operator" | "assumed_40pct";
-  /** Cash-on-cash equals cap rate only because no financing is modelled. */
-  cashOnCashNote: string;
   missing: string[];
 }
 
+/** `capRatePct` is on the PURCHASE PRICE alone: the cap rate the engines record. */
 export function computeRentalReturns(input: RentalInput): RentalResult {
   const purchasePriceCents = Math.round(input.purchasePriceCents);
   const monthlyRentCents = Math.round(input.monthlyRentCents);
@@ -559,8 +577,56 @@ export function computeRentalReturns(input: RentalInput): RentalResult {
     capRatePct: raw.capRate,
     grossRentMultiplier: raw.grossRentMultiplier,
     expenseBasis,
-    cashOnCashNote:
-      "No financing is modelled, so cash-on-cash equals the cap rate — it is the same number, not a second measurement.",
     missing,
+  };
+}
+
+export interface HoldComparisonInput extends RentalInput {
+  /** Rehab estimate BEFORE contingency, cents. Null/omitted = not entered. */
+  rehabEstimateCents?: number | null;
+  defaults: Pick<FlipDefaults, "rehabContingencyPct" | "purchaseClosingPct">;
+}
+
+export interface HoldComparisonResult extends RentalResult {
+  /** Null when no rehab estimate was entered — left out and said so, never $0. */
+  rehabWithContingencyCents: number | null;
+  purchaseClosingCents: number;
+  /** Price + closing + (when entered) rehab with contingency. */
+  totalCostCents: number;
+  /** One year's NOI over `totalCostCents`, percent. No loan is modelled. */
+  returnOnTotalCostPct: number;
+}
+
+/**
+ * "If you kept it instead": the same house rented out, measured against
+ * everything the flip would have cost to get there. Dividing by the price
+ * alone read 8.9% on a house that returns 6.6% on the money actually spent.
+ */
+export function computeHoldComparison(input: HoldComparisonInput): HoldComparisonResult {
+  const rental = computeRentalReturns(input);
+  const rehabWithContingencyCents =
+    typeof input.rehabEstimateCents === "number" && Number.isFinite(input.rehabEstimateCents)
+      ? Math.round(input.rehabEstimateCents) +
+        Math.round(input.rehabEstimateCents * (input.defaults.rehabContingencyPct / 100))
+      : null;
+  const purchaseClosingCents = Math.round(
+    rental.purchasePriceCents * (input.defaults.purchaseClosingPct / 100),
+  );
+  const totalCostCents =
+    rental.purchasePriceCents + purchaseClosingCents + (rehabWithContingencyCents ?? 0);
+  return {
+    ...rental,
+    rehabWithContingencyCents,
+    purchaseClosingCents,
+    totalCostCents,
+    returnOnTotalCostPct:
+      totalCostCents > 0 ? Math.round((rental.annualNoiCents / totalCostCents) * 1000) / 10 : 0,
+    missing:
+      rehabWithContingencyCents === null
+        ? [
+            "No rehab estimate was entered, so this return leaves out what the repairs would cost. The real return is lower if the house needs any.",
+            ...rental.missing,
+          ]
+        : rental.missing,
   };
 }

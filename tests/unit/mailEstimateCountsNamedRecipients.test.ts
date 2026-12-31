@@ -1,4 +1,9 @@
 /**
+ * Rewritten 2026-12-31: the quote compared the org's whole credit balance to a
+ * list price, whatever account the mail would go out on. It now asks the mail
+ * lane, so the lane is stubbed here instead of the old estimator. What is
+ * pinned is unchanged: only named recipients are ever quoted.
+ *
  * DEFECT-0171 — the direct-mail estimate quotes only recipients the caller names.
  *
  * POST /api/direct-mail/estimate accepted a `campaignId` and quoted the
@@ -19,14 +24,16 @@ import request from "supertest";
 const h = vi.hoisted(() => ({
   getLeads: vi.fn(async () => []),
   getCampaign: vi.fn(async () => ({ id: 7, targetCriteria: { leadStatus: ["new"] } })),
-  estimate: vi.fn((pieceType: string, count: number) => ({ pieceType, count, totalCost: count * 100 })),
 }));
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/auth", () => ({ isAuthenticated: (_req: any, _res: any, next: any) => next() }));
 vi.mock("../../server/middleware/getOrCreateOrg", () => ({ getOrCreateOrg: (_req: any, _res: any, next: any) => next() }));
-vi.mock("../../server/services/directMail", () => ({
-  directMailService: { isAvailable: () => true, estimateBatchCost: (p: string, c: number) => h.estimate(p, c) },
+vi.mock("../../server/services/mail/mailLane", () => ({
+  resolveMailLane: async () => ({ lane: "house", creditsPerPiece: 100 }),
+  purchasedCreditsAvailable: async () => 500,
+  postcardSpec: (size: string) => ({ kind: "postcard", size }),
+  letterSpec: () => ({ kind: "letter", pages: 1 }),
 }));
 vi.mock("../../server/storage", async (importOriginal) => {
   const real: any = await importOriginal();
@@ -49,7 +56,7 @@ beforeAll(async () => {
   app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
-    req.organization = { id: 41, name: "Estimate", settings: { mailMode: "test" }, creditBalance: "500" };
+    req.organization = { id: 41, name: "Estimate", settings: { mailMode: "live" }, creditBalance: "999999" };
     req.organizationId = 41;
     req.user = { id: "estimate-user" };
     next();
@@ -61,13 +68,13 @@ describe("POST /api/direct-mail/estimate", () => {
   it("quotes a named recipient count", async () => {
     const res = await request(app).post("/api/direct-mail/estimate").send({ pieceType: "postcard_4x6", recipientCount: 3 });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ count: 3, totalCost: 300, creditBalance: 500, hasEnoughCredits: true });
+    expect(res.body).toMatchObject({ recipientCount: 3, totalCost: 300, purchasedCredits: 500, hasEnoughCredits: true });
   });
 
   it("quotes named recipient ids by their number", async () => {
     const res = await request(app).post("/api/direct-mail/estimate").send({ pieceType: "postcard_4x6", recipientIds: [1, 2, 3, 4, 5, 6] });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ count: 6, totalCost: 600, hasEnoughCredits: false, creditsNeeded: 100 });
+    expect(res.body).toMatchObject({ recipientCount: 6, totalCost: 600, hasEnoughCredits: false, creditsNeeded: 100 });
   });
 
   it("refuses to quote a campaign by id, and never reads the lead book for one", async () => {

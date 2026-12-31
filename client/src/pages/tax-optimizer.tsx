@@ -1,5 +1,6 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { PageShell } from "@/components/page-shell";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,11 +38,11 @@ import {
   AlertTriangle,
   Clock,
 } from "lucide-react";
-import { format } from "date-fns";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd } from "@/lib/format";
+import { formatCalendarDate } from "@/lib/calendar-date";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
 
@@ -50,8 +51,13 @@ interface TaxPosition {
   totalRealizedGains: number;
   longTermGains: number;
   shortTermGains: number;
-  unrealizedGains: number;
+  /** Losses on the counted sales; no other figure subtracts them. */
   potentialLosses: number;
+  salesCounted: number;
+  /** Sales listed but in no total, because a figure is missing. */
+  salesLeftOut: number;
+  /** Deals of closed sales with no closing date. */
+  salesWithoutDate: number[];
   estimatedFederalTax: number;
   estimatedNIIT: number;
   totalEstimatedTax: number;
@@ -70,16 +76,16 @@ function isTaxTableRefusal(err: unknown): err is TaxTableRefusal {
   return err instanceof Error && (err as { reason?: unknown }).reason === "tax_table_not_on_file";
 }
 
+/** A null figure is one nobody recorded; `notKnown` says what to enter. */
 interface TaxTransaction {
   dealId: number;
   propertyAddress: string;
-  saleProceeds: number;
-  acquisitionCost: number;
-  realizedGain: number;
-  holdingPeriodDays: number;
-  isLongTerm: boolean;
-  estimatedTax: number;
-  taxSavingOpportunities: string[];
+  saleProceeds: number | null;
+  realizedGain: number | null;
+  isLongTerm: boolean | null;
+  estimatedTax: number | null;
+  notKnown: string[];
+  notes: string[];
 }
 
 interface TaxRecommendation {
@@ -87,7 +93,6 @@ interface TaxRecommendation {
   category: string;
   title: string;
   description: string;
-  estimatedSavings: number;
   deadline?: string;
   actionItems: string[];
 }
@@ -96,18 +101,16 @@ interface InstallmentSale {
   dealId: number;
   propertyAddress: string;
   totalGain: number;
-  spreadOverYears: number;
-  annualTaxSavings: number;
-  notes: string;
 }
 
 interface Exchange1031 {
   dealId: number;
   propertyAddress: string;
   gain: number;
+  estimatedTax: number;
   deadline45Day: string;
   deadline180Day: string;
-  potentialTaxDeferred: number;
+  requiredReplacementValue: number;
 }
 
 interface DealerFactor {
@@ -121,13 +124,12 @@ interface DealerFactor {
 interface DealerClassification {
   signal: "investor" | "ambiguous" | "likely_dealer" | "dealer";
   weightedScore: number;
-  dealerProbabilityPct: number;
   factors: DealerFactor[];
   stats: {
     salesLast12Months: number;
     salesLast24Months: number;
-    medianHoldDays: number;
-    shortHoldShare: number;
+    medianHoldDays: number | null;
+    shortHoldShare: number | null;
     averageActiveListings: number;
   };
   auditDefense: string[];
@@ -174,6 +176,8 @@ export default function TaxOptimizerPage() {
         return r.json();
       }),
     retry: (count, err) => !isTaxTableRefusal(err) && count < 3,
+    // The page asks for a missing price or date: coming back must show it entered.
+    refetchOnMount: "always",
   });
 
   // allow-no-invalidation: generated report renders from mutation.data — no cached query reads it
@@ -240,6 +244,9 @@ export default function TaxOptimizerPage() {
   }
 
   const p = position;
+  // With every sale left out, a total of $0 would be a claim nobody can back.
+  const noneCounted = !!p && p.salesCounted === 0 && p.salesLeftOut > 0;
+  const total = (amount: number | undefined) => (noneCounted ? "Not known" : usd(amount || 0, { noCents: true }));
 
   return (
     <PageShell label="Tax optimizer">
@@ -251,7 +258,7 @@ export default function TaxOptimizerPage() {
           <RequiredDisclaimer type="financial" className="mt-3" />
           {p?.taxTable && (
             <p className="text-xs text-muted-foreground mt-2 max-w-2xl" data-testid="text-tax-table-basis">
-              Tax table year <span className="tabular-nums">{p.taxTable.year}</span>. {p.taxTable.basis}
+              Tax year <span className="tabular-nums">{p.taxTable.year}</span>. {p.taxTable.basis}
             </p>
           )}
         </div>
@@ -272,7 +279,7 @@ export default function TaxOptimizerPage() {
           </Button>
           <Button
             onClick={() => reportMutation.mutate()}
-            disabled={reportMutation.isPending || refusal !== null}
+            disabled={reportMutation.isPending || refusal !== null || noneCounted}
             aria-label={`Generate AI tax planning report for ${taxYear}`}
           >
             {reportMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" /> : <FileText className="h-4 w-4 mr-2" aria-hidden="true" />}
@@ -288,38 +295,59 @@ export default function TaxOptimizerPage() {
             <p className="text-sm text-muted-foreground">{refusal.message}</p>
           </CardContent>
         </Card>
-      ) : (
-      <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      ) : (<>
+      <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
         <Card>
           <CardContent className="pt-5">
             <dt className="text-sm text-muted-foreground">Total gains</dt>
-            <dd className="text-2xl font-bold text-acr-pos tabular-nums">{usd(p?.totalRealizedGains || 0, { noCents: true })}</dd>
+            <dd className="text-2xl font-bold text-acr-pos tabular-nums">{total(p?.totalRealizedGains)}</dd>
             <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">Realized {taxYear}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
             <dt className="text-sm text-muted-foreground">Est. federal tax</dt>
-            <dd className="text-2xl font-bold text-acr-neg tabular-nums">{usd(p?.estimatedFederalTax || 0, { noCents: true })}</dd>
-            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">+{usd(p?.estimatedNIIT || 0, { noCents: true })} NIIT</p>
+            <dd className="text-2xl font-bold text-acr-neg tabular-nums">{total(p?.estimatedFederalTax)}</dd>
+            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">{noneCounted ? "NIIT not known" : `+${usd(p?.estimatedNIIT || 0, { noCents: true })} NIIT`}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
             <dt className="text-sm text-muted-foreground">Long-term gains</dt>
-            <dd className="text-2xl font-bold tabular-nums">{usd(p?.longTermGains || 0, { noCents: true })}</dd>
-            <p className="text-xs text-muted-foreground mt-0.5">≤ <span className="tabular-nums">15</span>% rate</p>
+            <dd className="text-2xl font-bold tabular-nums">{total(p?.longTermGains)}</dd>
+            <p className="text-xs text-muted-foreground mt-0.5">Estimated at <span className="tabular-nums">15</span>%</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
-            <dt className="text-sm text-muted-foreground">Total tax owed</dt>
-            <dd className="text-2xl font-bold text-acr-warn tabular-nums">{usd(p?.totalEstimatedTax || 0, { noCents: true })}</dd>
-            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">Est. {taxYear}</p>
+            <dt className="text-sm text-muted-foreground">Total estimated tax</dt>
+            <dd className="text-2xl font-bold text-acr-warn tabular-nums">{total(p?.totalEstimatedTax)}</dd>
+            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">Federal plus NIIT, {taxYear}</p>
           </CardContent>
         </Card>
       </dl>
+      {p && (
+        <div className="text-sm text-muted-foreground space-y-1 mb-6 tabular-nums" role="status" data-testid="text-sales-counted">
+          <p>Counted from your closed sale deals.</p>
+          {p.salesLeftOut > 0 && (
+            <p className="text-acr-warn">
+              {p.salesLeftOut} of {p.salesCounted + p.salesLeftOut} closed sales in {taxYear} {p.salesLeftOut === 1 ? "is" : "are"} left out of these figures, because something isn't recorded. The Transactions list says what to enter.
+            </p>
+          )}
+          {p.salesWithoutDate.length > 0 && (
+            <p className="text-acr-warn">
+              {p.salesWithoutDate.length === 1 ? "One closed sale has" : `${p.salesWithoutDate.length} closed sales have`} no closing date, so the tax year isn't known. Enter the date on{" "}
+              {p.salesWithoutDate.map((id, i) => (
+                <span key={id}>{i > 0 && ", "}<Link href={`/deals/${id}`} className="underline">Deal #{id}</Link></span>
+              ))}.
+            </p>
+          )}
+          {p.potentialLosses > 0 && (
+            <p>Losses of {usd(p.potentialLosses, { noCents: true })} are not subtracted from these figures.</p>
+          )}
+        </div>
       )}
+      </>)}
 
       {reportMutation.data && (
         <Card className="mb-6 border-acr-accent dark:border-acr-accent" role="region" aria-label="AI tax planning report">
@@ -365,7 +393,7 @@ export default function TaxOptimizerPage() {
             <Card>
               <CardContent className="py-10 text-center">
                 <CheckCircle2 className="h-10 w-10 text-acr-pos mx-auto mb-3" aria-hidden="true" />
-                <p className="text-muted-foreground">No tax recommendations for <span className="tabular-nums">{taxYear}</span>. No realized gains found.</p>
+                <p className="text-muted-foreground">No tax recommendations for <span className="tabular-nums">{taxYear}</span>.</p>
               </CardContent>
             </Card>
           ) : (
@@ -383,15 +411,10 @@ export default function TaxOptimizerPage() {
                               <span className="font-medium text-sm">{rec.title}</span>
                             </div>
                             <p className="text-sm text-muted-foreground mb-2">{rec.description}</p>
-                            {rec.estimatedSavings > 0 && (
-                              <p className="text-sm text-acr-pos font-medium mb-2 tabular-nums">
-                                Potential savings: {usd(rec.estimatedSavings, { noCents: true })}
-                              </p>
-                            )}
                             {rec.deadline && (
                               <p className="text-xs text-acr-warn flex items-center gap-1 mb-2 tabular-nums">
                                 <Calendar className="h-3 w-3" aria-hidden="true" />
-                                Deadline: {rec.deadline}
+                                Deadline: {formatCalendarDate(rec.deadline)}
                               </p>
                             )}
                             <ul className="space-y-1" aria-label={`Action items for ${rec.title}`}>
@@ -417,7 +440,7 @@ export default function TaxOptimizerPage() {
           {!p?.transactions?.length ? (
             <Card>
               <CardContent className="py-10 text-center">
-                <p className="text-muted-foreground">No closed deals found for <span className="tabular-nums">{taxYear}</span>.</p>
+                <p className="text-muted-foreground">No closed sales found for <span className="tabular-nums">{taxYear}</span>.</p>
               </CardContent>
             </Card>
           ) : (
@@ -431,29 +454,29 @@ export default function TaxOptimizerPage() {
                       <TableHead scope="col" className="text-right">Gain/loss</TableHead>
                       <TableHead scope="col">Type</TableHead>
                       <TableHead scope="col" className="text-right">Est. tax</TableHead>
-                      <TableHead scope="col">Opportunities</TableHead>
+                      <TableHead scope="col">Notes</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {p.transactions.map(tx => (
                       <TableRow key={tx.dealId}>
-                        <th scope="row" className="font-medium max-w-[200px] truncate px-4 text-left">{tx.propertyAddress}</th>
-                        <TableCell className="text-right tabular-nums">{usd(tx.saleProceeds, { noCents: true })}</TableCell>
-                        <TableCell className={`text-right font-medium tabular-nums ${tx.realizedGain >= 0 ? "text-acr-pos" : "text-acr-neg"}`}>
-                          {tx.realizedGain >= 0 ? "+" : ""}{usd(tx.realizedGain, { noCents: true })}
+                        <th scope="row" className="font-medium max-w-[200px] truncate px-4 text-left"><Link href={`/deals/${tx.dealId}`} className="hover:underline">{tx.propertyAddress}</Link></th>
+                        <TableCell className="text-right tabular-nums">{tx.saleProceeds === null ? "Not known" : usd(tx.saleProceeds, { noCents: true })}</TableCell>
+                        <TableCell className={`text-right font-medium tabular-nums ${tx.realizedGain === null ? "text-muted-foreground" : tx.realizedGain >= 0 ? "text-acr-pos" : "text-acr-neg"}`}>
+                          {tx.realizedGain === null ? "Not known" : usd(tx.realizedGain, { noCents: true, showSign: true })}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={tx.isLongTerm ? "default" : "secondary"} aria-label={tx.isLongTerm ? "Long-term capital gain" : "Short-term capital gain"}>
-                            {tx.isLongTerm ? "LT" : "ST"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right text-acr-neg tabular-nums">{usd(tx.estimatedTax, { noCents: true })}</TableCell>
-                        <TableCell className="max-w-[200px]">
-                          {tx.taxSavingOpportunities.length > 0 ? (
-                            <span className="text-xs text-acr-pos">{tx.taxSavingOpportunities[0]}</span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
+                          {tx.isLongTerm === null ? <span className="text-xs text-muted-foreground">Not known</span> : (
+                            <Badge variant={tx.isLongTerm ? "default" : "secondary"} aria-label={tx.isLongTerm ? "Held long-term" : "Held short-term"}>
+                              {tx.isLongTerm ? "LT" : "ST"}
+                            </Badge>
                           )}
+                        </TableCell>
+                        <TableCell className="text-right text-acr-neg tabular-nums">{tx.estimatedTax === null ? "Not estimated" : usd(tx.estimatedTax, { noCents: true })}</TableCell>
+                        <TableCell className="min-w-[200px] text-xs">
+                          {tx.notKnown.map((note) => <p key={note} className="text-acr-warn">{note}</p>)}
+                          {tx.notes.map((note) => <p key={note} className="text-muted-foreground">{note}</p>)}
+                          {tx.notKnown.length + tx.notes.length === 0 && <span className="text-muted-foreground">—</span>}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -464,17 +487,20 @@ export default function TaxOptimizerPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="1031" className="mt-4">
+        <TabsContent value="1031" className="mt-4 space-y-3">
+          <p className="text-sm text-muted-foreground" data-testid="text-1031-rule">
+            A 1031 exchange must be set up through a qualified intermediary before the sale closes. A sale that already closed without one can't use it. Property held for resale doesn't qualify.
+          </p>
           {!p?.exchange1031Candidates?.length ? (
             <Card>
               <CardContent className="py-10 text-center">
                 <ArrowRightLeft className="h-10 w-10 text-muted-foreground mx-auto mb-3" aria-hidden="true" />
-                <p className="text-muted-foreground">No 1031 exchange candidates for <span className="tabular-nums">{taxYear}</span>.</p>
-                <p className="text-sm text-muted-foreground mt-1">Long-term capital gains over <span className="tabular-nums">$25,000</span> qualify.</p>
+                <p className="text-muted-foreground">No sale in <span className="tabular-nums">{taxYear}</span> could still be inside an exchange.</p>
+                <p className="text-sm text-muted-foreground mt-1">Listed here: long-term gains over <span className="tabular-nums">$25,000</span> on sales that closed in the last <span className="tabular-nums">180</span> days.</p>
               </CardContent>
             </Card>
           ) : (
-            <ul className="space-y-3" aria-label="1031 exchange candidates">
+            <ul className="space-y-3" aria-label="Sales that could still be inside a 1031 exchange">
               {p.exchange1031Candidates.map((c, i) => (
                 <li key={i}>
                   <Card>
@@ -484,7 +510,7 @@ export default function TaxOptimizerPage() {
                           <h3 className="font-medium">{c.propertyAddress}</h3>
                           <p className="text-sm text-muted-foreground mt-0.5 tabular-nums">
                             Gain: <span className="text-acr-pos font-medium">{usd(c.gain, { noCents: true })}</span>
-                            {" · "}Tax deferred: <span className="text-acr-accent font-medium">{usd(c.potentialTaxDeferred, { noCents: true })}</span>
+                            {" · "}Est. tax on it: <span className="text-acr-accent font-medium">{usd(c.estimatedTax, { noCents: true })}</span>
                           </p>
                         </div>
                         <Badge variant="outline">Deal #<span className="tabular-nums">{c.dealId}</span></Badge>
@@ -492,15 +518,15 @@ export default function TaxOptimizerPage() {
                       <dl className="grid grid-cols-2 gap-3 mt-3 p-3 bg-acr-warn-soft dark:bg-acr-warn-soft/10 rounded-card">
                         <div>
                           <dt className="text-xs text-acr-warn dark:text-acr-warn font-medium">45-day ID deadline</dt>
-                          <dd className="text-sm font-bold tabular-nums">{format(new Date(c.deadline45Day), "MMM d, yyyy")}</dd>
+                          <dd className="text-sm font-bold tabular-nums">{formatCalendarDate(c.deadline45Day)}</dd>
                         </div>
                         <div>
                           <dt className="text-xs text-acr-warn dark:text-acr-warn font-medium">180-day close deadline</dt>
-                          <dd className="text-sm font-bold tabular-nums">{format(new Date(c.deadline180Day), "MMM d, yyyy")}</dd>
+                          <dd className="text-sm font-bold tabular-nums">{formatCalendarDate(c.deadline180Day)}</dd>
                         </div>
                       </dl>
                       <p className="text-xs text-muted-foreground mt-2 tabular-nums">
-                        Must reinvest at least {usd(c.potentialTaxDeferred, { noCents: true })} in like-kind property to defer 100% of the gain.
+                        These dates apply only if an exchange was set up before closing. The second comes sooner if your tax return is due first. To defer all of the gain, the replacement property must cost at least {usd(c.requiredReplacementValue, { noCents: true })} (the sale price less the sale's closing costs). All the cash from the sale must go into it, and any loan paid off must be replaced with a new loan or cash.
                       </p>
                     </CardContent>
                   </Card>
@@ -510,36 +536,27 @@ export default function TaxOptimizerPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="installment" className="mt-4">
+        <TabsContent value="installment" className="mt-4 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            When the buyer pays you over more than one tax year, the gain is usually taxed as the payments come in. A sale already paid in full can't be changed into an installment sale, and property held for resale usually doesn't qualify.
+          </p>
           {!p?.installmentSaleOpportunities?.length ? (
             <Card>
               <CardContent className="py-10 text-center">
-                <p className="text-muted-foreground">No installment sale opportunities identified for <span className="tabular-nums">{taxYear}</span>.</p>
-                <p className="text-sm text-muted-foreground mt-1">Long-term gains over <span className="tabular-nums">$50,000</span> qualify for installment sale treatment.</p>
+                <p className="text-muted-foreground">No installment sales found for <span className="tabular-nums">{taxYear}</span>.</p>
+                <p className="text-sm text-muted-foreground mt-1">Listed here: sales with a gain where a note is recorded on the property.</p>
               </CardContent>
             </Card>
           ) : (
-            <ul className="space-y-3" aria-label="Installment sale opportunities">
+            <ul className="space-y-3" aria-label="Installment sales">
               {p.installmentSaleOpportunities.map((s, i) => (
                 <li key={i}>
                   <Card>
                     <CardContent className="pt-4">
                       <h3 className="font-medium">{s.propertyAddress}</h3>
-                      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3">
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Total gain</dt>
-                          <dd className="font-semibold text-acr-pos tabular-nums">{usd(s.totalGain, { noCents: true })}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Spread over</dt>
-                          <dd className="font-semibold tabular-nums">{s.spreadOverYears} years</dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-muted-foreground">Annual tax savings</dt>
-                          <dd className="font-semibold text-acr-accent tabular-nums">{usd(s.annualTaxSavings, { noCents: true })}</dd>
-                        </div>
-                      </dl>
-                      <p className="text-xs text-muted-foreground mt-2">{s.notes}</p>
+                      <p className="text-sm text-muted-foreground mt-1 tabular-nums">
+                        Total gain: <span className="font-semibold text-acr-pos">{usd(s.totalGain, { noCents: true })}</span>. A note is recorded on this property. The figures above count the whole gain in {taxYear}.
+                      </p>
                     </CardContent>
                   </Card>
                 </li>
@@ -562,11 +579,11 @@ export default function TaxOptimizerPage() {
   );
 }
 
-const SIGNAL_LABEL: Record<DealerClassification["signal"], { label: string; variant: "default" | "secondary" | "destructive" | "outline"; tone: string }> = {
-  investor: { label: "Investor (capital-asset treatment)", variant: "default", tone: "text-acr-pos" },
-  ambiguous: { label: "Ambiguous — facts and circumstances", variant: "secondary", tone: "text-acr-warn" },
-  likely_dealer: { label: "Likely dealer", variant: "destructive", tone: "text-acr-neg" },
-  dealer: { label: "Dealer (§1221(a)(1) — ordinary income)", variant: "destructive", tone: "text-acr-neg" },
+const SIGNAL_LABEL: Record<DealerClassification["signal"], { label: string; tone: string }> = {
+  investor: { label: "Investor (capital-asset treatment)", tone: "text-acr-pos" },
+  ambiguous: { label: "Ambiguous — facts and circumstances", tone: "text-acr-warn" },
+  likely_dealer: { label: "Likely dealer", tone: "text-acr-neg" },
+  dealer: { label: "Dealer (§1221(a)(1) — ordinary income)", tone: "text-acr-neg" },
 };
 
 function DealerClassificationPanel() {
@@ -612,9 +629,6 @@ function DealerClassificationPanel() {
         <Scale className="h-4 w-4" aria-hidden="true" />
         <AlertTitle className="flex items-center gap-2">
           <span className={sig.tone}>{sig.label}</span>
-          <Badge variant={sig.variant} className="ml-auto tabular-nums">
-            {data.dealerProbabilityPct}% dealer probability
-          </Badge>
         </AlertTitle>
         <AlertDescription className="mt-2 text-xs">
           Decision-support only — not legal advice. The IRS uses the totality of facts and circumstances
@@ -671,11 +685,11 @@ function DealerClassificationPanel() {
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Median hold</dt>
-              <dd className="font-semibold tabular-nums">{data.stats.medianHoldDays} days</dd>
+              <dd className="font-semibold tabular-nums">{data.stats.medianHoldDays === null ? "Not known" : `${data.stats.medianHoldDays} days`}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Short-hold share</dt>
-              <dd className="font-semibold tabular-nums">{Math.round(data.stats.shortHoldShare * 100)}%</dd>
+              <dd className="font-semibold tabular-nums">{data.stats.shortHoldShare === null ? "Not known" : `${Math.round(data.stats.shortHoldShare * 100)}%`}</dd>
             </div>
           </dl>
         </CardContent>

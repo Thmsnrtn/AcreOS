@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/brand-logo";
+import { useSignOut } from "@/components/sign-out";
 
 /**
  * Provider-aware entry. AuthPage's body calls useClerk()/useUser() at the
@@ -304,6 +305,7 @@ function AuthPageClerk() {
     }
   }, [user, mode]);
   const inviteToken = params.get("invite");
+  const { signOut, signOutDialog } = useSignOut(logout, { inviteToken: inviteToken ?? undefined });
   // Clerk leaves this page after a sign-in. With an invitation it must come
   // back here, or the token is lost and the accept below never runs.
   const afterSignIn = inviteToken ? `/auth?invite=${encodeURIComponent(inviteToken)}` : "/today";
@@ -384,7 +386,7 @@ function AuthPageClerk() {
             <Button
               className="min-h-11"
               variant={inviteError.canRetry ? "outline" : "default"}
-              onClick={() => void logout({ inviteToken: inviteToken ?? undefined })}
+              onClick={signOut}
               data-testid="button-invite-other-account"
             >
               Use a different account
@@ -394,6 +396,7 @@ function AuthPageClerk() {
             </Button>
           </div>
         </div>
+        {signOutDialog}
       </div>
     );
   }

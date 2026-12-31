@@ -385,7 +385,7 @@ describe.runIf(realDbAvailable)("by-id and by-parent helpers act within the orga
       await expect(storage.createNextRecurringTask(B, parent as never)).rejects.toThrow(/another organization/);
       expect((await db.select().from(s.tasks).where(eq(s.tasks.parentTaskId, parent.id)))).toHaveLength(0);
       const next = await storage.createNextRecurringTask(A, parent as never);
-      expect(next.organizationId).toBe(A);
+      expect(next?.organizationId).toBe(A);
       expect((await db.select().from(s.tasks).where(eq(s.tasks.id, parent.id)))[0].nextOccurrence).toBeNull();
 
       // upsertOrganizationIntegration updates only within the caller's organization.

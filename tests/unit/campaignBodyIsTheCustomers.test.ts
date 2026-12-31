@@ -111,9 +111,11 @@ describe("an empty body refuses instead of sending the campaign's name", () => {
     // The control. It was correct before this change and must stay correct —
     // and its correctness is the evidence that `content` is the right column.
     // It now reads it once into `mailContent` (and refuses when it is empty
-    // instead of printing a placeholder), then prints exactly that.
+    // instead of printing a placeholder), then prints exactly that, with the
+    // lead's own facts filled in (rewritten 2026-12-31).
     expect(CODE).toMatch(/const mailContent = \(campaign\.content \?\? ""\)\.trim\(\)/);
-    expect(CODE).toMatch(/front:\s*mailContent/);
-    expect(CODE).toMatch(/file:\s*mailContent/);
+    expect(CODE).toMatch(/front:\s*mailCopyHtml\(mailContent, lead, "postcard"\)/);
+    expect(CODE).toMatch(/const letterHtml = mailCopyHtml\(mailContent, lead, "letter"\)/);
+    expect(CODE).toMatch(/file:\s*letterHtml/);
   });
 });

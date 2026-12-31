@@ -341,7 +341,9 @@ describe("merge tokens: filled from one table, or refused before any charge", ()
     expect(r.statusCode).toBe(200);
     expect(S.emailSent).toHaveLength(1);
     expect(S.emailSent[0].subject).toBe("L1, about Travis");
-    expect(S.emailSent[0].html).toContain("Hi L1 Owner <lead1@example.com>, land in Travis, TX.");
+    // Rewritten 2026-12-31: typed words are sent as safe HTML, so the angle
+    // brackets are shown instead of being swallowed as a tag.
+    expect(S.emailSent[0].html).toContain("Hi L1 Owner &lt;lead1@example.com&gt;, land in Travis, TX.");
     expect(S.emailSent[0].html).not.toMatch(/\{\{/);
   });
 

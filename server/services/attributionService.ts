@@ -1,221 +1,99 @@
 /**
- * T32 — Follow-Up Sequence Attribution + ROI Scoring
+ * Which campaigns and lead sources the customer's closed deals came from.
  *
- * Answers: "Which campaign, sequence, touch number, and channel actually
- * converted a lead?" Aggregates conversion data from leadConversions,
- * sellerCommunications, and campaigns tables.
+ * Counted from closed deals, by way of the lead each parcel was bought from,
+ * never from `lead_conversions`: a close writes one of those for the purchase
+ * and another for the resale, so adding a lead's money up per conversion
+ * counted one sale twice. They carry no campaign either, so every row read
+ * "Uncampaigned". The lead does carry its campaign and its source.
+ *
+ * There is no cost or ROI here. The old ones were a guess: three touches a
+ * lead at an assumed price each.
  *
  * Exposed via GET /api/analytics/attribution
  */
 
+import { eq } from "drizzle-orm";
 import { db } from "../db";
-import {
-  leadConversions,
-  campaigns,
-  sellerCommunications,
-  leads,
-  deals,
-  properties,
-} from "@shared/schema";
-import { eq, and, gte, lte, sql, count, avg, sum } from "drizzle-orm";
+import { campaigns } from "@shared/schema";
+import { firstCloseByLead, readClosedDeals, totalSales, type ClosedDeal, type SalesTotal } from "../storage/closedSales";
 
-import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
-export interface AttributionRow {
-  campaignId: number | null;
-  campaignName: string;
-  channel: string; // "email" | "sms" | "mail" | "direct"
-  touchNumber: number | null;
-  conversions: number;
-  totalLeads: number;
-  conversionRate: number; // 0–1
-  avgTouchesToConvert: number | null;
-  totalRevenue: number; // sum of deal values
-  totalCost: number; // estimated campaign cost
-  roi: number; // (revenue - cost) / cost, null if cost = 0
-  avgDaysToConvert: number | null;
+export interface AttributionRow extends SalesTotal {
+  name: string;
+  /** The campaign's type; null for a lead source and for leads with no campaign. */
+  channel: string | null;
+  /** Leads whose first deal closed in the range. */
+  leadsClosed: number;
 }
 
 export interface AttributionReport {
   dateRange: { from: string; to: string };
   byCampaign: AttributionRow[];
-  byChannel: AttributionRow[];
-  byTouchNumber: {
-    touchNumber: number;
-    conversions: number;
-    pct: number;
-  }[];
-  summary: {
-    totalConversions: number;
-    totalRevenue: number;
-    bestCampaign: string | null;
-    bestChannel: string | null;
-    avgTouchesToConvert: number | null;
+  bySource: AttributionRow[];
+  summary: SalesTotal & {
+    leadsClosed: number;
+    topCampaign: string | null;
+    topSource: string | null;
+    /** Sales in the range on a parcel with no seller lead: in no row and not in `sales`. */
+    salesWithoutLead: number;
   };
 }
 
-function costPerChannel(channel: string, count: number): number {
-  // Rough industry estimates
-  const costPer: Record<string, number> = {
-    mail: 0.85,   // direct mail ~$0.85/piece
-    email: 0.003, // email ~$0.003/send
-    sms: 0.015,   // SMS ~$0.015/message
-    direct: 0,    // manual outreach — no tracked cost
-  };
-  return (costPer[channel] ?? 0) * count;
-}
-
+/** `fromDay` and `toDay` are the first and last day counted, `YYYY-MM-DD`. */
 export async function getAttributionReport(
   orgId: number,
-  fromDate: Date,
-  toDate: Date
+  fromDay: string,
+  toDay: string,
+  timeZone: string | null | undefined,
 ): Promise<AttributionReport> {
-  // Fetch conversions in range
-  const conversions = await db
-    .select({
-      id: leadConversions.id,
-      leadId: leadConversions.leadId,
-      campaignId: leadConversions.campaignId,
-      touchNumber: leadConversions.touchNumber,
-      // lead_conversions has no `channel` column; campaignType is the channel.
-      channel: leadConversions.campaignType,
-      convertedAt: leadConversions.convertedAt,
-    })
-    .from(leadConversions)
-    .where(
-      and(
-        eq(leadConversions.organizationId, orgId),
-        gte(leadConversions.convertedAt, fromDate),
-        lte(leadConversions.convertedAt, toDate)
-      )
-    );
+  const [closed, campaignList] = await Promise.all([
+    readClosedDeals(orgId, timeZone),
+    db.select({ id: campaigns.id, name: campaigns.name, type: campaigns.type }).from(campaigns).where(eq(campaigns.organizationId, orgId)),
+  ]);
+  const campaignById = new Map(campaignList.map((c) => [c.id, c]));
 
-  // Fetch associated deals for revenue. deals has no leadId/purchasePrice
-  // columns; the lead link is via the property (seller) and the deal value is
-  // the accepted offer amount.
-  const dealsByLead = await db
-    .select({ leadId: properties.sellerId, purchasePrice: deals.acceptedAmount, status: deals.status })
-    .from(deals)
-    .innerJoin(properties, eq(properties.id, deals.propertyId))
-    .where(eq(deals.organizationId, orgId));
+  const inRange = (d: ClosedDeal) => d.day !== null && d.day >= fromDay && d.day <= toDay;
+  const leadsClosed = [...firstCloseByLead(closed).values()].filter(inRange);
+  const salesInRange = closed.filter((d) => d.sale && inRange(d));
+  const credited = salesInRange.filter((d) => d.leadId !== null);
 
-  const revenueByLead = new Map<number, number>();
-  for (const d of dealsByLead) {
-    if (d.leadId && (CLOSED_DEAL_STATUSES as readonly string[]).includes(d.status ?? "")) {
-      revenueByLead.set(d.leadId, (revenueByLead.get(d.leadId) ?? 0) + Number(d.purchasePrice ?? 0));
-    }
-  }
+  const groupBy = (keyOf: (d: ClosedDeal) => string, label: (d: ClosedDeal) => { name: string; channel: string | null }) => {
+    const groups = new Map<string, { label: { name: string; channel: string | null }; leads: number; sales: ClosedDeal[] }>();
+    const groupOf = (d: ClosedDeal) => {
+      const key = keyOf(d);
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { label: label(d), leads: 0, sales: [] }));
+      return g;
+    };
+    for (const d of leadsClosed) groupOf(d).leads++;
+    for (const d of credited) groupOf(d).sales.push(d);
+    return [...groups.entries()]
+      .map(([key, g]) => ({ key, row: { ...g.label, leadsClosed: g.leads, ...totalSales(g.sales) } }))
+      .sort((a, b) => b.row.leadsClosed - a.row.leadsClosed || (b.row.sales ?? 0) - (a.row.sales ?? 0));
+  };
 
-  // Fetch campaign metadata
-  const campaignList = await db
-    .select({ id: campaigns.id, name: campaigns.name, channel: campaigns.type })
-    .from(campaigns)
-    .where(eq(campaigns.organizationId, orgId));
-
-  const campaignMap = new Map(campaignList.map(c => [c.id, c]));
-
-  // Aggregate by campaign
-  const byCampaignMap = new Map<string, AttributionRow>();
-  const byChannelMap = new Map<string, AttributionRow>();
-  const byTouchMap = new Map<number, number>(); // touchNumber → count
-
-  for (const conv of conversions) {
-    const campaign = conv.campaignId ? campaignMap.get(conv.campaignId) : null;
-    const campKey = String(conv.campaignId ?? "none");
-    const channel = conv.channel || campaign?.channel || "direct";
-    const revenue = revenueByLead.get(conv.leadId ?? 0) ?? 0;
-
-    // By campaign
-    if (!byCampaignMap.has(campKey)) {
-      byCampaignMap.set(campKey, {
-        campaignId: conv.campaignId ?? null,
-        campaignName: campaign?.name ?? "Uncampaigned",
-        channel,
-        touchNumber: null,
-        conversions: 0,
-        totalLeads: 0,
-        conversionRate: 0,
-        avgTouchesToConvert: null,
-        totalRevenue: 0,
-        totalCost: 0,
-        roi: 0,
-        avgDaysToConvert: null,
-      });
-    }
-    const campRow = byCampaignMap.get(campKey)!;
-    campRow.conversions++;
-    campRow.totalRevenue += revenue;
-
-    // By channel
-    if (!byChannelMap.has(channel)) {
-      byChannelMap.set(channel, {
-        campaignId: null,
-        campaignName: "All",
-        channel,
-        touchNumber: null,
-        conversions: 0,
-        totalLeads: 0,
-        conversionRate: 0,
-        avgTouchesToConvert: null,
-        totalRevenue: 0,
-        totalCost: 0,
-        roi: 0,
-        avgDaysToConvert: null,
-      });
-    }
-    byChannelMap.get(channel)!.conversions++;
-    byChannelMap.get(channel)!.totalRevenue += revenue;
-
-    // By touch number
-    if (conv.touchNumber != null) {
-      byTouchMap.set(conv.touchNumber, (byTouchMap.get(conv.touchNumber) ?? 0) + 1);
-    }
-  }
-
-  // Compute costs + ROI
-  for (const [, row] of byCampaignMap) {
-    row.totalCost = costPerChannel(row.channel, row.conversions * 3); // assume 3 touches avg
-    row.roi = row.totalCost > 0 ? (row.totalRevenue - row.totalCost) / row.totalCost : 0;
-    row.conversionRate = conversions.length > 0 ? row.conversions / conversions.length : 0;
-  }
-  for (const [channel, row] of byChannelMap) {
-    row.totalCost = costPerChannel(channel, row.conversions * 3);
-    row.roi = row.totalCost > 0 ? (row.totalRevenue - row.totalCost) / row.totalCost : 0;
-    row.conversionRate = conversions.length > 0 ? row.conversions / conversions.length : 0;
-  }
-
-  const totalConversions = conversions.length;
-  const totalRevenue = [...byCampaignMap.values()].reduce((s, r) => s + r.totalRevenue, 0);
-
-  const sortedCampaigns = [...byCampaignMap.values()].sort((a, b) => b.conversions - a.conversions);
-  const sortedChannels = [...byChannelMap.values()].sort((a, b) => b.conversions - a.conversions);
-
-  const byTouchNumber = [...byTouchMap.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([touchNumber, count]) => ({
-      touchNumber,
-      conversions: count,
-      pct: totalConversions > 0 ? (count / totalConversions) * 100 : 0,
-    }));
-
-  const avgTouches =
-    byTouchNumber.length > 0
-      ? byTouchNumber.reduce((s, r) => s + r.touchNumber * r.conversions, 0) / totalConversions
-      : null;
+  const byCampaign = groupBy(
+    (d) => String(d.campaignId ?? ""),
+    (d) => {
+      if (d.campaignId === null) return { name: "No campaign", channel: null };
+      const c = campaignById.get(d.campaignId);
+      return { name: c?.name ?? `Campaign #${d.campaignId}`, channel: c?.type ?? null };
+    },
+  );
+  const bySource = groupBy((d) => d.source ?? "", (d) => ({ name: d.source || "Unknown", channel: null }));
+  // "No campaign" is not a campaign that did best.
+  const top = (rows: typeof byCampaign) => rows.find((r) => r.key !== "")?.row.name ?? null;
 
   return {
-    dateRange: {
-      from: fromDate.toISOString(),
-      to: toDate.toISOString(),
-    },
-    byCampaign: sortedCampaigns,
-    byChannel: sortedChannels,
-    byTouchNumber,
+    dateRange: { from: fromDay, to: toDay },
+    byCampaign: byCampaign.map((r) => r.row),
+    bySource: bySource.map((r) => r.row),
     summary: {
-      totalConversions,
-      totalRevenue,
-      bestCampaign: sortedCampaigns[0]?.campaignName ?? null,
-      bestChannel: sortedChannels[0]?.channel ?? null,
-      avgTouchesToConvert: avgTouches != null ? Math.round(avgTouches * 10) / 10 : null,
+      leadsClosed: leadsClosed.length,
+      ...totalSales(credited),
+      salesWithoutLead: salesInRange.length - credited.length,
+      topCampaign: top(byCampaign),
+      topSource: top(bySource),
     },
   };
 }

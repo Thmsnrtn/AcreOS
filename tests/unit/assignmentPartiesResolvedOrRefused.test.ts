@@ -117,8 +117,11 @@ beforeEach(async () => {
   // A counsel-reviewed unrestricted state (G2-2: only a reviewed row passes
   // silently), so the compliance gate is not what refuses.
   H.rows.wholesaler_state_rules = [{ state: "TN", status: "unrestricted", recommendation: "assignment_ok", citation: null, summary: null, attorneyReviewedAt: new Date("2026-12-01T00:00:00Z") }];
-  H.rows.deals = [{ id: 5, organizationId: 42, propertyId: 9, type: "acquisition", status: "under_contract", acceptedAmount: "40000" }];
-  H.rows.properties = [{ id: 9, organizationId: 42, address: "1 County Rd", city: "Columbia", state: "TN", zip: "38401", county: "Maury", apn: "071-012.00", sizeAcres: "10", sellerId: null, buyerId: null }];
+  H.rows.deals = [{ id: 5, organizationId: 42, propertyId: 9, type: "acquisition", status: "under_contract", acceptedAmount: "40000", closingDate: "2026-10-01T12:00:00Z" }];
+  // 2026-12-31: this deal had no seller and no closing date, and the document printed
+  // {{seller_name}} and {{closing_date}} in their place. It is refused now, so both are here.
+  H.rows.properties = [{ id: 9, organizationId: 42, address: "1 County Rd", city: "Columbia", state: "TN", zip: "38401", county: "Maury", apn: "071-012.00", sizeAcres: "10", sellerId: 11, buyerId: null }];
+  H.rows.leads = [{ id: 11, organizationId: 42, firstName: "Ada", lastName: "Seller" }];
 });
 
 function seedParties({ legal = "Acre Holdings LLC", endBuyer = "Riverbend Land Co" }: { legal?: string | null; endBuyer?: string | null } = {}) {
@@ -134,7 +137,7 @@ describe("POST /api/generated-documents — assignment parties", () => {
     const doc = H.state.created[0];
     expect(doc.content).toMatch(/ASSIGNOR:<\/strong>\s*Acre Holdings LLC/);
     expect(doc.content).toMatch(/ASSIGNEE:<\/strong>\s*Riverbend Land Co/);
-    expect(doc.content).not.toMatch(/\{\{\s*assign(or|ee)_name\s*\}\}/);
+    expect(doc.content).not.toContain("{{");
     // The display name is not a legal party name.
     expect(doc.content).not.toContain("Tom's workspace");
     expect(doc.content).toContain("071-012.00");
@@ -174,7 +177,7 @@ describe("POST /api/document-packages/:id/generate-all — assignment parties", 
     const doc = H.state.created[0];
     expect(doc.content).toMatch(/ASSIGNOR:<\/strong>\s*Acre Holdings LLC/);
     expect(doc.content).toMatch(/ASSIGNEE:<\/strong>\s*Riverbend Land Co/);
-    expect(doc.content).not.toMatch(/\{\{\s*assign(or|ee)_name\s*\}\}/);
+    expect(doc.content).not.toContain("{{");
   });
 
   it("unknown party → item blocked with the missing field named, not generated", async () => {

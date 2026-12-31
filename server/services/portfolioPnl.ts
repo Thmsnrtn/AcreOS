@@ -8,6 +8,7 @@
  *   - Total sales proceeds (wholesale exits)
  *   - Total interest income (seller-financed notes)
  *   - Assignment fees (contracts assigned to a buyer)
+ *   - Rehab, holding, closing and selling costs
  *   - Net profit by year and month
  *   - Cash-on-cash return and annualized IRR
  *   - Pipeline value at each stage
@@ -26,6 +27,10 @@ import { clock } from "../utils/clock";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
 import { readAssignmentFees } from "../storage/assignmentFees";
+import { liveProperty } from "../storage/liveBook";
+import { readRehabCosts } from "../storage/rehabCosts";
+import { recordedCents } from "@shared/outcomes/customerOutcome";
+import { saleProfit, type RehabCosts } from "@shared/outcomes/saleProfit";
 import { dayIn, dayStartsAt, recordedDay } from "@shared/dates/periods";
 import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 export interface PnlPeriod {
@@ -35,8 +40,12 @@ export interface PnlPeriod {
   interestIncome: number;
   assignmentFees: number;
   otherIncome: number;
+  /** Rehab, holding, closing and selling costs. */
+  otherCosts: number;
   totalRevenue: number;
+  /** Revenue less the purchases, before `otherCosts`. */
   grossProfit: number;
+  netProfit: number;
   grossMargin: number; // 0–1
   dealsAcquired: number;
   dealsSold: number;
@@ -51,12 +60,22 @@ export interface PortfolioPnlReport {
     interestIncome: number;
     /** Fees on contracts assigned to a buyer, in the period the deal closed. In revenue and net profit. */
     assignmentFees: number;
+    /** Rehab, holding, closing and selling costs. Taken off net profit, not gross profit. */
+    otherCosts: number;
     totalRevenue: number;
     netProfit: number;
     // Both returns measure money put into land. An assigned contract took none,
     // so its fee is in neither.
-    cocReturn: number; // ((netProfit - assignmentFees) / acquisitionCost)
+    cocReturn: number; // ((netProfit - assignmentFees) / (acquisitionCost + otherCosts))
     irr: number | null; // annualized IRR estimate
+  };
+  rehabs: {
+    /** Sold projects in this report with a cost nobody recorded, so net profit is before it. */
+    soldWithCostsMissing: number;
+    /** Those costs, in words. */
+    missing: string[];
+    /** Recorded on projects with no closed sale deal, in dollars, whatever the year. In no figure above. */
+    notCountedYet: number;
   };
   /** Closed deals whose contract was assigned to a buyer: each one a fee, not a purchase or a sale. */
   dealsAssigned: number;
@@ -115,6 +134,46 @@ function xirr(flows: Array<{ amount: number; at: Date }>): number | null {
   return null;
 }
 
+/**
+ * When a rehab project's costs count. A line's spend has no date, so the whole
+ * project (its closing costs on the purchase included) comes off on the day its
+ * sale deal closed. A parcel sold twice counts it on the later sale. A project
+ * with no closed sale deal is in no period, and is added up on its own.
+ */
+async function rehabCostsBySale(orgId: number, priceNotCounted: ReadonlySet<number>) {
+  const all = await readRehabCosts(orgId);
+  if (all.size === 0) return { rehabs: all, onSale: new Map<number, RehabCosts & { buyClosingCents: number | null }>(), notCountedCents: 0 };
+  const live = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(and(eq(properties.organizationId, orgId), inArray(properties.id, [...all.keys()]), liveProperty()));
+  const rehabs = new Map(live.flatMap((p) => { const r = all.get(p.id); return r ? [[p.id, r] as const] : []; }));
+  const closed = rehabs.size === 0 ? [] : await db
+    .select({ id: deals.id, propertyId: deals.propertyId, type: deals.type, price: sql<string | null>`coalesce(${deals.acceptedAmount}, ${deals.offerAmount})`, closingCosts: deals.closingCosts, closedAt: deals.closingDate })
+    .from(deals)
+    .where(and(eq(deals.organizationId, orgId), inArray(deals.propertyId, [...rehabs.keys()]), inArray(deals.status, [...CLOSED_DEAL_STATUSES])));
+  const counted = closed.filter((d) => !priceNotCounted.has(d.id));
+
+  const onSale = new Map<number, RehabCosts & { buyClosingCents: number | null }>();
+  let notCountedCents = 0;
+  for (const [propertyId, rehab] of rehabs) {
+    const sale = counted
+      .filter((d) => d.propertyId === propertyId && d.type === "disposition" && d.closedAt && centsFromDecimal(d.price) > 0)
+      .sort((a, b) => b.closedAt!.getTime() - a.closedAt!.getTime() || b.id - a.id)[0];
+    if (!sale) { notCountedCents += projectCents(rehab); continue; }
+    const buyClosingCents = counted
+      .filter((d) => d.propertyId === propertyId && d.type === "acquisition")
+      .map((d) => recordedCents(d.closingCosts))
+      .find((cents) => cents !== null) ?? null;
+    onSale.set(sale.id, { ...rehab, buyClosingCents });
+  }
+  return { rehabs, onSale, notCountedCents };
+}
+
+/** Everything written down on a rehab project except the purchase price, which is on the purchase deal. */
+const projectCents = (r: RehabCosts): number =>
+  r.rehabSpentCents + r.holdingEntriesTotalCents + (r.purchaseClosingCents ?? 0) + (r.sellingCostsCents ?? 0);
+
 export async function getPortfolioPnl(
   orgId: number,
   /** The first and last day counted, `YYYY-MM-DD`, on the organization's own calendar. */
@@ -139,6 +198,7 @@ export async function getPortfolioPnl(
       type: deals.type,
       offerAmount: deals.offerAmount,
       acceptedAmount: deals.acceptedAmount,
+      closingCosts: deals.closingCosts,
       closedAt: deals.closingDate,
       status: deals.status,
     })
@@ -164,6 +224,8 @@ export async function getPortfolioPnl(
   // earned is the fee.
   const { earned, otherHalves, priceNotCounted } = await readAssignmentFees(orgId, timeZone);
   const feesInPeriod = earned.flatMap((f) => (f.day !== null && f.day >= fromDay && f.day <= toDay ? [{ ...f, day: f.day }] : []));
+
+  const { rehabs, onSale, notCountedCents } = await rehabCostsBySale(orgId, priceNotCounted);
 
   // Interest income from note payments
   const notePayments = await db
@@ -195,8 +257,10 @@ export async function getPortfolioPnl(
         interestIncome: 0,
         assignmentFees: 0,
         otherIncome: 0,
+        otherCosts: 0,
         totalRevenue: 0,
         grossProfit: 0,
+        netProfit: 0,
         grossMargin: 0,
         dealsAcquired: 0,
         dealsSold: 0,
@@ -211,6 +275,9 @@ export async function getPortfolioPnl(
   const cashFlows: Array<{ amount: number; at: Date }> = [];
   let totalAcquisitionCents = 0;
   let totalSaleCents = 0;
+  let totalOtherCostCents = 0;
+  let soldWithCostsMissing = 0;
+  const missing = new Set<string>();
 
   for (const deal of closedDeals) {
     if (priceNotCounted.has(deal.id)) continue;
@@ -232,7 +299,32 @@ export async function getPortfolioPnl(
       period.dealsSold++;
       totalSaleCents += priceCents;
       cashFlows.push({ amount: priceCents / 100, at: date });
+    } else {
+      continue;
     }
+
+    // Closing costs count on the day the deal closed, unless the parcel's rehab
+    // project recorded the same money: that comes off with the project.
+    const rehab = rehabs.get(deal.propertyId);
+    const onProject = deal.type === "acquisition" ? rehab?.purchaseClosingCents : rehab?.sellingCostsCents;
+    const closingCents = (onProject ?? null) === null ? (recordedCents(deal.closingCosts) ?? 0) : 0;
+    const project = onSale.get(deal.id);
+    const costCents = closingCents + (project ? projectCents(project) : 0);
+    if (project) {
+      const notRecorded = saleProfit({
+        salePriceCents: priceCents,
+        purchasePriceCents: 0,
+        buyClosingCents: project.buyClosingCents,
+        sellClosingCents: null,
+        rehab: project,
+      }).missing;
+      if (notRecorded.length > 0) soldWithCostsMissing++;
+      for (const what of notRecorded) missing.add(what);
+    }
+    if (costCents === 0) continue;
+    period.otherCosts += costCents;
+    totalOtherCostCents += costCents;
+    cashFlows.push({ amount: -costCents / 100, at: date });
   }
 
   let totalFeeCents = 0;
@@ -269,6 +361,8 @@ export async function getPortfolioPnl(
     period.interestIncome = period.interestIncome / 100;
     period.assignmentFees = period.assignmentFees / 100;
     period.otherIncome = period.otherIncome / 100;
+    period.netProfit = (profitCents - period.otherCosts) / 100;
+    period.otherCosts = period.otherCosts / 100;
     period.totalRevenue = revenueCents / 100;
     period.grossProfit = profitCents / 100;
   }
@@ -308,8 +402,9 @@ export async function getPortfolioPnl(
     )
     .groupBy(deals.status);
 
-  const netProfit = (totalSaleCents + totalInterestCents + totalFeeCents - totalAcquisitionCents) / 100;
-  const cocReturn = totalAcquisition > 0 ? (netProfit - totalFees) / totalAcquisition : 0;
+  const otherCosts = totalOtherCostCents / 100;
+  const netProfit = (totalSaleCents + totalInterestCents + totalFeeCents - totalAcquisitionCents - totalOtherCostCents) / 100;
+  const cocReturn = totalAcquisition > 0 ? (netProfit - totalFees) / (totalAcquisition + otherCosts) : 0;
   const irr = xirr(cashFlows);
 
   return {
@@ -320,11 +415,13 @@ export async function getPortfolioPnl(
       saleProceeds: totalSale,
       interestIncome: totalInterest,
       assignmentFees: totalFees,
+      otherCosts,
       totalRevenue,
       netProfit,
       cocReturn,
       irr,
     },
+    rehabs: { soldWithCostsMissing, missing: [...missing], notCountedYet: notCountedCents / 100 },
     dealsAssigned: feesInPeriod.length,
     dealsCountedAsFee: closedDeals.filter((d) => otherHalves.has(d.id)).length,
     pipeline: pipelineRows.map(r => ({

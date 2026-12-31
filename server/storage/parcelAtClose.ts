@@ -1,8 +1,9 @@
 /**
- * What closing a purchase did to its parcel, kept so that it can be taken back.
+ * What closing a deal did to its parcel, kept so that it can be taken back.
  *
  * Closing an acquisition moves the parcel's status and fills a blank purchase
- * price and date (dealRepo). Two later events prove that wrong: a bulk close is
+ * price and date (dealRepo); closing a sale marks it sold and fills a blank
+ * sold price and date (saleAtClose). Two later events prove that wrong: a bulk close is
  * undone, and an assignment is signed after the deal was already closed. Both
  * used to leave the parcel "owned", at a price nobody paid.
  *
@@ -25,11 +26,15 @@ import { contractWasAssignedAway, dealsAssignedAway } from "./assignedAway";
 type ParcelEvent = "closed" | "filled" | "assigned" | "undone";
 
 /** The parcel fields a close writes. Dates travel as ISO text, as JSON stores them. */
-interface ParcelFields { status?: string | null; purchasePrice?: string | null; purchaseDate?: string | null }
+export interface ParcelFields {
+  status?: string | null;
+  purchasePrice?: string | null; purchaseDate?: string | null;
+  soldPrice?: string | null; soldDate?: string | null;
+}
 
 interface ParcelChange { event: ParcelEvent; dealId: number; before: ParcelFields; after: ParcelFields }
 
-async function record(tx: PrimaryDb, organizationId: number, propertyId: number, change: ParcelChange): Promise<void> {
+export async function record(tx: PrimaryDb, organizationId: number, propertyId: number, change: ParcelChange): Promise<void> {
   await chainAndInsertAuditLog({
     organizationId,
     userId: null,
@@ -51,7 +56,7 @@ export async function recordParcelChange(organizationId: number, propertyId: num
 }
 
 /** The deal's changes to this parcel since its last close, as one: where each field started and where it ended. */
-async function changeSinceClose(organizationId: number, propertyId: number, dealId: number): Promise<{ before: ParcelFields; after: ParcelFields } | null> {
+export async function changeSinceClose(organizationId: number, propertyId: number, dealId: number): Promise<{ before: ParcelFields; after: ParcelFields } | null> {
   const rows = await db
     .select({ changes: auditLog.changes, metadata: auditLog.metadata })
     .from(auditLog)
@@ -74,18 +79,20 @@ async function changeSinceClose(organizationId: number, propertyId: number, deal
   return since;
 }
 
-const samePrice = (a: string | null, b: string | null | undefined) => a !== null && b != null && Number(a) === Number(b);
-const sameDate = (a: Date | null, b: string | null | undefined) => a !== null && b != null && a.getTime() === new Date(b).getTime();
+export const samePrice = (a: string | null, b: string | null | undefined) => a !== null && b != null && Number(a) === Number(b);
+export const sameDate = (a: Date | null, b: string | null | undefined) => a !== null && b != null && a.getTime() === new Date(b).getTime();
 
-/** Another deal bought this same parcel, so what this deal's close wrote is true anyway. */
-async function boughtByAnotherDeal(organizationId: number, propertyId: number, dealId: number): Promise<boolean> {
+type DealKind = "acquisition" | "disposition";
+
+/** Another deal bought (or sold) this same parcel, so what this deal's close wrote is true anyway. */
+async function settledByAnotherDeal(organizationId: number, propertyId: number, dealId: number, kind: DealKind): Promise<boolean> {
   const others = await db
     .select({ id: deals.id, propertyId: deals.propertyId })
     .from(deals)
     .where(and(
       eq(deals.organizationId, organizationId),
       eq(deals.propertyId, propertyId),
-      eq(deals.type, "acquisition"),
+      eq(deals.type, kind),
       inArray(deals.status, [...CLOSED_DEAL_STATUSES]),
       ne(deals.id, dealId),
     ));
@@ -101,15 +108,19 @@ async function putBack(
   organizationId: number,
   propertyId: number,
   dealId: number,
+  kind: DealKind,
   event: "assigned" | "undone",
   statusFor: (status: string, purchaseDate: Date | null, close: { before: ParcelFields; after: ParcelFields }) => string | null,
 ): Promise<void> {
   const close = await changeSinceClose(organizationId, propertyId, dealId);
   if (!close) return;
-  const held = await boughtByAnotherDeal(organizationId, propertyId, dealId);
+  const held = await settledByAnotherDeal(organizationId, propertyId, dealId, kind);
   const movedTo = await withTransaction(async (tx) => {
     const [now] = await tx
-      .select({ status: properties.status, purchasePrice: properties.purchasePrice, purchaseDate: properties.purchaseDate })
+      .select({
+        status: properties.status, purchasePrice: properties.purchasePrice, purchaseDate: properties.purchaseDate,
+        soldPrice: properties.soldPrice, soldDate: properties.soldDate,
+      })
       .from(properties)
       .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)))
       .for("update");
@@ -120,6 +131,8 @@ async function putBack(
       // The close fills a price or date only where it was blank, so blank is what goes back.
       if (samePrice(now.purchasePrice, close.after.purchasePrice)) { before.purchasePrice = now.purchasePrice; after.purchasePrice = null; }
       if (sameDate(now.purchaseDate, close.after.purchaseDate)) { before.purchaseDate = now.purchaseDate!.toISOString(); after.purchaseDate = null; }
+      if (samePrice(now.soldPrice, close.after.soldPrice)) { before.soldPrice = now.soldPrice; after.soldPrice = null; }
+      if (sameDate(now.soldDate, close.after.soldDate)) { before.soldDate = now.soldDate!.toISOString(); after.soldDate = null; }
       const date = "purchaseDate" in after ? null : now.purchaseDate;
       const status = now.status === close.after.status ? statusFor(now.status, date, close) : null;
       if (status && status !== now.status) { before.status = now.status; after.status = status; }
@@ -131,6 +144,8 @@ async function putBack(
           status: after.status ?? undefined,
           purchasePrice: "purchasePrice" in after ? null : undefined,
           purchaseDate: "purchaseDate" in after ? null : undefined,
+          soldPrice: "soldPrice" in after ? null : undefined,
+          soldDate: "soldDate" in after ? null : undefined,
           updatedAt: clock.now(),
         })
         .where(and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId)));
@@ -152,9 +167,9 @@ async function putBack(
 export async function settleParcelAfterAssignment(organizationId: number, dealId: number): Promise<void> {
   try {
     const [deal] = await db
-      .select({ propertyId: deals.propertyId, createdAt: deals.createdAt })
+      .select({ propertyId: deals.propertyId, type: deals.type, createdAt: deals.createdAt })
       .from(deals)
-      .where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId), eq(deals.type, "acquisition"), eq(deals.status, "closed")));
+      .where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId), inArray(deals.type, ["acquisition", "disposition"]), eq(deals.status, "closed")));
     if (!deal?.propertyId) return;
     if (!(await contractWasAssignedAway(organizationId, dealId, deal.propertyId))) return;
     // Bought first, with the assignment written up afterwards: a double close
@@ -170,7 +185,12 @@ export async function settleParcelAfterAssignment(organizationId: number, dealId
       ))
       .limit(1);
     if (bought) return;
-    await putBack(organizationId, deal.propertyId, dealId, "assigned", (status, purchaseDate, close) => {
+    // The assignment was written on the sale: the property was never theirs to sell.
+    if (deal.type === "disposition") {
+      await putBack(organizationId, deal.propertyId, dealId, "disposition", "assigned", (_status, _date, close) => close.before.status ?? null);
+      return;
+    }
+    await putBack(organizationId, deal.propertyId, dealId, "acquisition", "assigned", (status, purchaseDate, close) => {
       if (status === "owned") return close.before.status === "owned" ? null : "prospect";
       return status === "listed" && purchaseDate === null ? "prospect" : null;
     });
@@ -183,7 +203,9 @@ export async function settleParcelAfterAssignment(organizationId: number, dealId
 export async function restoreParcelAfterUndo(organizationId: number, dealId: number, propertyId: number | null): Promise<void> {
   if (!propertyId) return;
   try {
-    await putBack(organizationId, propertyId, dealId, "undone", (_status, _date, close) => close.before.status ?? null);
+    const [deal] = await db.select({ type: deals.type }).from(deals).where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId)));
+    if (!deal) return;
+    await putBack(organizationId, propertyId, dealId, deal.type === "disposition" ? "disposition" : "acquisition", "undone", (_status, _date, close) => close.before.status ?? null);
   } catch (err) {
     logger.warn(`[parcelAtClose] undoing the close of deal ${dealId} did not restore property ${propertyId}: ${err instanceof Error ? err.message : String(err)}`);
   }

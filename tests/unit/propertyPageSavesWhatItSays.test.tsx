@@ -59,6 +59,10 @@ beforeEach(() => {
     const method = (init?.method ?? "GET").toUpperCase();
     if (method !== "GET") {
       if (/csrf|telemetry|track/.test(url)) return json({});
+      if (url === "/api/properties/import/preview") return json({ totalRows: 2, headers: ["apn"], preview: [{ apn: "1" }] });
+      if (url === "/api/properties/import") {
+        return json({ totalRows: 2, successCount: 1, errorCount: 0, duplicatesSkipped: 1, errors: [], skipReasons: [{ reason: "This parcel (APN, state and county) is already one of your properties", count: 1, rows: [3] }] });
+      }
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       writes.push({ method, url, body: { ...body } });
       if (method === "PUT" && url === "/api/properties/7") {
@@ -125,6 +129,20 @@ describe("Facts on file (was: Quick Verdict)", () => {
     expect(at("facts-on-file-card")!.textContent).not.toMatch(/Strong Buy|Investigate|Insufficient Data|Score/);
     expect(at("facts-on-file-list")!.textContent).toMatch(/Annual tax/);
   });
+});
+
+// 2026-12-31: the importer leaves out parcels already held, and the dialog that
+// had no word for a skipped row would have shown 2 rows, 1 imported, 0 errors.
+it("an import says which rows it left out, and why", async () => {
+  await mount();
+  await click("button-import-properties");
+  const file = at<HTMLInputElement>("input-import-property-file")!;
+  Object.defineProperty(file, "files", { value: [new File(["apn"], "p.csv", { type: "text/csv" })] });
+  await act(async () => { file.dispatchEvent(new Event("change", { bubbles: true })); });
+  await settle();
+  await click("button-confirm-import-properties");
+  expect(document.body.textContent).toContain("already one of your properties");
+  expect(at("button-close-import-properties")).not.toBeNull();
 });
 
 describe("Pursue and Pass", () => {

@@ -1536,7 +1536,9 @@ export type WorkflowAction = {
 // not execute (no rail could run it — "unavailable" — or a rail refused it —
 // "blocked"). It was recorded "completed", claiming work that did not occur
 // (quality directive 2026-09-29).
-export const WORKFLOW_RUN_STATUSES = ["pending", "running", "waiting", "completed", "completed_with_gaps", "failed"] as const;
+// `stopped`: the workflow was turned off (or deleted) before the run finished.
+// It is over: turning the workflow back on does not revive it.
+export const WORKFLOW_RUN_STATUSES = ["pending", "running", "waiting", "completed", "completed_with_gaps", "failed", "stopped"] as const;
 export type WorkflowRunStatus = typeof WORKFLOW_RUN_STATUSES[number];
 
 /**
@@ -1553,6 +1555,13 @@ export type WorkflowRunResumeState = {
   variables: Record<string, any>;
   /** The delay as configured, for the run log (not recomputed on resume). */
   delayMinutes: number;
+  /**
+   * The steps the run started with, so an edit made while it waits neither
+   * repeats nor skips one. Absent on runs parked before 2026-12-31.
+   */
+  actions?: WorkflowAction[];
+  /** The run was started on purpose (a scheduled task, a test) while the workflow was off. */
+  startedWhileOff?: boolean;
 };
 
 // Workflows table

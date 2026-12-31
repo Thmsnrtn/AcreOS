@@ -27,6 +27,7 @@ vi.mock("../../server/db", () => {
       table = getTableName(t);
       return q;
     };
+    q.innerJoin = () => q; // 2026-12-30: the sale is read with the organization's time zone
     q.where = async () =>
       table === "properties" ? [h.property] : table === "rental_leases" ? h.leases : table === "notes" ? [h.note] : [];
     return q;

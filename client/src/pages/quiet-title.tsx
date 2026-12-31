@@ -167,7 +167,7 @@ function QuietTitleIndex() {
   const [openDialog, setOpenDialog] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const { data, isLoading } = useQuery<{ cases: Case[] }>({
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery<{ cases: Case[] }>({
     queryKey: ["/api/quiet-title/cases", statusFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -214,6 +214,14 @@ function QuietTitleIndex() {
 
       {isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-32" /></div></Card>
+      ) : isLoadingError ? (
+        <QueryErrorState
+          compact
+          error={error}
+          onRetry={() => void refetch()}
+          title="Couldn't load your quiet-title cases"
+          testId="error-state-quiet-title-cases"
+        />
       ) : cases.length === 0 ? (
         <EmptyState
           icon={Gavel}
