@@ -71,7 +71,13 @@ export interface FlipDecisionPanelProps {
   purchasePriceCents: number | null;
   feeCents: number;
   /** The hold comparison the operator ran, at this price — recorded as seen-not-chosen. */
-  holdComparisonSeen: { purchasePriceCents: number; monthlyRentCents: number; monthlyExpensesCents: number | null } | null;
+  holdComparisonSeen: {
+    purchasePriceCents: number;
+    monthlyRentCents: number;
+    monthlyExpensesCents: number | null;
+    /** The rehab figure it was run on; null when none was entered. */
+    rehabEstimateCents: number | null;
+  } | null;
 }
 
 const usd = (cents: number | null) =>
@@ -155,6 +161,7 @@ export function FlipDecisionPanel(p: FlipDecisionPanelProps) {
           ? {
               holdComparisonSeen: {
                 monthlyRentCents: p.holdComparisonSeen.monthlyRentCents,
+                rehabEstimateCents: p.holdComparisonSeen.rehabEstimateCents,
                 ...(p.holdComparisonSeen.monthlyExpensesCents !== null ? { monthlyExpensesCents: p.holdComparisonSeen.monthlyExpensesCents } : {}),
               },
             }
