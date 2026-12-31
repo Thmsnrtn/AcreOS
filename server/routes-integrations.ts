@@ -14,6 +14,7 @@ import { AB_TESTS_NOT_RUN, AB_TEST_NO_SENDS, abTestHasSends } from "@shared/outr
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
 import { NOT_YOUR_VIEW, withMayChange } from "./services/savedViewOwnership";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
@@ -976,7 +977,11 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const phones = await storage.getProvisionedPhoneNumbers(org.id);
-      res.json(phones);
+      // The default is the number texts really leave from, not a flag of ours.
+      const { orgByoTwilioNumber } = await import("./services/comms/providers/twilio");
+      const { sameNumber } = await import("./services/sms/orgPhoneNumbers");
+      const sendsFrom = await orgByoTwilioNumber(org.id);
+      res.json(phones.map((p) => ({ ...p, isDefault: sameNumber(p.phoneNumber, sendsFrom) })));
     } catch (err) {
       logger.error("Get phone numbers error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
@@ -1062,6 +1067,7 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
       
+      const { inboundSmsWebhook, whyNotBought } = await import("./services/sms/orgPhoneNumbers");
       const purchaseResponse = await fetch(
         twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers.json"),
         {
@@ -1074,6 +1080,9 @@ export function registerIntegrationRoutes(app: Express): void {
           body: new URLSearchParams({
             PhoneNumber: phoneNumber,
             FriendlyName: friendlyName || `Acreage - ${org.name}`,
+            // Without an address of ours, a reply to the number never reaches the Inbox.
+            SmsUrl: inboundSmsWebhook(),
+            SmsMethod: "POST",
           }).toString(),
         }
       );
@@ -1081,7 +1090,7 @@ export function registerIntegrationRoutes(app: Express): void {
       if (!purchaseResponse.ok) {
         const errText = await purchaseResponse.text();
         logger.error("[Twilio] Phone purchase failed", { detail: errText });
-        return Errors.badRequest(res, "Failed to purchase phone number");
+        return Errors.badRequest(res, whyNotBought(purchaseResponse.status));
       }
       
       const purchaseData = await purchaseResponse.json();
@@ -1135,17 +1144,13 @@ export function registerIntegrationRoutes(app: Express): void {
       }
 
       if (isDefault === true) {
-        const allPhones = await storage.getProvisionedPhoneNumbers(org.id);
-        for (const p of allPhones) {
-          if (p.id !== phoneId && p.isDefault) {
-            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false }, org.id);
-          }
-        }
+        const { sendFromNumber, PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+        const refused = await refusedOr(PhoneNumberRefused, sendFromNumber(org.id, phoneRecord));
+        if (refused instanceof PhoneNumberRefused) return Errors.badRequest(res, refused.message);
       }
 
       const updatedPhone = await storage.updateProvisionedPhoneNumber(phoneId, {
         friendlyName: friendlyName ?? phoneRecord.friendlyName,
-        isDefault: isDefault ?? phoneRecord.isDefault,
       }, org.id);
 
       try {
@@ -1180,28 +1185,12 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Phone number");
       }
 
+      let released = false;
       if (phoneRecord.twilioSid) {
-        // P9-2d: the tuple resolves vault-first (legacy bag as fallback).
-        const credentials = await resolveTwilioTuple(org.id);
-        if (credentials?.accountSid && credentials?.authToken) {
-          try {
-
-            const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
-
-            await fetch(
-              twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers", `${phoneRecord.twilioSid}.json`),
-              {
-                method: 'DELETE',
-                redirect: 'manual', // fixed Twilio host; one rule for every fetch in this file (AUTH-3)
-                headers: {
-                  'Authorization': `Basic ${auth}`,
-                },
-              }
-            );
-          } catch (twilioErr) {
-            logger.error("[Twilio] Phone release failed", twilioErr instanceof Error ? twilioErr : undefined);
-          }
-        }
+        const { releaseFromTwilio, PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+        const refused = await refusedOr(PhoneNumberRefused, releaseFromTwilio(await resolveTwilioTuple(org.id), phoneRecord.twilioSid));
+        if (refused instanceof PhoneNumberRefused) return Errors.badRequest(res, refused.message);
+        released = refused;
       }
 
       await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
@@ -1221,7 +1210,7 @@ export function registerIntegrationRoutes(app: Express): void {
         });
       } catch (e) { /* non-fatal */ }
 
-      res.json({ success: true });
+      res.json({ success: true, released });
     } catch (err) {
       logger.error("Delete phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);

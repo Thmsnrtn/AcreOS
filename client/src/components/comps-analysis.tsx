@@ -84,14 +84,18 @@ interface CompsResponse {
   };
 }
 
+/** The property-data service searches no further than this. */
+const MAX_RADIUS_MILES = 5;
+
 interface CompsAnalysisProps {
   property: Property;
 }
 
 export function CompsAnalysis({ property }: CompsAnalysisProps) {
-  const [radius, setRadius] = useState(5);
-  const [minAcreage, setMinAcreage] = useState("");
-  const [maxAcreage, setMaxAcreage] = useState("");
+  // What is typed, and what was last searched. A search can cost money, so
+  // typing never starts one: only Search does.
+  const [typed, setTyped] = useState({ radius: String(MAX_RADIUS_MILES), minAcreage: "", maxAcreage: "" });
+  const [searched, setSearched] = useState(typed);
   const [showFilters, setShowFilters] = useState(false);
   const [showScoreBreakdown, setShowScoreBreakdown] = useState(false);
 
@@ -99,14 +103,14 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
 
   const buildQueryString = () => {
     const params = new URLSearchParams();
-    params.set("radius", String(radius));
-    if (minAcreage) params.set("minAcreage", minAcreage);
-    if (maxAcreage) params.set("maxAcreage", maxAcreage);
+    params.set("radius", searched.radius);
+    if (searched.minAcreage) params.set("minAcreage", searched.minAcreage);
+    if (searched.maxAcreage) params.set("maxAcreage", searched.maxAcreage);
     return params.toString();
   };
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<CompsResponse>({
-    queryKey: ["/api/properties", property.id, "comps", radius, minAcreage, maxAcreage],
+    queryKey: ["/api/properties", property.id, "comps", searched.radius, searched.minAcreage, searched.maxAcreage],
     queryFn: async () => {
       const res = await fetch(`/api/properties/${property.id}/comps?${buildQueryString()}`, {
         credentials: "include",
@@ -150,15 +154,121 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
     );
   }
 
+  const search = () => {
+    const miles = Math.min(MAX_RADIUS_MILES, Math.max(1, Number(typed.radius) || MAX_RADIUS_MILES));
+    const next = { ...typed, radius: String(miles) };
+    setTyped(next);
+    setSearched(next);
+  };
+  const box = (name: keyof typeof typed) => ({
+    value: typed[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTyped({ ...typed, [name]: e.target.value }),
+  });
+
+  const controls = (
+    <>
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowFilters(!showFilters)}
+            data-testid="button-toggle-filters"
+            aria-expanded={showFilters}
+            aria-controls="comps-filters-panel"
+          >
+            <Search className="w-4 h-4 mr-1" aria-hidden="true" />
+            {showFilters ? "Hide filters" : "Filters"}
+          </Button>
+          <div className="flex flex-col items-center gap-0.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              data-testid="button-refresh-comps"
+              aria-label={isFetching ? "Refreshing comps…" : "Refresh comps"}
+            >
+              <RefreshCw className={`w-4 h-4 mr-1 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
+              Refresh
+            </Button>
+            <span className="text-micro text-muted-foreground" data-testid="text-cost-comps">$0.10 per search. Repeats are free for an hour.</span>
+          </div>
+        </div>
+        {data?.message && (
+          <Badge variant="outline" className="text-acr-warn">
+            <AlertCircle className="w-3 h-3 mr-1" aria-hidden="true" />
+            {data.message}
+          </Badge>
+        )}
+      </div>
+      {showFilters && (
+        <Card id="comps-filters-panel">
+          <CardContent className="pt-4">
+            <form
+              className="grid grid-cols-1 sm:grid-cols-4 gap-4 sm:items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!isFetching) search();
+              }}
+            >
+              <div>
+                <Label htmlFor="radius" className="text-xs">Search radius (miles)</Label>
+                <Input
+                  id="radius"
+                  type="number"
+                  inputMode="numeric"
+                  {...box("radius")}
+                  min={1}
+                  max={MAX_RADIUS_MILES}
+                  step="any"
+                  data-testid="input-radius"
+                />
+              </div>
+              <div>
+                <Label htmlFor="minAcreage" className="text-xs">Min acreage</Label>
+                <Input
+                  id="minAcreage"
+                  type="number"
+                  inputMode="decimal"
+                  {...box("minAcreage")}
+                  min={0}
+                  step="any"
+                  placeholder={`e.g., ${Math.max(0, Number(property.sizeAcres) * 0.5).toFixed(1)}`}
+                  data-testid="input-min-acreage"
+                />
+              </div>
+              <div>
+                <Label htmlFor="maxAcreage" className="text-xs">Max acreage</Label>
+                <Input
+                  id="maxAcreage"
+                  type="number"
+                  inputMode="decimal"
+                  {...box("maxAcreage")}
+                  min={0}
+                  step="any"
+                  placeholder={`e.g., ${(Number(property.sizeAcres) * 1.5).toFixed(1)}`}
+                  data-testid="input-max-acreage"
+                />
+              </div>
+              <Button type="submit" size="sm" disabled={isFetching} data-testid="button-search-comps">
+                {isFetching ? "Searching…" : "Search"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+    </>
+  );
+
   if (isLoading) {
     return (
-      <div
-        className="flex items-center justify-center py-12"
-        role="status"
-        aria-live="polite"
-      >
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span className="ml-3 text-muted-foreground">Searching for comparable properties…</span>
+      <div className="space-y-4">
+        {controls}
+        <div className="flex items-center justify-center py-12" role="status" aria-live="polite">
+          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" aria-hidden="true" />
+          <span className="ml-3 text-muted-foreground">Searching for comparable properties…</span>
+        </div>
       </div>
     );
   }
@@ -199,87 +309,7 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowFilters(!showFilters)}
-            data-testid="button-toggle-filters"
-            aria-expanded={showFilters}
-            aria-controls="comps-filters-panel"
-          >
-            <Search className="w-4 h-4 mr-1" aria-hidden="true" />
-            {showFilters ? "Hide filters" : "Filters"}
-          </Button>
-          <div className="flex flex-col items-center gap-0.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              data-testid="button-refresh-comps"
-              aria-label={isFetching ? "Refreshing comps…" : "Refresh comps"}
-            >
-              <RefreshCw className={`w-4 h-4 mr-1 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
-              Refresh
-            </Button>
-            <span className="text-micro text-muted-foreground" data-testid="text-cost-comps">$0.10 per query</span>
-          </div>
-        </div>
-        {data?.message && (
-          <Badge variant="outline" className="text-acr-warn">
-            <AlertCircle className="w-3 h-3 mr-1" aria-hidden="true" />
-            {data.message}
-          </Badge>
-        )}
-      </div>
-
-      {showFilters && (
-        <Card id="comps-filters-panel">
-          <CardContent className="pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="radius" className="text-xs">Search radius (miles)</Label>
-                <Input
-                  id="radius"
-                  type="number"
-                  inputMode="numeric"
-                  value={radius}
-                  onChange={(e) => setRadius(Number(e.target.value) || 5)}
-                  min={1}
-                  max={10}
-                  data-testid="input-radius"
-                />
-              </div>
-              <div>
-                <Label htmlFor="minAcreage" className="text-xs">Min acreage</Label>
-                <Input
-                  id="minAcreage"
-                  type="number"
-                  inputMode="decimal"
-                  value={minAcreage}
-                  onChange={(e) => setMinAcreage(e.target.value)}
-                  placeholder={`e.g., ${Math.max(0, Number(property.sizeAcres) * 0.5).toFixed(1)}`}
-                  data-testid="input-min-acreage"
-                />
-              </div>
-              <div>
-                <Label htmlFor="maxAcreage" className="text-xs">Max acreage</Label>
-                <Input
-                  id="maxAcreage"
-                  type="number"
-                  inputMode="decimal"
-                  value={maxAcreage}
-                  onChange={(e) => setMaxAcreage(e.target.value)}
-                  placeholder={`e.g., ${(Number(property.sizeAcres) * 1.5).toFixed(1)}`}
-                  data-testid="input-max-acreage"
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {controls}
 
       {analysis && analysis.sampleSize > 0 && (
         <ul aria-label="Comp price statistics" className="grid grid-cols-2 md:grid-cols-4 gap-3 list-none p-0 m-0">
@@ -490,8 +520,8 @@ export function CompsAnalysis({ property }: CompsAnalysisProps) {
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center justify-between gap-2">
               <span><GlossaryTerm slug="comp">Comparable properties</GlossaryTerm> (<span className="tabular-nums">{comps.length}</span>)</span>
-              <Badge variant="secondary" aria-label={`Within ${radius} miles`}>
-                Within <span className="tabular-nums mx-1">{radius}</span> miles
+              <Badge variant="secondary" aria-label={`Within ${searched.radius} miles`}>
+                Within <span className="tabular-nums mx-1">{searched.radius}</span> miles
               </Badge>
             </CardTitle>
           </CardHeader>
