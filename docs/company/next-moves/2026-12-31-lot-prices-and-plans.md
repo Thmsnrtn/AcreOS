@@ -21,5 +21,5 @@
 
 - An earlier drawing can be opened but not put back with one button. Drawings replaced before this change are gone.
 - The Today card and the map strip still show the recovered share against the whole parcel's cost, and say so.
-- A team member limited to their assigned leads can still reach any parcel's plans, prices and costs by its number, as on the neighbouring routes.
+- Who on a team may open these pages follows the same rules as before.
 - Not looked at in a real browser.
