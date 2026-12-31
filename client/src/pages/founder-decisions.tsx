@@ -622,11 +622,6 @@ function WitnessedSendQueue() {
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<{ actions: PendingAction[] }>({
     queryKey: ["/api/founder/autopilot/pending-actions"],
-    queryFn: async () => {
-      const res = await fetch("/api/founder/autopilot/pending-actions", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load pending actions");
-      return res.json();
-    },
     refetchInterval: 30_000,
   });
 
@@ -788,7 +783,6 @@ function WeeklyDigestSection() {
   const undo = useMutation({
     mutationFn: async (experienceId: number) => {
       const res = await apiRequest("POST", `/api/founder/autopilot/weekly-digest/${experienceId}/undo`, {});
-      if (!res.ok) throw new Error(`Couldn't undo (${res.status})`);
       return (await res.json()) as { message: string };
     },
     onSuccess: (r) => {
@@ -851,7 +845,6 @@ function UncertainRefundsSection() {
   const resolve = useMutation({
     mutationFn: async (r: { id: number; organizationId: number }) => {
       const res = await apiRequest("POST", `/api/founder/refunds/${r.id}/resolve`, { organizationId: r.organizationId, note: "checked on Stripe" });
-      if (!res.ok) throw new Error(`Couldn't resolve (${res.status})`);
       return res.json();
     },
     onSuccess: () => {
@@ -1040,13 +1033,6 @@ function ClassCDefectsSection() {
   const [open, setOpen] = useState(false);
   const { data, isLoading } = useQuery<DefectsResponse>({
     queryKey: ["/api/founder/intelligence/decisions-inbox/defects"],
-    queryFn: async () => {
-      const res = await fetch("/api/founder/intelligence/decisions-inbox/defects", {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to load Class-C defects");
-      return res.json();
-    },
   });
 
   const items = data?.items ?? [];

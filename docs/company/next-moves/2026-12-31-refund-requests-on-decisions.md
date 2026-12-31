@@ -12,6 +12,7 @@
 - When we don't know whether a refund went out, the two buttons are what Stripe shows: refunded, or not.
 - The alerts and questions about refunds send the founder to this section, in plain words. Internal codes are gone from the text and kept in the alert's data. The server's refusals are in plain words too.
 - What approve, deny and "check in Stripe" do, the $500 limit and every refund rule are as they were.
+- Two lists on the Decisions page now load through the shared loader, which has a time limit and refreshes an expired sign-in. Two checks that could never run are gone. That makes room in the founder download, which was about 100 bytes from its limit with every open change together.
 
 **Proof.**
 
