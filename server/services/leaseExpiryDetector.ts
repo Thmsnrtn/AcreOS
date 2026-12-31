@@ -29,6 +29,10 @@
  * Rent stops posting at the end date, so silence there cost the landlord every
  * month the tenant stayed. That is one in-app alert per (lease, end date), not
  * a renewal-countdown event: "60 days left" is not true of a lease that is over.
+ *
+ * And the lease still running on a property marked sold (2026-12-30): new rent
+ * stopped by itself, and only the landlord can say the lease is over. One alert
+ * per (lease, sold date), so a date added or corrected asks again.
  */
 import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -37,7 +41,8 @@ import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/system
 import { calendarDayIn } from "@shared/dates/calendar";
 import { PRODUCT_NAME } from "@shared/brand";
 import { leasePlaceLabel } from "@shared/rental/leaseLabel";
-import { PAST_END_CHOICES } from "@shared/rental/leasePastEnd";
+import { PAST_END_CHOICES, soldRentFact } from "@shared/rental/leasePastEnd";
+import { propertySaleOf } from "@shared/rental/rentSchedule";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { eventMeshPublisher } from "./eventMeshPublisher";
@@ -48,7 +53,7 @@ import {
 } from "./rentalEvents";
 import { clock } from "../utils/clock";
 import { realLease } from "./onboarding/sampleFilters";
-import { leaseOnLiveProperty } from "./rental/rentChargeGenerator";
+import { GENERATABLE_LEASE_STATUSES, leaseOnLiveProperty } from "./rental/rentChargeGenerator";
 
 export const LEASE_EXPIRY_CHANNEL = "lease:expiry";
 
@@ -143,7 +148,7 @@ export interface LeaseExpiryScanResult {
   emitted: number;
   /** Active leases already past their end date. */
   pastEnd: number;
-  /** Of those, how many were raised to the customer for the first time. */
+  /** Alerts raised to the customer for the first time, for those and for sold properties. */
   alerted: number;
   errors: number;
 }
@@ -174,6 +179,11 @@ async function publishedKeys(keys: string[]): Promise<Set<string>> {
 
 /** The customer alert for a lease that ended with no decision. */
 const LEASE_ENDED_ALERT = "lease_ended_undecided";
+/** The customer alert for a lease still running on a property marked sold. */
+const LEASE_SOLD_ALERT = "lease_property_sold";
+
+/** The sold date as stored, for matching an alert to it: '' when there is none. */
+const storedSoldDay = sql<string>`COALESCE(to_char(${properties.soldDate}, 'YYYY-MM-DD'), '')`;
 
 /** True where the lease's last day is behind the organization's own today. */
 function isPastEnd(
@@ -186,8 +196,9 @@ function isPastEnd(
 }
 
 /**
- * Close the ended-lease alerts that no longer hold: the lease was renewed or
- * ended, its end date changed, or its property was deleted. Called when a lease
+ * Close the lease alerts that no longer hold: the lease was renewed or ended,
+ * its end date changed, its property was deleted, or the property is no longer
+ * marked sold on the date the alert named. Called when a lease
  * is ended or renewed, so Today stops asking at once, and for every organization
  * by the daily scan. Never throws: the lease change it follows is already saved.
  */
@@ -206,6 +217,21 @@ export async function settleEndedLeaseAlerts(organizationId: number | null): Pro
             AND ${rentalLeases.status} = 'active'
             AND ${rentalLeases.endDate}::text = ${systemAlerts.metadata} ->> 'endDate'
             AND ${leaseOnLiveProperty()})`,
+      ));
+    await db
+      .update(systemAlerts)
+      .set({ status: "resolved", resolvedAt: clock.now() })
+      .where(and(
+        organizationId === null ? undefined : eq(systemAlerts.organizationId, organizationId),
+        eq(systemAlerts.type, LEASE_SOLD_ALERT),
+        inArray(systemAlerts.status, [...UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ]),
+        sql`NOT EXISTS (SELECT 1 FROM ${rentalLeases}
+          JOIN ${properties} ON ${properties.id} = ${rentalLeases.propertyId} AND ${properties.organizationId} = ${rentalLeases.organizationId}
+          WHERE ${rentalLeases.organizationId} = ${systemAlerts.organizationId}
+            AND ${rentalLeases.id}::text = ${systemAlerts.metadata} ->> 'leaseId'
+            AND ${inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES])}
+            AND ${properties.status} = 'sold'
+            AND ${storedSoldDay} = ${systemAlerts.metadata} ->> 'soldDay')`,
       ));
   } catch (err) {
     logger.error("[leaseExpiryDetector] could not close settled ended-lease alerts", err instanceof Error ? err : undefined);
@@ -255,45 +281,118 @@ async function raiseEndedLeases(now: Date, result: LeaseExpiryScanResult): Promi
     .filter((r) => isPastEnd(r, now, r.timeZone))
     .map((r) => ({ ...r, dedupeKey: `lease-ended:${r.id}:${r.endDate}` }));
   result.pastEnd = ended.length;
-
   const raised = await publishedKeys(ended.map((r) => r.dedupeKey));
   for (const lease of ended) {
     if (raised.has(lease.dedupeKey)) continue;
-    try {
-      const [existing] = await db.select({ id: systemAlerts.id }).from(systemAlerts)
-        .where(and(
-          eq(systemAlerts.organizationId, lease.organizationId),
-          eq(systemAlerts.type, LEASE_ENDED_ALERT),
-          sql`${systemAlerts.metadata} ->> 'dedupeKey' = ${lease.dedupeKey}`,
-        ))
-        .limit(1);
-      if (!existing) {
-        const place = leasePlaceLabel(lease);
-        await db.insert(systemAlerts).values({
-          type: LEASE_ENDED_ALERT,
-          alertType: LEASE_ENDED_ALERT,
-          organizationId: lease.organizationId,
-          severity: "warning",
-          title: `Lease ended, no decision recorded: ${place}`,
-          message:
-            `The lease at ${place} ended ${lease.endDate} and is still marked active. ` +
-            `${PRODUCT_NAME} posts no rent for months after that date. ${PAST_END_CHOICES}`,
-          relatedEntityType: "property",
-          relatedEntityId: lease.propertyId,
-          metadata: { leaseId: lease.id, endDate: lease.endDate, dedupeKey: lease.dedupeKey },
-        });
-        result.alerted += 1;
-      }
-      await eventMeshPublisher.publish(
-        LEASE_EXPIRY_CHANNEL,
-        "lease:ended_undecided",
-        { leaseId: lease.id, endDate: lease.endDate, dedupeKey: lease.dedupeKey },
-        { publisher: "lease-expiry-detector", priority: 4, orgId: lease.organizationId },
-      );
-    } catch (err) {
-      result.errors += 1;
-      logger.warn(`[leaseExpiryDetector] could not raise ${lease.dedupeKey}`, err instanceof Error ? err : undefined);
+    const place = leasePlaceLabel(lease);
+    await raiseLeaseAlert({
+      type: LEASE_ENDED_ALERT,
+      event: "lease:ended_undecided",
+      organizationId: lease.organizationId,
+      propertyId: lease.propertyId,
+      metadata: { leaseId: lease.id, endDate: lease.endDate, dedupeKey: lease.dedupeKey },
+      title: `Lease ended, no decision recorded: ${place}`,
+      message:
+        `The lease at ${place} ended ${lease.endDate} and is still marked active. ` +
+        `${PRODUCT_NAME} posts no rent for months after that date. ${PAST_END_CHOICES}`,
+    }, result);
+  }
+}
+
+/** Raise each lease still running on a property marked sold, once per sold date. */
+async function raiseLeasesOnSoldProperty(now: Date, result: LeaseExpiryScanResult): Promise<void> {
+  const rows = await unscopedForPlatformOps(
+    "sold-property daily sweep: a scheduled platform job that reads every organization's running leases on a property marked sold and writes one alert to the organization that owns each",
+  )
+    .select({
+      id: rentalLeases.id,
+      organizationId: rentalLeases.organizationId,
+      propertyId: rentalLeases.propertyId,
+      unitLabel: rentalLeases.unitLabel,
+      endDate: rentalLeases.endDate,
+      timeZone: organizations.timezone,
+      status: rentalLeases.status,
+      propertyStatus: properties.status,
+      soldDate: properties.soldDate,
+      soldDay: storedSoldDay,
+      address: properties.address,
+      city: properties.city,
+      county: properties.county,
+      state: properties.state,
+      apn: properties.apn,
+    })
+    .from(rentalLeases)
+    .innerJoin(organizations, eq(organizations.id, rentalLeases.organizationId))
+    .innerJoin(properties, and(
+      eq(properties.id, rentalLeases.propertyId),
+      eq(properties.organizationId, rentalLeases.organizationId),
+    ))
+    .where(and(
+      inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
+      eq(properties.status, "sold"),
+      realLease(),
+    ));
+  // One past its end date is the other alert's to raise.
+  const running = rows.filter((r) => !isPastEnd(r, now, r.timeZone)).map((r) => ({ ...r, dedupeKey: `lease-sold:${r.id}:${r.soldDay || "no-date"}` }));
+  const raised = await publishedKeys(running.map((r) => r.dedupeKey));
+  for (const lease of running) {
+    if (raised.has(lease.dedupeKey)) continue;
+    const place = leasePlaceLabel(lease);
+    await raiseLeaseAlert({
+      type: LEASE_SOLD_ALERT,
+      event: "lease:property_sold",
+      organizationId: lease.organizationId,
+      propertyId: lease.propertyId,
+      metadata: { leaseId: lease.id, soldDay: lease.soldDay, dedupeKey: lease.dedupeKey },
+      title: `Property sold, lease still running: ${place}`,
+      message: `${place}: ${soldRentFact({ soldOn: propertySaleOf({ status: lease.propertyStatus, soldDate: lease.soldDate }, lease.timeZone)?.soldOn ?? null })} Rent already charged is still owed. End the lease when you're ready.`,
+    }, result);
+  }
+}
+
+interface LeaseAlert {
+  type: string;
+  event: string;
+  organizationId: number;
+  propertyId: number;
+  metadata: { leaseId: string; dedupeKey: string } & Record<string, unknown>;
+  title: string;
+  message: string;
+}
+
+async function raiseLeaseAlert(alert: LeaseAlert, result: LeaseExpiryScanResult): Promise<void> {
+  const { dedupeKey } = alert.metadata;
+  try {
+    const [existing] = await db.select({ id: systemAlerts.id }).from(systemAlerts)
+      .where(and(
+        eq(systemAlerts.organizationId, alert.organizationId),
+        eq(systemAlerts.type, alert.type),
+        sql`${systemAlerts.metadata} ->> 'dedupeKey' = ${dedupeKey}`,
+      ))
+      .limit(1);
+    if (!existing) {
+      await db.insert(systemAlerts).values({
+        type: alert.type,
+        alertType: alert.type,
+        organizationId: alert.organizationId,
+        severity: "warning",
+        title: alert.title,
+        message: alert.message,
+        relatedEntityType: "property",
+        relatedEntityId: alert.propertyId,
+        metadata: alert.metadata,
+      });
+      result.alerted += 1;
     }
+    await eventMeshPublisher.publish(
+      LEASE_EXPIRY_CHANNEL,
+      alert.event,
+      alert.metadata,
+      { publisher: "lease-expiry-detector", priority: 4, orgId: alert.organizationId },
+    );
+  } catch (err) {
+    result.errors += 1;
+    logger.warn(`[leaseExpiryDetector] could not raise ${dedupeKey}`, err instanceof Error ? err : undefined);
   }
 }
 
@@ -313,6 +412,12 @@ export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<Lease
   } catch (err) {
     result.errors += 1;
     logger.warn("[leaseExpiryDetector] ended-lease scan failed; none raised this run", err instanceof Error ? err : undefined);
+  }
+  try {
+    await raiseLeasesOnSoldProperty(now, result);
+  } catch (err) {
+    result.errors += 1;
+    logger.warn("[leaseExpiryDetector] sold-property scan failed; none raised this run", err instanceof Error ? err : undefined);
   }
 
   let findings: LeaseExpiryFinding[] = [];

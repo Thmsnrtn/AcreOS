@@ -34,6 +34,7 @@ const ASKS_THE_RULE: string[] = [
   "server/storage/salesBook.ts",
   "server/storage/dealRepo.ts",
   "server/storage/parcelAtClose.ts",
+  "server/storage/saleAtClose.ts",
 ];
 
 /** Names the type for another reason. The reason is the review. */

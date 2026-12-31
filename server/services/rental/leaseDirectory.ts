@@ -12,7 +12,7 @@ import { leaseLabel } from "@shared/rental/leaseLabel";
 import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { STATEMENT_DELIVERY_METHODS, type DepositReturnRecord, type StatementDeliveryMethod } from "@shared/rental/depositReturn";
 import type { TenantNameParts } from "@shared/rental/tenantName";
-import { leaseOnLiveProperty } from "./rentChargeGenerator";
+import { GENERATABLE_LEASE_STATUSES, leaseOnLiveProperty, propertySales } from "./rentChargeGenerator";
 
 /** "12 Oak St · unit 3B · Sam Ortiz and Lee Chan", by lease id. */
 export async function leaseLabels(organizationId: number, leaseIds: readonly string[]): Promise<Map<string, string>> {
@@ -71,24 +71,28 @@ export async function leasesPastEnd(organizationId: number, today: string): Prom
 }
 
 /**
- * Leases still charging rent on a property the operator marked sold. Nothing
- * stops them: whether a sale ends a tenancy, or the buyer takes it over, is the
- * operator's to say. One past its end date charges nothing and is reported by
- * `leasesPastEnd`.
+ * Running leases on a property marked sold. No rent is posted for a month that
+ * starts after the sale (`propertySales`), but the lease is not ended for them:
+ * whether a sale ends a tenancy, or the buyer takes it over, is the operator's
+ * to say. One past its end date is reported by `leasesPastEnd`.
  */
 export async function leasesOnSoldProperty(organizationId: number, today: string): Promise<Map<string, LeaseOnSoldProperty>> {
   const rows = await db
-    .select({ id: rentalLeases.id, endDate: rentalLeases.endDate, soldOn: properties.soldDate })
+    .select({ id: rentalLeases.id, endDate: rentalLeases.endDate, propertyId: rentalLeases.propertyId })
     .from(rentalLeases)
     .innerJoin(properties, and(eq(properties.id, rentalLeases.propertyId), eq(properties.organizationId, organizationId)))
     .where(and(
       eq(rentalLeases.organizationId, organizationId),
-      eq(rentalLeases.status, "active"),
+      inArray(rentalLeases.status, [...GENERATABLE_LEASE_STATUSES]),
       eq(properties.status, "sold"),
       or(isNull(rentalLeases.endDate), gte(rentalLeases.endDate, today)),
     ))
     .orderBy(asc(rentalLeases.startDate));
-  return new Map(rows.map((r) => [r.id, { soldOn: r.soldOn ? r.soldOn.toISOString().slice(0, 10) : null, endDate: r.endDate }]));
+  const sales = await propertySales(organizationId, rows.map((r) => r.propertyId));
+  return new Map(rows.flatMap((r) => {
+    const sale = sales.get(r.propertyId);
+    return sale ? [[r.id, { soldOn: sale.soldOn, endDate: r.endDate, propertyId: r.propertyId }] as const] : [];
+  }));
 }
 
 type DepositRow = typeof securityDeposits.$inferSelect;

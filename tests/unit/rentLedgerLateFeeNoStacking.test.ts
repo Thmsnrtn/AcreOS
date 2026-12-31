@@ -332,6 +332,8 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
       .mockReturnValueOnce(chain([{ ...LEASE, ...imported, status: "active", isSection8: false, hapPortionCents: null, tenantPortionCents: null }]))
       .mockReturnValueOnce(chain([{ leaseId: LEASE.id, chargedForMonth: "2026-07-01" }]))
       .mockReturnValueOnce(chain([]))
+      // 2026-12-30: whether the property is marked sold (rentStopsWhenSold.realdb.test.ts); it isn't.
+      .mockReturnValueOnce(chain([]))
       // 2026-12-21: the route also reads the org's time zone, the leases past
       // their end, and each lease's place and tenants (rentMonthTwo.realdb.test.ts).
       .mockReturnValueOnce(chain([{ timezone: "UTC" }]))
