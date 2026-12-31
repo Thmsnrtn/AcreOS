@@ -11,14 +11,17 @@ import { refusalMessage } from "@/lib/error-utils";
 import { formatCents } from "@shared/finance/cents";
 import { apiRequest } from "@/lib/queryClient";
 
+/** Everything due, when that is more than one payment. */
+type CatchUp = { installments: number; amountCents: number } | null;
 type Ask =
-  | { amountCents: number; alreadyPaidCents: number; lateFeesOwedCents: number; refusal: null }
+  | { amountCents: number; alreadyPaidCents: number; lateFeesOwedCents: number; catchUp: CatchUp; refusal: null }
   | { amountCents: null; refusal: { reason: string; message: string } };
 
 /**
  * The lender's payment link for one note: what it will ask for, then the link
  * and what it asks for. The server decides the amount, by the rule the borrower
- * portal uses.
+ * portal uses. A borrower more than one payment behind picks between one payment
+ * and everything due, so both are shown here.
  */
 export function NotePaymentLink({ note }: { note: { id: number; currentBalance?: string | null; nextPaymentDate?: unknown; status?: string | null } }) {
   const { toast } = useToast();
@@ -38,7 +41,7 @@ export function NotePaymentLink({ note }: { note: { id: number; currentBalance?:
   const standing = [note.id, note.currentBalance, String(note.nextPaymentDate), note.status].join("|");
   const make = useMutation({
     mutationFn: async (_standing: string) =>
-      (await apiRequest("GET", path)).json() as Promise<{ paymentLink: string; amountCents: number; reused: boolean }>,
+      (await apiRequest("GET", path)).json() as Promise<{ paymentLink: string; amountCents: number; catchUp: CatchUp; reused: boolean }>,
     onSuccess: (made) =>
       toast({
         title: made.reused ? "This link is still open" : "Payment link created",
@@ -63,16 +66,27 @@ export function NotePaymentLink({ note }: { note: { id: number; currentBalance?:
       ) : (
         <div className="bg-muted/50 rounded-card p-3 space-y-1">
           <div className="flex justify-between items-center">
-            <span className="text-sm text-muted-foreground">The link will ask for</span>
+            <span className="text-sm text-muted-foreground">{asked.catchUp ? "One payment" : "The link will ask for"}</span>
             <span className="font-bold tabular-nums" data-testid="text-payment-link-asks">
               {formatCents(asked.amountCents)}
             </span>
           </div>
+          {asked.catchUp && (
+            <>
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">Or all {asked.catchUp.installments} payments due</span>
+                <span className="font-bold tabular-nums" data-testid="text-payment-link-catch-up">
+                  {formatCents(asked.catchUp.amountCents)}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">The borrower picks one when they open the link.</p>
+            </>
+          )}
           {(asked.alreadyPaidCents > 0 || asked.lateFeesOwedCents > 0) && (
             <p className="text-xs text-muted-foreground">
               {[
-                asked.alreadyPaidCents > 0 && `${formatCents(asked.alreadyPaidCents)} of this payment is already paid.`,
-                asked.lateFeesOwedCents > 0 && `Includes ${formatCents(asked.lateFeesOwedCents)} in late fees.`,
+                asked.alreadyPaidCents > 0 && `${formatCents(asked.alreadyPaidCents)} of ${asked.catchUp ? "the oldest" : "this"} payment is already paid.`,
+                asked.lateFeesOwedCents > 0 && `${asked.catchUp ? "Both include" : "Includes"} ${formatCents(asked.lateFeesOwedCents)} in late fees.`,
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -99,6 +113,7 @@ export function NotePaymentLink({ note }: { note: { id: number; currentBalance?:
         <div className="space-y-2">
           <Label htmlFor="text-payment-link" className="text-sm font-medium">
             Payment link for {formatCents(link.amountCents)}
+            {link.catchUp && ` or ${formatCents(link.catchUp.amountCents)}`}
           </Label>
           <div className="flex gap-2">
             <Input
@@ -121,7 +136,9 @@ export function NotePaymentLink({ note }: { note: { id: number; currentBalance?:
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Share this link with the borrower. It takes one card payment, on your own Stripe account
+            Share this link with the borrower.{" "}
+            {link.catchUp && "It shows both amounts as they stand when it is opened. "}
+            It takes one card payment, on your own Stripe account
             &mdash; RangeMeridian doesn&rsquo;t hold it or take a share. Recording a payment, or making a
             new link, turns it off.
           </p>

@@ -86,6 +86,22 @@ describe("the note's payment link", () => {
     await click("button-generate-payment-link");
     expect(byId("text-payment-link")).toHaveProperty("value", "https://buy.example/1");
     expect(document.querySelector('label[for="text-payment-link"]')?.textContent).toBe("Payment link for $325.60");
+    expect(byId("text-payment-link-catch-up")).toBeNull();
+    expect(container.textContent).not.toMatch(/both amounts|picks one/i);
+  });
+
+  it("shows both amounts when the borrower is several payments behind, before and after the link is made", async () => {
+    const catchUp = { installments: 3, amountCents: 152_500 };
+    answers[ASK] = { body: { amountCents: 52_500, alreadyPaidCents: 0, lateFeesOwedCents: 2_500, catchUp, refusal: null } };
+    answers[MAKE] = { body: { paymentLink: "https://app.example/pay-note/42-x", amountCents: 52_500, catchUp, reused: false } };
+    await render(React.createElement(NotePaymentLink, { note }));
+    expect(byId("text-payment-link-asks")?.textContent).toBe("$525.00");
+    expect(byId("text-payment-link-catch-up")?.textContent).toBe("$1,525.00");
+    expect(container.textContent).toMatch(/Or all 3 payments due.*The borrower picks one when they open the link\. ?Both include \$25\.00 in late fees\./);
+    await click("button-generate-payment-link");
+    expect(byId("text-payment-link")).toHaveProperty("value", "https://app.example/pay-note/42-x");
+    expect(document.querySelector('label[for="text-payment-link"]')?.textContent).toBe("Payment link for $525.00 or $1,525.00");
+    expect(container.textContent).toMatch(/It shows both amounts as they stand when it is opened\./);
   });
 
   it("takes the link off the screen once a payment has changed the note", async () => {
@@ -110,6 +126,50 @@ describe("the note's payment link", () => {
     await render(React.createElement(NotePaymentLink, { note }));
     expect(byId("text-payment-link-asks")).toBeNull();
     expect(container.querySelector("button")?.textContent).toMatch(/try again|retry/i);
+  });
+});
+
+describe("the page the borrower picks an amount on", () => {
+  const path = "/pay-note/7-42-abc";
+  const page = { kind: "choose", code: "7-42-abc", noteId: 42, lender: "Hill <b>Notes</b>", oneCents: 52_500, allCents: 152_500, changed: false } as const;
+  const show = async (p: import("../../server/services/borrower/notePaymentChoicePage").ChoicePage) => {
+    const { renderChoicePage } = await import("../../server/services/borrower/notePaymentChoicePage");
+    const { status, html } = renderChoicePage(p);
+    return { status, doc: new DOMParser().parseFromString(html, "text/html") };
+  };
+
+  it("offers two plain choices, and each button sends its own", async () => {
+    const { status, doc } = await show(page);
+    expect(status).toBe(200);
+    expect(doc.querySelector("h1")?.textContent).toBe("Loan payment to Hill <b>Notes</b>");
+    expect(doc.querySelectorAll("b")).toHaveLength(0);
+    expect([...doc.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["One payment", "Everything due now"]);
+    const buttons = [...doc.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Pay $525.00", "Pay $1,525.00"]);
+    const sent = buttons.map((b) => {
+      const form = b.closest("form")!;
+      expect([form.method, form.getAttribute("action")]).toEqual(["post", path]);
+      return { shown: form.querySelector("input")?.value, [b.name]: b.value };
+    });
+    expect(sent).toEqual([{ shown: "52500", paying: "payment" }, { shown: "152500", paying: "catch_up" }]);
+    // Nothing to type an amount into, and nothing that runs.
+    expect(doc.querySelectorAll('input:not([type="hidden"]), script, a')).toHaveLength(0);
+  });
+
+  it("says when the amount has changed, and offers one button when one payment is due", async () => {
+    const { status, doc } = await show({ ...page, allCents: null, changed: true });
+    expect(status).toBe(409);
+    expect(doc.querySelector('[role="alert"]')?.textContent).toMatch(/has changed.*No payment was taken/);
+    expect(doc.querySelectorAll("button")).toHaveLength(1);
+    expect(doc.body.textContent).toMatch(/This includes any late fees owed/);
+  });
+
+  it("a link that is off, or refused, offers no way to pay", async () => {
+    for (const p of [{ kind: "gone" }, { kind: "refused", message: "Not <now>" }, { kind: "paid", lender: null }, { kind: "failed" }] as const) {
+      const { doc } = await show(p);
+      expect(doc.querySelectorAll("form, button"), p.kind).toHaveLength(0);
+      expect(doc.querySelector("p")?.textContent).toBeTruthy();
+    }
   });
 });
 

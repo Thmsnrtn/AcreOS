@@ -34,6 +34,7 @@ const SECRET_PATH_ROUTES: readonly string[] = [
   "/api/shared/deal/:token",
   "/u/:token",
   "/rent-payment/:token",
+  "/pay-note/:token",
 ];
 
 /** A route param with this name carries a secret. */

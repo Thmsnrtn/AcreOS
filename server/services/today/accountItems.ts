@@ -51,6 +51,7 @@ export const ACCOUNT_ALERT_LINKS: Record<string, { href: string; label: string }
   vision_change_detected: { href: "/pipeline#properties", label: "View properties" },
   direct_mail_failure: { href: "/campaigns", label: "View campaigns" },
   stripe_payment_not_recorded: { href: "/money", label: "View payments" },
+  note_paid_twice: { href: "/money", label: "View payments" },
   autopay_stopped_stripe_disconnected: { href: "/settings#billing", label: "Connect Stripe" },
   trial_ending: { href: "/settings#billing", label: "See plans" },
   periodic_statement_blocked_no_org_identity: { href: "/settings#communications", label: "Connect email" },

@@ -14,7 +14,7 @@ export class FakeConnectStripe {
   /** Runs before a link or a page is made: where two clicks meet. */
   beforeCreate: () => Promise<void> = async () => undefined;
   /** Runs before a page is closed: where a borrower pays first. */
-  beforeExpire: (id: string) => void = () => undefined;
+  beforeExpire: (id: string) => void | Promise<void> = () => undefined;
   down = false;
   /** Links Stripe answers with an error for. */
   stuckLinks = new Set<string>();
@@ -116,7 +116,7 @@ export class FakeConnectStripe {
             self.ask(o);
             const id = self.id("cs");
             const cents = p.line_items[0].price_data.unit_amount;
-            return self.addSession({ id, url: `https://checkout.example/${id}`, amount_total: cents, metadata: p.metadata, params: p });
+            return self.addSession({ id, url: `https://checkout.example/${id}`, amount_total: cents, metadata: p.metadata, params: p, options: o, ...(p.expires_at && { expires_at: p.expires_at }) });
           },
           retrieve: async (id: string, _p: unknown, o: Obj) => {
             self.ask(o);
@@ -125,7 +125,7 @@ export class FakeConnectStripe {
             return { ...s };
           },
           expire: async (id: string, _p: unknown, o: Obj) => {
-            self.beforeExpire(id);
+            await self.beforeExpire(id);
             self.ask(o);
             const s = self.sessions.get(id);
             if (!s) throw missing();

@@ -7,11 +7,19 @@
  * note has one link out at a time: `notes.payment_link_id` names it, and it is
  * used again, or turned off before another is made.
  *
+ * A borrower more than one payment behind gets a choice instead: one payment,
+ * or everything due (founder decision 2026-12-30). A Stripe link asks for one
+ * amount, so that link opens a page of ours (notePaymentChoice.ts), and the
+ * note names its code in the same place, so whatever turns a link off turns
+ * the choice off too.
+ *
  * Every call here is on the lender's own Stripe account.
  */
+import crypto from "node:crypto";
 import type Stripe from "stripe";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { notes, payments, type Note } from "@shared/schema";
+import type { BorrowerPortalAmountDue } from "@shared/notes/borrowerPortalView";
 import { formatCents } from "@shared/finance/cents";
 import { db } from "../../db";
 import { storage } from "../../storage";
@@ -51,6 +59,8 @@ export interface NotePaymentLinkAsk {
   /** Part payments already made toward this installment. */
   alreadyPaidCents: number;
   lateFeesOwedCents: number;
+  /** Everything due, when that is more than one payment: the borrower then chooses. */
+  catchUp: BorrowerPortalAmountDue["catchUp"];
 }
 
 /** What a link for this note asks for now. Throws `NotePaymentLinkRefused` when it can ask for nothing. */
@@ -69,7 +79,7 @@ export async function notePaymentLinkAsk(note: Note): Promise<NotePaymentLinkAsk
   if (!(amountDue.paymentCents > 0)) {
     throw new NotePaymentLinkRefused(400, "nothing_owed", "Nothing is owed on this note, so there is nothing to ask for. No link was made.");
   }
-  return { amountCents: amountDue.paymentCents, alreadyPaidCents: amountDue.alreadyPaidCents, lateFeesOwedCents };
+  return { amountCents: amountDue.paymentCents, alreadyPaidCents: amountDue.alreadyPaidCents, lateFeesOwedCents, catchUp: amountDue.catchUp };
 }
 
 const debitOnItsWay = () =>
@@ -85,6 +95,18 @@ const onItsWay = () =>
     "payment_on_its_way",
     "The borrower has a payment on its way for this note. Wait for it to finish, so they aren't charged twice.",
   );
+
+/**
+ * What the note's link slot holds for a choice. The code goes in the address;
+ * the borrower's id does not. It is here so that the page closes when the note
+ * is given another borrower: the first one still has the address.
+ */
+const CHOICE = "choice_";
+export const choiceSlot = (borrowerId: number | null, code: string) => `${CHOICE}${borrowerId ?? 0}_${code}`;
+const choiceCodeStart = (note: Pick<Note, "id" | "organizationId">) => `${note.organizationId}-${note.id}-`;
+const isChoice = (slot: string) => slot.startsWith(CHOICE);
+const isCurrentChoice = (note: Note) => note.paymentLinkId?.startsWith(choiceSlot(note.borrowerId, choiceCodeStart(note))) === true;
+const choiceUrl = (origin: string, slot: string) => `${origin}/pay-note/${slot.slice(slot.indexOf("_", CHOICE.length) + 1)}`;
 
 type Client = Pick<Stripe, "checkout" | "paymentLinks">;
 type Session = Stripe.Checkout.Session;
@@ -131,9 +153,20 @@ export type PaymentLinkClosed =
   /** Paid by bank through an older link, and not settled yet. */
   | "clearing";
 
-/** The card page the borrower opened from the portal: close it, or wait for what was paid on it. */
-async function settlePortalPage(stripe: Client, note: Note, processor: ConnectedProcessor): Promise<void> {
-  const id = note.pendingCheckoutSessionId;
+/** Was this card page opened from a choice, rather than from the portal? */
+const fromChoice = (session: Session) => session.metadata?.paymentType === "note_payment";
+
+/**
+ * The card page the borrower opened, from the portal or from a choice: close
+ * it, or wait for what was paid on it. `sessionId` is the page, when it is not
+ * the one the note names; `keepOpen` only looks for a payment.
+ */
+export async function settleOpenCardPage(
+  stripe: Pick<Client, "checkout">,
+  note: Note,
+  processor: ConnectedProcessor,
+  { sessionId: id = note.pendingCheckoutSessionId, keepOpen = false }: { sessionId?: string | null; keepOpen?: boolean } = {},
+): Promise<void> {
   if (!id) return;
   const options = customerMoneyReadOptions(processor, "borrower.card.checkout.retrieve");
   const read = async () => {
@@ -146,6 +179,7 @@ async function settlePortalPage(stripe: Client, note: Note, processor: Connected
   };
   let session = await read();
   if (session?.status === "open") {
+    if (keepOpen) return;
     try {
       await stripe.checkout.sessions.expire(id, undefined, options);
       return;
@@ -155,7 +189,7 @@ async function settlePortalPage(stripe: Client, note: Note, processor: Connected
       if (session?.status === "open") throw onItsWay();
     }
   }
-  if (session?.status === "complete") await stopIfPaidAndUnrecorded(note, session, "borrower_portal");
+  if (session?.status === "complete") await stopIfPaidAndUnrecorded(note, session, fromChoice(session) ? "payment_link" : "borrower_portal");
 }
 
 async function sessionsOf(stripe: Client, linkId: string, processor: ConnectedProcessor): Promise<Session[]> {
@@ -226,10 +260,14 @@ const linkMadeAt = (meta: Stripe.Metadata) => Number(meta.madeAt) || 0;
 
 const TRIES = 4;
 
-/** Make the note's payment link, or hand back the one that already asks for the same amount. */
+/**
+ * Make the note's payment link, or hand back the one that already asks for the
+ * same amount. `origin` is where a choice page is served.
+ */
 export async function makeNotePaymentLink(
   organizationId: number,
   noteId: number,
+  origin: string,
 ): Promise<NotePaymentLinkAsk & { url: string; paymentLinkId: string; reused: boolean }> {
   for (let i = 0; i < TRIES; i++) {
     const note = await storage.getNote(organizationId, noteId);
@@ -243,15 +281,22 @@ export async function makeNotePaymentLink(
     const { getUncachableStripeClient } = await import("../../stripeClient");
     const stripe: Client = await getUncachableStripeClient();
 
-    await settlePortalPage(stripe, note, processor);
-
     const held = note.paymentLinkId;
-    if (held) {
+    if (held && ask.catchUp && isCurrentChoice(note)) {
+      // The page works its amounts out each time it is opened, so it is still
+      // right, and the borrower may be paying on it now.
+      await settleOpenCardPage(stripe, note, processor, { keepOpen: true });
+      return { ...ask, url: choiceUrl(origin, held), paymentLinkId: held, reused: true };
+    }
+
+    await settleOpenCardPage(stripe, note, processor);
+
+    if (held && !isChoice(held)) {
       const link = await linkOrNull(stripe, held, processor);
       if (link) {
         const sessions = await sessionsOf(stripe, held, processor);
         const unused = link.active && !sessions.some((s) => s.status === "complete");
-        if (unused && link.metadata?.amountCents === String(ask.amountCents)) {
+        if (unused && !ask.catchUp && link.metadata?.amountCents === String(ask.amountCents)) {
           return { ...ask, url: link.url, paymentLinkId: held, reused: true };
         }
         // Paid, before or as it was turned off: that payment is recorded instead.
@@ -260,21 +305,31 @@ export async function makeNotePaymentLink(
     }
     await turnOffForgottenLinks(stripe, note, held, processor);
 
-    const made = await stripeConnectService.getPaymentLink(organizationId, noteId, ask.amountCents);
+    let made: { url: string; paymentLinkId: string };
+    if (ask.catchUp) {
+      const slot = choiceSlot(note.borrowerId, choiceCodeStart(note) + crypto.randomBytes(24).toString("base64url"));
+      made = { url: choiceUrl(origin, slot), paymentLinkId: slot };
+    } else {
+      made = await stripeConnectService.getPaymentLink(organizationId, noteId, ask.amountCents);
+    }
+    const takeBack = async () => {
+      if (!isChoice(made.paymentLinkId)) await turnOff(stripe, made.paymentLinkId, processor);
+    };
     if (!(await movePaymentLinkSlot(noteId, organizationId, held, made.paymentLinkId))) {
       // Another click named its link first. This one has never been shown.
-      await turnOff(stripe, made.paymentLinkId, processor);
+      await takeBack();
       continue;
     }
     // Asked again now the note names the link: an autopay debit may have
     // started, or a payment been recorded, while it was being made.
     const after = await storage.getNote(organizationId, noteId);
     try {
-      if (after && (await notePaymentLinkAsk(after)).amountCents === ask.amountCents) {
+      const now = after && (await notePaymentLinkAsk(after));
+      if (now && now.amountCents === ask.amountCents && now.catchUp?.amountCents === ask.catchUp?.amountCents) {
         return { ...ask, url: made.url, paymentLinkId: made.paymentLinkId, reused: false };
       }
     } catch (err) {
-      await turnOff(stripe, made.paymentLinkId, processor);
+      await takeBack();
       await movePaymentLinkSlot(noteId, organizationId, made.paymentLinkId, null);
       throw err;
     }
@@ -304,6 +359,12 @@ export async function closeLinkForAutopay(input: {
   paymentLinkId: string;
 }): Promise<PaymentLinkClosed> {
   const { organizationId, noteId, paymentLinkId } = input;
+  if (isChoice(paymentLinkId)) {
+    // A card page opened from it is the note's open card page, which autopay
+    // has already looked for. One opened from now on sees the debit and closes.
+    await movePaymentLinkSlot(noteId, organizationId, paymentLinkId, null);
+    return "off";
+  }
   const accountId = (await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId)) ?? input.mandateAccountId;
   const { getUncachableStripeClient } = await import("../../stripeClient");
   const stripe: Client = await getUncachableStripeClient();
@@ -343,6 +404,10 @@ export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizat
   const { id: noteId, organizationId, paymentLinkId: held } = note;
   if (!held) return true;
   try {
+    if (isChoice(held)) {
+      await closeChoice(noteId, organizationId, held, madeOn);
+      return true;
+    }
     if (defaultCustomerMoneyRoutingDeps.isSimulated()) return true;
     const accountId = madeOn ?? (await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId));
     if (!accountId) return false;
@@ -359,6 +424,36 @@ export async function withdrawNotePaymentLink(note: Pick<Note, "id" | "organizat
       metadata: { organizationId, noteId, error: err instanceof Error ? err.message : String(err) },
     });
     return false;
+  }
+}
+
+/**
+ * Close a choice and the card page opened from it. The code goes first, so a
+ * page being opened at this moment finds it gone and closes itself
+ * (notePaymentChoice.ts). The choice is off whether or not Stripe answers; a
+ * card page it could not close lasts an hour.
+ */
+async function closeChoice(noteId: number, organizationId: number, slot: string, madeOn?: string): Promise<void> {
+  await movePaymentLinkSlot(noteId, organizationId, slot, null);
+  // Not `storage.getNote`: the note may have just been deleted.
+  const [row] = await db
+    .select({ open: notes.pendingCheckoutSessionId })
+    .from(notes)
+    .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
+  if (!row?.open || defaultCustomerMoneyRoutingDeps.isSimulated()) return;
+  const accountId = madeOn ?? (await defaultCustomerMoneyRoutingDeps.getConnectedAccountId(organizationId));
+  if (!accountId) return;
+  try {
+    const { getUncachableStripeClient } = await import("../../stripeClient");
+    const stripe: Client = await getUncachableStripeClient();
+    const options = customerMoneyReadOptions({ accountId }, "connect.customer_money.choice.close");
+    const session = await stripe.checkout.sessions.retrieve(row.open, undefined, options);
+    // Paid: the webhook records it. The portal's own page is not this link's.
+    if (session.status === "open" && fromChoice(session)) await stripe.checkout.sessions.expire(row.open, undefined, options);
+  } catch (err) {
+    logger.warn("[notePaymentLink] could not close a card page opened from a note's payment link", {
+      metadata: { organizationId, noteId, error: err instanceof Error ? err.message : String(err) },
+    });
   }
 }
 

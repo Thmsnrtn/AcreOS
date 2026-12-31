@@ -368,7 +368,7 @@ export async function postBorrowerPortalCheckoutPayment(
       : decimalDollarsToCents(stripeSession.metadata?.paymentAmount ?? note.monthlyPayment);
 
   const now = await paidAt(stripeSession, note, input.now ?? clock.now());
-  return postServicedNotePayment({
+  const result = await postServicedNotePayment({
     note,
     amountCents,
     transactionId: stripeSession.id,
@@ -377,6 +377,19 @@ export async function postBorrowerPortalCheckoutPayment(
     now,
     sendReceipt: true,
   });
+  const afterPaymentId = stripeSession.metadata?.afterPaymentId;
+  if (result.outcome === "posted" && afterPaymentId !== undefined) {
+    const { tellLenderIfPaidTwice } = await import("../lenderStripeNotices");
+    await tellLenderIfPaidTwice({
+      organizationId: note.organizationId,
+      noteId: note.id,
+      paymentId: result.payment.id,
+      sessionId: stripeSession.id,
+      amountCents,
+      afterPaymentId: Number(afterPaymentId),
+    });
+  }
+  return result;
 }
 
 /**

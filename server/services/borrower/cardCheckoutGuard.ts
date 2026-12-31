@@ -38,6 +38,9 @@ import { achDebitAttempts } from "@shared/schema";
 import { ACH_IN_FLIGHT_STATUSES } from "../notes/servicedLateFees";
 import { logger } from "../../utils/logger";
 
+export const ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE =
+  "Your automatic bank payment for this loan is still processing. Please wait for it to settle before paying by card, so the installment is not paid twice.";
+
 /** What a note's pending card Checkout session means for an autopay debit. */
 export type CardCheckoutState =
   /** The borrower can still pay it. */

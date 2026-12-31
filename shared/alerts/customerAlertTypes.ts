@@ -46,6 +46,7 @@ export const CUSTOMER_ALERT_TYPES = [
   "periodic_statement_blocked_no_org_identity",
   // Their own Stripe account and their book came apart (services/lenderStripeNotices.ts)
   "stripe_payment_not_recorded",
+  "note_paid_twice",
   "autopay_stopped_stripe_disconnected",
   "marketplace_bid",
   "marketplace_bid_response",
