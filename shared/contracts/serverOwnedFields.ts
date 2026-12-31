@@ -69,3 +69,10 @@ export function stripServerOwnedFields(
     ),
   );
 }
+
+/**
+ * Lead columns that each have ONE writer of their own; the lead repository
+ * drops them from every other create and update (server/storage/leadRepo.ts,
+ * which says why), and a workflow step that names one is refused.
+ */
+export const LEAD_OWN_WRITER_KEYS = ["outreachLanguage", "outreachLanguageSource", "outreachLanguageSetAt", "mailOptOutDate"] as const;

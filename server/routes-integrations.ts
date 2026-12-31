@@ -1643,6 +1643,19 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
+  // Asked before a field is deleted, because its values go with it.
+  api.get("/api/custom-fields/definitions/:id/usage", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const orgId = getOrganizationId(req as AuthenticatedRequest);
+      const id = Number(routeParam(req.params.id));
+      const definition = await storage.getCustomFieldDefinition(orgId, id);
+      if (!definition) return Errors.notFound(res, "Custom field definition");
+      res.json({ records: await storage.countCustomFieldRecords(orgId, id) });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
   api.post("/api/custom-fields/definitions", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
@@ -1709,7 +1722,9 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/custom-fields/definitions/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  // Takes every record's value with it, so it is the owner's and admins', as
+  // deleting the records themselves is.
+  api.delete("/api/custom-fields/definitions/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));

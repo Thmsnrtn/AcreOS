@@ -21,7 +21,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../../client/src/components/property-combobox", () => ({
   PropertyCombobox: (p: { onChange: (id: number) => void }) =>
-    React.createElement("button", { type: "button", "data-testid": "pick-property", onClick: () => p.onChange(7) }, "pick"),
+    React.createElement(React.Fragment, null,
+      React.createElement("button", { type: "button", "data-testid": "pick-property", onClick: () => p.onChange(7) }, "pick"),
+      React.createElement("button", { type: "button", "data-testid": "pick-other-property", onClick: () => p.onChange(8) }, "pick other")),
 }));
 
 // Radix Select → a native <select> carrying the trigger's id / aria-label.
@@ -174,6 +176,15 @@ describe("Record a stay — POST /api/properties/:id/reservations", () => {
     expect(byTestId("row-reservation-r1")).not.toBeNull();
     expect(byTestId("record-stay-form")).toBeNull();
   });
+});
+
+it("a stay typed for one property is not in the form of the next", async () => {
+  respond = (_method, url) => url.includes("/str-metrics") ? json(200, METRICS) : json(200, { reservations: [], count: 0 });
+  await mountWithProperty();
+  await click(byTestId("bookings-empty-action"));
+  await setValue($("#stay-guest"), "Ana");
+  await click(byTestId("pick-other-property"));
+  expect(($("#stay-guest") as HTMLInputElement).value).toBe("");
 });
 
 describe("a stay's status — PATCH /api/reservations/:id/status", () => {

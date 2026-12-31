@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,7 @@ import {
   isLiveWorkflowTriggerEvent,
   TRIGGER_NOT_LIVE_MESSAGE,
 } from "@shared/workflow-live-triggers";
+import { WORKFLOW_UPDATE_FIELDS, workflowFieldsFor, workflowRecordFor, type WorkflowRecord } from "@shared/workflows/workflowFields";
 
 // ─── WorkflowConfig type (spec-compatible) ───────────────────────────────────
 
@@ -71,6 +73,50 @@ const ACTION_OPTIONS: { value: WorkflowActionType; label: string; icon: React.El
   { value: "delay", label: "Delay", icon: Clock, description: "Wait before the next action" },
 ];
 
+/** A Pax skill a step can run, as `GET /api/workflows/trigger-types` lists it. */
+type SkillOption = { id: string; name: string; records: WorkflowRecord[]; aliases: string[] };
+
+type Examples = { to: string; subject: string; body: string; taskTitle: string; noticeTitle: string; notice: string };
+
+const PLAIN_EXAMPLES: Examples = {
+  to: "user@example.com",
+  subject: "A quick update",
+  body: "What the email should say…",
+  taskTitle: "Follow up",
+  noticeTitle: "Something needs a look",
+  notice: "What your team should know",
+};
+
+/**
+ * Example wording for each trigger. Only names that trigger can fill in: see
+ * shared/workflows/workflowFields.ts.
+ */
+function examplesFor(event: string): Examples {
+  if (event === "payment.received") {
+    return { ...PLAIN_EXAMPLES, subject: "Payment received", noticeTitle: "Payment received", notice: "A payment of {{payment.amount}} came in" };
+  }
+  if (event === "payment.missed") {
+    return { ...PLAIN_EXAMPLES, subject: "Payment overdue", taskTitle: "Call about the missed payment", noticeTitle: "Payment missed", notice: "A payment is {{payment.daysLate}} days late" };
+  }
+  switch (workflowRecordFor(event)) {
+    case "lead":
+      return {
+        to: "{{lead.email}} or user@example.com",
+        subject: "Welcome {{lead.firstName}}!",
+        body: "Hi {{lead.firstName}}, thank you for your interest…",
+        taskTitle: "Follow up with {{lead.firstName}}",
+        noticeTitle: "New lead alert",
+        notice: "Take a look at {{lead.firstName}} {{lead.lastName}}",
+      };
+    case "property":
+      return { ...PLAIN_EXAMPLES, subject: "Update on {{property.address}}", taskTitle: "Check {{property.address}}", noticeTitle: "Property update", notice: "{{property.address}} is now {{property.status}}" };
+    case "deal":
+      return { ...PLAIN_EXAMPLES, subject: "Deal update", taskTitle: "Review the {{deal.amount}} deal", noticeTitle: "Deal update", notice: "A deal is now {{deal.status}}" };
+    default:
+      return PLAIN_EXAMPLES;
+  }
+}
+
 const CONDITION_OPERATORS = [
   { value: "equals", label: "Equals" },
   { value: "not_equals", label: "Does not equal" },
@@ -99,6 +145,11 @@ function generateId() {
   return `action_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
 
+/**
+ * The form is filled in from `workflow` once, when it mounts, so that a refresh
+ * of the list never overwrites what is being typed. The caller must therefore
+ * give it a new `key` each time it is opened.
+ */
 export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving }: WorkflowBuilderProps) {
   const [name, setName] = useState(workflow?.name || "");
   const [description, setDescription] = useState(workflow?.description || "");
@@ -107,19 +158,21 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
   const [actions, setActions] = useState<WorkflowAction[]>(workflow?.actions || []);
   const [expandedAction, setExpandedAction] = useState<string | null>(null);
 
-  const resetForm = () => {
-    setName("");
-    setDescription("");
-    setTriggerEvent("");
-    setConditions([]);
-    setActions([]);
-    setExpandedAction(null);
-  };
+  const examples = examplesFor(triggerEvent);
+  const fields = workflowFieldsFor(triggerEvent);
+  const record = workflowRecordFor(triggerEvent);
 
-  const handleClose = () => {
-    resetForm();
-    onOpenChange(false);
-  };
+  const skillsQuery = useQuery<{ skills: SkillOption[] }>({
+    queryKey: ["/api/workflows/trigger-types"],
+    enabled: open,
+    staleTime: Infinity,
+  });
+  const skills = skillsQuery.data?.skills ?? [];
+  const usableSkills = record ? skills.filter((s) => s.records.includes(record)) : [];
+  // A Pax skill is offered only where one can run on what the trigger gives it.
+  const actionChoices = ACTION_OPTIONS.filter((o) => o.value !== "run_agent_skill" || usableSkills.length > 0);
+
+  const handleClose = () => onOpenChange(false);
 
   const handleSave = () => {
     if (!name || !triggerEvent || actions.length === 0) return;
@@ -181,16 +234,90 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
     return option?.icon || Zap;
   };
 
+  const fieldHint = (
+    <p className="text-xs text-muted-foreground mt-1 break-words" data-testid="text-field-hint">
+      {fields.length > 0
+        ? `You can use: ${fields.map((f) => `{{${f}}}`).join(", ")}`
+        : triggerEvent
+          ? "Write this out in full. This trigger has no details to fill in."
+          : "Choose a trigger above to see the details you can fill in."}
+    </p>
+  );
+
+  const renderSkillConfig = (action: WorkflowAction) => {
+    const chosenId = action.config.skillId || "";
+    const chosen = skills.find((s) => s.id === chosenId || s.aliases.includes(chosenId));
+    const unusable = chosen && record && !chosen.records.includes(record) ? chosen : undefined;
+    return (
+      <div className="space-y-3" data-testid={`action-config-${action.id}`}>
+        <div>
+          <Label htmlFor={`select-skill-${action.id}`}>Pax skill</Label>
+          <Select
+            value={chosen?.id ?? chosenId}
+            onValueChange={(v) => updateAction(action.id, { config: { ...action.config, skillId: v } })}
+          >
+            <SelectTrigger id={`select-skill-${action.id}`} data-testid={`select-skill-${action.id}`}>
+              <SelectValue placeholder="Choose a skill" />
+            </SelectTrigger>
+            <SelectContent>
+              {usableSkills.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              {chosenId && !usableSkills.some((s) => s.id === chosen?.id) && (
+                <SelectItem value={chosen?.id ?? chosenId}>{chosen?.name ?? chosenId}</SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+          {skillsQuery.isError ? (
+            <p className="text-xs text-muted-foreground mt-1" data-testid={`text-skills-failed-${action.id}`}>
+              The list of skills did not load.{" "}
+              <Button type="button" variant="ghost" size="sm" className="h-auto p-0 text-xs text-primary underline underline-offset-4" onClick={() => skillsQuery.refetch()}>
+                {Verbs.RETRY}
+              </Button>
+            </p>
+          ) : unusable ? (
+            <p className="text-xs text-acr-warn mt-1" data-testid={`text-skill-problem-${action.id}`}>
+              {unusable.name} works on a {unusable.records.join(" or ")}, and this trigger is about a {record}. Choose another skill or remove this step.
+            </p>
+          ) : skillsQuery.isSuccess && chosenId && !chosen ? (
+            <p className="text-xs text-acr-warn mt-1" data-testid={`text-skill-problem-${action.id}`}>
+              "{chosenId}" is not on the list of skills a workflow can use, so this step may do nothing. Choose another skill or remove this step.
+            </p>
+          ) : null}
+        </div>
+        <div>
+          <Label htmlFor={`textarea-skill-params-${action.id}`}>Additional parameters <span className="text-muted-foreground/70">(JSON)</span></Label>
+          <Textarea
+            id={`textarea-skill-params-${action.id}`}
+            value={JSON.stringify(action.config.skillParams || {}, null, 2)}
+            onChange={(e) => {
+              try {
+                const params = JSON.parse(e.target.value);
+                updateAction(action.id, { config: { ...action.config, skillParams: params } });
+              } catch {
+                // Invalid JSON, ignore
+              }
+            }}
+            rows={2}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className="font-mono text-xs"
+            data-testid={`textarea-skill-params-${action.id}`}
+          />
+        </div>
+      </div>
+    );
+  };
+
   const renderActionConfig = (action: WorkflowAction) => {
     switch (action.type) {
       case "send_email":
         return (
           <div className="space-y-3" data-testid={`action-config-${action.id}`}>
             <div>
-              <Label htmlFor={`input-email-to-${action.id}`}>To <span className="text-muted-foreground/70">(email or template variable)</span></Label>
+              <Label htmlFor={`input-email-to-${action.id}`}>To <span className="text-muted-foreground/70">(an email address)</span></Label>
               <Input
                 id={`input-email-to-${action.id}`}
-                placeholder="{{lead.email}} or user@example.com"
+                placeholder={examples.to}
                 value={action.config.to || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, to: e.target.value } })}
                 autoCapitalize="off"
@@ -199,15 +326,17 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                 autoComplete="off"
                 data-testid={`input-email-to-${action.id}`}
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Use {"{{lead.email}}"} for dynamic recipient
-              </p>
+              {fields.includes("lead.email") && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Use {"{{lead.email}}"} to write to the lead
+                </p>
+              )}
             </div>
             <div>
               <Label htmlFor={`input-email-subject-${action.id}`}>Subject</Label>
               <Input
                 id={`input-email-subject-${action.id}`}
-                placeholder="Welcome {{lead.firstName}}!"
+                placeholder={examples.subject}
                 value={action.config.subject || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, subject: e.target.value } })}
                 autoCapitalize="sentences"
@@ -218,16 +347,14 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
               <Label htmlFor={`textarea-email-body-${action.id}`}>Body</Label>
               <Textarea
                 id={`textarea-email-body-${action.id}`}
-                placeholder="Hi {{lead.firstName}}, thank you for your interest…"
+                placeholder={examples.body}
                 value={action.config.body || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, body: e.target.value } })}
                 rows={4}
                 autoCapitalize="sentences"
                 data-testid={`textarea-email-body-${action.id}`}
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Available variables: {"{{lead.firstName}}"}, {"{{lead.lastName}}"}, {"{{lead.email}}"}, {"{{property.address}}"}, {"{{deal.amount}}"}
-              </p>
+              {fieldHint}
             </div>
           </div>
         );
@@ -239,7 +366,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
               <Label htmlFor={`input-task-title-${action.id}`}>Task title</Label>
               <Input
                 id={`input-task-title-${action.id}`}
-                placeholder="Follow up with {{lead.firstName}}"
+                placeholder={examples.taskTitle}
                 value={action.config.title || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, title: e.target.value } })}
                 autoCapitalize="sentences"
@@ -257,6 +384,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                 autoCapitalize="sentences"
                 data-testid={`textarea-task-description-${action.id}`}
               />
+              {fieldHint}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -316,6 +444,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
               <Input
                 id={`input-record-field-${action.id}`}
                 placeholder="status"
+                list={`record-fields-${action.id}`}
                 value={Object.keys(action.config.updates || {})[0] || ""}
                 onChange={(e) => {
                   const oldKey = Object.keys(action.config.updates || {})[0];
@@ -332,6 +461,12 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                 spellCheck={false}
                 data-testid={`input-record-field-${action.id}`}
               />
+              <datalist id={`record-fields-${action.id}`}>
+                {(action.config.entityType ? WORKFLOW_UPDATE_FIELDS[action.config.entityType] ?? [] : []).map((f) => <option key={f} value={f} />)}
+              </datalist>
+              <p className="text-xs text-muted-foreground mt-1">
+                Pick one from the list or type the exact field name. A name that is not a real field stops the workflow at this step.
+              </p>
             </div>
             <div>
               <Label htmlFor={`input-record-value-${action.id}`}>New value</Label>
@@ -340,7 +475,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                 placeholder="qualified"
                 value={Object.values(action.config.updates || {})[0] || ""}
                 onChange={(e) => {
-                  const key = Object.keys(action.config.updates || {})[0] || "field";
+                  const key = Object.keys(action.config.updates || {})[0] ?? "";
                   updateAction(action.id, {
                     config: {
                       ...action.config,
@@ -358,50 +493,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
         );
 
       case "run_agent_skill":
-        return (
-          <div className="space-y-3" data-testid={`action-config-${action.id}`}>
-            <div>
-              <Label htmlFor={`select-skill-${action.id}`}>Pax skill</Label>
-              <Select
-                value={action.config.skillId || ""}
-                onValueChange={(v) => updateAction(action.id, { config: { ...action.config, skillId: v } })}
-              >
-                <SelectTrigger id={`select-skill-${action.id}`} data-testid={`select-skill-${action.id}`}>
-                  <SelectValue placeholder="Choose a skill" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="analyze_lead">Analyze lead</SelectItem>
-                  <SelectItem value="score_property">Score property</SelectItem>
-                  <SelectItem value="generate_offer">Generate offer</SelectItem>
-                  <SelectItem value="summarize_deal">Summarize deal</SelectItem>
-                  <SelectItem value="draft_email">Draft email</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor={`textarea-skill-params-${action.id}`}>Additional parameters <span className="text-muted-foreground/70">(JSON)</span></Label>
-              <Textarea
-                id={`textarea-skill-params-${action.id}`}
-                placeholder='{"maxResults": 5}'
-                value={JSON.stringify(action.config.skillParams || {}, null, 2)}
-                onChange={(e) => {
-                  try {
-                    const params = JSON.parse(e.target.value);
-                    updateAction(action.id, { config: { ...action.config, skillParams: params } });
-                  } catch {
-                    // Invalid JSON, ignore
-                  }
-                }}
-                rows={2}
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                className="font-mono text-xs"
-                data-testid={`textarea-skill-params-${action.id}`}
-              />
-            </div>
-          </div>
-        );
+        return renderSkillConfig(action);
 
       case "send_notification":
         return (
@@ -410,7 +502,7 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
               <Label htmlFor={`input-notification-title-${action.id}`}>Title</Label>
               <Input
                 id={`input-notification-title-${action.id}`}
-                placeholder="New lead alert"
+                placeholder={examples.noticeTitle}
                 value={action.config.title || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, title: e.target.value } })}
                 autoCapitalize="sentences"
@@ -421,13 +513,14 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
               <Label htmlFor={`textarea-notification-message-${action.id}`}>Message</Label>
               <Textarea
                 id={`textarea-notification-message-${action.id}`}
-                placeholder="A new lead {{lead.firstName}} has been created"
+                placeholder={examples.notice}
                 value={action.config.message || ""}
                 onChange={(e) => updateAction(action.id, { config: { ...action.config, message: e.target.value } })}
                 rows={2}
                 autoCapitalize="sentences"
                 data-testid={`textarea-notification-message-${action.id}`}
               />
+              {fieldHint}
             </div>
             <div>
               <Label htmlFor={`select-notification-type-${action.id}`}>Type</Label>
@@ -671,6 +764,12 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                 {actions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Add actions that will run when the trigger fires.</p>
                 ) : (
+                  <>
+                  {workflow?.isActive && (
+                    <p className="text-xs text-muted-foreground" data-testid="text-waiting-runs-note">
+                      Changes apply from the next run. A run that is already waiting finishes with the steps it started with. To stop it, turn the workflow off.
+                    </p>
+                  )}
                   <div className="space-y-3">
                     {actions.map((action, index) => {
                       const ActionIcon = getActionIcon(action.type);
@@ -741,13 +840,14 @@ export function WorkflowBuilder({ open, onOpenChange, workflow, onSave, isSaving
                       );
                     })}
                   </div>
+                  </>
                 )}
 
                 {/* Add Action Dropdown */}
                 <div className="pt-2">
                   <Label className="mb-2 block">Add Action</Label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {ACTION_OPTIONS.map((option) => (
+                    {actionChoices.map((option) => (
                       <Button
                         key={option.value}
                         type="button"

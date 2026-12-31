@@ -513,7 +513,7 @@ export type InsertNoteAssignment = typeof noteAssignments.$inferInsert;
 // spreadsheet for those four pool notes immediately."
 //
 // One row per investor per note. percentageBps is in basis points
-// (0-10000); the rows for a given note must sum to <= 10000. The 'role'
+// (0-10000); the rows running on any one day must sum to <= 10000. The 'role'
 // distinguishes the org-itself row (when the org holds part of its own
 // note) from external LP investors. investorLeadId references the leads
 // table (which we already use as the borrower-side identity store) when
@@ -537,8 +537,9 @@ export const noteOwnershipSplits = pgTable(
     // the role plus percentageBps captures the relationship.
     role: text("role").notNull().default("lp"), // 'org' | 'lp'
     percentageBps: integer("percentage_bps").notNull(), // 0-10000 (100% = 10000)
-    // Optional date the LP joined / left. Closed-end LP rotations track
-    // both timestamps; open-ended pools just set effectiveFrom.
+    // First and last day of the share, both included. No effectiveTo: still
+    // running. No effectiveFrom: entered before shares were dated, so it counts
+    // from the first payment (shared/notes/investorShares.ts).
     effectiveFrom: date("effective_from"),
     effectiveTo: date("effective_to"),
     notes: text("notes"),

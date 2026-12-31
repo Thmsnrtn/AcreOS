@@ -749,10 +749,12 @@ function EditUnitDialog({
         label: current.label,
         kind: current.kind,
         status: current.status,
-        bedrooms: current.bedrooms ?? undefined,
-        bathrooms: current.bathrooms !== null ? Number.parseFloat(current.bathrooms) : undefined,
-        squareFeet: current.squareFeet ?? undefined,
-        marketRentCents: current.marketRentCents ?? undefined,
+        // A blank box is sent as null, which clears it. Left out, the old
+        // value stayed while the toast said saved.
+        bedrooms: current.bedrooms,
+        bathrooms: current.bathrooms !== null ? Number.parseFloat(current.bathrooms) : null,
+        squareFeet: current.squareFeet,
+        marketRentCents: current.marketRentCents,
       });
     },
     onSuccess: () => {

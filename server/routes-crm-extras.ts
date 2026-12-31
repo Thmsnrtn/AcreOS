@@ -20,6 +20,8 @@ import { clock } from "./utils/clock";
 import { calendarDayIn } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { mayOpenRecord, tasksVisibleTo } from "./services/recordsForViewer";
+import { finishedARepeat } from "./utils/taskRecurrence";
+import { TASK_STATUSES } from "@shared/forms/entity-forms";
 
 /** This organization's task, unless it is, to this person, not there. */
 export async function taskFor(req: AuthenticatedRequest, id: number) {
@@ -371,8 +373,16 @@ export function registerCRMExtrasRoutes(app: Express): void {
       // organizationId }` moved the task into another org — and the write
       // names the org (audit of 9ed61f4).
       const updates: any = omitProtectedFields(req.body);
-      if (updates.dueDate) updates.dueDate = new Date(updates.dueDate);
-      if (updates.nextOccurrence) updates.nextOccurrence = new Date(updates.nextOccurrence);
+      // An emptied date box sends "": the task then has no date.
+      for (const field of ["dueDate", "nextOccurrence"]) {
+        if (!(field in updates)) continue;
+        updates[field] = updates[field] ? new Date(updates[field]) : null;
+        if (updates[field] && Number.isNaN(updates[field].getTime())) return Errors.badRequest(res, "That date could not be read.");
+      }
+      delete updates.completedAt; // follows the status, never the request
+      if (updates.status !== undefined && !(TASK_STATUSES as readonly unknown[]).includes(updates.status)) {
+        return Errors.badRequest(res, "Choose a status for the task.");
+      }
       
       // Linking it to another record is held to the same rule as opening that record.
       if (updates.entityType !== undefined || updates.entityId !== undefined) {
@@ -381,6 +391,8 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       const task = await storage.updateTask(id, updates, orgId);
+      // Completed from the edit form is completed: a repeating task gets its next one.
+      if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(orgId, task);
       
       const changes = Object.keys(updates).filter(k => k !== 'updatedAt').join(', ');
       await activityLogger.logTaskUpdated(
@@ -486,7 +498,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       
       for (const task of recurringTasksDue) {
         const nextTask = await storage.createNextRecurringTask(org.id, task);
-        createdTasks.push(nextTask);
+        if (nextTask) createdTasks.push(nextTask);
       }
       
       res.json({ processed: recurringTasksDue.length, created: createdTasks });
