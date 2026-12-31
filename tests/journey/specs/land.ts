@@ -571,7 +571,9 @@ export const landWalk: WalkSpec = defineWalkSpec({
             description: "Walk fixture listing.",
             askingPrice: price,
             sellerFinancingAvailable: true,
-            downPaymentMin: String(W.downPayment),
+            // (2026-12-30) A listing's down payment is a percent of its price;
+            // this sent $5,900 and agreed with the ad that printed it as dollars.
+            downPaymentMin: String((W.downPayment / W.salePrice) * 100),
             interestRate: String(W.rate),
             termMonths: W.termMonths,
             status: "draft",
@@ -603,6 +605,7 @@ export const landWalk: WalkSpec = defineWalkSpec({
         ctx.check(!!cl, `publish must return a craigslist result, got ${JSON.stringify(body(res)).slice(0, 300)}`);
         ctx.check(cl.status === "manual" && cl.requiresManualAction === true, `craigslist must be a manual action, got ${JSON.stringify(cl).slice(0, 300)}`);
         ctx.check(typeof cl.preformattedText === "string" && cl.preformattedText.length > 0, `craigslist must hand back preformatted text`);
+        ctx.check(cl.preformattedText.includes("• Down Payment: $5,900\n"), `10% down on $59,000 must read $5,900, got ${cl.preformattedText.slice(0, 400)}`);
         const read = await ctx.api("GET", `/api/listings/${id}`);
         ctx.check(read.status === 200 && body(read).status === "draft", `the listing must stay draft, got ${fail(read)}`);
         const targets: any[] = body(read).syndicationTargets ?? [];

@@ -5,6 +5,7 @@ import { checkTcpaConsentFromLead, canSendViaChannel, checkTcpaConsent, hasCompl
 import { frequencyGateForLead, describeFrequencySkip } from './compliance/contactFrequency';
 import { lobService, LobErrorType } from './lobService';
 import { randomUUID } from 'node:crypto';
+import { escapeHtmlText, plainTextToHtml } from '@shared/outreach/plainTextHtml';
 import { classifyExisting, requestHash, type ClaimVerdict } from './actions/outwardAction';
 import type { OutwardActionStatus } from '@shared/schema';
 import { logger } from "../utils/logger";
@@ -275,7 +276,7 @@ export class CommunicationsService {
           const result = await emailService.sendEmail({
             to: lead.email,
             subject: subjectOrRefusal.subject,
-            html: `<p>${options.message}</p>`,
+            html: plainTextToHtml(options.message),
             // Thread the reply back through the inbound seam (resolves to the lead).
             replyTo: await leadReplyToAddress(options.leadId, options.organizationId),
             // Deal mail: must carry the org's own identity (this call previously
@@ -618,8 +619,8 @@ export class CommunicationsService {
     const letterHtml = content.htmlContent || `
       <html>
         <body>
-          <h1>${content.subject}</h1>
-          <p>${content.body}</p>
+          <h1>${escapeHtmlText(content.subject ?? "")}</h1>
+          ${plainTextToHtml(content.body ?? "")}
         </body>
       </html>
     `;

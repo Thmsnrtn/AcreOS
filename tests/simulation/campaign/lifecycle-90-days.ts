@@ -463,7 +463,7 @@ async function main() {
       if (d.breakdown?.doNotContact !== dncIn) finding("P2", "compliance", "pre-send-check does not account for every DNC lead in the batch", `batch had ${dncIn} DNC leads, breakdown.doNotContact=${d.breakdown?.doNotContact}`);
       const sumBreak = Object.values(d.breakdown ?? {}).reduce((a: number, b: any) => a + Number(b), 0);
       if (d.input !== d.accepted + d.skipped || sumBreak !== d.skipped) finding("P2", "ux", "pre-send-check skip arithmetic does not reconcile (silent exclusion)", `input=${d.input} accepted=${d.accepted} skipped=${d.skipped} breakdownSum=${sumBreak}`);
-      if (r.body.creditBurn?.requiredCents !== 75 * d.accepted) finding("P2", "billing", "pre-send-check required credits ≠ 75¢ × accepted", JSON.stringify(r.body.creditBurn));
+      if (r.body.creditBurn?.requiredCents !== r.body.perPieceCost * d.accepted) finding("P2", "billing", "pre-send-check required credits ≠ price × accepted", JSON.stringify(r.body.creditBurn));
     }
     const e = await c.get(`/api/campaigns/${dmId}/estimate-cost?pieceType=postcard_4x6&recipientCount=50`);
     note("w2", "GET estimate-cost (50 postcards)", e, JSON.stringify(e.body).slice(0, 160));

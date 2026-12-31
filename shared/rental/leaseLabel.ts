@@ -25,7 +25,7 @@ export interface LeasePlace {
 const text = (v: string | null | undefined): string | null => (v && v.trim() !== "" ? v.trim() : null);
 
 /** "Unit 3B" already says what it is; "3B" does not. */
-const NAMES_ITSELF = /^(unit|apt|apartment|suite|ste|lot|pad|space|site|house|whole)\b/i;
+export const NAMES_ITSELF = /^(unit|apt|apartment|suite|ste|lot|pad|space|site|house|whole)\b/i;
 
 /** "12 Oak St, Austin · unit 3B" */
 export function leasePlaceLabel(p: LeasePlace): string {

@@ -78,7 +78,7 @@ const LAND_FLIPPER_TEMPLATES = {
       type: "direct_mail",
       status: "draft",
       subject: "Interested in Selling Your Land?",
-      content: "Dear Property Owner,\n\nI noticed you own property in [COUNTY] and wanted to reach out. We're actively purchasing land in your area and would love to make you a fair cash offer.\n\nOur process is simple:\n- No realtor fees\n- We handle all closing costs\n- Close in as little as 14 days\n\nIf you're interested in exploring a sale, please reply to this letter or give us a call.\n\nBest regards,\n[YOUR NAME]",
+      content: "Dear Property Owner,\n\nI noticed you own property in {{county}} County and wanted to reach out. We're actively purchasing land in your area and would love to make you a fair cash offer.\n\nOur process is simple:\n- No realtor fees\n- We handle all closing costs\n- Close in as little as 14 days\n\nIf you're interested in exploring a sale, please reply to this letter or give us a call.\n\nBest regards,\n[YOUR NAME]",
       targetCriteria: {
         states: [],
         counties: [],

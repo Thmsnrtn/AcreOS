@@ -37,6 +37,7 @@ vi.mock("../../server/utils/logger", () => ({
 
 import { hasRoleScope, requireScope, type Scope } from "../../server/middleware/roleScope";
 import type { AuthenticatedRequest } from "../../server/types/request";
+import { RETIRED_MEMBER_LABELS, teamRoleLabel } from "@shared/teamRoles";
 
 function reqAs(overrides: Record<string, unknown> = {}): AuthenticatedRequest {
   return {
@@ -87,6 +88,27 @@ describe("hasRoleScope — bypasses and guards", () => {
   it("denies an unknown role (empty scope set)", async () => {
     memberOf("wizard");
     expect(await hasRoleScope(reqAs(), "deal_read")).toBe(false);
+  });
+});
+
+// 2026-12-31: the team page shows people saved with a retired label as Member,
+// but this table gave them nothing, and picking Member again sent nothing.
+describe("hasRoleScope — a retired label is a Member", () => {
+  const every: Scope[] = [
+    "financial_read", "financial_write", "tenant_pii_read", "tenant_pii_write", "deal_read", "deal_write",
+    "comms_read", "comms_write", "settings_write", "audit_read", "annotation_only",
+  ];
+  it.each([...RETIRED_MEMBER_LABELS])("%s can do what a Member can, and no more", async (label) => {
+    expect(teamRoleLabel(label)).toBe("Member");
+    for (const scope of every) {
+      memberOf("member");
+      const member = await hasRoleScope(reqAs(), scope);
+      memberOf(label);
+      expect(await hasRoleScope(reqAs(), scope), scope).toBe(member);
+    }
+  });
+  it("Acquisitions, Marketing and Finance are the retired labels", () => {
+    expect([...RETIRED_MEMBER_LABELS].sort()).toEqual(["acquisitions", "finance", "marketing"]);
   });
 });
 
