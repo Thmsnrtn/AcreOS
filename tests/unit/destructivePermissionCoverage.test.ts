@@ -163,13 +163,16 @@ describe("privileged non-delete mutations enforce their permission too", () => {
   it("the settings endpoint is gated by FIELD, not wholesale", () => {
     // PATCH /api/organization/settings mixes per-org UI state any member
     // legitimately toggles (showTips, checklistDismissed) with org-wide
-    // operational settings (mailMode, timezone, currency) that canAccessSettings
+    // operational settings (mailMode, currency) that canAccessSettings
     // exists to deny. Gating the whole route would stop a member dismissing
     // their own checklist — a real regression to fix a real gap.
     const src = code("server/routes-organization.ts");
     const h = src.slice(src.indexOf('api.patch("/api/organization/settings"'));
     expect(h).toContain("attachPermissionContext()");
-    expect(h).toMatch(/ORG_WIDE_SETTINGS = \["mailMode", "timezone", "currency"\]/);
+    // 2026-12-31: `timezone` left this route. It is a column, saved by
+    // PATCH /api/organization (settings_write); here it wrote a copy nothing reads.
+    expect(h).toMatch(/ORG_WIDE_SETTINGS = \["mailMode", "currency"\]/);
+    expect(h.slice(0, h.indexOf("allowed.safeParse"))).not.toContain("timezone");
     expect(h).toMatch(/touchesOrgWide && !\(req as AuthenticatedRequest\)\.permissionContext\?\.permissions\.canAccessSettings/);
     // The benign fields must NOT be in the refused set.
     const set = h.slice(h.indexOf("ORG_WIDE_SETTINGS"), h.indexOf("touchesOrgWide"));

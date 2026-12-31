@@ -147,7 +147,6 @@ export const organizations = pgTable("organizations", {
     // $1/paying member/month goes to the food bank mapped to it. Absent =
     // counted as "no county on file", never guessed.
     givingArea?: { state: string; county: string };
-    timezone?: string;
     currency?: string;
     defaultInterestRate?: number;
     defaultTermMonths?: number;
