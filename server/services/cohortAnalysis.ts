@@ -13,16 +13,13 @@
  */
 
 import { db } from "../db";
-import {
-  leads,
-  deals,
-  campaigns,
-  leadConversions,
-  leadActivities,
-} from "@shared/schema";
-import { eq, and, gte, lte, sql, isNull } from "drizzle-orm";
+import { leads, campaigns } from "@shared/schema";
+import { eq, and, gte, lte, isNull } from "drizzle-orm";
 
-import { CLOSED_DEAL_STATUSES, ENGAGED_LEAD_STATUSES, NEGOTIATING_LEAD_STATUSES, UNDER_CONTRACT_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { ENGAGED_LEAD_STATUSES, NEGOTIATING_LEAD_STATUSES, UNDER_CONTRACT_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { dayIn } from "@shared/dates/periods";
+import { firstCloseByLead, readClosedDeals } from "../storage/closedSales";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 import { clock } from "../utils/clock";
 export type CohortSegment =
   | "source"
@@ -40,12 +37,12 @@ export interface CohortRow {
    *  state that does not exist — offers live on deals, not leads. */
   negotiating: number;
   underContract: number;
+  /** Leads with a closed deal on land they sold: bought, or assigned to a buyer. */
   closed: number;
   contactedRate: number;
   negotiationRate: number;
   closedRate: number;
   avgDaysToClose: number | null;
-  avgOfferToListRatio: number | null; // offer / estimated value
 }
 
 export interface CohortReport {
@@ -97,18 +94,17 @@ export async function buildCohortReport(
       status: leads.status,
       source: leads.source,
       state: leads.state,
-      // TODO(tsc): leads has no county column; county-segment falls back to "Unknown".
-      county: sql<string | null>`NULL`,
+      county: leads.county,
       createdAt: leads.createdAt,
       campaignId: leads.campaignId,
+      sourceCampaignId: leads.sourceCampaignId,
     })
     .from(leads)
     .where(whereDate);
 
-  // TODO(tsc): the deals table links to properties (propertyId), not leads — there is no
-  // leadId/closedAt/purchasePrice column, so deal-level close metrics can't be joined to
-  // leads here. Deal-derived metrics are unavailable until a lead↔deal link exists.
-  const dealByLead = new Map<number, { status: string; closedAt: Date | null }>();
+  // A deal belongs to the lead its parcel was bought from (properties.sellerId).
+  const timeZone = await resolveOrgTimeZone(orgId);
+  const closeByLead = firstCloseByLead(await readClosedDeals(orgId, timeZone));
 
   // Fetch campaign names
   const campaignList = await db
@@ -130,11 +126,13 @@ export async function buildCohortReport(
         key = lead.state || "Unknown";
         break;
       case "county":
-        key = lead.county ? `${lead.county}, ${lead.state || ""}` : "Unknown";
+        key = lead.county ? [lead.county, lead.state].filter(Boolean).join(", ") : "Unknown";
         break;
-      case "campaign":
-        key = lead.campaignId ? (campaignMap.get(lead.campaignId) ?? `Campaign #${lead.campaignId}`) : "No Campaign";
+      case "campaign": {
+        const campaignId = lead.sourceCampaignId ?? lead.campaignId;
+        key = campaignId ? (campaignMap.get(campaignId) ?? `Campaign #${campaignId}`) : "No Campaign";
         break;
+      }
       case "import_month":
         key = lead.createdAt ? monthLabel(new Date(lead.createdAt)) : "Unknown";
         break;
@@ -172,15 +170,17 @@ export async function buildCohortReport(
       if ((NEGOTIATING_LEAD_STATUSES as readonly string[]).includes(status)) negotiating++;
       if ((UNDER_CONTRACT_LEAD_STATUSES as readonly string[]).includes(status)) underContract++;
 
-      const deal = dealByLead.get(lead.id);
-      if (deal && (CLOSED_DEAL_STATUSES as readonly string[]).includes(deal.status ?? "")) {
+      const close = closeByLead.get(lead.id);
+      if (close) {
         closed++;
-        if (deal.closedAt && lead.createdAt) {
-          const days = (new Date(deal.closedAt).getTime() - new Date(lead.createdAt).getTime()) / 86400000;
-          if (days > 0) {
-            totalDaysToClose += days;
-            closedWithDays++;
-          }
+        // Only from a recorded closing date. One before the lead was added is
+        // a deal entered afterwards, and says nothing about how long it took.
+        const days = close.boughtDay && lead.createdAt
+          ? (Date.parse(close.boughtDay) - Date.parse(dayIn(lead.createdAt, timeZone))) / 86_400_000
+          : -1;
+        if (days >= 0) {
+          totalDaysToClose += days;
+          closedWithDays++;
         }
       }
     }
@@ -196,7 +196,6 @@ export async function buildCohortReport(
       negotiationRate: total > 0 ? negotiating / total : 0,
       closedRate: total > 0 ? closed / total : 0,
       avgDaysToClose: closedWithDays > 0 ? Math.round(totalDaysToClose / closedWithDays) : null,
-      avgOfferToListRatio: null, // computed when AVM data is present
     });
   }
 

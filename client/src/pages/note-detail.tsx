@@ -14,7 +14,7 @@
 
 import { useState } from "react";
 import { Redirect, useRoute, Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileText, AlertCircle, HelpCircle, MapPin, Plus, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
@@ -479,6 +479,7 @@ export default function NoteDetailPage() {
 
 function BoughtNotePage({ id }: { id: string | null }) {
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
+  const queryClient = useQueryClient();
 
   const { data: organization } = useOrganization();
   // (organization is loaded for any future persona-keyed copy; the list-page
@@ -832,7 +833,20 @@ function BoughtNotePage({ id }: { id: string | null }) {
               </Button>
             </div>
             <Separator className="mb-3" />
-            <PaymentLedger payments={paymentsData?.payments ?? []} />
+            {paymentsData ? (
+              <PaymentLedger payments={paymentsData.payments} />
+            ) : paymentsFailed ? (
+              // Never "No payments recorded yet": that invites entering one twice.
+              <QueryErrorState
+                compact
+                error={null}
+                onRetry={() => void queryClient.refetchQueries({ queryKey: ["/api/notes", id, "payments"] })}
+                title="Couldn't load the payments"
+                testId="error-state-note-payments"
+              />
+            ) : (
+              <Skeleton className="h-24 w-full" />
+            )}
           </div>
         </Card>
 

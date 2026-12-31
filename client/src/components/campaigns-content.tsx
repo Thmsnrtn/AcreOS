@@ -136,7 +136,7 @@ const typeIcons: Record<string, React.ReactNode> = {
 };
 
 function OptimizerSuggestionsPanel({ campaign }: { campaign: Campaign }) {
-  const { data: suggestions, isLoading } = useCampaignOptimizations(campaign.id);
+  const { data: suggestions, isLoading, isLoadingError, error, refetch, isFetching } = useCampaignOptimizations(campaign.id);
   const optimizeMutation = useOptimizeCampaign();
   const implementMutation = useMarkOptimizationImplemented();
   const { toast } = useToast();
@@ -245,7 +245,18 @@ function OptimizerSuggestionsPanel({ campaign }: { campaign: Campaign }) {
             </div>
           )}
 
-          {!isLoading && pending.length === 0 && done.length === 0 && (
+          {isLoadingError && (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+              title="Couldn't load the suggestions"
+              testId="error-state-campaign-suggestions"
+            />
+          )}
+
+          {!isLoading && !isLoadingError && pending.length === 0 && done.length === 0 && (
             <p className="text-sm text-muted-foreground py-2">
               No suggestions yet. Run AI analysis to generate recommendations.
             </p>

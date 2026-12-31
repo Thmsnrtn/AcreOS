@@ -233,7 +233,7 @@ const REGISTER: Row[] = [
   // reads (borrower join, borrower picker) left; borrowers are read by id and the
   // picker searches on the server through record-pickers.
   // uses 9 -> 10 (2026-12-20, DEFECT-0171): the tiles read the whole-book figures (useFinanceBookFigures); its error renders QueryErrorState and the tiles say "—".
-  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 10, violations: 6, blind: 1 },
+  { file: "client/src/pages/finance.tsx", doors: ["Finance"], uses: 10, violations: 5, blind: 1 },
   { file: "client/src/pages/inbox.tsx", doors: ["Inbox"], uses: 4, violations: 0, blind: 1 },
   { file: "client/src/pages/maps.tsx", doors: ["Map"], uses: 5, violations: 3, blind: 0 },
   { file: "client/src/pages/money.tsx", doors: ["Finance"], uses: 0, violations: 0, blind: 0 },
@@ -278,7 +278,9 @@ const ZERO_VIOLATION_FILES = [
 // a closed sale, connected inboxes, team chat, notification settings and six more.
 // Then 292 -> 287: five pages that read the server's error as an answer
 // (failedAnswerIsNotData.test.tsx).
-const GLOBAL = { files: 808, uses: 859, violations: 287, blind: 41 };
+// Then 287 -> 284: a loan's payments and a campaign's suggestions
+// (failedPaymentsAreNotZero.test.tsx).
+const GLOBAL = { files: 808, uses: 859, violations: 284, blind: 41 };
 
 const HOOKS_THAT_DROP_THE_ERROR = [
   "useAuth", "useFeatureFlags", "useOnboarding", "usePaxAskById", "usePaxNeedsYouCount",

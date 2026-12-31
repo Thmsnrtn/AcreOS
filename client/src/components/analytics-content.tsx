@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Link } from "wouter";
+import { centsFromDecimal, formatCents } from "@shared/finance/cents";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
@@ -17,12 +19,10 @@ import {
   Activity,
   Clock,
   Target,
-  ArrowRight,
-  Zap
+  ArrowRight
 } from "lucide-react";
 import { CartesianChart, PieChart as KitPieChart } from "@/components/ui/chart";
 import { chartColor, chartPalette } from "@/lib/chartPalette";
-import { CHART_MUTED } from "@/lib/chart-colors";
 import { NO_REPLIES_LOGGED } from "@shared/outreach/campaignReplies";
 import { todayForInput } from "@/lib/calendar-date";
 // CVD-safe Wong palette (WCAG 2.2 SC 1.4.11). Pair with strokeDash/shape for grayscale.
@@ -41,15 +41,20 @@ function formatPercent(value: number): string {
   return `${value.toFixed(1)}%`;
 }
 
+/** An average of nothing is not $0. */
+const averageText = (dollars: number | null | undefined) => (dollars == null ? "—" : formatCurrency(dollars));
+
 interface KPICardProps {
   title: string;
   value: string | number;
+  /** What the figure covers, when the title does not say. */
+  hint?: string;
   change?: number;
   icon: React.ReactNode;
   loading?: boolean;
 }
 
-function KPICard({ title, value, change, icon, loading }: KPICardProps) {
+function KPICard({ title, value, hint, change, icon, loading }: KPICardProps) {
   if (loading) {
     return (
       <Card>
@@ -73,6 +78,7 @@ function KPICard({ title, value, change, icon, loading }: KPICardProps) {
       </CardHeader>
       <CardContent>
         <div className="text-2xl font-bold">{value}</div>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
         {change !== undefined && (
           <div className={`text-xs flex items-center gap-1 ${change >= 0 ? 'text-acr-pos' : 'text-acr-neg'}`}>
             {change >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
@@ -84,136 +90,12 @@ function KPICard({ title, value, change, icon, loading }: KPICardProps) {
   );
 }
 
-// Compute a simple 90-day MRR projection from the last 30 days of revenue data.
-// Growth rate = (last_14_days / first_14_days) - 1, annualised to monthly, then projected 3 months.
-function computeProjectedMRR(revenueOverTime: { date: string; revenue: number }[] | undefined): {
-  currentMRR: number;
-  projectedMRR: number;
-  growthRate: number;
-  chartData: { label: string; revenue: number; projected?: number }[];
-} | null {
-  if (!revenueOverTime || revenueOverTime.length < 4) return null;
-
-  const data = [...revenueOverTime].sort((a, b) => a.date.localeCompare(b.date));
-  const mid = Math.floor(data.length / 2);
-  const firstHalfSum = data.slice(0, mid).reduce((s, d) => s + d.revenue, 0);
-  const secondHalfSum = data.slice(mid).reduce((s, d) => s + d.revenue, 0);
-
-  const growthRate = firstHalfSum > 0 ? (secondHalfSum - firstHalfSum) / firstHalfSum : 0;
-  const currentMRR = data.slice(-7).reduce((s, d) => s + d.revenue, 0) / 7 * 30;
-  const projectedMRR = currentMRR * (1 + growthRate) ** 3;
-
-  // Build chart: actual history + 3 projected months
-  const chartData = data.slice(-8).map(d => ({ label: d.date, revenue: d.revenue, projected: undefined as number | undefined }));
-  const lastDate = new Date(data[data.length - 1]?.date ?? Date.now());
-  const dailyMRR = currentMRR / 30;
-  for (let m = 1; m <= 3; m++) {
-    const projDate = new Date(lastDate);
-    projDate.setMonth(projDate.getMonth() + m);
-    chartData.push({
-      label: projDate.toISOString().slice(0, 7),
-      revenue: 0,
-      projected: Math.round(currentMRR * (1 + growthRate) ** m / 30),
-    });
-  }
-  // suppress unused warning
-  void dailyMRR;
-
-  return { currentMRR: Math.round(currentMRR), projectedMRR: Math.round(projectedMRR), growthRate, chartData };
-}
-
-interface ProjectedMRRCardProps {
-  revenueOverTime: { date: string; revenue: number }[] | undefined;
-  loading: boolean;
-}
-
-function ProjectedMRRCard({ revenueOverTime, loading }: ProjectedMRRCardProps) {
-  const forecast = computeProjectedMRR(revenueOverTime);
-
-  return (
-    <Card data-testid="card-projected-mrr">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-          <Zap className="h-4 w-4 text-acr-warn" />
-          Projected MRR (90 days)
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <Skeleton className="h-40 w-full" />
-        ) : !forecast ? (
-          <div className="h-40 flex items-center justify-center text-muted-foreground text-sm">
-            Not enough data to project yet
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-2xl font-bold">{formatCurrency(forecast.projectedMRR)}</div>
-                <p className="text-xs text-muted-foreground">projected in 3 months</p>
-              </div>
-              <div className="text-right">
-                <div className={`text-sm font-medium flex items-center gap-1 ${forecast.growthRate >= 0 ? 'text-acr-pos' : 'text-acr-neg'}`}>
-                  {forecast.growthRate >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                  {forecast.growthRate >= 0 ? '+' : ''}{formatPercent(forecast.growthRate * 100)} growth
-                </div>
-                <p className="text-xs text-muted-foreground">current MRR: {formatCurrency(forecast.currentMRR)}</p>
-              </div>
-            </div>
-            <div
-              role="img"
-              aria-label={`MRR forecast: current ${formatCurrency(forecast.currentMRR)}, projected ${formatCurrency(forecast.projectedMRR)} in 3 months at ${formatPercent(forecast.growthRate * 100)} growth rate`}
-            >
-              <div className="h-[120px]">
-                <CartesianChart
-                  data={forecast.chartData}
-                  xKey="label"
-                  fontSize={10}
-                  grid
-                  hideXTickLabels
-                  yTickFormatter={(v) => formatCurrency(v)}
-                  referenceLines={[
-                    {
-                      x: forecast.chartData[forecast.chartData.length - 4]?.label,
-                      stroke: chartColor(0),
-                      strokeDasharray: "4 2",
-                      label: "now",
-                      labelFontSize: 10,
-                    },
-                  ]}
-                  series={[
-                    {
-                      key: "revenue",
-                      label: "Actual",
-                      kind: "line",
-                      color: chartColor(1),
-                      strokeWidth: 2,
-                      dot: false,
-                      valueFormatter: (v) => formatCurrency(v),
-                    },
-                    {
-                      key: "projected",
-                      label: "Projected",
-                      kind: "line",
-                      color: chartColor(2),
-                      strokeWidth: 2,
-                      strokeDasharray: "5 3",
-                      dot: false,
-                      valueFormatter: (v) => formatCurrency(v),
-                    },
-                  ]}
-                />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground text-center">
-              Extrapolated from last 30-day growth rate — solid line = actual, dashed = projected
-            </p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
+const RANGE_LABELS: Record<string, string> = {
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  "90d": "Last 90 days",
+  "1y": "Last 365 days",
+};
 
 export function AnalyticsContent() {
   const [dateRange, setDateRange] = useState("30d");
@@ -225,8 +107,8 @@ export function AnalyticsContent() {
     notesValueChange?: number;
     dealsInPipeline: number;
     dealsChange?: number;
-    leadConversionRate: number;
-    conversionChange?: number;
+    newLeadCloseRate: number | null;
+    hasBoughtNotes: boolean;
   }>({
     queryKey: [`/api/analytics/executive?range=${dateRange}`],
   });
@@ -234,7 +116,7 @@ export function AnalyticsContent() {
   const { data: revenue, isLoading: loadingRevenue } = useQuery<{
     revenueOverTime: { date: string; revenue: number }[];
     totalRevenue: number;
-    avgDealSize: number;
+    receivedLast30Days: number;
   }>({
     queryKey: [`/api/analytics/revenue?range=${dateRange}`],
   });
@@ -256,7 +138,8 @@ export function AnalyticsContent() {
     lostDeals: number;
     winRate: number;
     dealsByStage: { stage: string; count: number; value: number }[];
-    avgDealValue: number;
+    avgPurchasePrice: number | null;
+    avgSalePrice: number | null;
   }>({
     queryKey: [`/api/analytics/deals?range=${dateRange}`],
   });
@@ -279,9 +162,8 @@ export function AnalyticsContent() {
 
   const { data: velocity, isLoading: loadingVelocity } = useQuery<{
     avgDaysPerStage: { stage: string; avgDays: number }[];
-    avgTotalDays: number;
+    avgTotalDays: number | null;
     bottleneckStage: string | null;
-    sampleSize?: number;
   }>({
     queryKey: [`/api/analytics/velocity?range=${dateRange}`],
   });
@@ -315,24 +197,24 @@ export function AnalyticsContent() {
     };
 
     if (executive) {
-      push("Executive", "Total revenue", executive.totalRevenue);
-      push("Executive", "Revenue change %", executive.revenueChange);
+      push("Executive", "Period", RANGE_LABELS[dateRange]);
+      push("Executive", "Note payments received", executive.totalRevenue);
+      push("Executive", "Note payments change %", executive.revenueChange);
       push("Executive", "Active notes value", executive.activeNotesValue);
       push("Executive", "Notes value change %", executive.notesValueChange);
       push("Executive", "Deals in pipeline", executive.dealsInPipeline);
       push("Executive", "Deals change %", executive.dealsChange);
-      push("Executive", "Lead conversion rate %", executive.leadConversionRate);
-      push("Executive", "Conversion change %", executive.conversionChange);
+      push("Executive", "Leads added in the period with a closed deal %", executive.newLeadCloseRate);
+      if (executive.hasBoughtNotes) push("Executive", "Notes you bought", "Not in these figures");
     }
     if (revenue) {
-      push("Revenue", "Total revenue", revenue.totalRevenue);
-      push("Revenue", "Average deal size", revenue.avgDealSize);
+      push("Note payments", "Received in the last 30 days", revenue.receivedLast30Days);
     }
     if (leads) {
       push("Leads", "Total leads", leads.totalLeads);
       push("Leads", "New leads", leads.newLeads);
-      push("Leads", "Converted leads", leads.convertedLeads);
-      push("Leads", "Conversion rate %", leads.conversionRate);
+      push("Leads", "Leads marked closed", leads.convertedLeads);
+      push("Leads", "Leads marked closed %", leads.conversionRate);
       for (const s of leads.leadsBySource ?? []) push("Leads by source", s.source, s.count);
     }
     if (deals) {
@@ -340,7 +222,8 @@ export function AnalyticsContent() {
       push("Deals", "Won deals", deals.wonDeals);
       push("Deals", "Lost deals", deals.lostDeals);
       push("Deals", "Win rate %", deals.winRate);
-      push("Deals", "Average deal value", deals.avgDealValue);
+      push("Deals", "Average purchase price", deals.avgPurchasePrice ?? "None recorded");
+      push("Deals", "Average sale price", deals.avgSalePrice ?? "None recorded");
       for (const d of deals.dealsByStage ?? []) push("Deals by stage", d.stage, d.count);
     }
 
@@ -388,10 +271,9 @@ export function AnalyticsContent() {
               <SelectValue placeholder="Date Range" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="7d">Last 7 days</SelectItem>
-              <SelectItem value="30d">Last 30 days</SelectItem>
-              <SelectItem value="90d">Last 90 days</SelectItem>
-              <SelectItem value="1y">Last year</SelectItem>
+              {Object.entries(RANGE_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={handleExportReport} data-testid="button-export-report" className="min-h-[44px]" disabled={!executive && !revenue && !leads && !deals} title="Download the analytics on this page as CSV">
@@ -404,8 +286,9 @@ export function AnalyticsContent() {
 
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <KPICard
-          title="Total Revenue"
-          value={formatCurrency(executive?.totalRevenue || 0)}
+          title="Note Payments Received"
+          value={executive ? formatCurrency(executive.totalRevenue) : "—"}
+          hint={RANGE_LABELS[dateRange]}
           change={executive?.revenueChange}
           icon={<DollarSign className="h-4 w-4" />}
           loading={loadingExecutive}
@@ -425,23 +308,33 @@ export function AnalyticsContent() {
           loading={loadingExecutive}
         />
         <KPICard
-          title="Lead Conversion Rate"
-          value={formatPercent(executive?.leadConversionRate || 0)}
-          change={executive?.conversionChange}
+          title="New Leads Closed"
+          value={executive?.newLeadCloseRate == null ? "—" : formatPercent(executive.newLeadCloseRate)}
+          hint={executive?.newLeadCloseRate === null ? "No leads added in this period" : "Of the leads added in this period, the share with a closed deal"}
           icon={<Target className="h-4 w-4" />}
           loading={loadingExecutive}
         />
       </div>
 
-      <ProjectedMRRCard revenueOverTime={revenue?.revenueOverTime} loading={loadingRevenue} />
+      {executive?.hasBoughtNotes && (
+        <p className="text-sm text-muted-foreground" data-testid="text-bought-notes-elsewhere">
+          Notes you bought, and the payments on them, are not in these figures. They are on{" "}
+          <Link href="/notes" className="underline">the notes you bought page</Link>.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Activity className="h-5 w-5" />
-              Revenue Over Time
+              Note Payments Over Time
             </CardTitle>
+            {revenue && (
+              <CardDescription data-testid="text-note-payments-30-days">
+                {formatCents(centsFromDecimal(revenue.receivedLast30Days))} received in the last 30 days
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent>
             {loadingRevenue ? (
@@ -449,7 +342,7 @@ export function AnalyticsContent() {
             ) : (
               <div
                 role="img"
-                aria-label={`Revenue over time line chart, ${revenue?.revenueOverTime?.length ?? 0} data points`}
+                aria-label={`Note payments over time line chart, ${revenue?.revenueOverTime?.length ?? 0} days with a payment`}
               >
                 <div className="h-[300px]">
                   <CartesianChart
@@ -460,6 +353,7 @@ export function AnalyticsContent() {
                     series={[
                       {
                         key: "revenue",
+                        label: "Received",
                         kind: "line",
                         color: chartColor(1),
                         strokeWidth: 2,
@@ -754,7 +648,7 @@ export function AnalyticsContent() {
           <CardTitle>Quick Stats</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">
             <div className="text-center p-4 bg-muted/50 rounded-card">
               <div className="text-2xl font-bold">{leads?.totalLeads || 0}</div>
               <p className="text-sm text-muted-foreground">Total Leads</p>
@@ -764,11 +658,15 @@ export function AnalyticsContent() {
               <p className="text-sm text-muted-foreground">Won Deals</p>
             </div>
             <div className="text-center p-4 bg-muted/50 rounded-card">
-              <div className="text-2xl font-bold">{formatCurrency(deals?.avgDealValue || 0)}</div>
-              <p className="text-sm text-muted-foreground">Avg Deal Value</p>
+              <div className="text-2xl font-bold" data-testid="text-avg-purchase-price">{averageText(deals?.avgPurchasePrice)}</div>
+              <p className="text-sm text-muted-foreground">Avg Purchase Price</p>
             </div>
             <div className="text-center p-4 bg-muted/50 rounded-card">
-              <div className="text-2xl font-bold">{velocity?.avgTotalDays || 0}</div>
+              <div className="text-2xl font-bold" data-testid="text-avg-sale-price">{averageText(deals?.avgSalePrice)}</div>
+              <p className="text-sm text-muted-foreground">Avg Sale Price</p>
+            </div>
+            <div className="text-center p-4 bg-muted/50 rounded-card">
+              <div className="text-2xl font-bold" data-testid="text-avg-days-to-close">{velocity?.avgTotalDays ?? "—"}</div>
               <p className="text-sm text-muted-foreground">Avg Days to Close</p>
             </div>
           </div>

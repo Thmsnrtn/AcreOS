@@ -30,7 +30,6 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const STORED_DATES: Record<string, string> = {
   "client/src/components/carry-note-dialog.tsx#d": "a month added to the typed closing date, all in UTC",
   "client/src/components/carry-note-dialog.tsx#new Date(deal.closingDate)": "the deal's stored closing date",
-  "client/src/components/analytics-content.tsx#projDate": "a month label counted from the last day the server reported",
   "client/src/pages/field-note-detail.tsx#new Date(publishedAt)": "the post's stored publish date",
 };
 

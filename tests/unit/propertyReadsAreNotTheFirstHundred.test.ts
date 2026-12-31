@@ -114,7 +114,6 @@ const WHOLE_LIST_READERS: Record<string, string> = {
   "client/src/pages/today.tsx": "a has-any-data boolean only",
   "client/src/components/command-palette.tsx": "instant local matches while the server search runs",
   "client/src/components/dashboard/type-specific-widgets.tsx": "server totals; page-derived counts are labelled partial",
-  "client/src/hooks/useOfflineSync.ts": "the offline 'recent items' cache",
   "client/src/pages/maps.tsx": "map pins, labelled 'newest N of M' (DEFECT-0158)",
   "client/src/pages/syndication.tsx": "server-searched (q), labelled when partial",
   "client/src/components/mobile/QuickAddSheet.tsx": "reads `total` only (does the org have any property)",

@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { isOfflineQueuedResponse, KEPT_NOT_RECORDED } from "@/hooks/useOfflineSync";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import {
@@ -345,14 +346,16 @@ export function BidDialog({ listing, open, onOpenChange }: { listing: BidDiscipl
   const [reason, setReason] = useState("");
   const amountCents = toCents(amount);
   const log = useMutation({
-    mutationFn: async () =>
-      apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/bid-log`, {
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/bid-log`, {
         action: "bid",
         amountCents,
         ...(reason.trim() ? { overMaxReason: reason.trim() } : {}),
-      }),
-    onSuccess: () => {
-      toast({ title: `Bid of ${usd(amountCents)} logged` });
+      });
+      return { kept: isOfflineQueuedResponse(res.status, await res.json().catch(() => null)) };
+    },
+    onSuccess: ({ kept }) => {
+      toast(kept ? KEPT_NOT_RECORDED : { title: `Bid of ${usd(amountCents)} logged` });
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/listings", listing.id, "bid-log"] });
       setAmount("");

@@ -95,6 +95,7 @@ import { EmptyState } from "@/components/empty-state";
 import { QueryErrorFor, QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
+import { isOfflineQueuedResponse, KEPT_NOT_RECORDED } from "@/hooks/useOfflineSync";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CourthouseMode } from "@/components/mobile/CourthouseMode";
@@ -825,7 +826,8 @@ function BidActionsRow({ listing, onWon }: { listing: Listing; onWon: () => void
   const log = useMutation({
     mutationFn: async (input: { action: "passed" | "outbid" }) =>
       apiPost<{ entry: BidLogEntry }>(`/api/tax-researcher/listings/${listingId}/bid-log`, input),
-    onSuccess: () => {
+    onSuccess: (answer) => {
+      if (isOfflineQueuedResponse(202, answer)) toast(KEPT_NOT_RECORDED);
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/listings", listingId, "bid-log"] });
     },
@@ -938,6 +940,12 @@ function WonBidDialog({
       );
     },
     onSuccess: (data) => {
+      if (isOfflineQueuedResponse(202, data)) {
+        // Nothing reached the server: no win on record, so no certificate to ask about.
+        toast(KEPT_NOT_RECORDED);
+        onOpenChange(false);
+        return;
+      }
       setHandoff(data.certificate ?? null);
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
       queryClient.invalidateQueries({

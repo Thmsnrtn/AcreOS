@@ -399,12 +399,17 @@ describe("the source no longer carries the value, and the readers share one list
     expect([...DEAL_STATUSES]).not.toContain("closing");
   });
 
-  it("the three revenue readers consume the projection instead of spelling it", () => {
+  it("the revenue readers consume the projection instead of spelling it", () => {
     const readers = [
       "server/services/portfolioPnl.ts",
-      "server/services/cohortAnalysis.ts",
-      "server/services/attributionService.ts",
+      // 2026-12-30: cohortAnalysis.ts and attributionService.ts read their
+      // closed deals through this one reader now.
+      "server/storage/closedSales.ts",
     ];
+    for (const rel of ["server/services/cohortAnalysis.ts", "server/services/attributionService.ts"]) {
+      expect(read(rel), `${rel} reads closed deals some other way`).toContain("readClosedDeals(");
+      expect(/["']clos(ed|ing)["']/.test(read(rel)), `${rel} spells a closed status inline`).toBe(false);
+    }
     for (const rel of readers) {
       const src = read(rel);
       expect(src, `${rel} does not import the canonical list`).toContain("CLOSED_DEAL_STATUSES");
