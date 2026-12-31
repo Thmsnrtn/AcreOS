@@ -1,3 +1,4 @@
+import { isValidTimeZone } from "@shared/tax/auctionCalendar";
 import { effectiveTierFor } from "./services/effectiveTier";
 import type { Express, Response } from "express";
 import { z } from "zod";
@@ -1071,11 +1072,14 @@ export function registerAIRoutes(app: Express): void {
     }
   });
 
+  // A zone the clock doesn't know made the next-run sum throw, a server error.
+  const promptTimeZone = z.string().refine((zone) => zone === "UTC" || isValidTimeZone(zone), "Choose a time zone such as America/Chicago.");
+
   const createScheduledTaskSchema = z.object({
     name: z.string().min(1, "name is required"),
     prompt: z.string().min(1, "prompt is required"),
     schedule: z.string().min(1, "schedule is required"),
-    timezone: z.string().optional(),
+    timezone: promptTimeZone.optional(),
   });
 
   api.post("/api/ai/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
@@ -1110,7 +1114,7 @@ export function registerAIRoutes(app: Express): void {
   const updateScheduledTaskSchema = z.object({
     isActive: z.boolean().optional(),
     schedule: z.string().optional(),
-    timezone: z.string().optional(),
+    timezone: promptTimeZone.optional(),
   });
 
   api.patch("/api/ai/scheduled-tasks/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {

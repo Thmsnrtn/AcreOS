@@ -19,9 +19,12 @@
 - A scheduled prompt keeps the time zone saved with it, and the form says which one that is. Resuming waits for the next set time. If a prompt couldn't be saved, the form now says so.
 - The view and inquiry counts are gone, with the promises to keep them. The lowest price the seller would take shows in the detail view.
 - A cash-only listing no longer saves a loan rate and term nobody chose.
+- A listing's prices have to be numbers above zero, on a new one and on a change.
+- Publishing again too soon, or over an ad not yet said to be down, says so and what to do. It said "Duplicate suppressed".
+- A time zone that doesn't exist is refused in words instead of failing.
 - Files on a record follow the same who-can-see rule as its other documents.
 
-**Proof.** `listingsCanBeChanged.test.tsx` drives the real page and the rule question. `listingMarkListed.test.ts`, `offerCompliance.realdb.test.ts`, `scheduledPromptTimes.test.ts` and `recordFilesFollowTheirRecord.realdb.test.ts` run the real routes. 11 deliberate breaks, all caught. The tests around it: 2131 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `listingsCanBeChanged.test.tsx` drives the real page and the rule question. `listingMarkListed.test.ts`, `offerCompliance.realdb.test.ts`, `scheduledPromptTimes.test.ts` and `recordFilesFollowTheirRecord.realdb.test.ts` run the real routes. 22 deliberate breaks, all caught. The audit of the first version found nothing blocking; its small points on listings and time zones are fixed here. The tests around it pass with main merged in. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 

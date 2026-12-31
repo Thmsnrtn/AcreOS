@@ -16,7 +16,7 @@ import { useStateRuleQuestion } from "@/components/state-rule-question";
 import ListingsPage from "@/pages/listings";
 import type { PropertyListing } from "@shared/schema";
 
-const h = vi.hoisted(() => ({ calls: [] as Array<{ method: string; url: string; body: unknown }>, refuse: null as Error | null, toast: vi.fn() }));
+const h = vi.hoisted(() => ({ calls: [] as Array<{ method: string; url: string; body: unknown }>, refuse: null as Error | null, pick: null as ((id: number) => void) | null, toast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ toast: h.toast, useToast: () => ({ toast: h.toast, toasts: [], dismiss: vi.fn() }) }));
 vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }));
 vi.mock("@/hooks/use-properties", () => ({
@@ -24,6 +24,7 @@ vi.mock("@/hooks/use-properties", () => ({
   useProperty: () => ({ data: undefined }),
   usePropertySearch: () => ({ data: [], isLoading: false }),
 }));
+vi.mock("@/components/property-combobox", () => ({ PropertyCombobox: ({ onChange }: { onChange: (id: number) => void }) => { h.pick = onChange; return null; } }));
 vi.mock("@/lib/queryClient", async (orig) => ({
   ...(await orig<typeof import("@/lib/queryClient")>()),
   apiRequest: async (method: string, url: string, body?: unknown) => {
@@ -117,6 +118,14 @@ describe("changing a listing", () => {
     expect(document.body.textContent).toMatch(/Ads you already posted on other sites keep the old details/);
   });
 
+  it("a loan term that isn't on the usual list still shows, and is sent back as it was", async () => {
+    await show([listing({ sellerFinancingAvailable: true, interestRate: "8", termMonths: 75 })]);
+    await press("button-edit-5");
+    expect(byId("select-term-months")!.textContent).toContain("75 months");
+    await press("button-submit-listing");
+    expect(h.calls[0].body).toMatchObject({ termMonths: 75, interestRate: "8" });
+  });
+
   it("a sold listing can't be changed", async () => {
     await show([listing({ status: "sold" })]);
     expect(byId("button-edit-5")).toBeNull();
@@ -130,6 +139,34 @@ describe("a withdrawn listing", () => {
     expect(byId("button-mark-listed-5")!.textContent).toContain("Put back on the market");
     await press("button-mark-listed-5");
     expect(h.calls).toEqual([{ method: "POST", url: "/api/listings/5/mark-listed", body: { ackComplianceWarning: false } }]);
+  });
+});
+
+describe("reading the state's rule and stopping says nothing was done", () => {
+  const stopAtTheRule = async () => {
+    expect(byId("state-rule")).not.toBeNull();
+    await press("button-confirm-cancel");
+    expect(h.calls).toHaveLength(1);
+    expect(h.toast).not.toHaveBeenCalled();
+  };
+
+  it("putting a listing back", async () => {
+    await show([listing({ status: "withdrawn" })]);
+    h.refuse = refusal("wholesaler_compliance_warn", "Read this first.");
+    await press("button-mark-listed-5");
+    await stopAtTheRule();
+  });
+
+  it("creating one: what was typed is still there", async () => {
+    await show([]);
+    await press("button-create-listing");
+    await act(async () => { h.pick!(3); });
+    await type("input-title", "Ten quiet acres");
+    await type("input-asking-price", "25000");
+    h.refuse = refusal("wholesaler_compliance_warn", "Read this first.");
+    await press("button-submit-listing");
+    await stopAtTheRule();
+    expect((byId("input-title") as HTMLInputElement).value).toBe("Ten quiet acres");
   });
 });
 

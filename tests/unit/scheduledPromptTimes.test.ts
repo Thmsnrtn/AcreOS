@@ -69,6 +69,20 @@ describe("a scheduled prompt", () => {
     expect(saved).not.toHaveProperty("config");
   });
 
+  it.each(["Mars/Olympus", "Chicago", ""])("a zone the clock doesn't know (%j) is refused in words, on a change and on a new prompt", async (timezone) => {
+    const changed = await request(app).patch("/api/ai/scheduled-tasks/42").send({ timezone });
+    const made = await request(app).post("/api/ai/scheduled-tasks").send({ name: "Morning", prompt: "p", schedule: "daily_8am", timezone });
+    for (const res of [changed, made]) {
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(JSON.stringify(res.body)).toContain("Choose a time zone such as America/Chicago");
+    }
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it("a computer set to UTC can schedule one", async () => {
+    expect((await change({ timezone: "UTC" })).config).toMatchObject({ timezone: "UTC" });
+  });
+
   it("a new zone is saved with the rest of the prompt, and moves the next time", async () => {
     const saved = await change({ timezone: "America/Denver" });
     expect(saved.config).toEqual({ prompt: "p", userId: "u1", timezone: "America/Denver" });

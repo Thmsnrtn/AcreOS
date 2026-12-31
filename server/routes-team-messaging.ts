@@ -1021,6 +1021,14 @@ export function registerTeamMessagingRoutes(app: Express): void {
     inquiryCount: true,
   } as const;
 
+  /** What is wrong with a listing's prices, in words for the person who typed them; null when they can be saved. */
+  const listingPriceProblem = (l: { askingPrice?: string; minimumPrice?: string | null }): string | null => {
+    const isAPrice = (v: string) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0;
+    if (l.askingPrice !== undefined && !isAPrice(l.askingPrice)) return "The asking price has to be a number above zero.";
+    if (l.minimumPrice && !isAPrice(l.minimumPrice)) return "The lowest price you'd take has to be a number above zero.";
+    return null;
+  };
+
   // POST /api/listings - Create new listing
   api.post("/api/listings", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -1042,6 +1050,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid listing data", parsed.error.issues);
       }
+      const badPrice = listingPriceProblem(parsed.data);
+      if (badPrice) return Errors.badRequest(res, badPrice);
       
       // Verify property belongs to this org
       const property = await storage.getProperty(org.id, parsed.data.propertyId);
@@ -1118,6 +1128,8 @@ export function registerTeamMessagingRoutes(app: Express): void {
       if (!parsed.success) {
         return Errors.badRequest(res, "Invalid update data", parsed.error.issues);
       }
+      const badPrice = listingPriceProblem(parsed.data);
+      if (badPrice) return Errors.badRequest(res, badPrice);
 
       const updated = await storage.updatePropertyListing(id, parsed.data, org.id);
       res.json(updated);
@@ -1306,7 +1318,15 @@ export function registerTeamMessagingRoutes(app: Express): void {
 
         for (const p of platforms) {
           if (occupiedPlatforms.has(p)) {
-            earlyResults.push({ platform: p, status: "idempotent_skip" });
+            const name = listingSyndication.PLATFORMS[p].name;
+            const isUp = existingTargets.some((t) => t.status === "active" && listingSyndication.canonicalPlatform(t.platform) === p);
+            earlyResults.push({
+              platform: p,
+              status: "idempotent_skip",
+              error: isUp
+                ? `This listing is already up on ${name}.`
+                : `An earlier ad on ${name} is still marked as up. Open this listing's details, say it has been taken down, then publish again.`,
+            });
             continue;
           }
           // 1. Idempotency check
@@ -1314,6 +1334,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
             earlyResults.push({
               platform: p,
               status: "idempotent_skip",
+              error: "You published here less than a minute ago. Wait a minute, then publish again.",
             });
             continue;
           }

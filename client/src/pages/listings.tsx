@@ -571,7 +571,7 @@ export default function ListingsPage() {
                                       active: "sent",
                                       simulated: "simulated",
                                       needs_credentials: "needs credentials",
-                                      duplicate_suppressed: "duplicate suppressed",
+                                      duplicate_suppressed: "not repeated",
                                       failed: "failed",
                                       preview: "preview",
                                       pending: "pending",
@@ -758,7 +758,7 @@ export default function ListingsPage() {
                                 </Badge>
                               )}
                               {lastResult.status === "idempotent_skip" && (
-                                <Badge variant="outline">Duplicate suppressed</Badge>
+                                <Badge variant="outline">Not repeated</Badge>
                               )}
                               {lastResult.status === "dry_run" && (
                                 <Badge variant="outline">Preview</Badge>

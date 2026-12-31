@@ -31,9 +31,13 @@ const h = vi.hoisted(() => ({
   listing: null as null | Record<string, unknown>,
   property: null as null | Record<string, unknown>,
   updates: [] as Array<Record<string, unknown>>,
+  heldByATax: false,
 }));
 
-vi.mock("../../server/services/tax/landExit", () => ({ refuseRedeemableDeedSpend: async () => true, taxHoldRefusal: async () => null, heldPropertyIds: async () => new Set<number>() }));
+vi.mock("../../server/services/tax/landExit", () => ({ refuseRedeemableDeedSpend: async (res: { status: (n: number) => { json: (b: unknown) => void } }) => {
+  if (h.heldByATax) res.status(409).json({ message: "held" });
+  return !h.heldByATax;
+}, taxHoldRefusal: async () => null, heldPropertyIds: async () => new Set<number>() }));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (req: { user?: unknown }, _s: unknown, n: () => void) => {
     req.user = { id: "u1" };
@@ -95,6 +99,7 @@ const targets = [
 
 beforeEach(() => {
   h.updates.length = 0;
+  h.heldByATax = false;
   h.property = { id: 3, status: "owned", state: "TX" };
   h.listing = { id: 5, propertyId: 3, status: "draft", publishedAt: null, soldAt: null, syndicationTargets: targets };
 });
@@ -137,6 +142,14 @@ describe("POST /api/listings/:id/mark-listed", () => {
     const res = await request(await appWith()).post("/api/listings/5/mark-listed").send({});
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/sold/i);
+    expect(h.updates).toHaveLength(0);
+  });
+
+  it("a withdrawn listing on land still held by a tax position stays off the market", async () => {
+    h.listing = { ...h.listing, status: "withdrawn" };
+    h.heldByATax = true;
+    const res = await request(await appWith()).post("/api/listings/5/mark-listed").send({});
+    expect(res.status).toBe(409);
     expect(h.updates).toHaveLength(0);
   });
 
