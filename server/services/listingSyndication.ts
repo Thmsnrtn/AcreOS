@@ -703,6 +703,13 @@ function sellerFinancingLines(listing: NormalizedListing): string {
   ].filter(Boolean).join("\n");
 }
 
+/** Tells the customer, never the buyer, when the text gives a buyer no way to reach them. */
+function withContactNote(result: LegacySyndicationResult, listing: NormalizedListing): LegacySyndicationResult {
+  if (listing.contactPhone || listing.contactEmail) return result;
+  const note = "No phone or email is saved for your company, so the text has none. Add them in Settings, under Company contact details, or type one in before you post.";
+  return { ...result, manualInstructions: [result.manualInstructions, note].filter(Boolean).join(" ") };
+}
+
 async function generateCraigslistPost(listing: NormalizedListing): Promise<LegacySyndicationResult> {
   const formattedText = `
 ${listing.title}
@@ -789,7 +796,7 @@ export async function syndicateListing(
         case "facebook_marketplace":
           return syndicateToFacebookMarketplace(listing, creds);
         case "craigslist":
-          return generateCraigslistPost(listing);
+          return withContactNote(await generateCraigslistPost(listing), listing);
         default:
           // LandWatch / LandSearch: no adapter exists. Say so plainly.
           return {
@@ -900,8 +907,11 @@ export async function buildNormalizedListing(
     // Seller financing is offered only when the seller says so.
     sellerFinancingAvailable: false,
     contactName: org?.name || "Real Estate Professional",
-    contactPhone: org?.phone,
-    contactEmail: org?.email,
+    // What they typed under Settings → Company contact details, as the flyer
+    // reads it. This read `org.phone` and `org.email`, columns that do not
+    // exist, so no ad ever told a buyer how to reach the seller.
+    contactPhone: org?.settings?.companyPhone?.trim() || undefined,
+    contactEmail: org?.settings?.companyEmail?.trim() || undefined,
     apn: property.apn,
     ...overrides,
   };

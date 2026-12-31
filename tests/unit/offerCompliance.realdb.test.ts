@@ -457,6 +457,32 @@ describe.runIf(realDbAvailable)("assignment compliance on offer paths — real d
       }
     });
 
+    it("F1. putting a withdrawn listing back: block refuses; pass goes back; warn needs a recorded ack", async () => {
+      const app = await listingApp();
+      const relist = async (key: string, ack?: boolean) => {
+        await q`UPDATE property_listings SET status = 'withdrawn' WHERE id = ${listing[key]}`;
+        const res = await request(app).post(`/api/listings/${listing[key]}/mark-listed`).send(ack === undefined ? {} : { ackComplianceWarning: ack });
+        const [row] = await q`SELECT status FROM property_listings WHERE id = ${listing[key]}`;
+        return { res, status: row.status as string };
+      };
+      const blocked = await relist("ilContract", true);
+      expect(blocked.res.body.error).toBe("wholesaler_compliance_blocked");
+      expect(blocked.status).toBe("withdrawn");
+
+      const before = (await acks()).length;
+      const refused = await relist("caContract");
+      expect(refused.res.status).toBe(409);
+      // What the screen reads to ask the question.
+      expect(refused.res.body).toMatchObject({ error: "wholesaler_compliance_warn", details: { attorneyReviewed: false } });
+      expect(refused.status).toBe("withdrawn");
+      expect((await acks()).length).toBe(before);
+
+      expect((await relist("caContract", true)).status).toBe("listed");
+      expect((await acks()).length).toBe(before + 1);
+      expect((await relist("okContract")).status).toBe("listed");
+      await q`UPDATE property_listings SET status = 'active' WHERE organization_id = ${org}`;
+    });
+
     it("F. syndicate: block refuses and posts nothing; pass posts; warn needs a recorded ack", async () => {
       const before = sent.posts.length;
       const blocked = await syndicate("ilContract", true);

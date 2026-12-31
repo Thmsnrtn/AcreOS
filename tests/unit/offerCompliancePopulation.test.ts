@@ -120,6 +120,7 @@ describe("every outward offer of a property passes the assignment compliance gat
       "server/routes-documents.ts#/api/documents/generate/property-flyer",
       "server/routes-elite-features.ts#/api/listings/:id/syndicate",
       "server/routes-team-messaging.ts#/api/listings",
+      "server/routes-team-messaging.ts#/api/listings/:id/mark-listed", // 2026-12-31: a withdrawn listing going back is a new offer
       "server/routes-team-messaging.ts#/api/listings/:id/publish",
       "server/services/buyerMatchingAI.ts#*unattributed*",
       "server/services/syndicationChannels.ts#syncChannels",

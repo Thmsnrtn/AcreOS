@@ -1,3 +1,4 @@
+import { isValidTimeZone } from "@shared/tax/auctionCalendar";
 import { effectiveTierFor } from "./services/effectiveTier";
 import type { Express, Response } from "express";
 import { z } from "zod";
@@ -1071,11 +1072,14 @@ export function registerAIRoutes(app: Express): void {
     }
   });
 
+  // A zone the clock doesn't know made the next-run sum throw, a server error.
+  const promptTimeZone = z.string().refine((zone) => zone === "UTC" || isValidTimeZone(zone), "Choose a time zone such as America/Chicago.");
+
   const createScheduledTaskSchema = z.object({
     name: z.string().min(1, "name is required"),
     prompt: z.string().min(1, "prompt is required"),
     schedule: z.string().min(1, "schedule is required"),
-    timezone: z.string().optional(),
+    timezone: promptTimeZone.optional(),
   });
 
   api.post("/api/ai/scheduled-tasks", isAuthenticated, getOrCreateOrg, async (req, res) => {
@@ -1110,7 +1114,7 @@ export function registerAIRoutes(app: Express): void {
   const updateScheduledTaskSchema = z.object({
     isActive: z.boolean().optional(),
     schedule: z.string().optional(),
-    timezone: z.string().optional(),
+    timezone: promptTimeZone.optional(),
   });
 
   api.patch("/api/ai/scheduled-tasks/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
@@ -1128,11 +1132,15 @@ export function registerAIRoutes(app: Express): void {
       if (existing && existing.type === "pax_prompt") {
         const updates: Partial<InsertScheduledTask> = {};
         if (isActive !== undefined) updates.status = isActive ? "active" : "paused";
-        if (schedule) {
-          updates.schedule = schedule;
-          // The Pax store never persisted a PATCHed timezone — it only
-          // fed the next-run recompute. Preserved.
-          updates.nextRunAt = computeNextPromptRun(schedule, timezone ?? "America/New_York");
+        const zone = timezone ?? existing.config?.timezone ?? "America/New_York";
+        if (schedule) updates.schedule = schedule;
+        // Every later run reads the zone saved with the prompt, so a new one is saved.
+        if (timezone && timezone !== existing.config?.timezone) updates.config = { ...existing.config, timezone };
+        // Resumed: its old due time has passed, and kept, it would run within a
+        // minute of pressing Resume, whatever the hour.
+        const resumed = isActive === true && existing.status !== "active";
+        if (schedule || updates.config || resumed) {
+          updates.nextRunAt = computeNextPromptRun(schedule ?? existing.schedule, zone);
         }
         await storage.updateScheduledTask(taskId, updates, org.id);
       }
