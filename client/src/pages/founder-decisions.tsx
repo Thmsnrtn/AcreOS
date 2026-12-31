@@ -49,6 +49,7 @@ import { PrefetchLink } from "@/components/prefetch-link";
 import { HelpCircle } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { FounderPulseStrip } from "@/components/founder/PulseStrip";
+import { RefundRequestsSection } from "@/components/founder/RefundRequestsSection";
 import { OwnerRequestsSection } from "@/components/founder/trust/OwnerRequestsSection";
 import { GivingSection } from "@/components/founder/trust/GivingSection";
 // The "If you do nothing" contract — one verified-true sentence per decision
@@ -126,11 +127,11 @@ type BucketKey = keyof DecisionLogResponse["buckets"];
 function riskBadgeClass(level: string): string {
   switch (level) {
     case "critical":
-      return "bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft dark:text-acr-neg-soft-ink";
+      return "bg-acr-neg-soft text-acr-neg-soft-ink";
     case "high":
-      return "bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft dark:text-acr-warn-soft-ink";
+      return "bg-acr-warn-soft text-acr-warn-soft-ink";
     case "medium":
-      return "bg-acr-accent/15 text-acr-accent dark:bg-acr-accent/15 dark:text-acr-accent";
+      return "bg-acr-accent/15 text-acr-accent";
     default:
       return "bg-muted text-muted-foreground";
   }
@@ -621,11 +622,6 @@ function WitnessedSendQueue() {
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<{ actions: PendingAction[] }>({
     queryKey: ["/api/founder/autopilot/pending-actions"],
-    queryFn: async () => {
-      const res = await fetch("/api/founder/autopilot/pending-actions", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load pending actions");
-      return res.json();
-    },
     refetchInterval: 30_000,
   });
 
@@ -787,7 +783,6 @@ function WeeklyDigestSection() {
   const undo = useMutation({
     mutationFn: async (experienceId: number) => {
       const res = await apiRequest("POST", `/api/founder/autopilot/weekly-digest/${experienceId}/undo`, {});
-      if (!res.ok) throw new Error(`Couldn't undo (${res.status})`);
       return (await res.json()) as { message: string };
     },
     onSuccess: (r) => {
@@ -850,7 +845,6 @@ function UncertainRefundsSection() {
   const resolve = useMutation({
     mutationFn: async (r: { id: number; organizationId: number }) => {
       const res = await apiRequest("POST", `/api/founder/refunds/${r.id}/resolve`, { organizationId: r.organizationId, note: "checked on Stripe" });
-      if (!res.ok) throw new Error(`Couldn't resolve (${res.status})`);
       return res.json();
     },
     onSuccess: () => {
@@ -1039,13 +1033,6 @@ function ClassCDefectsSection() {
   const [open, setOpen] = useState(false);
   const { data, isLoading } = useQuery<DefectsResponse>({
     queryKey: ["/api/founder/intelligence/decisions-inbox/defects"],
-    queryFn: async () => {
-      const res = await fetch("/api/founder/intelligence/decisions-inbox/defects", {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to load Class-C defects");
-      return res.json();
-    },
   });
 
   const items = data?.items ?? [];
@@ -1336,6 +1323,8 @@ export default function FounderDecisionsPage() {
           execution seam, so it sits above the audit trail. */}
       <WitnessedSendQueue />
 
+      {/* Customers' refunds that wait for a decision. Same contract. */}
+      <RefundRequestsSection />
       {/* Open agent questions — same renders-only-when-waiting contract. */}
       <UncertainRefundsSection />
       {/* W5a — owner opt-out / deletion requests (the deletion is a hard stop). */}

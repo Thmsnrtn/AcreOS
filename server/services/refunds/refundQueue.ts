@@ -14,7 +14,7 @@
  * platform-wide), always through unscopedForPlatformOps.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { refundRequests, systemAlerts, type RefundRequest } from "@shared/schema";
+import { organizations, refundRequests, systemAlerts, type RefundRequest } from "@shared/schema";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { storage } from "../../storage";
@@ -23,7 +23,8 @@ import type { AuditActor } from "../../utils/auditLog";
 import { executeRefundRequest, completeProcessedRefund, withExecution, type ExecuteRefundResult } from "./executeRefund";
 import { correctionOf } from "./correctionKind";
 import { REFUND_ESCALATION_AFTER_DUE_HOURS,REFUND_MAX_AUTO_ATTEMPTS, REFUND_STUCK_PROCESSING_AFTER_HOURS } from "./refundConfig";
-import { raiseRefundPipelineAlert } from "./refundAlerts";
+import { ON_DECISIONS, raiseRefundPipelineAlert } from "./refundAlerts";
+import { refundWords, type OtherRefund, type RefundWords } from "./refundWords";
 
 const HOUR_MS = 60 * 60 * 1000;
 const QUEUE_REASON = "founder refund queue / SLA sweep: refund_requests are read and decided platform-wide";
@@ -41,6 +42,7 @@ export function slaStateOf(dueAt: Date | null | undefined, nowMs: number): SlaSt
 export interface FounderQueueItem {
   id: number;
   organizationId: number;
+  organizationName: string;
   status: string;
   brake: string | null;
   amountCents: number;
@@ -56,6 +58,10 @@ export interface FounderQueueItem {
   autoApproved: boolean | null;
   /** A "processing" claim older than the stuck threshold: the executor died mid-run; outcome unknown. */
   stuck: boolean;
+  /** What the Decisions page says about it, and its buttons. */
+  words: RefundWords;
+  /** Past its decision deadline. */
+  overdue: boolean;
 }
 
 /**
@@ -77,9 +83,10 @@ function isStuckProcessing(r: RefundRequest, nowMs: number): boolean {
   return t !== null && nowMs - t >= REFUND_STUCK_PROCESSING_AFTER_HOURS * HOUR_MS;
 }
 
-const toItem = (r: RefundRequest, nowMs: number): FounderQueueItem => ({
+const toItem = (r: RefundRequest, nowMs: number, organizationName: string, others: OtherRefund[]): FounderQueueItem => ({
   id: r.id,
   organizationId: r.organizationId,
+  organizationName,
   status: r.status,
   brake: r.brake ?? null,
   amountCents: r.amountCents,
@@ -94,6 +101,8 @@ const toItem = (r: RefundRequest, nowMs: number): FounderQueueItem => ({
   lastError: r.lastError ?? null,
   autoApproved: r.autoApproved ?? null,
   stuck: isStuckProcessing(r, nowMs),
+  words: refundWords(r, organizationName, others),
+  overdue: ["due", "escalated"].includes(slaStateOf(r.dueAt, nowMs)),
 });
 
 /** Pending + uncertain + stuck-processing, oldest first. A fresh "processing" row is the executor mid-run and is not listed. */
@@ -104,7 +113,28 @@ export async function listFounderRefundQueue(limit = 100, nowMs = clock.nowMs())
     .where(inArray(refundRequests.status, ["pending", "uncertain", "processing"]))
     .orderBy(asc(refundRequests.createdAt))
     .limit(limit);
-  return rows.filter((r) => r.status !== "processing" || isStuckProcessing(r, nowMs)).map((r) => toItem(r, nowMs));
+  const listed = rows.filter((r) => r.status !== "processing" || isStuckProcessing(r, nowMs));
+  if (listed.length === 0) return [];
+  const orgIds = [...new Set(listed.map((r) => r.organizationId))];
+  const [orgs, others] = await Promise.all([
+    unscopedForPlatformOps(QUEUE_REASON).select({ id: organizations.id, name: organizations.name }).from(organizations).where(inArray(organizations.id, orgIds)),
+    // What the claim and the guarantee look at: a refund that went out, or may have.
+    unscopedForPlatformOps(QUEUE_REASON)
+      .select({
+        id: refundRequests.id,
+        organizationId: refundRequests.organizationId,
+        status: refundRequests.status,
+        amountCents: refundRequests.amountCents,
+        stripeChargeId: refundRequests.stripeChargeId,
+        eligibility: refundRequests.eligibility,
+      })
+      .from(refundRequests)
+      .where(and(inArray(refundRequests.organizationId, orgIds), inArray(refundRequests.status, ["processed", "processing", "uncertain"]))),
+  ]);
+  const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
+  return listed.map((r) =>
+    toItem(r, nowMs, nameOf.get(r.organizationId) ?? `Organization #${r.organizationId}`, others.filter((o) => o.organizationId === r.organizationId)),
+  );
 }
 
 async function loadRow(id: number): Promise<RefundRequest | null> {
@@ -307,7 +337,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
             type: "refund_stuck",
             severity: "critical",
             title: `Refund request #${r.id} is stuck in processing`,
-            message: `It was claimed over ${REFUND_STUCK_PROCESSING_AFTER_HOURS}h ago and never finished; the executor likely died mid-run, so it is UNKNOWN whether ${r.stripeChargeId} was refunded. It will not be retried automatically. Check the charge on Stripe and record what you found: POST /api/founder/refund-requests/${r.id}/resolve-uncertain.`,
+            message: `It was claimed over ${REFUND_STUCK_PROCESSING_AFTER_HOURS}h ago and never finished; the executor likely died mid-run, so it is UNKNOWN whether ${r.stripeChargeId} was refunded. It will not be retried automatically. Check the charge in Stripe, then say what it shows ${ON_DECISIONS}.`,
             organizationId: r.organizationId,
             requestId: r.id,
           });
@@ -326,7 +356,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
             type: "refund_uncertain",
             severity: "critical",
             title: `Still unresolved: uncertain refund request #${r.id}`,
-            message: `${r.lastError ?? "Outcome unknown."} Check ${r.stripeChargeId} on Stripe and record the finding (POST /api/founder/refund-requests/${r.id}/resolve-uncertain).`,
+            message: `${r.lastError ?? "Outcome unknown."} Check ${r.stripeChargeId} in Stripe, then say what it shows ${ON_DECISIONS}.`,
             organizationId: r.organizationId,
             requestId: r.id,
           });
@@ -353,7 +383,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
             type: "refund_request",
             severity: "critical",
             title: `Refund request #${r.id}: automatic retries exhausted`,
-            message: `${r.attempts} attempts failed before the refund call (nothing moved). Last error: ${r.lastError ?? "unknown"}. Approve it from the queue or deny it.`,
+            message: `${r.attempts} attempts failed before the refund call (nothing moved). Last error: ${r.lastError ?? "unknown"}. Approve or deny it ${ON_DECISIONS}.`,
             organizationId: r.organizationId,
             requestId: r.id,
           });
@@ -368,8 +398,8 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
         await raiseRefundPipelineAlert({
           type: "refund_request",
           severity: "critical",
-          title: `OVERDUE >24h past SLA: refund request #${r.id} ($${(r.amountCents / 100).toFixed(2)}${r.brake ? `, ${r.brake}` : ""})`,
-          message: `This refund request has waited more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h past its decision deadline. Approve or deny it: POST /api/founder/refund-requests/${r.id}/approve | /deny.`,
+          title: `OVERDUE >24h past SLA: refund request #${r.id} ($${(r.amountCents / 100).toFixed(2)})`,
+          message: `This refund request has waited more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h past its decision deadline. Decide it ${ON_DECISIONS}.`,
           organizationId: r.organizationId,
           requestId: r.id,
         });
@@ -378,7 +408,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
           await askFounder({
             askingAgentRole: "general-purpose",
             questionSummary: `Refund request #${r.id} is overdue — approve or deny?`,
-            questionBody: `Org #${r.organizationId} ${correctionOf(r) ? "is owed" : "asked for"} a $${(r.amountCents / 100).toFixed(2)} refund of ${r.stripeChargeId}${r.brake ? ` (held under ${r.brake})` : ""}. Reason: ${r.reason ?? "(none)"}. It is past its decision deadline by more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h.`,
+            questionBody: `Org #${r.organizationId} ${correctionOf(r) ? "is owed" : "asked for"} a $${(r.amountCents / 100).toFixed(2)} refund of ${r.stripeChargeId}. Reason: ${r.reason ?? "(none)"}. It is past its decision deadline by more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h. Decide it ${ON_DECISIONS}. Answering this question does not send or refuse the refund.`,
             answerFormat: "free_text",
             urgency: "urgent",
           });
@@ -392,7 +422,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
           type: "refund_request",
           severity: "warning",
           title: `Refund request #${r.id} is due for a decision`,
-          message: `Its 24h decision deadline has passed ($${(r.amountCents / 100).toFixed(2)}${r.brake ? `, ${r.brake}` : ""}). Approve or deny it from the refund queue.`,
+          message: `Its 24h decision deadline has passed ($${(r.amountCents / 100).toFixed(2)}). Decide it ${ON_DECISIONS}.`,
           organizationId: r.organizationId,
           requestId: r.id,
         });

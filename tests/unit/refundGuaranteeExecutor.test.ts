@@ -352,7 +352,11 @@ describe("everything else is queued under the right brake with a decision clock"
     const alert = alertsOfType("refund_request");
     expect(alert).toHaveLength(1);
     expect(alert[0]).toMatchObject({ relatedEntityType: "refund_request", relatedEntityId: row.id, status: "new" });
-    expect(alert[0].title).toContain(brake);
+    // 2026-12-31: the code moved out of the title, which the founder reads, into
+    // the metadata. The words name the page to decide on, and no code or route.
+    expect(alert[0].metadata).toEqual({ brake });
+    expect(alert[0].message).toContain(`Decide request #${row.id} under "Refund requests" on the Decisions page.`);
+    expect(`${alert[0].title} ${alert[0].message}`).not.toMatch(/\b[BE][1-8]\b|\bbrake\b|predicate|\/api\//i);
   }
 
   it("4. a renewal is not the guarantee: the target is the FIRST charge, so a request after day 30 queues B5 — the renewal is never refunded blind", async () => {

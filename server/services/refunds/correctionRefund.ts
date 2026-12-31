@@ -23,7 +23,7 @@ import { CORRECTION_REASON, correctionOf, type Correction } from "./correctionKi
 import { executeRefundRequest } from "./executeRefund";
 import type { RefundBrakeCode } from "./guaranteeEligibility";
 import type { StripeChargeLike } from "./guaranteeFacts";
-import { raiseRefundQueueAlert } from "./refundAlerts";
+import { ON_DECISIONS, raiseRefundQueueAlert } from "./refundAlerts";
 import { AUTOMATIC_CORRECTION_LIMIT_CENTS, REFUND_DECISION_SLA_HOURS, REFUND_MAX_AUTO_ATTEMPTS } from "./refundConfig";
 import { resolveAlertsFor } from "./refundQueue";
 import { guaranteeRefundVelocity, pageVelocityTrip } from "./requestGuaranteeRefund";
@@ -123,7 +123,7 @@ export async function refundUnowedCharge(args: {
       unasked: true,
       note:
         `Nothing was refunded: ${brake === "B8" ? `refunds over $${AUTOMATIC_CORRECTION_LIMIT_CENTS / 100} are yours to decide` : "automatic refunds are paused"}. ` +
-        `Approve it to send it: POST /api/founder/refund-requests/${row.id}/approve.`,
+        `Approve request #${row.id} ${ON_DECISIONS} to send it.`,
     });
   }
 

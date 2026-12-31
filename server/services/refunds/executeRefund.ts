@@ -45,7 +45,7 @@ import { chargeFactsOf, type StripeChargeLike } from "./guaranteeFacts";
 import { brakeForFailures, evaluateChargeRefundable, type PredicateId, type RefundBrakeCode } from "./guaranteeEligibility";
 import { CORRECTION_REASON, correctionOf, isGuaranteeRefund, type Correction } from "./correctionKind";
 import { REFUND_RETRY_BASE_MS, REFUND_RETRY_MAX_MS } from "./refundConfig";
-import { raiseRefundPipelineAlert, raiseRefundQueueAlert, settleByHand } from "./refundAlerts";
+import { ON_DECISIONS, raiseRefundPipelineAlert, raiseRefundQueueAlert, settleByHand } from "./refundAlerts";
 import { queueCreditsSettlementForFounder, type CreditsSettlementHook, type CreditsSettlementOutcome } from "./creditsSettlementHook";
 import { assertWritablePatch } from "../../utils/patch";
 
@@ -168,7 +168,7 @@ async function releaseToQueue(row: RefundRequest, brake: RefundBrakeCode, reason
     amountCents: row.amountCents,
     brake,
     reason: row.reason,
-    note: `Held at execution: ${reason}`,
+    note: `Nothing was sent: ${reason}`,
     unasked: correctionOf(row) !== null,
   });
 }
@@ -227,7 +227,7 @@ async function markUncertain(row: RefundRequest, why: string, orgName: string, s
     title: `Refund outcome uncertain: request #${row.id} (${row.stripeChargeId})`,
     message:
       `A $${(row.amountCents / 100).toFixed(2)} refund of ${row.stripeChargeId} for "${orgName}" may or may not have gone out. ${why.slice(0, 500)} ` +
-      `The claim is kept; it will never be refunded again automatically. Check the charge on Stripe and record what you found.`,
+      `The claim is kept; it will never be refunded again automatically. Check the charge in Stripe, then say what it shows ${ON_DECISIONS}.`,
     organizationId: row.organizationId,
     requestId: row.id,
   });
@@ -240,7 +240,7 @@ async function markUncertain(row: RefundRequest, why: string, orgName: string, s
         `A $${(row.amountCents / 100).toFixed(2)} refund of ${row.stripeChargeId} for organization #${row.organizationId} may or may not have gone out.`,
         `Why: ${why.slice(0, 500)}`,
         "",
-        "The claim is kept, so it will never be refunded again automatically. Check the charge on Stripe and record what happened (POST /api/founder/refund-requests/" + row.id + "/resolve-uncertain).",
+        `It will never be refunded again automatically. Check the charge in Stripe, then say what it shows ${ON_DECISIONS}. Answering this question does not record it.`,
       ].join("\n"),
       answerFormat: "free_text",
       urgency: "urgent",
@@ -505,7 +505,7 @@ export async function executeRefundRequest(args: ExecuteRefundArgs, deps: Execut
         .where(and(eq(refundRequests.organizationId, row.organizationId), eq(refundRequests.status, "processed"), ne(refundRequests.id, row.id), isGuaranteeRefund()))
         .limit(1);
       if (consumed) {
-        const reason = "the org already has a processed refund (E6)";
+        const reason = `they already had one refund under our guarantee, and it covers only one. Decide request #${row.id} ${ON_DECISIONS}.`;
         await releaseToQueue(row, "B1", reason, orgName);
         return { outcome: "queued", brake: "B1", reason };
       }
