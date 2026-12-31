@@ -164,7 +164,11 @@ const H = vi.hoisted(() => {
           const name = tableName(table);
           CALLS.push(`update:${name}`);
           const matched = rowsMatching(state.tables[name] ?? [], w);
-          for (const row of matched) Object.assign(row, patch);
+          // 2026-12-31: a value the database works out (sql`…`) can't be worked out
+          // here, so the row keeps its own. consentStaysWithItsNumber.realdb covers
+          // the one a tenant's new phone number sets.
+          const plain = Object.fromEntries(Object.entries(patch).filter(([, v]) => !(v as any)?.queryChunks));
+          for (const row of matched) Object.assign(row, plain);
           const p: any = Promise.resolve(matched.map((r) => ({ ...r })));
           p.returning = () => Promise.resolve(matched.map((r) => ({ ...r })));
           return p;

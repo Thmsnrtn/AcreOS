@@ -28,6 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { refusalMessage } from "@/lib/error-utils";
 import { Verbs } from "@/lib/labels";
+import { isSameNumber } from "@shared/phone/sameNumber";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { TableScroll } from "@/components/ui/table";
 
@@ -92,6 +93,17 @@ export default function TenantsPage() {
     setIsEntity(t?.isEntity ?? false); setCompany(t?.companyName ?? "");
     setFirst(t?.firstName ?? ""); setLast(t?.lastName ?? "");
     setEmail(t?.email ?? ""); setPhone(t?.phone ?? ""); setSmsConsent(t?.smsConsent ?? false);
+  };
+
+  // Texting consent was given for the number on file: the tick comes off as the
+  // number leaves it, and is back if the number is put back.
+  const consentWasForAnotherNumber = editing?.smsConsent === true && !isSameNumber(editing.phone, phone);
+  const changePhone = (next: string) => {
+    if (editing?.smsConsent) {
+      const still = isSameNumber(editing.phone, next);
+      if (still !== isSameNumber(editing.phone, phone)) setSmsConsent(still);
+    }
+    setPhone(next);
   };
 
   const save = useMutation({
@@ -179,13 +191,18 @@ export default function TenantsPage() {
               </>
             )}
             <div><Label className="text-xs" htmlFor="tenant-email">Email</Label><Input id="tenant-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-9" /></div>
-            <div><Label className="text-xs" htmlFor="tenant-phone">Phone</Label><Input id="tenant-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-9" /></div>
+            <div><Label className="text-xs" htmlFor="tenant-phone">Phone</Label><Input id="tenant-phone" value={phone} onChange={(e) => changePhone(e.target.value)} className="h-9" /></div>
             <div className="flex items-end">
               <label className="text-xs flex items-center gap-2">
                 <input type="checkbox" checked={smsConsent} onChange={(e) => setSmsConsent(e.target.checked)} />
                 SMS consent given
               </label>
             </div>
+            {consentWasForAnotherNumber && (
+              <p className="col-span-full text-xs text-muted-foreground" data-testid="text-new-number-needs-consent">
+                They agreed to texts on the old number. Tick SMS consent only if they agreed to texts on this one too.
+              </p>
+            )}
             <div className="col-span-full">
               <Button disabled={!canSubmit || save.isPending} onClick={() => save.mutate(editing?.id ?? null)} data-testid="button-save-tenant">
                 {editing ? "Save changes" : "Add tenant"}
