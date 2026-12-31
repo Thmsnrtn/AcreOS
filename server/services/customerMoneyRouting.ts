@@ -428,6 +428,44 @@ export function buildBorrowerCardCheckoutParams(
   };
 }
 
+/**
+ * The Checkout params for the amount a borrower picked on a lender's payment
+ * link (services/borrower/notePaymentChoice.ts). The metadata is the payment
+ * link's own, so the Connect webhook posts it by the same rule.
+ */
+export function buildNoteChoiceCheckoutParams(input: {
+  noteId: number;
+  organizationId: number;
+  lenderName: string;
+  amountCents: number;
+  /** The page the borrower picked on. */
+  returnUrl: string;
+  expiresAt: Date;
+  /** The newest payment on the note now, so one recorded before this is paid can be told apart. */
+  afterPaymentId: number;
+}): Stripe.Checkout.SessionCreateParams {
+  const paidFor = { organizationId: String(input.organizationId), noteId: String(input.noteId), paymentType: "note_payment" };
+  return {
+    payment_method_types: ["card"],
+    line_items: [
+      {
+        price_data: {
+          currency: "usd",
+          product_data: { name: `Loan payment to ${input.lenderName} — Note #${input.noteId}` },
+          unit_amount: input.amountCents,
+        },
+        quantity: 1,
+      },
+    ],
+    mode: "payment",
+    expires_at: Math.floor(input.expiresAt.getTime() / 1000),
+    success_url: `${input.returnUrl}?paid=1`,
+    cancel_url: input.returnUrl,
+    metadata: { ...paidFor, amountCents: String(input.amountCents), afterPaymentId: String(input.afterPaymentId) },
+    payment_intent_data: { metadata: paidFor },
+  };
+}
+
 // ───────────────────────────────────────────────────────────────────────────
 // Rent card checkout — the params, built in one place (P3-3)
 // ───────────────────────────────────────────────────────────────────────────

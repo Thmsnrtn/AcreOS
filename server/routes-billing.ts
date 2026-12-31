@@ -1209,7 +1209,7 @@ export function registerBillingRoutes(app: Express): void {
       const note = await noteForPaymentLink(req, res);
       if (!note) return;
       try {
-        const link = await refusedOr(NotePaymentLinkRefused, makeNotePaymentLink(note.organizationId, note.id));
+        const link = await refusedOr(NotePaymentLinkRefused, makeNotePaymentLink(note.organizationId, note.id, appOrigin(req, note.organizationId)));
         if (link instanceof NotePaymentLinkRefused) {
           return sendError(res, link.status, link.reason.toUpperCase(), link.message, { reason: link.reason });
         }
@@ -1218,6 +1218,7 @@ export function registerBillingRoutes(app: Express): void {
           paymentLinkId: link.paymentLinkId,
           amount: link.amountCents / 100,
           amountCents: link.amountCents,
+          catchUp: link.catchUp,
           reused: link.reused,
         });
       } catch (refusal) {

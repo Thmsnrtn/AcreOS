@@ -1,19 +1,22 @@
 /**
  * What a lender or landlord is told when their Stripe account and their book
- * have come apart: money Stripe took that could not be recorded, and autopay
- * that stopped because the account it was authorized for was disconnected.
+ * have come apart: money Stripe took that could not be recorded, a note that
+ * may have been paid twice, and autopay that stopped because the account it was
+ * authorized for was disconnected.
  *
  * Each is one alert on Today, told ONCE (autopay stopping: once per disconnect). The alert spine's own window is an
  * hour, and a payment event can be redelivered for days while the autopay job
  * runs every hour, so the alert already on file is looked up first. A dismissed
  * one counts: the lender has seen it.
  */
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, ne, sql } from "drizzle-orm";
 import { notes, payments, rentPayments, systemAlerts } from "@shared/schema";
 import { UNRESOLVED_SYSTEM_ALERT_STATUSES_FOR_READ } from "@shared/alerts/systemAlertStatus";
+import { formatCents } from "@shared/finance/cents";
 import { achMandates } from "@shared/schema/ach-autopay";
 import { db } from "../db";
 import { storage } from "../storage";
+import { installmentReceived } from "../storage/countedPayments";
 import { liveNote } from "../storage/liveNotes";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
@@ -136,6 +139,58 @@ export async function closeAutopayStoppedNotice(organizationId: number, accountI
   } catch (err) {
     logger.error("[lenderStripeNotices] could not close the autopay-stopped notice", err instanceof Error ? err : undefined, {
       metadata: { organizationId },
+    });
+  }
+}
+
+/**
+ * A borrower picked an amount on the lender's payment link, and another payment
+ * was recorded before that one was paid. Opening the card page closes the one
+ * before it and recording a payment closes the page, so this is the case where
+ * Stripe could not be told in time. Both are on the note; only the lender can
+ * say whether the borrower meant both. The payment is already posted: never
+ * throws.
+ */
+export async function tellLenderIfPaidTwice(p: {
+  organizationId: number;
+  noteId: number;
+  paymentId: number;
+  sessionId: string;
+  amountCents: number;
+  /** The newest payment on the note when the borrower picked the amount; 0 when there was none. */
+  afterPaymentId: number;
+}): Promise<void> {
+  try {
+    const [other] = await db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.organizationId, p.organizationId),
+          eq(payments.noteId, p.noteId),
+          ne(payments.id, p.paymentId),
+          gt(payments.id, p.afterPaymentId),
+          installmentReceived(),
+        ),
+      )
+      .limit(1);
+    if (!other) return;
+    await raiseAlert({
+      severity: "warning",
+      source: "note_paid_twice",
+      alertType: "note_paid_twice",
+      title: `Two payments came in on note #${p.noteId}`,
+      detail:
+        `The borrower paid ${formatCents(p.amountCents)} on your payment link just after another payment was recorded. ` +
+        `Both are on the note. If they didn't mean to pay twice, refund one in your Stripe account.`,
+      dedupeKey: `${p.organizationId}:${p.sessionId}`,
+      citedReason: "A lender must know when a borrower may have paid the same installment twice.",
+      organizationId: p.organizationId,
+      metadata: { noteId: p.noteId, paymentId: p.paymentId, otherPaymentId: other.id },
+    });
+  } catch (err) {
+    logger.error("[lenderStripeNotices] could not tell the lender a note was paid twice", err instanceof Error ? err : undefined, {
+      metadata: { organizationId: p.organizationId, noteId: p.noteId, paymentId: p.paymentId },
     });
   }
 }

@@ -84,6 +84,7 @@ import {
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { isCategorySimulated } from "./utils/simulationMode";
 import {
+  ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE,
   achDebitInFlightForNote,
   nameCardCheckoutOnNote as nameCardCheckoutOnNoteWith,
   swapCardCheckoutSlot,
@@ -97,6 +98,7 @@ import {
   borrowerStatementPdfFilename,
   type BorrowerStatementData,
 } from "./services/borrower/statementPdf";
+import { answerChoicePage, chooseAndPay, openChoice } from "./services/borrower/notePaymentChoice";
 import { notifyLenderOfBorrowerMessage } from "./services/borrowerMessageNotify";
 import { getClientIp, clientIpOrNull } from "./utils/clientIp";
 import { clock } from "./utils/clock";
@@ -266,6 +268,8 @@ function requireBorrowerSession(req: Request): BorrowerSession {
   }
   return session;
 }
+// By address, not by the code tried, so guessing codes is what runs out.
+const payNoteRateLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.public, (req) => `pay-note:${getClientIp(req)}`);
 const portalPaymentRateLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.public, borrowerPortalKey);
 // Deprecated sunsetting endpoint — raised from 2/min to a usable 10/min and
 // keyed by accessToken so legitimate borrowers retrying on cellular don't 429.
@@ -366,8 +370,6 @@ async function borrowerServicingState(
 
 const PAYMENT_UNCONFIRMED_BORROWER_MESSAGE =
   "We couldn't check this payment with Stripe just now, so we can't tell yet whether it went through. Please don't pay again. Look at this page again later, or ask your lender, who can see it in their Stripe account.";
-const ACH_DEBIT_IN_FLIGHT_BORROWER_MESSAGE =
-  "Your automatic bank payment for this loan is still processing. Please wait for it to settle before paying by card, so the installment is not paid twice.";
 
 /** Both card checkout routes name their session through here (DEFECT-0265). */
 function nameCardCheckoutOnNote(
@@ -880,6 +882,18 @@ export function registerBorrowerRoutes(app: Express): void {
       logger.error("Session-based portal payment error", err);
       Errors.internal(res, err);
     }
+  });
+
+  // The lender's payment link when the borrower is several payments behind:
+  // one payment, or everything due (services/borrower/notePaymentChoice.ts).
+  // Public: the code in the address is what opens it, as with a Stripe link.
+  // Opening it charges nothing and makes nothing at Stripe.
+  api.get("/pay-note/:token", payNoteRateLimiter, async (req, res) => {
+    await answerChoicePage(res, () => openChoice(routeParam(req.params.token), req.query.paid === "1"));
+  });
+  api.post("/pay-note/:token", payNoteRateLimiter, async (req, res) => {
+    const answer = { paying: req.body?.paying, shown: req.body?.shown };
+    await answerChoicePage(res, () => chooseAndPay(routeParam(req.params.token), answer, (orgId) => appOrigin(req, orgId)));
   });
 
   // Create Stripe checkout session for borrower portal payment

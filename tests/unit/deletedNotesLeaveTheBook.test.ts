@@ -201,6 +201,11 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Turns off the payment links a lender sent, when they disconnect Stripe. A deleted note's link would take a card just the same.",
   },
+  // 2026-12-31: the payment link's choice page can have a card page open at Stripe.
+  "server/services/borrower/notePaymentLink.ts#closeChoice": {
+    sites: 1,
+    why: "Deleting a note closes the card page its payment link opened. The note is already marked deleted by then, and skipping it would leave a borrower able to pay a deleted note.",
+  },
   "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
     sites: 1,
     why: "Locks the note a returned bank debit was posted to. The bank took the money back whether or not the note was deleted since, as with a card refund.",
