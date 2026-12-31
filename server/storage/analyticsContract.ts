@@ -48,7 +48,9 @@ export interface AnalyticsStorageContract {
     lostDeals: number;
     winRate: number;
     dealsByStage: { stage: string; count: number; value: number }[];
-    avgDealValue: number;
+    /** On closed deals with a price recorded; null when there are none. */
+    avgPurchasePrice: number | null;
+    avgSalePrice: number | null;
   }>;
   getCampaignMetrics(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
     campaigns: { id: number; name: string; sent: number; responses: number; responseRate: number | null; roi: number }[];
@@ -58,7 +60,8 @@ export interface AnalyticsStorageContract {
   }>;
   getDealVelocity(orgId: number, dateRange: { startDate: Date; endDate: Date }): Promise<{
     avgDaysPerStage: { stage: string; avgDays: number }[];
-    avgTotalDays: number;
+    /** Null when no closed deal has both dates. */
+    avgTotalDays: number | null;
     bottleneckStage: string | null;
   }>;
   getPipelineValue(orgId: number): Promise<{

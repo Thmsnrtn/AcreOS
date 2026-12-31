@@ -67,6 +67,22 @@ describe("Overview", () => {
     expect(text()).not.toMatch(/MRR|project(ed|ion)|revenue/i);
   });
 
+  it("shows what properties cost and sold for apart, and a dash where nothing closed", async () => {
+    const deals = { totalDeals: 9, wonDeals: 5, lostDeals: 0, winRate: 100, dealsByStage: [] };
+    load();
+    answers["/api/analytics/deals"] = { ...deals, avgPurchasePrice: 15000.01, avgSalePrice: 30000 };
+    answers["/api/analytics/velocity"] = { avgDaysPerStage: [], avgTotalDays: 15, bottleneckStage: null };
+    await show(<AnalyticsContent />);
+    expect([at("text-avg-purchase-price"), at("text-avg-sale-price"), at("text-avg-days-to-close")]).toEqual(["$15.0K", "$30.0K", "15"]);
+    expect(text()).not.toContain("Avg Deal Value");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    answers["/api/analytics/deals"] = { ...deals, avgPurchasePrice: null, avgSalePrice: null };
+    answers["/api/analytics/velocity"] = { avgDaysPerStage: [], avgTotalDays: null, bottleneckStage: null };
+    await show(<AnalyticsContent />);
+    expect([at("text-avg-purchase-price"), at("text-avg-sale-price"), at("text-avg-days-to-close")]).toEqual(["—", "—", "—"]);
+  });
+
   it("says where payments on bought notes are, only to someone who has some", async () => {
     load();
     await show(<AnalyticsContent />);
@@ -87,6 +103,7 @@ describe("Overview", () => {
 
   it("the CSV says the same, with no average deal size", async () => {
     load();
+    answers["/api/analytics/deals"] = { totalDeals: 9, wonDeals: 5, lostDeals: 0, winRate: 100, dealsByStage: [], avgPurchasePrice: 15000.01, avgSalePrice: null };
     let csv = "";
     const RealBlob = Blob;
     vi.stubGlobal("Blob", class extends RealBlob { constructor(parts: BlobPart[], o?: BlobPropertyBag) { super(parts, o); csv = String(parts[0]); } });
@@ -101,7 +118,9 @@ describe("Overview", () => {
     expect(rows).toContain('"Note payments","Received in the last 30 days","2400"');
     expect(rows).toContain('"Executive","Leads added in the period with a closed deal %","50"');
     expect(rows).toContain('"Executive","Notes you bought","Not in these figures"');
-    expect(csv).not.toMatch(/revenue|average deal size|conversion/i);
+    expect(rows).toContain('"Deals","Average purchase price","15000.01"');
+    expect(rows).toContain('"Deals","Average sale price","None recorded"');
+    expect(csv).not.toMatch(/revenue|average deal|conversion/i);
   });
 });
 

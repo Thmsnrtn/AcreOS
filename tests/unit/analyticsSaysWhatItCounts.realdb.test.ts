@@ -65,6 +65,8 @@ describe.runIf(realDbAvailable)("Finance > Analytics says what it counts — rea
       team: (period = 30) => read(`/api/team/performance?period=${period}`),
       executive: (range = "30d") => read(`/api/analytics/executive?range=${range}`),
       revenue: (range = "30d") => read(`/api/analytics/revenue?range=${range}`),
+      deals: () => read("/api/analytics/deals"),
+      velocity: () => read("/api/analytics/velocity"),
     };
   }
   type Org = Awaited<ReturnType<typeof newOrg>>;
@@ -118,6 +120,27 @@ describe.runIf(realDbAvailable)("Finance > Analytics says what it counts — rea
 
     // Added 20 days ago, bought 10 days ago.
     expect((await o.cohorts()).cohorts).toMatchObject([{ segment: "direct_mail", totalLeads: 1, closed: 1, closedRate: 1, avgDaysToClose: 10 }]);
+  });
+
+  it("the average price is of what was bought, and of what was sold, never of deals still open", async () => {
+    const o = await newOrg();
+    expect(await o.deals()).toMatchObject({ avgPurchasePrice: null, avgSalePrice: null });
+    expect((await o.velocity()).avgTotalDays).toBeNull();
+
+    // Until 2026-12-31 these read as one "Avg Deal Value" over every deal, open ones included.
+    await flip(o, null, { createdAt: closing(20) }); // $10,000 in, $30,000 out
+    await o.deal(await o.parcel(null), "acquisition", "20000.01", 4, { createdAt: closing(20) });
+    await o.deal(await o.parcel(null), "acquisition", null, 4, { createdAt: closing(20) }); // nobody recorded the price
+    await o.deal(await o.parcel(null), "acquisition", "999999", 3, { status: "in_escrow", closingDate: null });
+    for (let i = 0; i < 3; i++) await o.deal(await o.parcel(null), "acquisition", null, 3, { status: "negotiating", closingDate: null });
+    // Assigned to a buyer: a price nobody here paid.
+    const assigned = await o.deal(await o.parcel(null), "acquisition", "80000", 5, { createdAt: closing(20) });
+    await db.insert(s.contractAssignments).values({ organizationId: o.orgId, dealId: assigned, endBuyerName: "Cash Buyer LLC", assignmentFeeCents: 1_500_000, status: "signed" } as never);
+
+    const deals = await o.deals();
+    expect(deals).toMatchObject({ totalDeals: 9, avgPurchasePrice: 15000.01, avgSalePrice: 30000 });
+    expect(deals).not.toHaveProperty("avgDealValue");
+    expect((await o.velocity()).avgTotalDays).toBe(15); // 10, 18, 16, 16 and 15 days
   });
 
   it("an assigned contract closed with its seller, but its price is no sale", async () => {

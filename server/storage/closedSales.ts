@@ -37,6 +37,8 @@ export interface ClosedDeal {
   boughtDay: string | null;
   /** Null when this deal is not a sale; `cents` is null when nobody recorded the price. */
   sale: { cents: number | null } | null;
+  /** Null when this deal is not a purchase; `cents` is null when nobody recorded the price. */
+  purchase: { cents: number | null } | null;
 }
 
 export async function readClosedDeals(organizationId: number, timeZone: string | null | undefined): Promise<ClosedDeal[]> {
@@ -83,6 +85,9 @@ export async function readClosedDeals(organizationId: number, timeZone: string |
       day: closedAt ? recordedDay(closedAt, timeZone) : null,
       boughtDay: boughtDay && boughtDay <= today ? boughtDay : null,
       sale: isSale(r) ? { cents: price === null ? null : centsFromDecimal(price) } : null,
+      purchase: r.type === "acquisition" && !priceNotCounted.has(r.dealId)
+        ? { cents: r.acceptedAmount === null ? null : centsFromDecimal(r.acceptedAmount) }
+        : null,
     };
   });
 }
@@ -117,6 +122,15 @@ export function totalSales(closed: readonly ClosedDeal[]): SalesTotal {
     salesCount: sales.length,
     salesWithoutPrice: sales.length - priced.length,
   };
+}
+
+/** Dollars paid for a property bought, and paid by the buyer of one sold, on average. Null: none has a price. */
+export function averagePrices(closed: readonly ClosedDeal[]): { avgPurchasePrice: number | null; avgSalePrice: number | null } {
+  const average = (of: "purchase" | "sale") => {
+    const priced = closed.flatMap((d) => (d[of] && d[of].cents !== null ? [d[of].cents] : []));
+    return priced.length > 0 ? Math.round(priced.reduce((sum, c) => sum + c, 0) / priced.length) / 100 : null;
+  };
+  return { avgPurchasePrice: average("purchase"), avgSalePrice: average("sale") };
 }
 
 export interface TeamDeals extends SalesTotal {

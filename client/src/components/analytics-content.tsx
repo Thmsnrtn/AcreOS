@@ -41,6 +41,9 @@ function formatPercent(value: number): string {
   return `${value.toFixed(1)}%`;
 }
 
+/** An average of nothing is not $0. */
+const averageText = (dollars: number | null | undefined) => (dollars == null ? "—" : formatCurrency(dollars));
+
 interface KPICardProps {
   title: string;
   value: string | number;
@@ -135,7 +138,8 @@ export function AnalyticsContent() {
     lostDeals: number;
     winRate: number;
     dealsByStage: { stage: string; count: number; value: number }[];
-    avgDealValue: number;
+    avgPurchasePrice: number | null;
+    avgSalePrice: number | null;
   }>({
     queryKey: [`/api/analytics/deals?range=${dateRange}`],
   });
@@ -158,9 +162,8 @@ export function AnalyticsContent() {
 
   const { data: velocity, isLoading: loadingVelocity } = useQuery<{
     avgDaysPerStage: { stage: string; avgDays: number }[];
-    avgTotalDays: number;
+    avgTotalDays: number | null;
     bottleneckStage: string | null;
-    sampleSize?: number;
   }>({
     queryKey: [`/api/analytics/velocity?range=${dateRange}`],
   });
@@ -219,7 +222,8 @@ export function AnalyticsContent() {
       push("Deals", "Won deals", deals.wonDeals);
       push("Deals", "Lost deals", deals.lostDeals);
       push("Deals", "Win rate %", deals.winRate);
-      push("Deals", "Average deal value", deals.avgDealValue);
+      push("Deals", "Average purchase price", deals.avgPurchasePrice ?? "None recorded");
+      push("Deals", "Average sale price", deals.avgSalePrice ?? "None recorded");
       for (const d of deals.dealsByStage ?? []) push("Deals by stage", d.stage, d.count);
     }
 
@@ -644,7 +648,7 @@ export function AnalyticsContent() {
           <CardTitle>Quick Stats</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">
             <div className="text-center p-4 bg-muted/50 rounded-card">
               <div className="text-2xl font-bold">{leads?.totalLeads || 0}</div>
               <p className="text-sm text-muted-foreground">Total Leads</p>
@@ -654,11 +658,15 @@ export function AnalyticsContent() {
               <p className="text-sm text-muted-foreground">Won Deals</p>
             </div>
             <div className="text-center p-4 bg-muted/50 rounded-card">
-              <div className="text-2xl font-bold">{formatCurrency(deals?.avgDealValue || 0)}</div>
-              <p className="text-sm text-muted-foreground">Avg Deal Value</p>
+              <div className="text-2xl font-bold" data-testid="text-avg-purchase-price">{averageText(deals?.avgPurchasePrice)}</div>
+              <p className="text-sm text-muted-foreground">Avg Purchase Price</p>
             </div>
             <div className="text-center p-4 bg-muted/50 rounded-card">
-              <div className="text-2xl font-bold">{velocity?.avgTotalDays || 0}</div>
+              <div className="text-2xl font-bold" data-testid="text-avg-sale-price">{averageText(deals?.avgSalePrice)}</div>
+              <p className="text-sm text-muted-foreground">Avg Sale Price</p>
+            </div>
+            <div className="text-center p-4 bg-muted/50 rounded-card">
+              <div className="text-2xl font-bold" data-testid="text-avg-days-to-close">{velocity?.avgTotalDays ?? "—"}</div>
               <p className="text-sm text-muted-foreground">Avg Days to Close</p>
             </div>
           </div>
