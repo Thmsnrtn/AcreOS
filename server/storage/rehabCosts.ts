@@ -1,0 +1,56 @@
+/**
+ * What each of an organization's rehab projects recorded, by property (one
+ * project per property: rehabs_property_uk). The Finance page takes these off
+ * a sale (shared/outcomes/saleProfit.ts).
+ *
+ * Spend comes from the project's lines and holding costs from its entries, the
+ * same rows the project's page adds up. contractor_payments is left out on
+ * purpose: it says who was paid, for the 1099, and the same money is already in
+ * the lines.
+ */
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { rehabHoldingCostEntries, rehabLineItems, rehabs } from "@shared/schema";
+import type { RehabCosts } from "@shared/outcomes/saleProfit";
+
+export async function readRehabCosts(organizationId: number): Promise<Map<number, RehabCosts>> {
+  const projects = await db.select().from(rehabs).where(eq(rehabs.organizationId, organizationId));
+  if (projects.length === 0) return new Map();
+  const [lines, entries] = await Promise.all([
+    db
+      .select({ rehabId: rehabLineItems.rehabId, cents: rehabLineItems.spentCents })
+      .from(rehabLineItems)
+      .where(eq(rehabLineItems.organizationId, organizationId)),
+    db
+      .select({ rehabId: rehabHoldingCostEntries.rehabId, cents: rehabHoldingCostEntries.amountCents })
+      .from(rehabHoldingCostEntries)
+      .where(eq(rehabHoldingCostEntries.organizationId, organizationId)),
+  ]);
+  const byProject = new Map<string, RehabCosts>();
+  const byProperty = new Map<number, RehabCosts>();
+  for (const r of projects) {
+    const sold = r.realizedRecordedAt !== null;
+    const costs: RehabCosts = {
+      salePriceCents: sold ? r.realizedSalePriceCents : null,
+      saleDate: sold ? r.realizedClosingDate : null,
+      sellingCostsCents: sold ? r.realizedSellingCostsCents : null,
+      purchasePriceCents: r.purchasePriceCents,
+      purchaseClosingCents: r.purchaseClosingCents,
+      rehabSpentCents: 0,
+      rehabLineCount: 0,
+      holdingEntriesTotalCents: 0,
+      holdingEntryCount: 0,
+    };
+    byProject.set(r.id, costs);
+    byProperty.set(r.propertyId, costs);
+  }
+  for (const l of lines) {
+    const costs = byProject.get(l.rehabId);
+    if (costs) { costs.rehabSpentCents += l.cents; costs.rehabLineCount++; }
+  }
+  for (const e of entries) {
+    const costs = byProject.get(e.rehabId);
+    if (costs) { costs.holdingEntriesTotalCents += e.cents; costs.holdingEntryCount++; }
+  }
+  return byProperty;
+}

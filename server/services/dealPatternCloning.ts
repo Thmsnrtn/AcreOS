@@ -16,6 +16,7 @@ import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { meteredEmbeddingsCreate, type EmbeddingsClient } from "./aiSpendGuard";
 import { HARD_SPOT_ADVICE } from "./fairLandOffer";
+import { saleResultFor } from "./saleResult";
 
 export interface PatternFingerprint {
   property: {
@@ -99,6 +100,24 @@ const DEFAULT_WEIGHTS: SimilarityWeights = {
   geographic: 0.10,
 };
 
+/**
+ * What a deal's property made when it sold, against everything recorded as spent
+ * on it: the purchase, and any rehab, holding, closing and selling costs. Null
+ * when either price isn't recorded.
+ */
+async function returnOnDeal(
+  organizationId: number,
+  deal: typeof deals.$inferSelect,
+  property: typeof properties.$inferSelect,
+): Promise<{ profit: number; roiPercent: number | undefined } | null> {
+  const salePrice = deal.type === "disposition" ? deal.acceptedAmount : deal.type === "acquisition" ? property.soldPrice : null;
+  if (!Number(salePrice)) return null;
+  const sale = await saleResultFor(organizationId, property, salePrice);
+  if (!sale) return null;
+  const spentCents = Math.round(Number(salePrice) * 100) - sale.cents;
+  return { profit: sale.cents / 100, roiPercent: spentCents > 0 ? (sale.cents / spentCents) * 100 : undefined };
+}
+
 class DealPatternCloningService {
   private weights: SimilarityWeights = DEFAULT_WEIGHTS;
 
@@ -137,7 +156,6 @@ class DealPatternCloningService {
     const offerAmount = deal.offerAmount ? parseFloat(deal.offerAmount as string) : 0;
     const acceptedAmount = deal.acceptedAmount ? parseFloat(deal.acceptedAmount as string) : 0;
     const purchasePrice = property.purchasePrice ? parseFloat(property.purchasePrice as string) : 0;
-    const soldPrice = property.soldPrice ? parseFloat(property.soldPrice as string) : 0;
 
     const utilities: string[] = [];
     if (property.utilities) {
@@ -161,12 +179,7 @@ class DealPatternCloningService {
       offerToAskRatio = offerAmount / assessedValue;
     }
 
-    let finalMargin: number | undefined;
-    if (deal.type === "acquisition" && purchasePrice && soldPrice) {
-      finalMargin = ((soldPrice - purchasePrice) / purchasePrice) * 100;
-    } else if (deal.type === "disposition" && acceptedAmount && purchasePrice) {
-      finalMargin = ((acceptedAmount - purchasePrice) / purchasePrice) * 100;
-    }
+    const finalMargin = (await returnOnDeal(organizationId, deal, property))?.roiPercent;
 
     const pricePerAcre = acreage > 0 ? (acceptedAmount || purchasePrice) / acreage : 0;
 
@@ -564,26 +577,9 @@ class DealPatternCloningService {
       .where(eq(properties.id, deal.propertyId))
       .limit(1);
 
-    const purchasePrice = property?.purchasePrice
-      ? parseFloat(property.purchasePrice as string)
-      : 0;
-    const acceptedAmount = deal.acceptedAmount
-      ? parseFloat(deal.acceptedAmount as string)
-      : 0;
-    const soldPrice = property?.soldPrice
-      ? parseFloat(property.soldPrice as string)
-      : 0;
-
-    let profitAmount = 0;
-    let roiPercent = 0;
-
-    if (deal.type === "disposition" && acceptedAmount && purchasePrice) {
-      profitAmount = acceptedAmount - purchasePrice;
-      roiPercent = purchasePrice > 0 ? (profitAmount / purchasePrice) * 100 : 0;
-    } else if (deal.type === "acquisition" && soldPrice && purchasePrice) {
-      profitAmount = soldPrice - purchasePrice;
-      roiPercent = purchasePrice > 0 ? (profitAmount / purchasePrice) * 100 : 0;
-    }
+    const made = property ? await returnOnDeal(organizationId, deal, property) : null;
+    const profitAmount = made?.profit ?? 0;
+    const roiPercent = made?.roiPercent ?? 0;
 
     let daysToComplete: number | undefined;
     if (deal.closingDate && deal.createdAt) {

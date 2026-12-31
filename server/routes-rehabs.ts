@@ -176,8 +176,9 @@ const createRehabSchema = z.object({
   status: z.enum(REHAB_STATUSES).default("planning"),
   startedAt: z.string().optional(),
   plannedListingDate: z.string().optional(),
-  purchasePriceCents: z.coerce.number().int().nonnegative().optional(),
-  purchaseClosingCents: z.coerce.number().int().nonnegative().optional(),
+  // null puts either back to "not recorded"; coerced on its own it would become $0.
+  purchasePriceCents: z.coerce.number().int().nonnegative().nullable().optional(),
+  purchaseClosingCents: z.coerce.number().int().nonnegative().nullable().optional(),
   budgetTotalCents: z.coerce.number().int().nonnegative().optional(),
   holdingCostMonthlyCents: z.coerce.number().int().nonnegative().optional(),
   arvCents: z.coerce.number().int().nonnegative().optional(),
