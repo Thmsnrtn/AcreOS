@@ -141,6 +141,38 @@ describe("PATCH /controls { mySites }", () => {
     expect((written()[0].rails as { sends: string }).sends).toBe("draft");
   });
 
+  it("keeps each site's page, and two counties on one website", async () => {
+    const res = await patch({
+      mySites: [
+        { host: "records.example.com", label: "Cochise", page: "/cochise/search?by=owner" },
+        { host: "records.example.com", label: "Pima", page: "/pima/x/../search" },
+        { host: "records.example.com", label: "Pima again", page: "/pima/search" },
+        { host: "recorder.example.gov", label: "Recorder", page: "/" },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const kept = [
+      { host: "records.example.com", label: "Cochise", page: "/cochise/search?by=owner" },
+      { host: "records.example.com", label: "Pima", page: "/pima/search" },
+      { host: "recorder.example.gov", label: "Recorder" },
+    ];
+    expect(written()[0].mySites).toEqual(kept);
+
+    // A later change to something else keeps the pages, and the screen gets them back.
+    H.current.mySites = kept;
+    await patch({ leadScoring: true });
+    expect(written()[1].mySites).toEqual(kept);
+    const got = stubRes();
+    await handlerFor("get", "/controls")(req(undefined), got);
+    expect((got.body as { mySites: unknown }).mySites).toEqual(kept);
+  });
+
+  it.each(["//evil.example/x", "/\\evil.example", "https://evil.example/", "search", ""])("refuses a page of %j (422) and writes nothing", async (page) => {
+    const res = await patch({ mySites: [{ host: "assessor.example.gov", label: "A", page }] });
+    expect(res.statusCode).toBe(422);
+    expect(H.set).not.toHaveBeenCalled();
+  });
+
   it("an empty list clears the sites", async () => {
     H.current.mySites = [{ host: "assessor.example.gov", label: "A" }];
     const res = await patch({ mySites: [] });

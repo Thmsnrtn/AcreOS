@@ -41,7 +41,7 @@
 import { z } from "zod";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
-import { mySiteForHost, normalizeSiteHost, type PaxSiteEntry, type PaxStance } from "@shared/pax-controls";
+import { mySitesOnHost, normalizeSiteHost, siteStartUrl, type PaxSiteEntry, type PaxStance } from "@shared/pax-controls";
 import type {
   BrowseAnchorDescriptor,
   BrowseFormDescriptor,
@@ -157,7 +157,7 @@ export function resolveSearchSite(site: unknown, mySites: readonly PaxSiteEntry[
   if (!raw || raw.length > PAX_SEARCH_LIMITS.maxUrlChars) return { kind: "refused", reason: "not_an_address" };
 
   const byLabel = mySites.find((s) => s.label.trim().toLowerCase() === raw.toLowerCase());
-  if (byLabel) return { kind: "allowed", url: `https://${byLabel.host}/`, host: byLabel.host, via: "my_sites", label: byLabel.label };
+  if (byLabel) return { kind: "allowed", url: siteStartUrl(byLabel), host: byLabel.host, via: "my_sites", label: byLabel.label };
 
   if (/^https?:\/\//i.test(raw)) {
     let url: URL;
@@ -169,8 +169,8 @@ export function resolveSearchSite(site: unknown, mySites: readonly PaxSiteEntry[
     if (url.username || url.password) return { kind: "refused", reason: "not_an_address" };
     const host = normalizeSiteHost(url.hostname);
     if (!host) return { kind: "refused", reason: "not_an_address" };
-    const listed = mySiteForHost(mySites, host);
-    return { kind: "allowed", url: url.toString(), host, via: listed ? "my_sites" : "user_url", label: listed?.label ?? host };
+    const listed = mySitesOnHost(mySites, host);
+    return { kind: "allowed", url: url.toString(), host, via: listed.length > 0 ? "my_sites" : "user_url", label: listed.length === 1 ? listed[0].label : host };
   }
 
   // Some other scheme (javascript:, ftp://, data:) is not a website address at all.
@@ -179,9 +179,13 @@ export function resolveSearchSite(site: unknown, mySites: readonly PaxSiteEntry[
   // A bare name or host: usable only if it is on the list. A name that is not on
   // the list (or not even a host) is "not listed" — saying a site's name does not add it.
   const bareHost = normalizeSiteHost(raw);
-  const listed = bareHost ? mySiteForHost(mySites, bareHost) : null;
-  if (!listed) return { kind: "refused", reason: "site_not_listed" };
-  return { kind: "allowed", url: `https://${listed.host}/`, host: listed.host, via: "my_sites", label: listed.label };
+  const listed = bareHost ? mySitesOnHost(mySites, bareHost) : [];
+  if (listed.length === 0) return { kind: "refused", reason: "site_not_listed" };
+  // Two counties on one records website: the bare host names neither, so it is
+  // the website's home page and not whichever county was saved first.
+  const { host, label } = listed[0];
+  if (listed.length > 1) return { kind: "allowed", url: siteStartUrl({ host }), host, via: "my_sites", label: host };
+  return { kind: "allowed", url: siteStartUrl(listed[0]), host, via: "my_sites", label };
 }
 
 const withoutWww = (host: string): string => {
@@ -218,7 +222,7 @@ export function sessionHostsAllowed(hosts: readonly string[], mySites: readonly 
   const unique = [...new Set(hosts.map(withoutWww).filter(Boolean))];
   if (unique.length === 0) return false;
   if (unique.length === 1) return true;
-  if (unique.every((h) => mySiteForHost(mySites, h) !== null)) return true;
+  if (unique.every((h) => mySitesOnHost(mySites, h).length > 0)) return true;
   return new Set(unique.map(registrableDomainOf)).size === 1;
 }
 

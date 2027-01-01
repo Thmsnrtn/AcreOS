@@ -63,13 +63,16 @@ import {
   PAX_CONTROLS_DEFAULTS,
   PAX_MY_SITES_MAX,
   PAX_SITE_LABEL_MAX,
-  mySiteForHost,
+  mySitesOnHost,
   normalizeSiteHost,
-  siteHostFromInput,
+  normalizeSitePage,
+  siteFromInput,
 } from "../../shared/pax-controls";
 import { resolveSearchSite } from "../../server/services/paxBrowseSearch";
 
 const STRICT = "ask_before_everything";
+/** The longest page address a site is saved with. */
+const LONGEST_PAGE = 500;
 const row = (paxControls: unknown) => [{ paxControls, timezone: "America/Chicago" }];
 const base = { stance: "ask_before_sending", leadScoring: true, borrowerReminders: true, inboxDrafts: true };
 const site = (host: string, label = "Assessor") => ({ host, label });
@@ -110,6 +113,17 @@ describe("the reader: absent means none, never everything", () => {
     expect((await getPaxControls(1)).mySites).toEqual([]);
   });
 
+  it("a saved page reads back with its site, and two counties on one website both stay", async () => {
+    const shared = [
+      { host: "records.example.com", label: "Cochise", page: "/cochise/search" },
+      { host: "records.example.com", label: "Pima", page: "/pima/search" },
+    ];
+    mocks.setSelectQueue([row({ ...base, mySites: [...shared, { ...shared[0], label: "again" }] })]);
+    const state = await getPaxControls(1);
+    expect(state.checkFailed).toBe(false);
+    expect(state.mySites).toEqual(shared);
+  });
+
   it("a well-formed list reads through (deduplicated by host, order kept)", async () => {
     mocks.setSelectQueue([
       row({ ...base, mySites: [site("assessor.example.gov", "Cochise assessor"), site("recorder.example.gov", "Recorder"), site("assessor.example.gov", "dupe")] }),
@@ -142,6 +156,9 @@ const HOSTILE_SITES: Array<[string, unknown]> = [
   ["an over-long label", [site("assessor.example.gov", "x".repeat(PAX_SITE_LABEL_MAX + 1))]],
   ["a non-string label", [{ host: "assessor.example.gov", label: 7 }]],
   ["an extra key on an entry", [{ host: "assessor.example.gov", label: "x", path: "/search" }]],
+  ["a page that leaves the host", [{ host: "assessor.example.gov", label: "x", page: "//evil.example/" }]],
+  ["a page that is not normalised", [{ host: "assessor.example.gov", label: "x", page: "/a/../b" }]],
+  ["a page that is not text", [{ host: "assessor.example.gov", label: "x", page: 5 }]],
   ["a bare string entry", ["assessor.example.gov"]],
   ["a null entry", [null]],
   ["more entries than the cap", Array.from({ length: PAX_MY_SITES_MAX + 1 }, (_, i) => site(`s${i}.example.gov`))],
@@ -249,31 +266,48 @@ describe("one definition of a bare host", () => {
     for (const v of [null, undefined, 5, {}, [], true]) expect(normalizeSiteHost(v)).toBeNull();
   });
 
-  it("the page's extraction takes the host out of a pasted address, and refuses credentials", () => {
-    expect(siteHostFromInput("https://Assessor.Example.gov/Search?q=1#x")).toBe("assessor.example.gov");
-    expect(siteHostFromInput("assessor.example.gov")).toBe("assessor.example.gov");
-    expect(siteHostFromInput("assessor.example.gov/records")).toBe("assessor.example.gov");
-    expect(siteHostFromInput("  http://assessor.example.gov:8080/x  ")).toBe("assessor.example.gov");
-    expect(siteHostFromInput("https://user:pw@assessor.example.gov/")).toBeNull();
-    expect(siteHostFromInput("user@assessor.example.gov")).toBeNull();
-    expect(siteHostFromInput("javascript:alert(1)")).toBeNull();
-    expect(siteHostFromInput("ftp://assessor.example.gov/")).toBeNull();
-    expect(siteHostFromInput("http://127.0.0.1/")).toBeNull();
-    expect(siteHostFromInput("http://localhost:3000/")).toBeNull();
-    expect(siteHostFromInput("not an address")).toBeNull();
-    expect(siteHostFromInput("")).toBeNull();
+  // 2026-12-31: this pinned that everything after the host was thrown away, so a
+  // pasted search page opened as the home page. It now pins what is kept.
+  it("takes the host and the page out of a pasted address, and refuses credentials", () => {
+    expect(siteFromInput("https://Assessor.Example.gov/Search?q=1#x")).toEqual({ host: "assessor.example.gov", page: "/Search?q=1#x" });
+    expect(siteFromInput("assessor.example.gov")).toEqual({ host: "assessor.example.gov" });
+    expect(siteFromInput("https://assessor.example.gov/")).toEqual({ host: "assessor.example.gov" });
+    expect(siteFromInput("https://assessor.example.gov:443/x")).toEqual({ host: "assessor.example.gov", page: "/x" });
+    expect(siteFromInput(" assessor.example.gov/records ")).toEqual({ host: "assessor.example.gov", page: "/records" });
+    for (const bad of ["https://user:pw@assessor.example.gov/", "user@assessor.example.gov", "javascript:alert(1)", "ftp://assessor.example.gov/", "http://127.0.0.1/", "http://localhost:3000/", "not an address", ""]) {
+      expect(siteFromInput(bad), bad).toBeNull();
+    }
+  });
+
+  it("a page of exactly the longest length is saved", () => {
+    const page = `/${"a".repeat(LONGEST_PAGE - 1)}`;
+    expect(siteFromInput(`https://assessor.example.gov${page}`)).toEqual({ host: "assessor.example.gov", page });
+  });
+
+  it("says when an address can't be saved as it is, instead of saving a different one", () => {
+    expect(siteFromInput("https://assessor.example.gov:8080/x")).toBe("port");
+    expect(siteFromInput("assessor.example.gov:8080/x")).toBe("port");
+    expect(siteFromInput(`https://assessor.example.gov/?q=${"a".repeat(LONGEST_PAGE)}`)).toBe("too_long");
+  });
+
+  it("a page can never lead to another website", () => {
+    expect(normalizeSitePage("/search?county=1")).toBe("/search?county=1");
+    expect(normalizeSitePage("/a/../b")).toBe("/b");
+    for (const bad of ["//evil.example/x", "/\\evil.example", "/..//evil.example", "https://evil.example/", "search", "", "/a b", "/a\nb", null, 5, `/${"a".repeat(LONGEST_PAGE)}`]) {
+      expect(normalizeSitePage(bad), String(bad)).toBeNull();
+    }
   });
 
   it("a listed host covers itself and its www twin — not a sibling, a parent or a look-alike", () => {
     const list = [site("records.example.gov", "Records")];
-    expect(mySiteForHost(list, "records.example.gov")).toEqual(list[0]);
-    expect(mySiteForHost(list, "WWW.Records.Example.gov")).toEqual(list[0]);
-    expect(mySiteForHost(list, "example.gov")).toBeNull();
-    expect(mySiteForHost(list, "other.example.gov")).toBeNull();
-    expect(mySiteForHost(list, "evil-records.example.gov")).toBeNull();
-    expect(mySiteForHost(list, "records.example.gov.evil.com")).toBeNull();
-    expect(mySiteForHost(list, "10.0.0.1")).toBeNull();
-    expect(mySiteForHost([], "records.example.gov")).toBeNull();
+    expect(mySitesOnHost(list, "records.example.gov")).toEqual(list);
+    expect(mySitesOnHost(list, "WWW.Records.Example.gov")).toEqual(list);
+    expect(mySitesOnHost(list, "example.gov")).toEqual([]);
+    expect(mySitesOnHost(list, "other.example.gov")).toEqual([]);
+    expect(mySitesOnHost(list, "evil-records.example.gov")).toEqual([]);
+    expect(mySitesOnHost(list, "records.example.gov.evil.com")).toEqual([]);
+    expect(mySitesOnHost(list, "10.0.0.1")).toEqual([]);
+    expect(mySitesOnHost([], "records.example.gov")).toEqual([]);
   });
 });
 
@@ -294,6 +328,26 @@ describe("the site gate", () => {
     const r = resolveSearchSite("https://assessor.example.gov/parcelsearch?x=1", list);
     expect(r).toMatchObject({ kind: "allowed", via: "my_sites", label: "Cochise County assessor" });
     if (r.kind === "allowed") expect(r.url).toBe("https://assessor.example.gov/parcelsearch?x=1");
+  });
+
+  it("a site saved with its search page starts there, by name or by host", () => {
+    const saved = [{ ...site("assessor.example.gov", "Cochise County assessor"), page: "/search?type=owner" }];
+    for (const arg of ["cochise county assessor", "assessor.example.gov", "www.assessor.example.gov"]) {
+      expect(resolveSearchSite(arg, saved), arg).toMatchObject({ kind: "allowed", url: "https://assessor.example.gov/search?type=owner", label: "Cochise County assessor" });
+    }
+    // An address given in full is still opened exactly as given.
+    expect(resolveSearchSite("https://assessor.example.gov/parcels", saved)).toMatchObject({ url: "https://assessor.example.gov/parcels", label: "Cochise County assessor" });
+  });
+
+  it("two counties on one website: each name opens its own page, and the bare address favours neither", () => {
+    const shared = [
+      { ...site("records.example.com", "Cochise"), page: "/cochise/search" },
+      { ...site("records.example.com", "Pima"), page: "/pima/search" },
+    ];
+    expect(resolveSearchSite("Cochise", shared)).toMatchObject({ url: "https://records.example.com/cochise/search", label: "Cochise" });
+    expect(resolveSearchSite("Pima", shared)).toMatchObject({ url: "https://records.example.com/pima/search", label: "Pima" });
+    expect(resolveSearchSite("records.example.com", shared)).toMatchObject({ kind: "allowed", via: "my_sites", url: "https://records.example.com/", label: "records.example.com" });
+    expect(resolveSearchSite("https://records.example.com/pima/x", shared)).toMatchObject({ via: "my_sites", url: "https://records.example.com/pima/x", label: "records.example.com" });
   });
 
   it("refuses an unlisted site named by a bare name or host — the model cannot add a site by saying so", () => {
