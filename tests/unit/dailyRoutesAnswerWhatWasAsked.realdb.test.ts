@@ -55,6 +55,7 @@ describe.runIf(realDbAvailable)("daily routes (real DB)", () => {
   let schema: typeof import("@shared/schema");
   let clock: typeof import("../../server/utils/clock").clock;
   let commissions: typeof import("../../server/services/commissionService");
+  let orgTodayIso: typeof import("../../server/utils/orgToday").orgTodayIso;
   let org: { id: number };
   let otherOrg: { id: number };
   let agentId = 0;
@@ -76,6 +77,7 @@ describe.runIf(realDbAvailable)("daily routes (real DB)", () => {
     schema = await import("@shared/schema");
     ({ clock } = await import("../../server/utils/clock"));
     commissions = await import("../../server/services/commissionService");
+    ({ orgTodayIso } = await import("../../server/utils/orgToday"));
     const makeOrg = async (slug: string) =>
       (await db.insert(schema.organizations).values({ name: slug, slug, ownerId: `${slug}-owner` } as never).returning())[0];
     org = await makeOrg(tag);
@@ -220,7 +222,8 @@ describe.runIf(realDbAvailable)("daily routes (real DB)", () => {
 
   describe("a bulk close and the agent's commission", () => {
     const recordsFor = async (dealIds: number[]) =>
-      (await commissions.getAgentCommissionSummaries(org.id, clock.now().getFullYear()))
+      // The account's own year (2027-01-01): on New Year's Eve in the US it is already January in UTC.
+      (await commissions.getAgentCommissionSummaries(org.id, Number((await orgTodayIso(org.id)).slice(0, 4))))
         .flatMap((s) => s.records).filter((r) => dealIds.includes(r.dealId))
         .sort((a, b) => a.dealId - b.dealId);
     const until = async <T,>(read: () => Promise<T>, ok: (v: T) => boolean) => {
