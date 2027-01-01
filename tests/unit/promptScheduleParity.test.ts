@@ -12,11 +12,17 @@
  * §2.5/§4), and a port that drifted by an hour across a DST boundary
  * would silently retime every migrated customer's scheduled prompts.
  *
+ * 2026-12-31: on the two US clock-change days the original itself was wrong. It
+ * read the offset at the wrong instant (an hour out) and found "tomorrow" by
+ * adding 24 hours (a day skipped, or a time already past). Those answers are
+ * listed one by one in ORIGINAL_WAS_WRONG with what the clock says instead;
+ * everywhere else the two must still agree to the millisecond.
+ *
  * Time is frozen per case via the one clock's simulation offset; both
  * functions are called back-to-back against the same frozen instant.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { computeNextPromptRun } from "../../server/services/promptSchedule";
 import { clock, setSimulatedClockOffset } from "../../server/utils/clock";
@@ -165,6 +171,18 @@ const INSTANTS = [
   "2026-12-25T17:00:00.000Z", // Friday
 ];
 
+/** `instant | zone | schedule` → the right answer, worked out by hand from the zone's clock. */
+const ORIGINAL_WAS_WRONG: Record<string, string> = {
+  "2026-03-08T06:30:00.000Z | America/Denver | daily_8am": "2026-03-08T14:00:00.000Z",
+  "2026-03-08T06:30:00.000Z | America/Denver | daily_6pm": "2026-03-09T00:00:00.000Z",
+  "2026-03-08T06:30:00.000Z | America/Denver | weekly_monday_9am": "2026-03-09T15:00:00.000Z",
+  "2026-03-08T06:30:00.000Z | America/Denver | weekly_friday_5pm": "2026-03-13T23:00:00.000Z",
+  "2026-03-08T06:30:00.000Z | America/Los_Angeles | daily_8am": "2026-03-08T15:00:00.000Z",
+  "2026-11-01T05:30:00.000Z | America/Chicago | weekly_monday_9am": "2026-11-02T15:00:00.000Z",
+  "2026-11-01T05:30:00.000Z | America/Chicago | weekly_friday_5pm": "2026-11-06T23:00:00.000Z",
+  "2026-11-01T05:30:00.000Z | America/Los_Angeles | daily_8am": "2026-11-01T16:00:00.000Z",
+};
+
 afterEach(() => {
   setSimulatedClockOffset(0);
 });
@@ -175,7 +193,11 @@ describe("computeNextPromptRun ≡ legacy paxScheduler.computeNextRun (oracle)",
       it(`agrees at ${instant} in ${tz || "(default)"}`, () => {
         setSimulatedClockOffset(new Date(instant).getTime() - Date.now());
         for (const schedule of SCHEDULES) {
-          const expected = legacyComputeNextRun(schedule, tz);
+          const legacy = legacyComputeNextRun(schedule, tz);
+          const right = ORIGINAL_WAS_WRONG[`${instant} | ${tz} | ${schedule}`];
+          // A row that agrees with the original is not an exception.
+          if (right) expect(legacy.toISOString()).not.toBe(right);
+          const expected = right ? new Date(right) : legacy;
           const actual = computeNextPromptRun(schedule, tz);
           // The unknown-schedule default is now+24h to the millisecond, and
           // the two calls read the frozen clock a hair apart in real time —
@@ -190,6 +212,51 @@ describe("computeNextPromptRun ≡ legacy paxScheduler.computeNextRun (oracle)",
       });
     }
   }
+
+  // 2026-12-31: said over a whole year of hours, clock changes included.
+  it("is the very next time the clock there shows that hour, every hour of the year", () => {
+    const wanted = {
+      daily_8am: { hour: "08", day: null },
+      daily_6pm: { hour: "18", day: null },
+      weekly_monday_9am: { hour: "09", day: "Mon" },
+      weekly_friday_5pm: { hour: "17", day: "Fri" },
+    };
+    const wrong: string[] = [];
+    let asked = 0;
+    for (const tz of ["America/New_York", "America/Denver", "America/Los_Angeles", "America/Phoenix", "Pacific/Auckland", "UTC"]) {
+      const shown = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      const starts: number[] = [];
+      const at = Date.UTC(2026, 0, 1);
+      for (let h = 0; h < 24 * 375; h++) starts.push(at + h * 3_600_000);
+      const clocks = starts.map((t) => Object.fromEntries(shown.formatToParts(t).map((p) => [p.type, p.value])));
+      for (const [schedule, w] of Object.entries(wanted)) {
+        const times = starts.filter((_, i) => clocks[i].hour === w.hour && (!w.day || clocks[i].weekday === w.day));
+        let next = 0;
+        for (let h = 0; h < 24 * 366; h += 5) {
+          const now = starts[h] + 60_000;
+          while (times[next] <= now) next++;
+          setSimulatedClockOffset(now - Date.now());
+          const got = computeNextPromptRun(schedule, tz).getTime();
+          asked++;
+          if (got !== times[next]) wrong.push(`${schedule} ${tz} at ${new Date(now).toISOString()}: ${new Date(got).toISOString()}`);
+        }
+      }
+    }
+    expect(asked).toBeGreaterThan(40_000);
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  // A run that finishes on the stroke of the hour must not be told to run again at once.
+  it("asked exactly on the hour, it is the next one and not this one", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-05T13:00:00.000Z") });
+    try {
+      expect(computeNextPromptRun("daily_8am", "America/New_York").toISOString()).toBe("2026-01-06T13:00:00.000Z");
+      vi.setSystemTime(new Date("2026-01-05T14:00:00.000Z"));
+      expect(computeNextPromptRun("weekly_monday_9am", "America/New_York").toISOString()).toBe("2026-01-12T14:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("returns a future instant for every preset", () => {
     setSimulatedClockOffset(new Date("2026-01-05T13:30:00.000Z").getTime() - Date.now());

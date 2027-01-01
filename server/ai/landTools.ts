@@ -48,7 +48,7 @@ const LISTING_STATUSES = ["draft", "listed", "active", "pending", "sold", "withd
 const PASSPORT_NOT_COVERED =
   "It does not include parcels in any other account, tax-sale listings, or a fresh data lookup — Pax reads the passport recorded for this account, and fields that were never looked up are listed as gaps, never filled in.";
 const LISTING_NOT_COVERED =
-  "It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded.";
+  "It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded. RangeMeridian does not count views or inquiries on a listing.";
 
 function positiveInt(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
@@ -231,7 +231,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
         `Coverage: ONE listing in THIS account, with the channel status recorded on it. ` +
         `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through RangeMeridian. ` +
         LISTING_NOT_COVERED,
-      listing: { ...shapeListing(row), description: row.description ?? null, viewCount: row.viewCount ?? 0, inquiryCount: row.inquiryCount ?? 0 },
+      listing: { ...shapeListing(row), description: row.description ?? null },
     },
   };
 }

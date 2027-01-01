@@ -170,6 +170,42 @@ describe("2. each method sends the right body", () => {
     expect(posts()[0].body).not.toHaveProperty("masterBillCents");
   });
 
+  it("sub-meter: a rate below a cent is sent as typed", async () => {
+    await open();
+    fillCommon();
+    type(field("billback-method"), "submeter");
+    for (const [typed, cents] of [["0.125", 12.5], ["0.004275", 0.4275], [".1", 10], ["3", 300]] as const) {
+      type(field("billback-rate"), typed);
+      await act(async () => { generateBtn().click(); });
+      await settle();
+      expect(posts().at(-1)!.body.ratePerUnitCents, typed).toBe(cents);
+    }
+  });
+
+  it("says why the button is off, one reason at a time, and points the button at it", async () => {
+    await open();
+    const why = () => $("billback-why")!.textContent;
+    expect(generateBtn().getAttribute("aria-describedby")).toBe($("billback-why")!.id);
+    expect(why()).toBe("Choose the utility.");
+    type(field("billback-utility"), "water");
+    expect(why()).toMatch(/start and end dates/);
+    fillCommon();
+    expect(why()).toBe("Enter the master bill.");
+    type(field("billback-bill"), "12.345");
+    expect(why()).toMatch(/dollars and cents, like 1480\.75/);
+    type(field("billback-method"), "submeter");
+    expect(why()).toBe("Enter your rate per meter unit.");
+    type(field("billback-rate"), "0.1234567");
+    expect(why()).toMatch(/six decimals or fewer/);
+    expect(generateBtn().disabled).toBe(true);
+    type(field("billback-rate"), "0.125");
+    expect(why()).toMatch(/A statement is saved/);
+    expect(generateBtn().disabled).toBe(false);
+    type(field("billback-method"), "fixed_share");
+    type(field("billback-bill"), "100");
+    expect(why()).toBe("Enter a share for Lot 1 and 1 more, with two decimals or fewer.");
+  });
+
   it("fixed share: a labelled input per ACTIVE pad (not the retired one), percents as basis points, disabled until every pad has one", async () => {
     await open();
     fillCommon();
