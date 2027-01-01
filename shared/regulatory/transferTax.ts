@@ -421,7 +421,7 @@ export function transferTaxRuleFor(state: string, county?: string | null): Trans
 export function datedTransferTaxRules(): Array<{ place: string; effectiveThrough: string; citation: string }> {
   return [TRANSFER_TAX_RULES, TRANSFER_TAX_COUNTY_RULES].flatMap((table) =>
     Object.entries(table).flatMap(([place, rule]) =>
-      rule.effectiveThrough ? [{ place: place.replace("|", " "), effectiveThrough: rule.effectiveThrough, citation: rule.citation }] : []));
+      rule.effectiveThrough ? [{ place: place.split("|").join(" "), effectiveThrough: rule.effectiveThrough, citation: rule.citation }] : []));
 }
 
 /** Tax on `amountUsd` at one statutory rate, in cents, honouring the statute's rounding. */
