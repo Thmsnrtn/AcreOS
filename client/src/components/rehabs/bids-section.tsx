@@ -66,6 +66,8 @@ interface MatrixRow {
 
 interface BidsResponse {
   bids: Bid[];
+  /** Lines still holding another bid's amount instead of the accepted bid's. */
+  committedFromOtherBids: Array<{ lineId: string; category: string; committedCents: number; acceptedCents: number | null; contractorName: string }>;
   categories: string[];
   matrix: MatrixRow[];
 }
@@ -599,6 +601,26 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                 </tr>
               </tbody>
             </table>
+            {accepted && (data?.committedFromOtherBids ?? []).length > 0 && (
+              <div className="mt-3 rounded-card border border-border p-3 text-sm" data-testid="bid-lines-from-another">
+                <p className="font-medium">Your lines still hold another bid's amounts</p>
+                <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                  {(data?.committedFromOtherBids ?? []).map((l) => (
+                    <li key={l.lineId}>
+                      {categoryLabel(l.category)}: {fmtUsd(l.committedCents)} committed, the amount in {l.contractorName}'s bid.{" "}
+                      {l.acceptedCents === null
+                        ? `${accepted.contractorName}'s bid has no amount for it, so change that line yourself.`
+                        : `${accepted.contractorName}'s bid says ${fmtUsd(l.acceptedCents)}.`}
+                    </li>
+                  ))}
+                </ul>
+                {(data?.committedFromOtherBids ?? []).some((l) => l.acceptedCents !== null) && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    To use {accepted.contractorName}'s amounts, tick "Replace committed amounts" below, then apply the bid.
+                  </p>
+                )}
+              </div>
+            )}
             {accepted && Object.keys(accepted.categoryBreakdown ?? {}).length > 0 ? (
               <fieldset className="mt-3 space-y-2 rounded-card border border-border p-3" data-testid="bid-apply-to-lines">
                 <legend className="px-1 text-sm font-medium">
