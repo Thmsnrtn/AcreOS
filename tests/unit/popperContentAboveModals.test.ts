@@ -81,6 +81,19 @@ describe("popper content sits above modal surfaces", () => {
     expect(offenders).toEqual([]);
   });
 
+  // 2027-01-01: the confirm box sat at z-floating, so "Remove this photo?" and
+  // "Take back this payment?" opened behind the window that asked them, and the
+  // buttons could not be pressed. Equal is enough: it opens later, so it is
+  // painted after the window.
+  it("a confirm box is never under the dialog or sheet that asks it", () => {
+    const modalTop = Math.max(...MODAL_SURFACES.flatMap((f) => zValues(read(f)).map((z) => z.value)));
+    const confirm = zValues(read("alert-dialog.tsx"));
+    expect(confirm.length).toBeGreaterThanOrEqual(2);
+    expect(confirm.filter((z) => z.value < modalTop)).toEqual([]);
+    const popperBottom = Math.min(...portalledPoppers.flatMap((f) => zValues(read(f)).map((z) => z.value)));
+    expect(confirm.filter((z) => z.value >= popperBottom)).toEqual([]);
+  });
+
   it("vacuity: the scale was read, with the layers this rule compares", () => {
     for (const k of ["floating", "modal", "popover", "toast"]) expect(scale[k], k).toMatch(/^\d+$/);
     expect(Object.keys(scale).length).toBeGreaterThanOrEqual(10);
