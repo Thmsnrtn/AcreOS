@@ -40,7 +40,7 @@ function enrichmentWithCover(): EnrichmentResult {
     longitude: -97.5678,
     enrichedAt: new Date(),
     lookupTimeMs: 50,
-    hazards: { floodZone: "Zone X", wetlandsPercentage: 0 },
+    hazards: { floodZone: "Zone X", wetlandsPresent: false },
     landCover: { className: "Pasture/Hay", isAgricultural: true, isWetland: false },
     provenance: {
       flood_zone: prov("FEMA NFHL"),
@@ -180,11 +180,14 @@ describe("LandProfile buildable % — modeled base, refined by real slope", () =
     expect(profile.slope?.source).toContain("USGS 3DEP");
   });
 
-  it("wetland-dominated parcel keeps the low modeled base (20) with no fake slope", () => {
+  it.each([
+    ["the land cover", { wetlandsPresent: false }, { className: "Woody Wetlands", isWetland: true }],
+    ["the wetlands map", { wetlandsPresent: true }, { className: "Pasture/Hay", isAgricultural: true, isWetland: false }],
+  ])("a wetland at the pin, from %s, keeps the low modeled base (20) with no fake slope", (_from, wet, landCover) => {
     const enrichment: EnrichmentResult = {
       ...enrichmentWithCover(),
-      hazards: { floodZone: "Zone AE", wetlandsPercentage: 80 },
-      landCover: { className: "Woody Wetlands", isWetland: true },
+      hazards: { floodZone: "Zone AE", ...wet },
+      landCover,
     };
     const profile = assembleLandProfile(baseProperty, enrichment, false);
     expect(profile.buildablePercentage?.value).toBe(20);

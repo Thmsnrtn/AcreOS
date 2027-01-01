@@ -119,6 +119,43 @@ afterAll(() => {
   global.fetch = realFetch;
 });
 
+describe("a source that did not answer is not a source that said no (2026-12-31)", () => {
+  /** Each service's reply by a piece of its address: a feature list, an ArcGIS error body (sent as a 200), or silence. */
+  const answering = (replies: Record<string, unknown>) => vi.spyOn(global, "fetch").mockImplementation((async (url: unknown) => {
+    const hit = Object.entries(replies).find(([part]) => String(url).includes(part));
+    if (!hit) throw new Error("no route to host");
+    return { ok: true, status: 200, json: async () => hit[1] };
+  }) as unknown as typeof fetch);
+  const REFUSED = { error: { code: 400, message: "Invalid query parameters" } };
+  const NONE = { features: [] };
+
+  it("public land: yes from any one source, no only from all three, and silence stays silence", async () => {
+    const on = { features: [{ attributes: { ADMIN_UNIT_NAME: "Safford", ADMIN_ST: "AZ" } }] };
+    const spy = answering({ "gis.blm.gov": on, UNIT_: REFUSED });
+    const yes = await broker.queryPublicLands(35, -110);
+    expect([yes.isOnPublicLand, yes.managingAgency, yes.npsLand, yes.usfsLand]).toEqual([true, "BLM", undefined, undefined]);
+    spy.mockRestore();
+    const partly = answering({ "gis.blm.gov": NONE });
+    expect((await broker.queryPublicLands(35, -110)).isOnPublicLand).toBeNull();
+    partly.mockRestore();
+    const all = answering({ "http": NONE });
+    expect(await broker.queryPublicLands(35, -110)).toMatchObject({ isOnPublicLand: false, blmLand: null, npsLand: null, usfsLand: null });
+    all.mockRestore();
+    const refused = answering({ "http": REFUSED });
+    await expect(broker.queryPublicLands(35, -110)).rejects.toThrow("None of the public land sources answered");
+    refused.mockRestore();
+  });
+
+  it("highways: an empty list is none found, a refusal is no answer", async () => {
+    const none = answering({ "http": NONE });
+    expect((await broker.queryTransportation(35, -110)).highways).toEqual([]);
+    none.mockRestore();
+    const refused = answering({ "http": REFUSED });
+    expect(await broker.queryTransportation(35, -110)).toMatchObject({ highways: null, summary: { nearbyHighways: null } });
+    refused.mockRestore();
+  });
+});
+
 describe("data-source-broker behaviour — outputs as before", () => {
   it("EPA TRI facilities", async () => {
     const r = await broker.queryEpaData(35, -106);

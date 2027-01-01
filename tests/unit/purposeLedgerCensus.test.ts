@@ -1011,7 +1011,7 @@ const DISPATCH_MEMBERS: Record<string, { kind: UnitKind; min: number; modelFacin
   "server/services/depreciationService.ts": { kind: "case", min: 12, modelFacing: false },
   "server/services/leadIntelligenceEngine.ts": { kind: "case", min: 6, modelFacing: false }, // 10 until 2026-12-23: the tax-relief and estate-settlement angles went (hardship ruling)
   "server/services/onboarding/sampleSeeder.ts": { kind: "case", min: 14, modelFacing: false },
-  "server/services/propertyEnrichment.ts": { kind: "case", min: 22, modelFacing: false }, // 2026-12-21: was 23; the natural_hazards lookup nothing read is gone
+  "server/services/propertyEnrichment.ts": { kind: "case", min: 19, modelFacing: false }, // 2026-12-31: was 22; the infrastructure, water and storm lookups whose scores were made up are gone. 2026-12-21: was 23; the natural_hazards lookup nothing read is gone
 };
 
 /**
