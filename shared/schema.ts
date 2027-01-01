@@ -3143,8 +3143,8 @@ export const dueDiligenceDossiers = pgTable("due_diligence_dossiers", {
     environmental?: { clean: boolean; unverified?: boolean; concerns?: string[]; wetlands?: boolean; floodZone?: string };
     zoning?: { current: string; unverified?: boolean; allowedUses?: string[]; restrictions?: string[]; overlays?: string[] };
     access?: { type: string; legal: boolean; unverified?: boolean; easements?: string[]; roadMaintenance?: string };
-    comps?: { medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
-    owner?: { name: string | null; type: string; contactInfo?: string; motivationSignals?: string[] };
+    comps?: { unverified?: boolean; medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
+    owner?: { name: string | null; type: string; motivationSignals?: string[] };
   }>(),
   
   // Scores and recommendations

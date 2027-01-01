@@ -150,7 +150,14 @@ describe("/import", () => {
     await settle(() => /Row 7: The date is empty/.test(text()));
     expect(text()).toContain("And 411 more.");
     expect(text()).toContain("2 leads had asked you to stop in these texts and are now marked do not contact.");
-    expect(text()).toContain("have no phone number saved, so nothing was marked: jo@x.test. Add their number, then upload this file again.");
+    expect(text()).toContain("have no working phone number saved, so nothing was marked: jo@x.test. Add their number, then upload this file again.");
+  });
+
+  it("says how many more had said stop than the fifty it names", async () => {
+    replies["GET /api/import/jobs"] = { body: { jobs: [job({ kind: "communications", errors: [], result: { optedOut: 0, stopsWithoutPhone: ["jo@x.test"], moreStopsWithoutPhone: 1200 } })] } };
+    await render(<DataImportPage />);
+    await settle(() => text().includes("jo@x.test"));
+    expect(text()).toContain("jo@x.test, and 1,200 more, who show here once these are done. Add their number");
   });
 
   it("offers no undo for a leads import, and says why its rows were skipped", async () => {

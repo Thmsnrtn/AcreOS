@@ -14,6 +14,9 @@
  *     wrote the body's `leadId` into the dossier's `requestedBy`, the
  *     team-member column.
  *
+ * 2026-12-31: the first two doors were removed, unused; what they answered is
+ * now asked of the page's door alone.
+ *
  * Auth, org and the service are faked; both routers and the refusal class
  * are real.
  */
@@ -60,8 +63,7 @@ vi.mock("../../server/services/dueDiligencePods", async () => {
   return {
     ...refusals,
     dueDiligencePodService: {
-      requestDossier: record("requestDossier", () => ({ id: 77, propertyId: 5 })),
-      runDossierPod: record("runDossierPod", () => ({ id: 77 })),
+      startDossier: record("startDossier", () => ({ id: 77, propertyId: 5 })),
       getDossier: async () => h.existing,
     },
   };
@@ -91,48 +93,13 @@ const FAULTS = [
   ["a thrown string", () => `boom ${SENTINEL}`],
 ] as const;
 
-describe("POST /api/due-diligence/request/:propertyId", () => {
-  const post = (id: string | number, body: object = {}) =>
-    request(app).post(`/api/due-diligence/request/${id}`).send(body);
-
-  it("an owned property is queued (201)", async () => {
-    const res = await post(5, { priority: "high" });
-    expect(res.status).toBe(201);
-    expect(h.calls).toEqual([{ method: "requestDossier", args: [42, 5, "high"] }]);
-  });
-
-  it("a property outside the org is a 404 naming the Property", async () => {
-    h.fault = new DueDiligenceNotInOrgError("Property", 9001);
-    const res = await post(9001);
+// 2026-12-31: POST /api/due-diligence/request/:propertyId and /:id/run are gone.
+// No screen called either, and each was a second way to read a seller's details.
+describe("the two doors no screen used", () => {
+  it.each(["/api/due-diligence/request/5", "/api/due-diligence/3/run"])("%s starts nothing", async (url) => {
+    const res = await request(app).post(url).send({});
     expect(res.status).toBe(404);
-    expect(res.body.message).toMatch(/find that Property\b/);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
-  });
-
-  it.each(FAULTS)("%s is a 500 that never quotes it", async (_label, make) => {
-    h.fault = make();
-    const res = await post(5);
-    expect(res.status).toBe(500);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
-  });
-});
-
-describe("POST /api/due-diligence/:id/run", () => {
-  const run = (id: number) => request(app).post(`/api/due-diligence/${id}/run`).send({});
-
-  it("a dossier outside the org is a 404 naming the Dossier", async () => {
-    h.fault = new DueDiligenceNotInOrgError("Dossier", 3);
-    const res = await run(3);
-    expect(res.status).toBe(404);
-    expect(res.body.message).toMatch(/find that Dossier\b/);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
-  });
-
-  it.each(FAULTS)("a pod failure (%s) is a 500 that never quotes it", async (_label, make) => {
-    h.fault = make();
-    const res = await run(3);
-    expect(res.status).toBe(500);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
+    expect(h.calls).toEqual([]);
   });
 });
 

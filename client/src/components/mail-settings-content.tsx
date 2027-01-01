@@ -449,7 +449,7 @@ export function MailSettingsContent() {
                               Set as Default
                             </DropdownMenuItem>
                           )}
-                          {(identity.status === "draft" || identity.status === "failed") && (
+                          {identity.status !== "verified" && (
                             <DropdownMenuItem
                               onClick={() => verifyMutation.mutate(identity.id)}
                               disabled={verifyMutation.isPending}
@@ -494,7 +494,7 @@ export function MailSettingsContent() {
             </DialogTitle>
             <DialogDescription>
               {editingIdentity
-                ? "Update your mail sender identity details."
+                ? "Changing the company or address means verifying it again before RangeMeridian mail can go out under it."
                 : "Add a new return address for your direct mail campaigns."}
             </DialogDescription>
           </DialogHeader>

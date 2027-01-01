@@ -324,7 +324,7 @@ Each surface below reads lead rows, stored traces or parcel-owner addresses, dir
 | 71 | `server/routes-documents.ts:207` | route | `route:POST /api/documents/generate/settlement-statement` | generateSettlementStatement | no |
 | 72 | `server/routes-documents.ts:340` | route | `route:POST /api/documents/generate/warranty-deed` | generateWarrantyDeed | no |
 | 73 | `server/routes-documents.ts:140` | route | `route:POST /api/documents/offer-letter` | generateOfferLetter | no |
-| 74 | `server/routes-due-diligence.ts:95` | route | `route:POST /:id/run` | runDossierPod | no |
+| 74 | `server/routes-ai-operations.ts:179` | route | `route:POST /due-diligence/request` (2026-12-31; replaced `routes-due-diligence.ts` `POST /:id/run`, removed) | startDossier | no |
 | 75 | `server/routes-enhancements.ts:65` | route | `route:GET /api/enhancements/aging-leads` | getAgingLeads | no |
 | 76 | `server/routes-enhancements.ts:78` | route | `route:GET /api/enhancements/lead-score-explanation/:id` | direct | no |
 | 77 | `server/routes-enhancements.ts:272` | route | `route:GET /api/enhancements/signup-funnel` | getSignupFunnel | no |

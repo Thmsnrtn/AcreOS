@@ -16,6 +16,7 @@ import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { savedData } from "./paxNotes";
 import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
 import { checklistProgress, reopenPointLookups, type DiligenceItem } from "@shared/diligence/checklistLookups";
 import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
@@ -160,8 +161,15 @@ export const propertyRepo = {
     else await assertParentParcelSharesOrganization(updates, id);
     const conditions = [eq(properties.id, id)];
     if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
+    // `dueDiligenceData` is one JSON column holding several things. A caller
+    // sends the keys it changed; the database keeps the rest, read as the row is
+    // now, so what someone else saved a moment ago stays.
+    const facts = updates.dueDiligenceData;
+    const keepOtherFacts = facts && typeof facts === "object"
+      ? { dueDiligenceData: sql`${savedData} || ${JSON.stringify(facts)}::jsonb` }
+      : {};
     const write = async (on: Pick<Tx, "update">) => (await on.update(properties)
-      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
+      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), ...keepOtherFacts, updatedAt: clock.now() })
       .where(and(...conditions))
       .returning())[0];
     const keepSaleCosts = organizationId ? await lotsSelling(organizationId, [id], updates.status) : null;

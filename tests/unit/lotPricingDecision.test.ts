@@ -49,7 +49,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   LOT_PRICING_ENGINE_VERSION,
-  computeLotPricingGrid,
+  planLotPrices,
 } from "@shared/subdivision/lotPricing";
 import { DECISION_KINDS } from "@shared/decisions/snapshot";
 import { stripComments } from "../helpers/stripComments";
@@ -276,11 +276,12 @@ describe("the pieces the record rests on are real", () => {
     // The snapshot's rationale names a base per acre and a premium rule count.
     // If the engine's arithmetic stopped matching that description the record
     // would be narrating something it did not do.
-    const grid = computeLotPricingGrid(
+    const lot = { status: "owned", saleAgreed: false, listPriceCents: null };
+    const grid = planLotPrices(
       100_000, // $1,000/acre
       [
-        { id: 1, childLotNumber: "1", sizeAcres: 2, attributes: { corner: true } },
-        { id: 2, childLotNumber: "2", sizeAcres: 2, attributes: { corner: false } },
+        { ...lot, id: 1, name: "Lot 1", childLotNumber: "1", sizeAcres: 2, attributes: { corner: true } },
+        { ...lot, id: 2, name: "Lot 2", childLotNumber: "2", sizeAcres: 2, attributes: { corner: false } },
       ],
       [{ attribute: "corner", operator: "==", threshold: true, premiumPct: 0.1 }],
     );

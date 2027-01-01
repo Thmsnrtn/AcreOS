@@ -167,7 +167,8 @@ const fixedRules = (extra: Record<string, unknown> = {}) => ({
 });
 const parcelRow = (over: object = {}) => ({ id: PARENT_ID, organizationId: ORG_ID, purchasePrice: "100000.00", sizeAcres: "3", ...over });
 const lotRows = (acres: string | null) => LOTS.map((id, i) => ({ id, apn: `SD-${i}`, childLotNumber: String(i + 1), sizeAcres: acres, status: "owned", purchasePrice: null }));
-const child = (id: number, n: number, acres: string) => ({ id, childLotNumber: `SD-${n}`, sizeAcres: acres, zoning: "R1", dd: null });
+// 2026-12-31: only a lot marked owned or listed takes a price, so the lots say what they are.
+const child = (id: number, n: number, acres: string) => ({ id, childLotNumber: `SD-${n}`, sizeAcres: acres, zoning: "R1", status: "owned", listPrice: null, dd: null });
 
 beforeEach(() => {
   S.rows = {};

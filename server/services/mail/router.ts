@@ -242,8 +242,10 @@ export class MailRouter {
     }
     const quotes = await this.quote(shipment);
     if (quotes.length === 0) {
-      throw new Error(
-        "MailRouter.route: no providers available. Ensure at least one of lob/postgrid is configured + enabled.",
+      // No provider was contacted, so nothing was billed.
+      throw Object.assign(
+        new Error("MailRouter.route: no providers available. Ensure at least one of lob/postgrid is configured + enabled."),
+        { providerNotBilled: true },
       );
     }
 
