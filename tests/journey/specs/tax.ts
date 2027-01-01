@@ -49,6 +49,30 @@ function fail(res: { status: number; body: any }): string {
   return `${res.status}: ${JSON.stringify(res.body).slice(0, 300)}`;
 }
 
+/** The given day of the month `months` from this one, as YYYY-MM-DD. */
+function monthsFromNow(months: number, day: number): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, day)).toISOString().slice(0, 10);
+}
+
+/**
+ * The walk's sale days, counted from this month. They were fixed days
+ * (2026-11-10, 2026-06-01, 2026-01-15): the Georgia deadline would have passed
+ * on 2027-01-15, adding a second year's premium to the notice, and the Texas
+ * one on 2027-05-10. A is last month's sale, redeemable for 6 months; B and C
+ * sold 6 months ago, so both are inside their first year.
+ */
+const A_SALE = monthsFromNow(-1, 10);
+const A_DEADLINE = monthsFromNow(5, 10);
+const B_SALE = monthsFromNow(-6, 1);
+const B_DEADLINE = monthsFromNow(6, 1);
+const C_SALE = monthsFromNow(-6, 15);
+const C_DEADLINE = monthsFromNow(6, 15);
+const C_STATED_DEADLINE = monthsFromNow(18, 15);
+/** When the recorded procedures and notices were read, and when the county was called. */
+const PROCEDURE_AS_OF = monthsFromNow(-1, 1);
+const COUNTY_CALLED_ON = monthsFromNow(-1, 24);
+
 /**
  * A collateral property for a desk decision. Staging creates it through the
  * product's own POST /api/properties; the realdb rehearsal seeds the same row
@@ -196,7 +220,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       id: "case-a-import",
       title: "Case (a) — county CSV import: preview writes nothing, commit lands two lots and a county watch",
       kind: "api",
-      how: "POST /api/tax-researcher/auctions (Harris County TX, lien, 2026-11-10), then the tax lot-list importer: POST …/imports/lot-list/preview with a two-row county CSV, then …/commit with the same CSV.",
+      how: "POST /api/tax-researcher/auctions (Harris County TX, lien, sold the 10th of last month), then the tax lot-list importer: POST …/imports/lot-list/preview with a two-row county CSV, then …/commit with the same CSV.",
       mustObserve:
         "Auction 201. Preview maps the columns and writes nothing. Commit 201 with two inserted listings, no rejections, and a TX/Harris county watch created by the import itself.",
       async run(ctx) {
@@ -204,7 +228,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
           county: "Harris",
           state: "TX",
           auctionType: "lien",
-          auctionDate: "2026-11-10",
+          auctionDate: A_SALE,
           auctionFormat: "online",
           notes: `${ctx.tag} walk fixture auction`,
         });
@@ -214,8 +238,8 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.store("auctionId", auctionId);
         const csv = [
           "APN,County,State,Sale Type,Sale Date,Delinquent Years,Total Tax Owed,Assessed Value,Owner Name,Address,City,ZIP",
-          `${ctx.tag}-A-001,Harris,TX,lien,2026-11-10,2023-2024,4200.00,85000,T1 Owner Alpha,100 T1 Alpha Way,Houston,77002`,
-          `${ctx.tag}-A-002,Harris,TX,lien,2026-11-10,2024,1800.00,40000,T1 Owner Beta,200 T1 Beta Way,Houston,77003`,
+          `${ctx.tag}-A-001,Harris,TX,lien,${A_SALE},2023-2024,4200.00,85000,T1 Owner Alpha,100 T1 Alpha Way,Houston,77002`,
+          `${ctx.tag}-A-002,Harris,TX,lien,${A_SALE},2024,1800.00,40000,T1 Owner Beta,200 T1 Beta Way,Houston,77003`,
         ].join("\n");
         const preview = await ctx.api("POST", "/api/tax-researcher/imports/lot-list/preview", { csv, auctionId, fileName: `${ctx.tag}-harris.csv` });
         ctx.check(preview.status === 200, `lot-list preview must return 200, got ${fail(preview)}`);
@@ -253,9 +277,9 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         const triage = await ctx.api("GET", `/api/tax-watches/${harris.id}/triage`);
         ctx.check(triage.status === 200, `GET triage must return 200, got ${fail(triage)}`);
         const stack = {
-          value: { status: "known", amountCents: 8_500_000, source: `${ctx.tag} fixture — county assessed value on the imported list`, asOf: "2026-11-10" },
-          survivingLiens: { status: "searched_none", source: `${ctx.tag} fixture — title search of county records, none found`, asOf: "2026-11-10" },
-          otherTaxes: { status: "known", amountCents: 420_000, source: `${ctx.tag} fixture — imported list total tax owed`, asOf: "2026-11-10" },
+          value: { status: "known", amountCents: 8_500_000, source: `${ctx.tag} fixture — county assessed value on the imported list`, asOf: A_SALE },
+          survivingLiens: { status: "searched_none", source: `${ctx.tag} fixture — title search of county records, none found`, asOf: A_SALE },
+          otherTaxes: { status: "known", amountCents: 420_000, source: `${ctx.tag} fixture — imported list total tax owed`, asOf: A_SALE },
           costs: [{ label: "Recording and notice costs", amountCents: 25_000, source: `${ctx.tag} fixture estimate` }],
           requiredReturn: { kind: "pct_of_value", bps: 2000 },
         };
@@ -344,10 +368,10 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check(JSON.stringify(first.body).includes("biddingLocked"), `the first refusal must be the procedure-standing lock (biddingLocked), got ${JSON.stringify(first.body).slice(0, 300)}`);
         const harrisFields = {
           fields: {
-            instrument: { value: "lien", source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: "2026-11-01", basis: "state_law", verification: "checked_against_statute" },
-            bidMethod: { value: "Premium bidding (bid down the interest rate from the 25% statutory penalty)", source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: "2026-11-01", basis: "state_law", verification: "checked_against_statute" },
-            returnModel: { value: { kind: "flat_penalty", penaltyBps: 2500 }, source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: "2026-11-01", basis: "state_law", verification: "checked_against_statute" },
-            redemptionPeriodMonths: { value: 6, source: "Tex. Tax Code §34.21 (non-homestead) — T1 fixture procedure record", asOf: "2026-11-01", basis: "state_law", verification: "checked_against_statute" },
+            instrument: { value: "lien", source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: PROCEDURE_AS_OF, basis: "state_law", verification: "checked_against_statute" },
+            bidMethod: { value: "Premium bidding (bid down the interest rate from the 25% statutory penalty)", source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: PROCEDURE_AS_OF, basis: "state_law", verification: "checked_against_statute" },
+            returnModel: { value: { kind: "flat_penalty", penaltyBps: 2500 }, source: "Tex. Tax Code §34.21 — T1 fixture procedure record", asOf: PROCEDURE_AS_OF, basis: "state_law", verification: "checked_against_statute" },
+            redemptionPeriodMonths: { value: 6, source: "Tex. Tax Code §34.21 (non-homestead) — T1 fixture procedure record", asOf: PROCEDURE_AS_OF, basis: "state_law", verification: "checked_against_statute" },
           },
         };
         const proc = await ctx.api("POST", `/api/tax-procedures/TX/${encodeURIComponent("Harris")}`, harrisFields);
@@ -355,7 +379,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         const standingBefore = await ctx.api("GET", `/api/tax-procedures/TX/${encodeURIComponent("Harris")}`);
         ctx.check(body(standingBefore).standing?.biddable === false, `standing before verification must be biddable:false, got ${JSON.stringify(body(standingBefore).standing)}`);
         const verify = await ctx.api("POST", `/api/tax-procedures/TX/${encodeURIComponent("Harris")}/verification`, {
-          completedOn: "2026-11-24",
+          completedOn: COUNTY_CALLED_ON,
           method: `${ctx.tag} fixture — called the Harris County tax office and confirmed the recorded procedure`,
         });
         ctx.check(verify.status === 200 || verify.status === 201, `the county verification must succeed, got ${fail(verify)}`);
@@ -368,7 +392,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         for (const item of ["deposit", "funds", "entity_docs", "w9"]) {
           const req = await ctx.api("PUT", `/api/tax-researcher/auctions/${auctionId}/registration/${item}`, {
             kind: "requirement",
-            requirement: { status: "required", source: `${ctx.tag} fixture — Harris County tax sale notice`, asOf: "2026-11-01" },
+            requirement: { status: "required", source: `${ctx.tag} fixture — Harris County tax sale notice`, asOf: PROCEDURE_AS_OF },
           });
           ctx.check(req.status === 200, `stating registration requirement ${item} must return 200, got ${fail(req)}`);
           const done = await ctx.api("PUT", `/api/tax-researcher/auctions/${auctionId}/registration/${item}`, { kind: "done", note: `${ctx.tag} fixture — completed for the walk` });
@@ -402,7 +426,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       kind: "api",
       how: "GET /api/tax-certificates/<A>/clock and GET /api/tax-certificates/<A>.",
       mustObserve:
-        "The clock reads phase redeemable with deadline 2027-05-10 (sale 2026-11-10 + the encoded TX 6-month non-homestead period), the certificate detail carries the same deadline, and the procedure cross-check agrees (the recorded Harris procedure states the same 6 months).",
+        "The clock reads phase redeemable with a deadline 6 months after the sale (the encoded TX non-homestead period), the certificate detail carries the same deadline, and the procedure cross-check agrees (the recorded Harris procedure states the same 6 months).",
       async run(ctx) {
         const certA = String(ctx.get("certA"));
         const clock = await ctx.api("GET", `/api/tax-certificates/${certA}/clock`);
@@ -412,7 +436,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         const detail = await ctx.api("GET", `/api/tax-certificates/${certA}`);
         ctx.check(detail.status === 200, `GET certificate must return 200, got ${fail(detail)}`);
         const deadline = String(body(detail).certificate?.redemptionDeadline ?? "").slice(0, 10);
-        ctx.check(deadline === "2027-05-10", `cert A's deadline must be 2027-05-10, got ${JSON.stringify(deadline)}`);
+        ctx.check(deadline === A_DEADLINE, `cert A's deadline must be ${A_DEADLINE}, got ${JSON.stringify(deadline)}`);
         return {
           observed: {
             phase: body(clock).phase,
@@ -436,7 +460,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
           county: `${ctx.tag} Laramie`,
           apn: `${ctx.tag}-B-001`,
           saleType: "lien",
-          saleDate: "2026-06-01",
+          saleDate: B_SALE,
           purchaseAmountCents: 300_000,
           ownerName: "T1 Owner NoRule",
           ownerAddress: { line1: "400 T1 NoRule Rd", city: "Cheyenne", state: "WY", zip: "82001" },
@@ -447,7 +471,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check(/will not guess/.test(JSON.stringify(refused.body)), `the refusal must say it will not guess, got ${JSON.stringify(refused.body).slice(0, 300)}`);
         const created = await ctx.api("POST", "/api/tax-certificates", {
           ...base,
-          redemptionDeadline: "2027-06-01",
+          redemptionDeadline: B_DEADLINE,
           redemptionDeadlineSource: `${ctx.tag} fixture — deadline stated on the county certificate of purchase`,
         });
         ctx.check(created.status === 201, `the operator-entered create must return 201, got ${fail(created)}`);
@@ -479,14 +503,14 @@ export const taxWalk: WalkSpec = defineWalkSpec({
       id: "case-c-ga-mismatch",
       title: "Case (c) — GA Fulton: a recorded procedure contradicting the encoded rule fires the mismatch flag, and the deadline does not move",
       kind: "api",
-      how: "POST /api/tax-procedures/GA/Fulton recording redemptionPeriodMonths 24 (county practice, sourced) plus the fixture noticeRequirements the notice leg needs; POST /api/tax-certificates for a GA redeemable deed sold 2026-01-15 for $6,000; GET its clock.",
+      how: "POST /api/tax-procedures/GA/Fulton recording redemptionPeriodMonths 24 (county practice, sourced) plus the fixture noticeRequirements the notice leg needs; POST /api/tax-certificates for a GA redeemable deed sold 6 months ago for $6,000; GET its clock.",
       mustObserve:
-        "The certificate's deadline stays the encoded 2027-01-15 (12 months, O.C.G.A. §48-4-42) — the recorded procedure does not silently move it — and the clock's procedureCheck reads agrees:false with statedMonths 24 and impliedDeadlineFromSale 2028-01-15.",
+        "The certificate's deadline stays the encoded 12 months after the sale (O.C.G.A. §48-4-42) — the recorded procedure does not silently move it — and the clock's procedureCheck reads agrees:false with statedMonths 24 and impliedDeadlineFromSale 24 months after the sale.",
       async run(ctx) {
         const proc = await ctx.api("POST", `/api/tax-procedures/GA/${encodeURIComponent("Fulton")}`, {
           fields: {
-            redemptionPeriodMonths: { value: 24, source: `${ctx.tag} fixture — recorded county procedure, deliberately contradicts the encoded GA rule`, asOf: "2026-11-01", basis: "county_practice", verification: "unverified" },
-            noticeRequirements: { value: `${ctx.tag} fixture notice requirement: certified mail to the owner of record at least 30 days before the redemption deadline, stating the amount required to redeem.`, source: `${ctx.tag} fixture — Fulton County procedure card`, asOf: "2026-11-01", basis: "county_practice", verification: "unverified" },
+            redemptionPeriodMonths: { value: 24, source: `${ctx.tag} fixture — recorded county procedure, deliberately contradicts the encoded GA rule`, asOf: PROCEDURE_AS_OF, basis: "county_practice", verification: "unverified" },
+            noticeRequirements: { value: `${ctx.tag} fixture notice requirement: certified mail to the owner of record at least 30 days before the redemption deadline, stating the amount required to redeem.`, source: `${ctx.tag} fixture — Fulton County procedure card`, asOf: PROCEDURE_AS_OF, basis: "county_practice", verification: "unverified" },
           },
         });
         ctx.check(proc.status === 200 || proc.status === 201, `recording the Fulton procedure must succeed, got ${fail(proc)}`);
@@ -496,7 +520,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
           apn: `${ctx.tag}-C-001`,
           certificateNumber: `${ctx.tag}-CERT-C`,
           saleType: "redeemable_deed",
-          saleDate: "2026-01-15",
+          saleDate: C_SALE,
           purchaseAmountCents: 600_000,
           ownerName: "T1 Owner Mismatch",
           ownerAddress: { line1: "300 T1 Gamma Way", city: "Atlanta", state: "GA", zip: "30303" },
@@ -506,13 +530,13 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check(!!certC, "cert C create must return the certificate id");
         ctx.store("certC", certC);
         const deadline = String(body(created).certificate?.redemptionDeadline ?? "").slice(0, 10);
-        ctx.check(deadline === "2027-01-15", `cert C's deadline must stay the encoded 2027-01-15, got ${JSON.stringify(deadline)}`);
+        ctx.check(deadline === C_DEADLINE, `cert C's deadline must stay the encoded ${C_DEADLINE}, got ${JSON.stringify(deadline)}`);
         const clock = await ctx.api("GET", `/api/tax-certificates/${String(certC)}/clock`);
         ctx.check(clock.status === 200, `GET cert C clock must return 200, got ${fail(clock)}`);
         const check = body(clock).procedureCheck ?? {};
         ctx.check(check.agrees === false, `the mismatch flag must fire (procedureCheck.agrees false), got ${JSON.stringify(check)}`);
         ctx.check(check.statedMonths === 24, `procedureCheck.statedMonths must be 24, got ${JSON.stringify(check)}`);
-        ctx.check(String(check.impliedDeadlineFromSale ?? "").slice(0, 10) === "2028-01-15", `the implied deadline from the stated procedure must be 2028-01-15, got ${JSON.stringify(check)}`);
+        ctx.check(String(check.impliedDeadlineFromSale ?? "").slice(0, 10) === C_STATED_DEADLINE, `the implied deadline from the stated procedure must be ${C_STATED_DEADLINE}, got ${JSON.stringify(check)}`);
         return {
           observed: {
             certificateId: certC,
@@ -543,7 +567,7 @@ export const taxWalk: WalkSpec = defineWalkSpec({
         ctx.check((await ledgerNotices(ctx, certA)).length === 0, "the refused send records nothing — cert A's ledger must stay empty");
         const wyProc = await ctx.api("POST", `/api/tax-procedures/WY/${encodeURIComponent(`${ctx.tag} Laramie`)}`, {
           fields: {
-            noticeRequirements: { value: `${ctx.tag} fixture notice requirement: mail the redemption notice to the owner of record.`, source: `${ctx.tag} fixture — county procedure card`, asOf: "2026-11-01", basis: "county_practice", verification: "unverified" },
+            noticeRequirements: { value: `${ctx.tag} fixture notice requirement: mail the redemption notice to the owner of record.`, source: `${ctx.tag} fixture — county procedure card`, asOf: PROCEDURE_AS_OF, basis: "county_practice", verification: "unverified" },
           },
         });
         ctx.check(wyProc.status === 200 || wyProc.status === 201, `recording the WY notice requirements must succeed, got ${fail(wyProc)}`);
