@@ -10,9 +10,8 @@
 - The note to ourselves is gone from the email. It ends with the lender's name and, if their return address has passed its check, that address. It also says that payments received since aren't included, because it can now arrive days later. A new test reads all the text the app writes for notes like that one.
 - When someone's account is erased on their request, a teammate's copy of the name and email is cleared too. Screens then say "Team member".
 
-**Proof.** New tests run the real statement maker, email service and database, with stand-ins for the mail provider and the lender's email connection: each reason above, the 35-day limit, a closed loan, a borrower who is behind, a send that was cut off part-way, and the daily job. 26 deliberate breaks were each caught by a test. The tests around it: 3232 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** New tests run the real statement maker, email service and database, with stand-ins for the mail provider and the lender's email connection: each reason above, the 35-day limit, a closed loan, a borrower who is behind, a send that was cut off part-way, and the daily job. 27 deliberate breaks were each caught by a test. The tests around it: 3232 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
-- After several failures in a row, our email service pauses for a minute, and a statement that meets that pause is still recorded as "can't tell", so it isn't tried again. The separate change that records it as not sent fixes this.
 - The email for a loan the lender bought points to the borrower portal, which only shows statements for loans the lender wrote.
 - Lenders can see whether a statement was emailed, but can't open the statement itself from the note page.

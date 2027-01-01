@@ -220,6 +220,20 @@ describe.runIf(realDbAvailable)("statements reach borrowers (real DB)", () => {
     expect(await bell()).toEqual([]);
   });
 
+  it("one that meets our own pause after repeated failures was not sent, and goes out the next day", async () => {
+    const { CircuitBreaker, CircuitOpenError } = await import("../../server/utils/circuitBreaker");
+    vi.mocked(CircuitBreaker.prototype.call).mockImplementationOnce(async () => {
+      throw new CircuitOpenError("email", 60_000);
+    });
+    await onlyWritten();
+    expect(H.tries).toBe(0);
+    expect((await how())[0]).toBe("failed");
+    await dailyRun(1);
+    expect((await how())[0]).toBe("sent");
+    expect(borrowerMail()).toHaveLength(1);
+    expect(await bell()).toEqual([]);
+  });
+
   it("one that keeps failing is tried five times in all, and the lender is told once, at the end", async () => {
     H.sesSays = PASSING;
     await onlyWritten();
