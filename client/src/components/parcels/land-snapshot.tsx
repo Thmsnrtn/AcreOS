@@ -86,7 +86,8 @@ function formatValue(key: keyof LandProfileFields, value: unknown): string {
   switch (key) {
     case "acreage":
       return `${Number(value).toLocaleString()} ac`;
-    case "wetlandsPercentage":
+    case "wetlandsAtPin":
+      return value ? "Mapped" : "None mapped";
     case "buildablePercentage":
       return `${Math.round(Number(value))}%`;
     case "agValuePerAcre":

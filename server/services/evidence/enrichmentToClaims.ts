@@ -225,13 +225,6 @@ export function claimsFromEnrichment(
       "property",
       enrichment.hazards?.wetlandsPresent,
     ),
-    emit(
-      ctx,
-      "wetlands",
-      "property.wetlands_percentage",
-      "property",
-      enrichment.hazards?.wetlandsPercentage,
-    ),
 
     // ── Soil / environment ──
     emit(ctx, "soil", "property.soil_type", "property", enrichment.environment?.soilType),

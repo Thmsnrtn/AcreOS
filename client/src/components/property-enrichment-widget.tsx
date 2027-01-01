@@ -8,13 +8,8 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
-  AlertCircle,
-  Building2,
-  Car,
   CheckCircle,
-  Cloud,
   Droplets,
-  Factory,
   Flame,
   Grid3x3,
   HelpCircle,
@@ -23,14 +18,13 @@ import {
   Mountain,
   Shield,
   Thermometer,
-  TreePine,
-  TrendingUp,
   Users,
   Waves,
   Wheat,
 } from "lucide-react";
 import { DataProvenanceChip, type DataClassification } from "@/components/data-provenance-chip";
-import { HAZARD_RATING_BASIS, hazardRisk, missingReadingsLine, readScores } from "@shared/property/hazardRisk";
+import { EpaFacilitiesCard, HighwaysCard, PublicLandsCard, RiskScoreCard, SilentSourcesCard, wetlandAtPin } from "@/components/properties/lookup-cards";
+import { HAZARD_RATING_BASIS, hazardRisk } from "@shared/property/hazardRisk";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -44,7 +38,6 @@ export interface EnrichmentData {
     floodZone?: string;
     floodRisk?: "low" | "medium" | "high";
     wetlandsPresent?: boolean;
-    wetlandsPercentage?: number;
     earthquakeRisk?: "low" | "medium" | "high";
     wildfireRisk?: "low" | "medium" | "high";
     nearbySuperfundSites?: number;
@@ -80,15 +73,6 @@ export interface EnrichmentData {
     confidence?: number;
     classification?: DataClassification;
   };
-  infrastructure?: {
-    nearestHospitalMiles?: number;
-    nearestFireStationMiles?: number;
-    nearestSchoolMiles?: number;
-    nearbyHospitals?: number;
-    nearbyFireStations?: number;
-    nearbySchools?: number;
-    accessScore?: number;
-  };
   demographics?: {
     population?: number;
     medianIncome?: number;
@@ -101,32 +85,9 @@ export interface EnrichmentData {
     avgCommuteMinutes?: number;
     unemployment?: string;
   };
-  publicLands?: {
-    nearBLM?: boolean;
-    nearUSFS?: boolean;
-    nearNPS?: boolean;
-    federalLandWithinMiles?: number;
-  };
-  transportation?: {
-    nearestHighwayMiles?: number;
-    nearestBridgeMiles?: number;
-    nearestRailMiles?: number;
-    roadAccessScore?: number;
-    hasPavedRoad?: boolean | null;
-    hasDirtRoad?: boolean | null;
-    localRoadCount?: number;
-  };
-  water?: {
-    nearestStreamMiles?: number;
-    nearestWaterBodyMiles?: number;
-    waterAvailabilityScore?: number;
-  };
-  scores?: {
-    investmentScore?: number;
-    developmentScore?: number;
-    riskScore?: number;
-    overallScore?: number;
-  };
+  /** Is the pin on the land? Null: that source did not answer. */
+  publicLands?: { onBLM?: boolean | null; onUSFS?: boolean | null; onNPS?: boolean | null };
+  transportation?: { highwaysWithin5Miles?: string[] | null };
   elevation?: {
     elevationFeet?: number;
     elevationMeters?: number;
@@ -172,19 +133,11 @@ export interface EnrichmentData {
   epaFacilities?: {
     totalCount?: number;
     superfundCount?: number;
-    airViolationCount?: number;
-    waterViolationCount?: number;
+    airPermitCount?: number;
+    waterPermitCount?: number;
     hazWasteCount?: number;
     riskLevel?: "low" | "medium" | "high";
     searchRadiusMiles?: number;
-    source?: string;
-  };
-  stormHistory?: {
-    tornadoRisk?: string;
-    hurricaneRisk?: string;
-    hailRisk?: string;
-    countyName?: string;
-    note?: string;
     source?: string;
   };
   plss?: {
@@ -217,6 +170,8 @@ export interface EnrichmentData {
     source?: string;
   };
   errors?: Record<string, string>;
+  /** Sources whose earlier reading is still shown, and when it was read. */
+  kept?: Record<string, string>;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -234,11 +189,6 @@ function getRiskColor(risk?: "low" | "medium" | "high"): string {
   return "text-muted-foreground font-medium";
 }
 
-function formatDistance(miles?: number): string {
-  if (miles === undefined || miles === null) return "N/A";
-  return miles < 1 ? `${(miles * 5280).toFixed(0)} ft` : `${miles.toFixed(1)} mi`;
-}
-
 // ─── Honest disclosure ────────────────────────────────────────────────────────
 
 /**
@@ -253,8 +203,7 @@ const DECISION_CATEGORIES: { key: keyof EnrichmentData; label: string }[] = [
   { key: "hazards", label: "Flood & wetlands" },
   { key: "environment", label: "Soil & environmental" },
   { key: "elevation", label: "Elevation & terrain" },
-  { key: "transportation", label: "Road access" },
-  { key: "water", label: "Water access" },
+  { key: "transportation", label: "Highways nearby" },
   { key: "demographics", label: "Area demographics" },
 ];
 
@@ -326,8 +275,6 @@ const isKnown = (v: unknown): boolean =>
 export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Props) {
   const show = (v: unknown) => !sample || isKnown(v);
   const risk = hazardRisk(enrichmentData.hazards);
-  const scores = readScores(enrichmentData);
-  const missingLine = missingReadingsLine(risk);
   return (
     <div className="space-y-4">
       {/* Data Completeness */}
@@ -375,39 +322,9 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        {/* Investment Scores */}
-        {enrichmentData.scores && (
-          <Card data-testid="card-scores">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp className="w-4 h-4 text-primary" />
-                <h4 className="font-semibold">Investment Scores</h4>
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="space-y-1" data-testid="score-overall">
-                  <span className="text-muted-foreground text-xs">Overall Score</span>
-                  <p className="font-bold text-xl">
-                    {scores.overallScore ?? "Unknown"}
-                    {scores.overallScore !== undefined && <span className="text-sm font-normal text-muted-foreground">/100</span>}
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-muted-foreground text-xs">Investment</span>
-                  <p className="font-medium text-lg">{scores.investmentScore ?? "Unknown"}</p>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-muted-foreground text-xs">Development</span>
-                  <p className="font-medium">{scores.developmentScore ?? "Unknown"}</p>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-muted-foreground text-xs">Risk Score</span>
-                  <p className={getRiskColor(risk.level ?? undefined)} data-testid="score-risk-value">{scores.riskScore ?? "Unknown"}</p>
-                </div>
-              </div>
-              {missingLine && <p className="text-xs text-muted-foreground mt-3" data-testid="scores-missing">{missingLine}</p>}
-            </CardContent>
-          </Card>
-        )}
+        {/* The sample shows a score only when every reading behind it answered. */}
+        {enrichmentData.hazards && !(sample && risk.missing.length > 0) && <RiskScoreCard hazards={enrichmentData.hazards} />}
+
 
         {/* Flood & Water Risk */}
         {enrichmentData.hazards &&
@@ -435,7 +352,7 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                 )}
                 {show(enrichmentData.hazards.wetlandsPresent) && (
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Wetlands Present</span>
+                    <span className="text-muted-foreground">Wetlands</span>
                     <span
                       className={
                         enrichmentData.hazards.wetlandsPresent == null
@@ -445,13 +362,7 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
                             : "text-acr-pos"
                       }
                     >
-                      {enrichmentData.hazards.wetlandsPresent == null
-                        ? "Unknown"
-                        : enrichmentData.hazards.wetlandsPresent
-                        ? enrichmentData.hazards.wetlandsPercentage != null
-                          ? `Yes (${enrichmentData.hazards.wetlandsPercentage}%)`
-                          : "Yes"
-                        : "No"}
+                      {wetlandAtPin(enrichmentData.hazards.wetlandsPresent)}
                     </span>
                   </div>
                 )}
@@ -604,43 +515,6 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
           </Card>
         )}
 
-        {/* Infrastructure */}
-        {enrichmentData.infrastructure && (
-          <Card data-testid="card-infrastructure">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Building2 className="w-4 h-4 text-muted-foreground" />
-                <h4 className="font-semibold">Infrastructure</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                {show(enrichmentData.infrastructure.nearestHospitalMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Hospital</span>
-                    <span>{formatDistance(enrichmentData.infrastructure.nearestHospitalMiles)}</span>
-                  </div>
-                )}
-                {show(enrichmentData.infrastructure.nearestFireStationMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Fire Station</span>
-                    <span>{formatDistance(enrichmentData.infrastructure.nearestFireStationMiles)}</span>
-                  </div>
-                )}
-                {show(enrichmentData.infrastructure.nearestSchoolMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest School</span>
-                    <span>{formatDistance(enrichmentData.infrastructure.nearestSchoolMiles)}</span>
-                  </div>
-                )}
-                {enrichmentData.infrastructure.accessScore !== undefined && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Access Score</span>
-                    <span className="font-medium">{enrichmentData.infrastructure.accessScore}/100</span>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Demographics */}
         {enrichmentData.demographics && (
@@ -706,110 +580,12 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
           </Card>
         )}
 
-        {/* Transportation */}
-        {enrichmentData.transportation && (
-          <Card data-testid="card-transportation">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Car className="w-4 h-4 text-muted-foreground" />
-                <h4 className="font-semibold">Transportation</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                {show(enrichmentData.transportation.nearestHighwayMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Highway</span>
-                    <span>{formatDistance(enrichmentData.transportation.nearestHighwayMiles)}</span>
-                  </div>
-                )}
-                {enrichmentData.transportation.nearestBridgeMiles !== undefined && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Bridge</span>
-                    <span>{formatDistance(enrichmentData.transportation.nearestBridgeMiles)}</span>
-                  </div>
-                )}
-                {enrichmentData.transportation.nearestRailMiles !== undefined && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Rail</span>
-                    <span>{formatDistance(enrichmentData.transportation.nearestRailMiles)}</span>
-                  </div>
-                )}
-                {enrichmentData.transportation.hasPavedRoad !== null &&
-                  enrichmentData.transportation.hasPavedRoad !== undefined && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Paved Road Access</span>
-                      <span className={enrichmentData.transportation.hasPavedRoad ? "text-acr-pos" : "text-acr-warn"}>
-                        {enrichmentData.transportation.hasPavedRoad ? "Yes" : "No"}
-                      </span>
-                    </div>
-                  )}
-                {enrichmentData.transportation.roadAccessScore !== undefined && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Road Access Score</span>
-                    <span className="font-medium">{enrichmentData.transportation.roadAccessScore}/100</span>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+        {enrichmentData.transportation && (!sample || Array.isArray(enrichmentData.transportation.highwaysWithin5Miles)) && (
+          <HighwaysCard transportation={enrichmentData.transportation} />
         )}
 
-        {/* Public Lands */}
-        {enrichmentData.publicLands && (
-          <Card data-testid="card-public-lands">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <TreePine className="w-4 h-4 text-acr-pos" />
-                <h4 className="font-semibold">Public Lands</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Near BLM Land</span>
-                  <span>{enrichmentData.publicLands.nearBLM ? "Yes" : "No"}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Near US Forest Service</span>
-                  <span>{enrichmentData.publicLands.nearUSFS ? "Yes" : "No"}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Near National Parks</span>
-                  <span>{enrichmentData.publicLands.nearNPS ? "Yes" : "No"}</span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+        {enrichmentData.publicLands && <PublicLandsCard lands={enrichmentData.publicLands} knownOnly={sample} />}
 
-        {/* Water Resources */}
-        {enrichmentData.water && (
-          <Card data-testid="card-water-resources">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Droplets className="w-4 h-4 text-acr-accent" />
-                <h4 className="font-semibold">Water Resources</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                {show(enrichmentData.water.nearestStreamMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Stream</span>
-                    <span>{formatDistance(enrichmentData.water.nearestStreamMiles)}</span>
-                  </div>
-                )}
-                {show(enrichmentData.water.nearestWaterBodyMiles) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Nearest Water Body</span>
-                    <span>{formatDistance(enrichmentData.water.nearestWaterBodyMiles)}</span>
-                  </div>
-                )}
-                {enrichmentData.water.waterAvailabilityScore !== undefined && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Water Availability</span>
-                    <span className="font-medium">{enrichmentData.water.waterAvailabilityScore}/100</span>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Elevation */}
         {enrichmentData.elevation && (
@@ -978,86 +754,8 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
           </Card>
         )}
 
-        {/* EPA Facilities */}
-        {enrichmentData.epaFacilities && (
-          <Card data-testid="card-epa-facilities">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Factory className="w-4 h-4 text-muted-foreground" />
-                <h4 className="font-semibold">EPA Facilities Nearby</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Total Facilities</span>
-                  <span
-                    className={
-                      (enrichmentData.epaFacilities.totalCount ?? 0) > 0 ? "text-acr-warn font-medium" : "text-acr-pos"
-                    }
-                  >
-                    {enrichmentData.epaFacilities.totalCount ?? 0}
-                  </span>
-                </div>
-                {(enrichmentData.epaFacilities.superfundCount ?? 0) > 0 && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Superfund Sites</span>
-                    <span className="text-acr-neg font-medium">{enrichmentData.epaFacilities.superfundCount}</span>
-                  </div>
-                )}
-                {(enrichmentData.epaFacilities.airViolationCount ?? 0) > 0 && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Air Violations</span>
-                    <span className="text-acr-warn">{enrichmentData.epaFacilities.airViolationCount}</span>
-                  </div>
-                )}
-                {show(enrichmentData.epaFacilities.riskLevel) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Risk Level</span>
-                    <Badge variant={getRiskBadgeVariant(enrichmentData.epaFacilities.riskLevel)} className="capitalize">
-                      {enrichmentData.epaFacilities.riskLevel || "Unknown"}
-                    </Badge>
-                  </div>
-                )}
-                {enrichmentData.epaFacilities.searchRadiusMiles && (
-                  <p className="text-xs text-muted-foreground">
-                    Within {enrichmentData.epaFacilities.searchRadiusMiles} mile radius (EPA FRS)
-                  </p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
+        {enrichmentData.epaFacilities && <EpaFacilitiesCard epa={enrichmentData.epaFacilities} />}
 
-        {/* Storm Risk */}
-        {enrichmentData.stormHistory && (
-          <Card data-testid="card-storm-history">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Cloud className="w-4 h-4 text-acr-accent" />
-                <h4 className="font-semibold">Storm Risk</h4>
-              </div>
-              <div className="space-y-2 text-sm">
-                {show(enrichmentData.stormHistory.tornadoRisk) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Tornado Risk</span>
-                    <span className="capitalize font-medium">{enrichmentData.stormHistory.tornadoRisk || "Unknown"}</span>
-                  </div>
-                )}
-                {show(enrichmentData.stormHistory.hurricaneRisk) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Hurricane Risk</span>
-                    <span className="capitalize font-medium">{enrichmentData.stormHistory.hurricaneRisk || "Unknown"}</span>
-                  </div>
-                )}
-                {show(enrichmentData.stormHistory.hailRisk) && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Hail Risk</span>
-                    <span className="capitalize font-medium">{enrichmentData.stormHistory.hailRisk || "Unknown"}</span>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* PLSS */}
         {enrichmentData.plss && (
@@ -1214,25 +912,8 @@ export function PropertyEnrichmentWidget({ enrichmentData, sample = false }: Pro
         )}
       </div>
 
-      {/* Errors. The sample's own sheet says, once, that some sources did not answer. */}
-      {!sample && enrichmentData.errors && Object.keys(enrichmentData.errors).length > 0 && (
-        <Card className="border-acr-warn-soft dark:border-acr-warn-soft" data-testid="card-errors">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertCircle className="w-4 h-4 text-acr-warn" />
-              <h4 className="font-semibold text-acr-warn dark:text-acr-warn">Some data could not be fetched</h4>
-            </div>
-            <ul className="text-sm text-muted-foreground space-y-1">
-              {Object.entries(enrichmentData.errors).map(([category, error]) => (
-                <li key={category} className="flex gap-2">
-                  <span className="font-medium capitalize">{category.replace(/_/g, " ")}:</span>
-                  <span>{error}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
+      {/* The sample's own sheet says, once, that some sources did not answer. */}
+      {!sample && <SilentSourcesCard data={enrichmentData} />}
 
       {/* Honest "what we don't know yet" — names the free sources, lists the
           open categories, and a non-coercive note on what paid data adds. */}
