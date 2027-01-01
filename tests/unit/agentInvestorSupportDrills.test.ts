@@ -426,8 +426,9 @@ describe("AI drill 3 — 'Pax told me X': the support read returns the recorded 
     expect(out.success).toBe(true);
     expect(out.data.agents).toEqual([]);
     expect(out.data.ratesConfigured).toBe(false);
+    // 2027-01-01: it sent the customer to "Finance → Commissions" to set rates; no such screen exists.
     expect(out.data.statement).toBe(
-      "No commission rates are saved in this account and no commission is recorded, so there are no commission figures to report. Rates are set under Finance → Commissions.",
+      "No commission rates are saved in this account and no commission is recorded, so there are no commission figures to report. RangeMeridian has no screen for setting commission rates yet.",
     );
   });
 

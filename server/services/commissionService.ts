@@ -370,17 +370,17 @@ export async function recordDealCommission(
   }
   const records = await getCommissionRecordsStore(organizationId);
 
-  // Count deals closed by this agent in the current tracking period. A deal
-  // closed on the evening of the 31st is that month's where the office is,
-  // though UTC is already on the 1st.
+  // Every deal recorded for this agent in the same tracking period counts
+  // toward the tier, whatever order they were entered in: counting only the
+  // ones dated earlier would pay less for a March closing entered after
+  // April's. A deal closed on the evening of the 31st is that month's where the
+  // office is, though UTC is already on the 1st.
   const timeZone = await resolveOrgTimeZone(organizationId);
   const period = periodOf(config.trackingPeriod, closedAt, timeZone);
-  const periodEnd = closedAt;
   const priorDealsInPeriod = records.filter(
     (r) =>
       r.teamMemberId === teamMemberId &&
       periodOf(config.trackingPeriod, r.dealClosedAt, timeZone) === period &&
-      r.dealClosedAt <= periodEnd &&
       r.dealId !== dealId
   ).length;
 
