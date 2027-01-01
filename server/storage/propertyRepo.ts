@@ -1,7 +1,7 @@
 // Properties.
 // Extracted from the god-class server/storage.ts.
 
-import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { assertWritableLandStatus } from "../utils/landStatus";
@@ -12,8 +12,8 @@ import {
   type Property, type InsertProperty,
 } from "@shared/schema";
 import { assertNotUnderLegalHold } from "../services/legalHold";
-import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
+import { deleteDealsWhere } from "./deleteDeals";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { savedData } from "./paxNotes";
@@ -202,7 +202,7 @@ export const propertyRepo = {
   async deleteProperty(
     this: DatabaseStorage,
     id: number,
-    organizationId?: number,
+    organizationId: number,
     options?: { cascadeDeals?: boolean },
   ): Promise<void> {
     // Task 223: Soft delete — set status='deleted' on the property (and cascade soft-delete
@@ -213,32 +213,15 @@ export const propertyRepo = {
     // already soft-deleted the recorded sample deals itself via bulkDeleteDeals,
     // and every other deal on the parcel is the customer's — deleting the sample
     // parcel must not take them with it. Every other caller keeps the cascade.
-    if (organizationId !== undefined) {
-      await assertNotUnderLegalHold(organizationId, "property", id);
-    }
-    const conditions = [eq(properties.id, id)];
-    if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
+    await assertNotUnderLegalHold(organizationId, "property", id);
     await db.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(...conditions));
-    if (organizationId !== undefined) {
-      const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
-      await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
-    }
+      .where(and(eq(properties.id, id), eq(properties.organizationId, organizationId)));
+    const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
+    await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
     if (options?.cascadeDeals === false) return;
     // Soft-delete any deals tied to this property so they also disappear from list views
-    const dealConditions: SQL[] = [eq(deals.propertyId, id)];
-    if (organizationId) dealConditions.push(eq(deals.organizationId, organizationId));
-    // A deleted closed deal is not a sale: its recorded comp is retracted.
-    const closedBefore = await db.select({ id: deals.id, organizationId: deals.organizationId })
-      .from(deals)
-      .where(and(...dealConditions, eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(...dealConditions));
-    for (const d of closedBefore) {
-      recordDealTransitionEvidence(d.organizationId, { status: "closed" }, { id: d.id, status: "deleted" });
-    }
+    await deleteDealsWhere(organizationId, eq(deals.propertyId, id));
   },
 
   async getPropertyCount(this: DatabaseStorage, orgId: number): Promise<number> {
@@ -264,13 +247,7 @@ export const propertyRepo = {
     await db.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })
       .where(and(eq(properties.organizationId, orgId), inArray(properties.id, owned)));
-    const closedBefore = await db.select({ id: deals.id })
-      .from(deals)
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.propertyId, owned), eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.propertyId, owned)));
-    for (const d of closedBefore) recordDealTransitionEvidence(orgId, { status: "closed" }, { id: d.id, status: "deleted" });
+    await deleteDealsWhere(orgId, inArray(deals.propertyId, owned));
     const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
     for (const id of owned) await withdrawListingsForUnheldProperty(orgId, id, "deleted");
     return owned.length;

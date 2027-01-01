@@ -13,11 +13,13 @@ import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../sto
 import { logger } from "../utils/logger";
 import { publishDealLifecycle, recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import { recordCommissionOnClose } from "../services/dealCloseCommission";
+import { endDealSigning } from "../services/esign/endDealSigning";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 
 import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
 import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
+import { deleteDealsWhere } from "./deleteDeals";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 import { contractWasAssignedAway } from "./assignedAway";
 import { settlePropertyOnSale } from "./saleAtClose";
@@ -443,7 +445,13 @@ export const dealRepo = {
           }
           return row;
         })
-      : await write(db);
+      : before && updates.status === "cancelled" && before.status !== "cancelled"
+        ? await withTransaction(async (tx) => {
+            const row = await write(tx);
+            if (row) await endDealSigning(tx, before.organizationId, [id], "cancelled");
+            return row;
+          })
+        : await write(db);
 
     // The row was there when read and the write matched nothing: it moved on
     // (DEFECT-0276 (2)). A row that was never there still returns undefined.
@@ -564,14 +572,7 @@ export const dealRepo = {
   async bulkDeleteDeals(this: DatabaseStorage, orgId: number, ids: number[]): Promise<number> {
     // Task 223: Soft delete — set status='deleted' rather than hard-deleting
     if (ids.length === 0) return 0;
-    // A deleted closed deal is not a sale: its recorded comp is retracted.
-    const closedBefore = await db.select({ id: deals.id })
-      .from(deals)
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids), eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
-    for (const d of closedBefore) recordDealTransitionEvidence(orgId, { status: "closed" }, { id: d.id, status: "deleted" });
+    await deleteDealsWhere(orgId, inArray(deals.id, ids));
     return ids.length;
   },
 
@@ -650,6 +651,9 @@ export const dealRepo = {
           const agreed = agreedFor(row.id);
           if (Object.keys(agreed).length === 0) continue;
           await tx.update(deals).set(agreed).where(and(eq(deals.organizationId, orgId), eq(deals.id, row.id)));
+        }
+        if (updates.status === "cancelled") {
+          await endDealSigning(tx as unknown as PrimaryDb, orgId, beforeRows.filter((b) => b.status !== "cancelled").map((b) => b.id), "cancelled");
         }
         return written.length;
       });

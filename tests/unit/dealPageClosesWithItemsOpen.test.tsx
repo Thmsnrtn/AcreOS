@@ -175,3 +175,20 @@ it("leaving the price dialog closes nothing, and the next close with nothing ope
   await settle();
   expect(h.api.mock.calls.map((c) => c[0])).toEqual(["PUT"]);
 });
+
+// Cancelling can't be undone and ends the deal's signing links (dealCalledOffEndsItsSigning.realdb.test.ts).
+it("cancelling says what goes with it, and nothing is sent until it is confirmed", async () => {
+  gate = { canAdvance: true, incompleteItems: [] };
+  await pick("cancelled");
+  expect(dialog()!.textContent).toContain("Any document still out for signature is withdrawn, so its signing links stop working.");
+  expect(dialog()!.textContent).toContain("A cancelled deal can't be moved back to another stage.");
+  expect(h.api).not.toHaveBeenCalled();
+  await act(async () => button("Keep the deal").click());
+  await settle();
+  expect([dialog(), h.api.mock.calls.length]).toEqual([null, 0]);
+  await pick("cancelled");
+  await act(async () => button("Cancel the deal").click());
+  await settle();
+  expect(h.api.mock.calls).toEqual([["PUT", "/api/deals/41", expect.objectContaining({ status: "cancelled" })]]);
+  expect(dialog()).toBeNull();
+});
