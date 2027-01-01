@@ -172,10 +172,11 @@ describe.runIf(realDbAvailable)("deal and reply routes (real DB)", () => {
     it("the Today queue shows its own day, and tomorrow's task is not in it yet", async () => {
       const { body } = await request(app).get("/api/today");
       const shown = Object.fromEntries((body.queue as { id: string; description: string }[]).filter((i) => i.id.startsWith("task-")).map((i) => [i.id, i.description]));
+      // 2027-01-01: a row's id names its day too, so a task moved to another day comes back after Done.
       expect(shown).toEqual({
-        [`task-${ids["2026-11-01"]}`]: "Overdue · Due Nov 1",
-        [`task-${ids["2026-11-02"]}`]: "Overdue · Due Nov 2",
-        [`task-${ids["2026-11-03"]}`]: "Due Nov 3",
+        [`task-${ids["2026-11-01"]}.2026-11-01`]: "Overdue · Due Nov 1",
+        [`task-${ids["2026-11-02"]}.2026-11-02`]: "Overdue · Due Nov 2",
+        [`task-${ids["2026-11-03"]}.2026-11-03`]: "Due Nov 3",
       });
     });
 
