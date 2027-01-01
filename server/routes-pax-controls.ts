@@ -100,7 +100,7 @@ import {
   type PaxSendsRailLevel,
   type PaxSiteEntry,
 } from "@shared/pax-controls";
-import { PAX_LABELS, PAX_LIMIT_COPY, PAX_PAUSE_COPY } from "@shared/pax-glossary";
+import { PAX_LABELS, PAX_LIMIT_COPY, PAX_MY_SITES_COPY, PAX_PAUSE_COPY } from "@shared/pax-glossary";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
@@ -831,6 +831,12 @@ router.patch("/controls", async (req: AuthenticatedRequest, res: Response) => {
     }
     // PX-7: `mySites` is a full replacement (omitted = keep the stored list).
     const mergedSites = mySitesPatch ? normalizedSites(mySitesPatch) : before.mySites;
+    // Pax finds a site by its name. Two that already shared one can still be tidied up.
+    const named = (s: PaxSiteEntry) => s.label.trim().toLowerCase();
+    const wasListed = (s: PaxSiteEntry) => before.mySites.some((b) => siteKey(b) === siteKey(s) && named(b) === named(s));
+    if (mergedSites.some((s) => !wasListed(s) && mergedSites.some((o) => o !== s && named(o) === named(s)))) {
+      return Errors.badRequest(res, PAX_MY_SITES_COPY.nameTaken);
+    }
     const next = storedControlsSchema.safeParse({
       ...before,
       ...scalarPatch,

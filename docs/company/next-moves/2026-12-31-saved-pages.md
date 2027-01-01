@@ -7,14 +7,14 @@ On a parcel's Land status tab, choosing a status opens the confirm window at onc
 **What changed.**
 
 - A county site is saved with the page that was pasted, and Pax starts from that page. The list shows the whole address.
-- Two counties on one website can both be listed. Asking for one by its name opens its own page. Asking by the website's address alone opens its home page, not whichever county was saved first.
-- Two sites can't have the same name, because Pax finds them by name.
+- Two counties on one website can both be listed. Asking for one by its name opens its own page. Asking by the website's address alone opens its home page, not whichever county was saved first. Pax also takes a page's address without the https, the way the list shows it, on a website that is on the list.
+- Two sites can't have the same name, because Pax finds them by name. The screen and the server both check that.
 - An address with a port number, or one too long to save, is refused with the reason. It used to be saved without the port, which is a different website.
 - A saved page can only ever be on the website it was saved with. The server checks this when it saves and again every time it reads the list.
 - The box asks for the search page's address and shows an example of one.
 - The land status notes are typed in the confirm window and saved with the change. Cancel clears them. If the save is refused, they stay and the reason is shown.
 
-**Proof.** The list's reader, its save route, Pax's site check and both screens have tests. Twenty-two deliberate breaks each fail a test. The tests around it: 3000 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** The list's reader, its save route, Pax's site check and both screens have tests. Twenty-seven deliberate breaks each fail a test. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 

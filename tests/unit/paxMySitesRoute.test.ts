@@ -173,6 +173,23 @@ describe("PATCH /controls { mySites }", () => {
     expect(H.set).not.toHaveBeenCalled();
   });
 
+  it("refuses a second site with a name already taken, and writes nothing", async () => {
+    const pima = { host: "records.example.com", label: "Pima", page: "/pima" };
+    H.current.mySites = [pima];
+    const res = await patch({ mySites: [pima, { host: "recorder.example.gov", label: " pIMA " }] });
+    expect(res.statusCode).toBe(400);
+    expect((res.body as { message: string }).message).toContain("Another site on your list has that name");
+    expect(H.set).not.toHaveBeenCalled();
+  });
+
+  it("a list that already has two sites with one name can still be changed", async () => {
+    const twins = [{ host: "a.example.gov", label: "Pima" }, { host: "b.example.gov", label: "Pima" }];
+    H.current.mySites = twins;
+    const res = await patch({ mySites: [...twins, { host: "c.example.gov", label: "Gila" }] });
+    expect(res.statusCode).toBe(200);
+    expect(written()[0].mySites).toHaveLength(3);
+  });
+
   it("an empty list clears the sites", async () => {
     H.current.mySites = [{ host: "assessor.example.gov", label: "A" }];
     const res = await patch({ mySites: [] });

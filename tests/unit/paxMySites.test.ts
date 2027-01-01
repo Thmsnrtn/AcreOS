@@ -350,6 +350,19 @@ describe("the site gate", () => {
     expect(resolveSearchSite("https://records.example.com/pima/x", shared)).toMatchObject({ via: "my_sites", url: "https://records.example.com/pima/x", label: "records.example.com" });
   });
 
+  it("a page typed without https, the way the list shows it, opens on a listed website and no other", () => {
+    const shared = [
+      { ...site("records.example.com", "Cochise"), page: "/cochise/search" },
+      { ...site("records.example.com", "Pima"), page: "/pima/search" },
+    ];
+    expect(resolveSearchSite("records.example.com/pima/search", shared)).toEqual({ kind: "allowed", url: "https://records.example.com/pima/search", host: "records.example.com", via: "my_sites", label: "Pima" });
+    expect(resolveSearchSite("records.example.com/other", shared)).toMatchObject({ kind: "allowed", url: "https://records.example.com/other", label: "records.example.com" });
+    expect(resolveSearchSite("assessor.example.gov/parcels", list)).toMatchObject({ kind: "allowed", url: "https://assessor.example.gov/parcels", label: "Cochise County assessor" });
+    for (const arg of ["treasurer.example.gov/search", "assessor.example.gov.evil.com/search", "assessor.example.gov:8443/search", "user:pw@assessor.example.gov/search"]) {
+      expect(resolveSearchSite(arg, list).kind, arg).toBe("refused");
+    }
+  });
+
   it("refuses an unlisted site named by a bare name or host — the model cannot add a site by saying so", () => {
     for (const arg of ["treasurer.example.gov", "Pima County treasurer", "example.gov", "www.treasurer.example.gov"]) {
       expect(resolveSearchSite(arg, list), arg).toEqual({ kind: "refused", reason: "site_not_listed" });

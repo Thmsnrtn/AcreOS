@@ -41,7 +41,7 @@
 import { z } from "zod";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
-import { mySitesOnHost, normalizeSiteHost, siteStartUrl, type PaxSiteEntry, type PaxStance } from "@shared/pax-controls";
+import { mySitesOnHost, normalizeSiteHost, siteFromInput, siteKey, siteStartUrl, type PaxSiteEntry, type PaxStance } from "@shared/pax-controls";
 import type {
   BrowseAnchorDescriptor,
   BrowseFormDescriptor,
@@ -175,6 +175,15 @@ export function resolveSearchSite(site: unknown, mySites: readonly PaxSiteEntry[
 
   // Some other scheme (javascript:, ftp://, data:) is not a website address at all.
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return { kind: "refused", reason: "not_an_address" };
+
+  // A page typed without https, the way the list shows it: fine on a listed website only.
+  const typed = siteFromInput(raw);
+  if (typed !== null && typeof typed === "object" && typed.page) {
+    const onHost = mySitesOnHost(mySites, typed.host);
+    if (onHost.length === 0) return { kind: "refused", reason: "site_not_listed" };
+    const named = onHost.find((s) => siteKey(s) === siteKey(typed)) ?? (onHost.length === 1 ? onHost[0] : null);
+    return { kind: "allowed", url: siteStartUrl(typed), host: typed.host, via: "my_sites", label: named?.label ?? typed.host };
+  }
 
   // A bare name or host: usable only if it is on the list. A name that is not on
   // the list (or not even a host) is "not listed" — saying a site's name does not add it.
