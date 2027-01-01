@@ -141,4 +141,73 @@ describe("DataSourceBroker built-in federal fetch (empty data_sources table)", (
     expect(result.data).toBeNull();
     expect(result.fallbacksUsed.join(" ")).toMatch(/built-in federal/i);
   });
+
+  // It used to stop asking EVERY federal source after five failures in a row,
+  // until the app restarted.
+  it("leaves one failing service alone for five minutes, goes on asking the others, then asks it again", async () => {
+    // This file reloads modules, so the clock has to be the one the broker sees.
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    let femaUp = false;
+    fetchSpy.mockImplementation(async (url: unknown) =>
+      new URL(String(url)).hostname === "hazards.fema.gov"
+        ? femaUp
+          ? { ok: true, status: 200, json: async () => ({ features: [{ attributes: { FLD_ZONE: "AE", ZONE_SUBTY: "" } }] }) }
+          : { ok: false, status: 503, json: async () => ({}) }
+        : { ok: true, status: 200, json: async () => ({ value: "331.673", date: "2021-11-06" }) },
+    );
+    const broker = new DataSourceBroker();
+    const at = { latitude: 33.4484, longitude: -112.074, maxTier: "free" as const };
+    try {
+      for (let i = 0; i < 5; i++) expect((await broker.lookup("flood_zone", at)).success).toBe(false);
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+
+      femaUp = true;
+      const resting = await broker.lookup("flood_zone", at);
+      expect(resting).toMatchObject({ success: false, data: null });
+      expect(resting.fallbacksUsed.join(" ")).toMatch(/not asked/);
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+      expect((await broker.lookup("elevation", at)).success).toBe(true);
+
+      // A caller that decides for itself is not held back.
+      femaUp = false;
+      expect((await broker.lookup("flood_zone", { ...at, askWhileResting: true })).success).toBe(false);
+      expect(fetchSpy).toHaveBeenCalledTimes(7);
+
+      // That failure started the five minutes again.
+      setSimulatedClockOffset(4 * 60 * 1000);
+      await broker.lookup("flood_zone", at);
+      expect(fetchSpy).toHaveBeenCalledTimes(7);
+
+      // Still down after the rest: one try, then it rests again.
+      setSimulatedClockOffset(6 * 60 * 1000);
+      await broker.lookup("flood_zone", at);
+      await broker.lookup("flood_zone", at);
+      expect(fetchSpy).toHaveBeenCalledTimes(8);
+
+      femaUp = true;
+      setSimulatedClockOffset(12 * 60 * 1000);
+      for (let i = 0; i < 3; i++) expect((await broker.lookup("flood_zone", at)).success).toBe(true);
+    } finally {
+      setSimulatedClockOffset(0);
+    }
+  });
+
+  it("does the same for a source listed in the database", async () => {
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    const broker = new DataSourceBroker();
+    const listed = { id: 7, key: "zoning", title: "City zoning", category: "zoning", accessLevel: "free", isEnabled: true, costPerCall: 0, priority: 1, apiUrl: "https://gis.example.gov/zoning", portalUrl: null };
+    vi.spyOn(broker as unknown as { getSourcesForCategory: () => Promise<unknown[]> }, "getSourcesForCategory").mockResolvedValue([listed]);
+    const ask = vi.spyOn(broker as unknown as { executeSourceLookup: () => Promise<unknown> }, "executeSourceLookup").mockRejectedValue(new Error("HTTP 503"));
+    const at = { latitude: 33.4484, longitude: -112.074 };
+    try {
+      for (let i = 0; i < 7; i++) expect((await broker.lookup("zoning", at)).success).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(5);
+      setSimulatedClockOffset(6 * 60 * 1000);
+      ask.mockResolvedValue({ zone: "AG" });
+      expect((await broker.lookup("zoning", at)).data).toEqual({ zone: "AG" });
+      expect((await broker.lookup("zoning", at)).success).toBe(true);
+    } finally {
+      setSimulatedClockOffset(0);
+    }
+  });
 });

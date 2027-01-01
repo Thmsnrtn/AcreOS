@@ -20,6 +20,7 @@ import type {
   ProviderLookupContext,
 } from "./types";
 import { clock } from "../../utils/clock";
+import { NotAvailableError } from "./lookupMiss";
 
 /**
  * Regrid's published API price floor, in cents PER RECORD RETURNED — a call
@@ -104,7 +105,7 @@ export const regridProvider: DataProvider = {
     const apiKey = ctx?.apiKeyOverride ?? await getApiKey();
 
     if (!apiKey) {
-      throw new Error("Regrid API key not configured");
+      throw new NotAvailableError("Regrid API key not configured");
     }
 
     // Only the customer's OWN key is handed down as theirs — the parcel

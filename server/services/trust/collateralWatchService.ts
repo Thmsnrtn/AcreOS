@@ -144,14 +144,16 @@ export async function runCollateralWatch(): Promise<{ parcels: number; checked: 
         continue;
       }
       try {
+        let unanswered = false;
         const result = await providerRegistry.lookup(
           "parcel_data",
           { type: "apn", apn: c.apn, state: c.state, county: c.county },
           "free",
           0,
           organizationId,
-          { allowProviders: ["county-gis"] },
+          { allowProviders: ["county-gis"], onMiss: (miss) => (unanswered = miss.kind === "unreachable") },
         );
+        if (unanswered) continue; // the county did not answer: this parcel was not checked today
         checked += 1;
         const value = taxStatusOfCountyGisParcel(result?.data);
         if (classifyTaxStatus(value) !== "delinquent") continue;

@@ -166,6 +166,20 @@ describe.runIf(realDbAvailable)("measured, or said not to be (real DB)", () => {
       expect(await verdict(4)).toMatchObject({ allowed: false, kind: "batchRows", cap: 10, used: 7 });
     });
 
+    it("the batch that already waits can be asked for again, and the one waiting is handed back", async () => {
+      const { proposePendingAction } = await import("../../server/services/approvalKernel");
+      const batch = (n: number) => ({ organizationId: orgId, toolName: "create_properties_batch", args: { properties: lots(n) } });
+      const first = await proposePendingAction(batch(8));
+      expect(await verdict(8)).toEqual({ allowed: true });
+      expect((await proposePendingAction(batch(8))).id).toBe(first.id);
+      expect(await verdict(7), "another batch is a new one").toMatchObject({ allowed: false, used: 8 });
+      for (const over of [{ status: "rejected" }, { status: "pending", expiresAt: new Date(Date.now() - MINUTE) }, { organizationId: otherOrg, expiresAt: new Date(Date.now() + 60 * MINUTE) }]) {
+        await db.update(s.pendingActions).set(over as never).where(orm.eq(s.pendingActions.id, first.id));
+        await ask(lots(5), { expiresAt: new Date(Date.now() + 60 * MINUTE) });
+        expect(await verdict(8), JSON.stringify(over)).toMatchObject({ allowed: false });
+      }
+    });
+
     it("not the ones that are over, asked another day, another account's, or another kind", async () => {
       for (const status of ["rejected", "executed", "expired"]) await ask(lots(9), { status });
       await ask(lots(9), { expiresAt: new Date(Date.now() - MINUTE) });

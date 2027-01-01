@@ -207,7 +207,10 @@ export async function runDataSourceProbes(): Promise<ProbeOutcome[]> {
     try {
       // Probe the FREE tier with zero credits — exercises exactly the free
       // data stack a free-tier customer hits.
-      result = await providerRegistry.lookup(probe.category, probe.input, "free", 0);
+      result = await providerRegistry.lookup(probe.category, probe.input, "free", 0, undefined, {
+        // A failed source is still named, so its history stays in one place.
+        onMiss: (miss) => (source = miss.sources[0] ?? source),
+      });
       const reason = probe.check(result);
       healthy = reason === null;
       detail = reason ?? undefined;
