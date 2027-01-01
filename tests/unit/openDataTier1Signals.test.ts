@@ -379,7 +379,8 @@ describe("parseSdaColumnRows — json+columnname payloads", () => {
   it("returns [] for empty/malformed payloads (no invented rows)", () => {
     expect(parseSdaColumnRows({})).toEqual([]);
     expect(parseSdaColumnRows({ Table: [["only-header"]] })).toEqual([]);
-    expect(parseSdaColumnRows(null)).toEqual([]);
+    // Rewritten 2027-01-01: a reply that isn't about soil read as "no rows". The service says none as {}.
+    for (const other of [null, { error: "busy" }, "Service Unavailable"]) expect(() => parseSdaColumnRows(other)).toThrow("gave no answer");
   });
 });
 
