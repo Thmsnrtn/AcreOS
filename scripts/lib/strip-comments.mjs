@@ -7,7 +7,9 @@
  * scanner that still does.
  */
 
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { blankSpans, spansFromDiskOr } from "./comment-answers.mjs";
 
 /**
  * ── A COMMENT CANNOT IMPORT ANYTHING ────────────────────────────────────────
@@ -60,7 +62,7 @@ import ts from "typescript";
 export function stripCommentsPreservingLines(src) {
   const cached = MEMO.get(src);
   if (cached !== undefined) return cached;
-  const result = stripUncached(src);
+  const result = blankSpans(src, spansFromDiskOr(FINDER, src, () => findCommentSpans(src)));
   if (MEMO.size >= MEMO_LIMIT) {
     const oldest = MEMO.keys().next();
     if (!oldest.done) MEMO.delete(oldest.value);
@@ -72,8 +74,11 @@ export function stripCommentsPreservingLines(src) {
 const MEMO = new Map();
 const MEMO_LIMIT = 4096;
 
-function stripUncached(src) {
-  const out = src.split("");
+// Kept on disk too, so each file is parsed once, not once per script (comment-answers.mjs).
+const FINDER = fileURLToPath(import.meta.url);
+
+function findCommentSpans(src) {
+  const spans = [];
   // Both kinds are tried and the one the parser had fewer diagnostics on wins:
   // force TSX on a plain .ts and `db.select<Row>()` becomes an unclosed JSX
   // element; force TS on a component and every `<Foo />` is a syntax error.
@@ -94,9 +99,7 @@ function stripUncached(src) {
     for (const r of ranges) {
       if (seen.has(r.pos)) continue;
       seen.add(r.pos);
-      for (let j = r.pos; j < r.end && j < src.length; j += 1) {
-        if (src[j] !== "\n") out[j] = " ";
-      }
+      spans.push([r.pos, r.end]);
     }
   };
   const visit = (node) => {
@@ -109,7 +112,15 @@ function stripUncached(src) {
   visit(sf);
   take(ts.getLeadingCommentRanges(src, 0));
   take(ts.getLeadingCommentRanges(src, sf.endOfFileToken.getFullStart()));
-  return out.join("");
+  // A block comment whose text holds another opener is reported twice, once from
+  // inside itself, so overlapping spans are joined.
+  const joined = [];
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    const last = joined[joined.length - 1];
+    if (last && start < last[1]) last[1] = Math.max(last[1], end);
+    else joined.push([start, end]);
+  }
+  return joined;
 }
 
 /**

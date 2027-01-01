@@ -104,7 +104,7 @@ export const PRICING_TIER_COPY: PricingTierCopy[] = [
       seatLine("free"),
       `${fmtLimit(TIER_LIMITS.free.leads)} leads / ${fmtLimit(TIER_LIMITS.free.properties)} properties / ${fmtLimit(TIER_LIMITS.free.notes)} notes`,
       `Pax assistant (${fmtLimit(TIER_LIMITS.free.ai_requests)} messages / mo)`,
-      "Mail your first 5 letters — on your own Lob or PostGrid account, or with purchased mail credits",
+      "Mail your first 5 letters with purchased mail credits",
       "Lead inbox with Pax drafts",
       "6 free data sources",
     ],
