@@ -158,7 +158,9 @@ const PROTECTABLE_SENDS = [
 // by this scanner on the merged tree, not estimated.
 // 51 -> 50 on 2026-12-26: the paid-plan welcome email passes a key derived from
 // its checkout session, so a redelivered webhook replays instead of resending.
-const UNPROTECTED_SEND_SITES_BASELINE = 50;
+// 50 -> 49 on 2027-01-01: a reply from the Inbox carries the key its page holds for
+// those words, so Send pressed again after a lost answer replays.
+const UNPROTECTED_SEND_SITES_BASELINE = 49;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -574,6 +574,10 @@ export interface EmailOptions {
 export interface EmailResult {
   success: boolean;
   messageId?: string;
+  /** Keyed sends only: this key's email had already gone out, and was not sent again. */
+  replayed?: boolean;
+  /** Keyed sends only: not known to have failed. This email, or an earlier try with its key, may have gone out. */
+  mayHaveBeenSent?: boolean;
   error?: string;
   errorType?: EmailErrorType;
   attempts?: number;
@@ -781,7 +785,7 @@ export class EmailService {
           }
           return { status: 'ambiguous', error };
         },
-        (externalId) => ({ success: true, messageId: externalId ?? undefined }),
+        (externalId) => ({ success: true, replayed: true, messageId: externalId ?? undefined }),
       ).catch((err) => {
         // The boundary refuses (in-flight / ambiguous / key reused) by
         // throwing. Surface that as a structured non-retryable failure rather
@@ -790,6 +794,7 @@ export class EmailService {
         return {
           ...(refused ?? {}),
           success: false,
+          mayHaveBeenSent: !(refused && isEmailFailureProvablyUnperformed(refused)),
           error: err instanceof Error ? err.message : String(err),
           retryable: false,
         } satisfies EmailResult;
