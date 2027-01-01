@@ -136,11 +136,19 @@ describe("behaviour: each tick runs its engine once per UTC day, when due", () =
     expect(h.dealRuns).toEqual([]);
   });
 
-  it("deal machine: briefings still go at 13 UTC", async () => {
-    h.now = new Date("2026-12-07T13:10:00Z");
+  // 2027-01-01: was "at 13 UTC" only, so a worker restarted across that hour
+  // skipped the day. Each tick of the morning asks again; that an account still
+  // gets one email a day is pinned in summaryEmails.realdb.test.ts.
+  it.each([
+    ["12:59", 0],
+    ["13:10", 1],
+    ["15:59", 1],
+    ["16:00", 0],
+  ])("deal machine: the tick at %s UTC asks for the briefings %i time(s)", async (time, asked) => {
+    h.now = new Date(`2026-12-07T${time}:00Z`);
     h.ranToday = true;
     await fire("startAutonomousDealMachineJob");
-    expect(h.briefings).toBe(1);
+    expect(h.briefings).toBe(asked);
     expect(h.dealRuns).toEqual([]);
   });
 
