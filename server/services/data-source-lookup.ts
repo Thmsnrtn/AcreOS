@@ -1,7 +1,7 @@
 import { storage } from "../storage";
 import type { DataSource, DataSourceCache } from "@shared/schema";
 import { logger } from "../utils/logger";
-import { safeWgs84, parseSdaColumnRows, floodZoneFromNfhl } from "./data-source-broker";
+import { safeWgs84, parseSdaColumnRows, floodZoneFromNfhl, featuresIn } from "./data-source-broker";
 import { clock } from "../utils/clock";
 
 interface LookupResult {
@@ -123,7 +123,7 @@ export class DataSourceLookupService {
       throw new Error(data.error.message || "FEMA API returned an error");
     }
     
-    return floodZoneFromNfhl(data.features, clock.now());
+    return floodZoneFromNfhl(featuresIn(data, "FEMA"), clock.now());
   }
 
   /**
@@ -203,7 +203,7 @@ export class DataSourceLookupService {
       throw new Error(data.error.message || "NWI API returned an error");
     }
     
-    const features = data.features || [];
+    const features = featuresIn(data, "NWI");
     const hasWetlands = features.length > 0;
     
     if (!hasWetlands) {
@@ -217,7 +217,7 @@ export class DataSourceLookupService {
       };
     }
     
-    const firstFeature = features[0].attributes;
+    const firstFeature = features[0].attributes ?? {};
     return {
       hasWetlands: true,
       classification: firstFeature.WETLAND_TYPE || firstFeature.ATTRIBUTE,
@@ -414,6 +414,7 @@ export class DataSourceLookupService {
     }
     
     const sites = await response.json();
+    if (!Array.isArray(sites)) throw new Error("EPA gave no list of facilities");
     
     return {
       nearbySites: sites.slice(0, 10).map((site: any) => ({
