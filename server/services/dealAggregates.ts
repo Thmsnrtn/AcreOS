@@ -11,6 +11,8 @@
  * unit-tested without mocking the whole route file's import graph.
  */
 
+import { ACTIVE_DEAL_STATUSES, CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+
 /**
  * Benchmark days a deal may sit in a stage before it is considered slow /
  * stalled. MUST mirror STAGE_BENCHMARK_DAYS in client/src/pages/deals.tsx
@@ -37,7 +39,7 @@ export interface DealAggregateRow {
   /** Deals in this (status, type) group. */
   count: number;
   /**
-   * SUM(ROUND(COALESCE(offer_amount, accepted_amount, 0) * 100)) — INTEGER
+   * SUM of each deal's value (the agreed price, else the offer) — INTEGER
    * CENTS (W3.3). Postgres returns ::bigint as a string; folding coerces.
    * The old ::float8 dollar sum accumulated float error across groups.
    */
@@ -50,6 +52,8 @@ export interface DealAggregateRow {
   warnAtLeastCount: number;
   /** Deals with no accepted amount recorded. */
   noAcceptedAmountCount: number;
+  /** Deals with neither an agreed price nor an offer. */
+  noValueCount: number;
 }
 
 export interface DealAggregatesResponse {
@@ -60,8 +64,10 @@ export interface DealAggregatesResponse {
     acquisitions: number;
     /** type=disposition, status != cancelled. */
     dispositions: number;
-    /** Sum of offer-or-accepted amount over active (not closed/cancelled) deals. */
+    /** Sum of the agreed price, else the offer, over active (not closed/cancelled) deals. */
     totalPipelineValue: number;
+    /** Active deals with neither: they are NOT in totalPipelineValue, so the figure says so. */
+    openWithoutPriceCount: number;
     /** Sum of accepted amount over closed deals. */
     closedValue: number;
     /** Closed deals with no accepted amount: they are NOT in closedValue, so the figure says so. */
@@ -75,7 +81,8 @@ export interface DealAggregatesResponse {
   stages: { status: string; count: number; value: number }[];
 }
 
-const ACTIVE = (status: string) => status !== "closed" && status !== "cancelled";
+const ACTIVE = (status: string) => (ACTIVE_DEAL_STATUSES as readonly string[]).includes(status);
+const CLOSED = (status: string) => (CLOSED_DEAL_STATUSES as readonly string[]).includes(status);
 
 /**
  * Fold the grouped SQL rows into the response shape. Pure function —
@@ -91,6 +98,7 @@ export function foldDealAggregates(rows: DealAggregateRow[]): DealAggregatesResp
     acquisitions: 0,
     dispositions: 0,
     totalPipelineValue: 0,
+    openWithoutPriceCount: 0,
     closedValue: 0,
     closedWithoutPriceCount: 0,
     stalledCount: 0,
@@ -116,12 +124,13 @@ export function foldDealAggregates(rows: DealAggregateRow[]): DealAggregatesResp
     }
     if (ACTIVE(row.status)) {
       pipelineTotalCents += pipelineCents;
+      totals.openWithoutPriceCount += Number(row.noValueCount) || 0;
       totals.stalledCount += stalled;
       // warnAtLeast counts stalled deals too (2x >= ceil(1.25x) for all
       // positive benchmarks), so the strictly-warning band is the difference.
       totals.warningCount += Math.max(0, warnAtLeast - stalled);
     }
-    if (row.status === "closed") {
+    if (CLOSED(row.status)) {
       closedValueCents += acceptedCents;
       totals.closedWithoutPriceCount += Number(row.noAcceptedAmountCount) || 0;
     }

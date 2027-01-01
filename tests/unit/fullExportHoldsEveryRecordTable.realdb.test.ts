@@ -28,7 +28,7 @@ async function seed(organizationId: number, mark: string) {
     ((await db.insert(table as never).values(values as never).returning()) as Array<{ id: never }>)[0].id;
   const o = { organizationId };
   const propertyId = await one(s.properties, { ...o, apn: mark, county: "Travis", state: "TX", sizeAcres: "1" });
-  await one(s.leads, { ...o, firstName: "Ada", lastName: mark, email: `ada@${mark}.test` });
+  const leadId = await one(s.leads, { ...o, firstName: "Ada", lastName: mark, email: `ada@${mark}.test` });
   const tenantId = await one(s.tenants, {
     ...o, firstName: "Tess", lastName: mark, dateOfBirth: "1980-02-03", governmentIdLast4: "9876", screeningCreditScore: 612, screeningHasPriorEviction: true, screeningIncomeMonthlyCents: 432100,
   });
@@ -47,6 +47,11 @@ async function seed(organizationId: number, mark: string) {
   await one(s.customFieldValues, { definitionId, entityId: 1, value: mark });
   await one(s.campaigns, { ...o, name: mark, type: "email", targetCriteria: { state: "TX" } });
   await one(s.tasks, { ...o, title: mark, createdBy: "u" });
+  await one(s.leadEmails, { ...o, leadId, direction: "inbound", fromEmail: `ada@${mark}.test`, toEmail: "reply@example.test", subject: "Re: your land", bodyText: `Yes, "call me"\nafter five, ${mark}` });
+  await one(s.inboxMessages, { ...o, leadId, senderEmail: `ada@${mark}.test`, recipientEmail: "reply@example.test", bodyText: mark });
+  await one(s.leadActivities, { ...o, leadId, type: "note_added", description: `Called: wants 9k, ${mark}`, metadata: { outcome: "answered" } });
+  await one(s.offers, { ...o, leadId, propertyId, status: "sent", cashOffer: "9000", termsOffer: "11000", interestRate: "9.875", sellerNotes: mark });
+  await one(s.offerLetters, { ...o, leadId, propertyId, offerAmount: "9000", letterContent: `Dear Ada,\n${mark}` });
 }
 
 describe.runIf(realDbAvailable)("the full export", () => {
@@ -79,7 +84,7 @@ describe.runIf(realDbAvailable)("the full export", () => {
       const defs = db.select({ id: s.customFieldDefinitions.id }).from(s.customFieldDefinitions).where(orm.inArray(s.customFieldDefinitions.organizationId, orgs));
       await db.delete(s.customFieldValues).where(orm.inArray(s.customFieldValues.definitionId, defs)).catch(() => undefined);
       for (const t of [
-        s.exportJobs, s.rentPaymentAllocations, s.rentPayments, s.rentCharges, s.securityDeposits, s.leaseAddendums, s.leaseTenants, s.rentalLeases, s.rentalUnits, s.tenants,
+        s.exportJobs, s.offerLetters, s.offers, s.leadActivities, s.inboxMessages, s.leadEmails, s.rentPaymentAllocations, s.rentPayments, s.rentCharges, s.securityDeposits, s.leaseAddendums, s.leaseTenants, s.rentalLeases, s.rentalUnits, s.tenants,
         s.taxCertificates, s.customFieldDefinitions, s.campaigns, s.tasks, s.activityLog, s.leads, s.properties,
       ]) await db.delete(t).where(orm.inArray(t.organizationId, orgs)).catch(() => undefined);
       await db.delete(s.organizations).where(orm.inArray(s.organizations.id, orgs)).catch(() => undefined);
@@ -91,6 +96,7 @@ describe.runIf(realDbAvailable)("the full export", () => {
     expect(tables.FULL_EXPORT_TABLES.map((t) => t.entity)).toEqual([
       "tenants", "rental-units", "leases", "lease-tenants", "lease-addendums", "rent-charges", "rent-payments", "rent-payment-allocations",
       "security-deposits", "tax-certificates", "custom-fields", "custom-field-values", "campaigns", "tasks",
+      "lead-emails", "inbox-messages", "lead-activities", "offers", "offer-letters",
     ]);
     const counts = JSON.parse(await text("schema.json")).counts;
     for (const { entity } of tables.FULL_EXPORT_TABLES) {
@@ -100,6 +106,33 @@ describe.runIf(realDbAvailable)("the full export", () => {
       expect(csv, entity).not.toContain(THEIRS);
       if (entity !== "lease-tenants") expect(csv, entity).toContain(MINE);
       expect(counts[entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())], entity).toBe(1);
+    }
+  });
+
+  // 2027-01-01: "email/SMS history" held the texts alone, and nothing said so.
+  it("holds the emails, call notes, offers and offer letters as they were written", async () => {
+    expect((await parsed("lead-emails.csv"))[0]).toMatchObject({ direction: "inbound", subject: "Re: your land", bodyText: `Yes, "call me"\nafter five, ${MINE}` });
+    expect((await parsed("lead-activities.csv"))[0]).toMatchObject({ type: "note_added", description: `Called: wants 9k, ${MINE}`, metadata: '{"outcome":"answered"}' });
+    expect((await parsed("offers.csv"))[0]).toMatchObject({ status: "sent", cashOffer: "9000", termsOffer: "11000", interestRate: "9.875" });
+    expect((await parsed("offer-letters.csv"))[0]).toMatchObject({ offerAmount: "9000", letterContent: `Dear Ada,\n${MINE}` });
+  });
+
+  it("reads them past the first thousand, and only this organization's", async () => {
+    const table = tables.FULL_EXPORT_TABLES.find((t) => t.entity === "lead-activities")!;
+    const [org] = await db.insert(s.organizations).values({ name: `many-${tag}`, slug: `many-${tag}`, ownerId: `many-${tag}` } as never).returning();
+    orgs.push(org.id);
+    const [lead] = await db.insert(s.leads).values({ organizationId: org.id, firstName: "Bo", lastName: "Many" } as never).returning();
+    await db.insert(s.leadActivities).values(Array.from({ length: 1005 }, (_, i) => ({ organizationId: org.id, leadId: lead.id, type: "note_added", description: `n${i}` })));
+    const rows = await table.read(org.id);
+    expect(new Set(rows.map((r) => r.description)).size).toBe(1005);
+    expect(rows).toHaveLength(1005);
+  });
+
+  it("the README says what the archive leaves out, and that emails are not in the texts file", async () => {
+    const readme = await text("README.md");
+    expect(readme).toMatch(/communications\.csv`\s+— texts and imported messages/);
+    for (const left of ["conversations with Pax", "sequence email that went to each person", "call transcripts", "postal mail history", "rehab budgets", "buyers"]) {
+      expect(readme.replace(/\s+/g, " "), left).toContain(left);
     }
   });
 

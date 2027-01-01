@@ -30,6 +30,7 @@
 
 import { readAllDeals, readAllNotes } from "./storage/wholeBookReads";
 import { onSampleParcel, realPayment, samplePropertyIds } from "./services/onboarding/sampleFilters";
+import { dealValueCents, openDealsValue } from "@shared/deals/dealValue";
 import { summarizeNoteBook } from "@shared/notes/noteBook";
 import { openNotes } from "@shared/notes/noteBookReports";
 import { installmentsDueCents } from "@shared/notes/installmentDue";
@@ -68,7 +69,7 @@ import { observationsVisibleTo, type LeadViewer } from "./services/noticeLeadSco
 import { tasksVisibleTo } from "./services/recordsForViewer";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
-import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { ACTIVE_DEAL_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
 import { orgToday } from "./utils/orgToday";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
@@ -1479,13 +1480,9 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       sampleParcels !== null && !onSampleParcel(x, sampleParcels);
     const realDeals = allDeals.filter(isReal);
     const realNotes = allNotes.filter(isReal);
-    const activeDeals = realDeals.filter((d) => !["closed", "cancelled"].includes(d.status));
-    const pipelineValue = activeDeals.reduce(
-      // deals carry no purchasePrice column (that read was undefined on every
-      // row); the pipeline is valued at the offer on the table.
-      (sum, d) => sum + parseFloat(String(d.offerAmount ?? "0") || "0"),
-      0,
-    );
+    // The agreed price, else the offer: the Deals header and card's own rule.
+    const openDeals = openDealsValue(realDeals);
+    const pipelineValue = openDeals.cents / 100;
 
     // Founder ruling 2026-12-20, item 5: the ONE note rule (`classifyNote`).
     // The cash panel's notes are the open ones (stored "active" or
@@ -1574,23 +1571,20 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
       try {
         return Array.from({ length: SPARK_BUCKETS }, (_, i) => {
           const end = bucketEnd(i);
-          return realDeals.reduce((sum, d: any) => {
+          return realDeals.reduce((sum, d) => {
             const created = d.createdAt ? new Date(d.createdAt) : null;
             if (!created || created > end) return sum;
             // Treat the deal as "active as of bucket end" if it wasn't already
             // closed/cancelled by then. We don't have a status-history table,
             // so we use updatedAt as a proxy: if updatedAt <= bucket end and
             // it's now closed/cancelled, exclude. Otherwise include.
-            const terminal = ["closed", "cancelled"].includes(d.status);
+            const terminal = !(ACTIVE_DEAL_STATUSES as readonly string[]).includes(d.status);
             if (terminal) {
               const updated = d.updatedAt ? new Date(d.updatedAt) : null;
               if (updated && updated <= end) return sum;
             }
-            const value = parseFloat(
-              String(d.purchasePrice ?? d.offerAmount ?? "0") || "0",
-            );
-            return sum + value;
-          }, 0);
+            return sum + (dealValueCents(d) ?? 0);
+          }, 0) / 100;
         });
       } catch {
         return [];
@@ -1691,7 +1685,7 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
         // The field keeps its old name; it was never cash on hand.
         cashOnHand: projected90,
         openDealsValue: pipelineValue,
-        openDealsCount: activeDeals.length,
+        openDealsCount: openDeals.count,
         pendingPayments30: projected30,
         lateCount,
         acquired,

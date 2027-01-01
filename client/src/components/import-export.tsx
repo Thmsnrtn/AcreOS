@@ -232,7 +232,7 @@ export function ImportExportManager() {
         const job = (await res.json()) as { status: string; errorMessage?: string | null };
         if (job.status === "completed") break;
         if (job.status === "failed") throw new Error(job.errorMessage || "The export failed");
-        if (Date.now() > deadline) throw new Error("The export is still running — check back in a few minutes");
+        if (Date.now() > deadline) throw new Error("The export is still running. Settings > Data export will offer the file when it is ready");
       }
       const res = await fetch(`/api/export/jobs/${jobId}/download`, { credentials: "include" });
       if (!res.ok) throw new Error("Couldn't download the export");
@@ -703,11 +703,11 @@ export function ImportExportManager() {
               <div>
                 <h3 className="font-medium text-lg">Export everything</h3>
                 <p className="text-sm text-muted-foreground mt-1">
-                  One ZIP with all your organization&apos;s leads, properties, deals, messages,
-                  notes, payments, rentals and rent ledger, tax certificates, custom fields,
-                  campaigns, tasks, the activity log, the files from your documents imports, and
+                  One ZIP with all your organization&apos;s leads, properties, deals, offers, emails,
+                  texts, call notes, loan notes, payments, rentals and rent ledger, tax certificates, custom
+                  fields, campaigns, tasks, the activity log, the files from your documents imports, and
                   a list of every other file. Tenants&apos; dates of birth, ID digits and screening records,
-                  and your settings, are left out.
+                  and your settings, are left out. The README in the ZIP lists what else is.
                 </p>
               </div>
               <Button

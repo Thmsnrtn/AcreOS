@@ -1,18 +1,24 @@
 /**
  * The full export's record tables beyond the ones with their own exporter:
- * rentals, tax certificates, custom fields, campaigns and tasks, one CSV each.
+ * rentals, tax certificates, custom fields, campaigns, tasks, emails, lead
+ * activity (call notes), offers and offer letters, one CSV each.
  *
  * Every column goes out under its own name, except on tenants (below). A
  * column kept in integer cents is written in dollars without the "Cents", as
  * payments.csv writes money. Every read names the organization.
  */
-import { asc, eq, getTableColumns } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt } from "drizzle-orm";
 import {
   campaigns,
   customFieldDefinitions,
   customFieldValues,
+  inboxMessages,
+  leadActivities,
+  leadEmails,
   leaseAddendums,
   leaseTenants,
+  offerLetters,
+  offers,
   rentalLeases,
   rentalUnits,
   rentCharges,
@@ -25,6 +31,7 @@ import {
 } from "@shared/schema";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "../db";
+import { readAllPages, WHOLE_BOOK_PAGE } from "../storage/wholeBookReads";
 import { escapeCSV } from "./importExport";
 
 /** The organization's own id says nothing in its own archive; an operation key is a retry token. */
@@ -149,6 +156,46 @@ export const FULL_EXPORT_TABLES: readonly ExportTable[] = [
     describe: "tasks",
     columns: columnsOf(tasks),
     read: (org) => db.select().from(tasks).where(eq(tasks.organizationId, org)).orderBy(asc(tasks.id)),
+  },
+  {
+    entity: "lead-emails",
+    describe: "emails on your leads: the replies they sent, and the emails you wrote to them in the app",
+    columns: columnsOf(leadEmails),
+    read: (org) =>
+      readAllPages("lead emails", (afterId) =>
+        db.select().from(leadEmails).where(and(eq(leadEmails.organizationId, org), gt(leadEmails.id, afterId))).orderBy(asc(leadEmails.id)).limit(WHOLE_BOOK_PAGE)),
+  },
+  {
+    entity: "inbox-messages",
+    describe: "emails received in your Inbox",
+    columns: columnsOf(inboxMessages),
+    read: (org) =>
+      readAllPages("inbox messages", (afterId) =>
+        db.select().from(inboxMessages).where(and(eq(inboxMessages.organizationId, org), gt(inboxMessages.id, afterId))).orderBy(asc(inboxMessages.id)).limit(WHOLE_BOOK_PAGE)),
+  },
+  {
+    entity: "lead-activities",
+    describe: "what happened on each lead: call notes, texts, emails and changes, with the date",
+    columns: columnsOf(leadActivities),
+    read: (org) =>
+      readAllPages("lead activities", (afterId) =>
+        db.select().from(leadActivities).where(and(eq(leadActivities.organizationId, org), gt(leadActivities.id, afterId))).orderBy(asc(leadActivities.id)).limit(WHOLE_BOOK_PAGE)),
+  },
+  {
+    entity: "offers",
+    describe: "offers you drafted or sent, with the amounts and the answers",
+    columns: columnsOf(offers),
+    read: (org) =>
+      readAllPages("offers", (afterId) =>
+        db.select().from(offers).where(and(eq(offers.organizationId, org), gt(offers.id, afterId))).orderBy(asc(offers.id)).limit(WHOLE_BOOK_PAGE)),
+  },
+  {
+    entity: "offer-letters",
+    describe: "offer letters, with their wording",
+    columns: columnsOf(offerLetters),
+    read: (org) =>
+      readAllPages("offer letters", (afterId) =>
+        db.select().from(offerLetters).where(and(eq(offerLetters.organizationId, org), gt(offerLetters.id, afterId))).orderBy(asc(offerLetters.id)).limit(WHOLE_BOOK_PAGE)),
   },
 ];
 

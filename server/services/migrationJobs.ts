@@ -1174,7 +1174,7 @@ designed to be portable to other CRMs.
 - \`leads.csv\`            — all leads (sellers + buyers)
 - \`properties.csv\`       — properties + parcels
 - \`deals.csv\`            — acquisition / disposition deals
-- \`communications.csv\`   — email/SMS history (one row per message)
+- \`communications.csv\`   — texts and imported messages (one row per message); emails are in \`lead-emails.csv\` and \`inbox-messages.csv\`
 - \`notes.csv\`            — seller-financed (originated) notes
 - \`acquired-notes.csv\`   — acquired notes (paper you bought), in the note-tape column set; re-import it through the note-tape import
 - \`payments.csv\`         — note payments (servicing ledger + acquired-note ledger)
@@ -1184,16 +1184,25 @@ ${FULL_EXPORT_TABLES.map((t) => `- \`${t.entity}.csv\``.padEnd(26) + ` — ${t.d
 - \`attachments/\`         — files brought in by a documents import, keyed by entity type + ID
 - \`schema.json\`          — export schema version + entity counts
 
+A reply from a lead is in both \`lead-emails.csv\` and \`inbox-messages.csv\`.
+
 Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
 screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
 (open those on their record); and settings, templates and connected accounts.
+
+Only the files listed above are in this archive. What the app holds and this
+archive leaves out includes your conversations with Pax, the copy of a campaign
+or sequence email that went to each person (the campaign's own wording is in
+\`campaigns.csv\`), call transcripts, postal mail history, rehab budgets, buyers
+and due diligence checklists.
 
 ## Bringing it back into RangeMeridian
 
 \`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
 Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
-import. The rental, tax certificate, custom field, campaign and task files are a
-record to keep or to load elsewhere; RangeMeridian has no import for them.
+import. The rental, tax certificate, custom field, campaign, task, email, lead
+activity and offer files are a record to keep or to load elsewhere;
+RangeMeridian has no import for them.
 
 ## Importing into another CRM
 
