@@ -406,7 +406,7 @@ export default function RentRollPage() {
     if (proposals.isLoading) return <Skeleton className="h-4 w-14 inline-block" announce={false} />;
     const p = proposalByCharge.get(chargeId);
     if (!p) return "—";
-    return p.status === "proposed" ? centsExact(p.proposedFeeCents) : p.status.replace(/_/g, " ");
+    return p.status === "proposed" ? centsExact(p.proposedFeeCents) : feeStatusWords(p.status);
   };
 
   return (
@@ -1447,6 +1447,13 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false 
   );
 }
 
+/** A proposal's status as a person reads it. */
+function feeStatusWords(status: LateFeeProposal["status"]): string {
+  if (status === "tenant_share_paid") return "none, the tenant's share is paid";
+  if (status === "tenant_share_unknown") return "none, the tenant's share isn't recorded";
+  return status.replace(/_/g, " ");
+}
+
 /** Who the balance belongs to, on a lease a housing authority pays part of. */
 function whoOwes(balanceCents: number, share: NonNullable<LedgerResponse["tenantShare"]>): string {
   const authority =
@@ -2284,7 +2291,7 @@ function LateFeeProposalDialog({
                 </span>
               </div>
               <div className="text-xs text-muted-foreground">
-                Status: {proposal.status.replace(/_/g, " ")} · {proposal.state} ·{" "}
+                Status: {feeStatusWords(proposal.status)} · {proposal.state} ·{" "}
                 {proposal.graceDays === null
                   ? "grace period not encoded"
                   : `${proposal.graceDays}-day grace`}

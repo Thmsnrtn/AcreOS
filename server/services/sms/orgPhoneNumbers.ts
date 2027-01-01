@@ -12,7 +12,7 @@
  * and some of them answer STOP. Every change of number goes through
  * `saveTwilioConnection`, which keeps the old one as a number of the customer's.
  */
-import { getByokCredential, setByokCredential } from "../byok/key-vault";
+import { connectedTwilioNumbers, getByokCredential, setByokCredential } from "../byok/key-vault";
 import type { ByokCredentialMetadata } from "../byok/key-vault";
 import { storage } from "../../storage";
 import { twilioAccountUrl } from "../../utils/twilioIds";
@@ -126,9 +126,11 @@ export async function saveTwilioConnection(
   next: TwilioLogin & { phoneNumber: string },
   unchanged = "nothing was changed",
 ): Promise<ByokCredentialMetadata> {
-  const [accountSid, , current] = ((await getByokCredential({ organizationId, channel: "twilio" })) ?? "").split(":");
-  if (current && accountSid === next.accountSid && !sameNumber(current, next.phoneNumber)) {
-    await keepNumber(organizationId, next, current, unchanged);
+  // Asked of every earlier connection to this account, not only a live one:
+  // disconnecting first is a change of number too, and so is going to another
+  // account and coming back with a new number.
+  for (const { accountSid, phoneNumber } of await connectedTwilioNumbers(organizationId)) {
+    if (accountSid === next.accountSid && !sameNumber(phoneNumber, next.phoneNumber)) await keepNumber(organizationId, next, phoneNumber, unchanged);
   }
   return setByokCredential({ organizationId, channel: "twilio", plaintext: `${next.accountSid}:${next.authToken}:${next.phoneNumber}` });
 }

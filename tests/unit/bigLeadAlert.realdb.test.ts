@@ -94,6 +94,20 @@ describeReal("a lead reaching a score of 80 is told to the team (real DB)", () =
     expect(sent[0].body).toBe(`Bo Lee (lead ${a.id}): 100 out of 100`);
   }, 60_000);
 
+  it("exactly 80 counts, and 79 does not", async () => {
+    const { leadScoringService } = await import("../../server/services/leadScoring");
+    const factors = vi.spyOn(leadScoringService as unknown as { calculateFactors: () => Promise<unknown> }, "calculateFactors");
+    const [a, b] = await add([{ firstName: "Low" }, { firstName: "Line" }]);
+    // The saved score is (400 + the total) / 8.
+    factors.mockResolvedValue({ all: { value: true, score: 232, weight: 1, explanation: "" } });
+    await leadScoringService.batchScoreLeads([a.id], orgId);
+    factors.mockResolvedValue({ all: { value: true, score: 240, weight: 1, explanation: "" } });
+    await leadScoringService.batchScoreLeads([b.id], orgId);
+    const saved = await db.select({ id: s.leads.id, score: s.leads.score }).from(s.leads).where(d.eq(s.leads.organizationId, orgId));
+    expect(new Map(saved.map((r) => [r.id, r.score]))).toEqual(new Map([[a.id, 79], [b.id, 80]]));
+    await vi.waitFor(() => expect(sent.map((m) => m.body)).toEqual([`Line Lee (lead ${b.id}): 80 out of 100`]));
+  }, 60_000);
+
   it("both score buttons on a lead tell the team", async () => {
     const { registerLeadRoutes } = await import("../../server/routes-leads");
     const { leadScoringService } = await import("../../server/services/leadScoring");

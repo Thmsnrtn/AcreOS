@@ -125,7 +125,7 @@ const UNCOVERED: Record<string, number> = {
   "server/services/etlOrchestrator.ts": 6,
   "server/services/integrationFrameworkV12.ts": 6,
   "server/services/agentOrchestration.ts": 5,
-  "server/services/aiOfferService.ts": 5,
+  "server/services/aiOfferService.ts": 4,
   "server/services/autopilot/hands/run-ad-campaign.ts": 5,
   "server/services/autopilot/hands/send-email.ts": 5,
   "server/services/autopilot/hands/send-sms.ts": 5,
@@ -142,7 +142,7 @@ const UNCOVERED: Record<string, number> = {
 };
 
 /** The register's total — it may only go down. */
-const UNCOVERED_TOTAL_BASELINE = 219;
+const UNCOVERED_TOTAL_BASELINE = 218;
 
 /** A file holding this many refusal objects is a dispatch surface and must be named above. */
 const DISCOVERY_MIN = 3;
