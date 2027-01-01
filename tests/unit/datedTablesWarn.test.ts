@@ -74,9 +74,14 @@ describe("a dated table warns before it runs out", () => {
 });
 
 describe("every dated table is in the warning", () => {
-  const rows = (() => {
+  // A row that has been renewed keeps the one before it, for closings dated
+  // earlier (2027-01-01). Those have run out already and nobody has to act, so
+  // they are read apart from the rows in force.
+  const { rows, earlier } = (() => {
     const src = stripComments(fs.readFileSync(path.join(ROOT, "shared/regulatory/transferTax.ts"), "utf8"));
-    return [...src.matchAll(/effectiveThrough:\s*"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
+    const ends = (text: string) => [...text.matchAll(/effectiveThrough:\s*"(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
+    const PREVIOUS = /\bprevious:[^\n]*/g;
+    return { rows: ends(src.replace(PREVIOUS, "")), earlier: ends((src.match(PREVIOUS) ?? []).join("\n")) };
   })();
 
   it("each transfer-tax row with an end date", () => {
@@ -86,6 +91,18 @@ describe("every dated table is in the warning", () => {
       const [state, county] = r.place.split(/ (.*)/);
       expect(transferTaxRuleFor(state, county)?.effectiveThrough).toBe(r.effectiveThrough);
     }
+  });
+
+  it("and the row before a renewed one ends the day before it starts", () => {
+    const ends = datedTransferTaxRules().flatMap((r) => {
+      const [state, county] = r.place.split(/ (.*)/);
+      const from = transferTaxRuleFor(state, county)?.effectiveFrom;
+      const before = from && transferTaxRuleFor(state, county, addDaysIso(from, -1));
+      if (!before || before.effectiveThrough === r.effectiveThrough) return [];
+      expect(before.effectiveThrough).toBe(addDaysIso(from, -1));
+      return [before.effectiveThrough];
+    });
+    expect(ends.sort()).toEqual([...earlier].sort());
   });
 
   /** A list of covered years, or a last day, written in a source file. */
