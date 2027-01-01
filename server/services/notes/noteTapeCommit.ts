@@ -67,6 +67,8 @@ export interface CommitNoteTapeArgs {
    * holds keeps the scope it has and the result reports that.
    */
   scope: NoteScopeDeclaration;
+  /** One note typed in by the signed-in user. It is recorded as theirs, never as read from a file. */
+  typed?: boolean;
 }
 
 export type CommitNoteTapeResult =
@@ -103,6 +105,10 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
   const importId = randomUUID();
   const importDate = await orgTodayIso(a.organizationId);
   const { withTransaction } = await import("../../db");
+  // Where a value came from: a cell of a file, or the person who typed it.
+  const fileRef = (n: PreparedNote, more: Record<string, unknown> = {}) =>
+    a.typed ? { via: "typed in", ...more } : { fileName: a.fileName, fileSha256: a.fileSha256, fileRow: n.fileRow, ...more };
+  const parcelIdFrom = a.typed ? "the county parcel id typed in" : "the tape's county parcel id";
   return withTransaction(async (tx) => {
     const out: Extract<CommitNoteTapeResult, { status: "committed" }>["notes"] = [];
     for (const n of notes) {
@@ -111,6 +117,9 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
         .from(acquiredNotes)
         .where(and(eq(acquiredNotes.organizationId, a.organizationId), eq(acquiredNotes.noteNumber, n.noteNumber)))
         .limit(1);
+      // A file lists a whole book, so a note already held is compared. One typed
+      // note is meant as a new one: nothing is written over or beside the old.
+      if (existing && a.typed) return { status: "refused" as const, reason: `You already have a note numbered ${n.noteNumber}. Open it to change it, or give this one its own number.` };
       let noteId: string;
       if (existing) noteId = existing.id;
       else {
@@ -171,10 +180,10 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
           kind: "value",
           value: a.servicingArrangement,
           source: "edit",
-          sourceRef: { via: "note-tape commit", fileName: a.fileName, fileSha256: a.fileSha256, fileRow: n.fileRow },
+          sourceRef: fileRef(n, a.typed ? {} : { via: "note-tape commit" }),
           asOf: a.asOf,
           confidence: "high",
-          confidenceBasis: "declared by the signed-in operator at import; not stated by the tape",
+          confidenceBasis: a.typed ? "declared by the signed-in operator when the note was added" : "declared by the signed-in operator at import; not stated by the tape",
           decayClass: "years",
           importId,
           recordedBy: a.actorUserId,
@@ -190,10 +199,10 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
             kind: "value",
             value: a.scope[field],
             source: "edit",
-            sourceRef: { via: "note-tape commit", fileName: a.fileName, fileSha256: a.fileSha256, fileRow: n.fileRow },
+            sourceRef: fileRef(n, a.typed ? {} : { via: "note-tape commit" }),
             asOf: a.asOf,
             confidence: "high",
-            confidenceBasis: "declared by the signed-in operator at import; not stated by the tape",
+            confidenceBasis: a.typed ? "declared by the signed-in operator when the note was added" : "declared by the signed-in operator at import; not stated by the tape",
             decayClass: "years",
             importId,
             recordedBy: a.actorUserId,
@@ -208,11 +217,11 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
           field: k,
           kind: "value",
           value: s.value,
-          source: corrected ? "operator_correction" : "note_tape",
-          sourceRef: { fileName: a.fileName, fileSha256: a.fileSha256, fileRow: n.fileRow, column: s.source.column, raw: s.source.raw },
+          source: a.typed || corrected ? "operator_correction" : "note_tape",
+          sourceRef: fileRef(n, a.typed ? { raw: s.source.raw } : { column: s.source.column, raw: s.source.raw }),
           asOf: a.asOf,
           confidence: TAPE_CONFIDENCE,
-          confidenceBasis: corrected ? "corrected by the operator during import; the tape's own cell was not used" : TAPE_CONFIDENCE_BASIS,
+          confidenceBasis: a.typed ? "typed in when the note was added; not checked against the signed note" : corrected ? "corrected by the operator during import; the tape's own cell was not used" : TAPE_CONFIDENCE_BASIS,
           decayClass: NOTE_TAPE_FIELD[k].decay,
           importId,
           recordedBy: a.actorUserId,
@@ -240,13 +249,13 @@ export async function commitNoteTape(a: CommitNoteTapeArgs): Promise<CommitNoteT
       if (res) {
         const base = { organizationId: a.organizationId, noteId, field: "collateral.parcel", source: "warehouse" as const, asOf: null, decayClass: "years", importId, recordedBy: a.actorUserId };
         if (res.parcelKey) {
-          rows.push({ ...base, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, ...res.searchedFor, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: "the tape's county parcel id matched a public-record parcel RangeMeridian holds exactly" });
+          rows.push({ ...base, kind: "value", value: { parcelKey: res.parcelKey, apid: res.apid, ...res.searchedFor, apidReason: res.reason }, sourceRef: { searchedFor: res.searchedFor }, confidence: "high", confidenceBasis: `${parcelIdFrom} matched a public-record parcel RangeMeridian holds exactly` });
         } else {
           rows.push({ ...base, kind: "searched_none", value: null, sourceRef: { searchedFor: res.searchedFor, reason: res.reason }, confidence: "high", confidenceBasis: "searched the public-record parcels RangeMeridian holds for this county parcel id; none found" });
         }
       }
       if (rows.length > 0) await tx.insert(noteFieldObservations).values(rows);
-      const events = planNoteEvents(n, { fileName: a.fileName, fileSha256: a.fileSha256, asOf: a.asOf, importDate });
+      const events = planNoteEvents(n, { fileName: a.fileName, fileSha256: a.fileSha256, asOf: a.asOf, importDate, typed: a.typed });
       await tx.insert(noteEvents).values(events.map((e) => ({ ...e, organizationId: a.organizationId, noteId, importId, recordedBy: a.actorUserId })));
       const calendarRegistered = events.filter((e) => e.category === "calendar").map((e) => e.eventType);
       out.push({ fileRow: n.fileRow, noteId, noteNumber: n.noteNumber, created: !existing, servicingArrangement: existing ? existing.servicingArrangement : a.servicingArrangement, servicingArrangementKept: !!existing, isConsumerPurpose: existing ? existing.isConsumerPurpose : a.scope.isConsumerPurpose, collateralIsDwelling: existing ? existing.collateralIsDwelling : a.scope.collateralIsDwelling, scopeKept: !!existing, collateral: res === null ? "not_searched" : res.parcelKey ? "matched" : "unmatched", documentsIncomplete: n.documentsIncomplete, differingFields: differing, calendarRegistered });

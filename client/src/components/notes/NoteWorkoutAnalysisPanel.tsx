@@ -34,7 +34,7 @@ import { TableScroll } from "@/components/ui/table";
 
 type RunWithReproduction = WorkoutRunRecord & { reproduction?: { status: string } };
 
-const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Corrected during import", warehouse: "RangeMeridian parcel record", edit: "Edited on the note" };
+const SOURCE_LABEL: Record<string, string> = { note_tape: "Seller's note tape", operator_correction: "Typed in", warehouse: "RangeMeridian parcel record", edit: "Edited on the note" };
 const BASIS_LABEL: Record<string, string> = {
   recorded: "recorded on the note",
   operator_stated: "stated by you for this run",

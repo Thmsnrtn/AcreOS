@@ -15,6 +15,7 @@ import { AlertTriangle, CheckCircle2, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,6 +28,7 @@ import { NoteScopeChoice, type NoteScopeDraft } from "@/components/notes/NoteSco
 import { servicingArrangementLabel, type ServicingArrangement } from "@shared/notes/servicingArrangement";
 import { type NoteTapeFieldKey, type NoteTapeGroup } from "@shared/notes/noteTapeFields";
 import { useNoteTapeFields } from "@/lib/note-tape-fields";
+import { TypedNoteForm } from "@/components/notes/TypedNoteForm";
 import { readCsvFile } from "@shared/csv/decodeCsvText";
 
 type Mapping = Partial<Record<NoteTapeFieldKey, number | null>>;
@@ -86,6 +88,8 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const [busy, setBusy] = useState<"preview" | "commit" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [committed, setCommitted] = useState<Committed | null>(null);
+  // One note and no file: the same check and the same commit, from typed values.
+  const [typing, setTyping] = useState(false);
   // Deliberately null: who services these notes is the operator's declaration, never a default.
   const [servicing, setServicing] = useState<ServicingArrangement | null>(null);
   // Deliberately null per question: the two scope facts are likewise the
@@ -145,6 +149,15 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
   const toImport = v ? v.valid.filter((n) => !excluded.has(n.fileRow)).length : 0;
   const canCommit = !!v && v.unmappedRequired.length === 0 && unresolved.length === 0 && v.valid.some((n) => !excluded.has(n.fileRow)) && servicing !== null && scope.isConsumerPurpose !== null && scope.collateralIsDwelling !== null && busy === null;
 
+  function finish(result: Committed) {
+    setCommitted(result);
+    // The import is written: the note lists behind this dialog are stale. The
+    // bought-notes list on /notes is keyed under "/api/notes", the money panel
+    // under "/api/money/notes" (the originated import refreshes the same two).
+    void queryClient.invalidateQueries({ queryKey: ["/api/notes"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/money/notes"] });
+  }
+
   async function commit() {
     if (!file || !preview || !servicing || scope.isConsumerPurpose === null || scope.collateralIsDwelling === null) return;
     setBusy("commit");
@@ -161,12 +174,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
         isConsumerPurpose: scope.isConsumerPurpose,
         collateralIsDwelling: scope.collateralIsDwelling,
       });
-      setCommitted(await readJson<Committed>(res));
-      // The import is written: the note lists behind this dialog are stale. The
-      // bought-notes list on /notes is keyed under "/api/notes", the money panel
-      // under "/api/money/notes" (the originated import refreshes the same two).
-      void queryClient.invalidateQueries({ queryKey: ["/api/notes"] });
-      void queryClient.invalidateQueries({ queryKey: ["/api/money/notes"] });
+      finish(await readJson<Committed>(res));
     } catch (e) {
       setError(e instanceof Error ? e.message : "The import was refused.");
     } finally {
@@ -184,7 +192,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
             {committed.appendedToExisting > 0 ? `, ${committed.appendedToExisting} already in your book` : ""}
           </AlertTitle>
           <AlertDescription>
-            Every value is recorded with the tape row it came from.
+            {typing ? "Every value is recorded as typed in by you." : "Every value is recorded with the tape row it came from."}
             {committed.appendedToExisting > 0 && " For notes already in your book, the tape's values were added beside the ones you had — nothing was overwritten, including who services the note and its statement scope (change those on the note's page); any difference shows there too."}
             {committed.excludedRows.length > 0 && ` Rows you excluded: ${committed.excludedRows.join(", ")}.`}
           </AlertDescription>
@@ -200,7 +208,7 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
               {!n.created && n.scopeKept && <Badge variant="outline">statement scope left as recorded</Badge>}
               {n.documentsIncomplete && <Badge variant="destructive">documents incomplete</Badge>}
               {n.collateral === "unmatched" && <Badge variant="outline">collateral not matched</Badge>}
-              {n.collateral === "not_searched" && <Badge variant="outline">no parcel id on tape</Badge>}
+              {n.collateral === "not_searched" && !typing && <Badge variant="outline">no parcel id on tape</Badge>}
               {n.differingFields.length > 0 && <Badge variant="outline">{n.differingFields.length} value{n.differingFields.length === 1 ? "" : "s"} differ from your book</Badge>}
             </li>
           ))}
@@ -210,8 +218,29 @@ export function NoteTapeImport({ onDone }: { onDone?: () => void }) {
     );
   }
 
+  if (typing) {
+    return (
+      <div className="space-y-5">
+        <Button variant="outline" size="sm" onClick={() => setTyping(false)} data-testid="note-tape-use-file">Use a file instead</Button>
+        {tapeFieldsError ? (
+          <p role="alert" className="text-sm text-destructive">The form did not load. Reload the page to try again. Nothing has been saved.</p>
+        ) : !tapeFields ? (
+          <Skeleton className="h-64" />
+        ) : (
+          <TypedNoteForm<Committed> fields={tapeFields} onCommitted={finish} />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {!file && (
+        <p className="text-sm">
+          No file?{" "}
+          <Button variant="ghost" className="h-auto p-0 text-primary underline underline-offset-4" onClick={() => setTyping(true)} data-testid="note-tape-type-one">Type one note in</Button>
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
         <div className="space-y-1.5">
           <Label htmlFor="note-tape-file">Seller's note tape (CSV)</Label>

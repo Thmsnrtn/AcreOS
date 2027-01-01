@@ -28,18 +28,18 @@ export interface NoteEventContext {
   asOf: string | null;
   /** The date the import runs (YYYY-MM-DD). */
   importDate: string;
+  /** The one note was typed in by the signed-in user: there is no file to point at. */
+  typed?: boolean;
 }
 
 export function planNoteEvents(n: PreparedNote, ctx: NoteEventContext): PlannedNoteEvent[] {
   const cell = (k: NoteTapeFieldKey) => n.stated[k]?.source;
   const ref = (fields: NoteTapeFieldKey[]) => ({
-    fileName: ctx.fileName,
-    fileSha256: ctx.fileSha256,
-    fileRow: n.fileRow,
+    ...(ctx.typed ? { via: "typed in" } : { fileName: ctx.fileName, fileSha256: ctx.fileSha256, fileRow: n.fileRow }),
     cells: Object.fromEntries(fields.filter((f) => cell(f)).map((f) => [f, { column: cell(f)!.column, raw: cell(f)!.raw }])),
   });
   // An event whose stated date the operator corrected carries that origin.
-  const sourceOf = (fields: NoteTapeFieldKey[]) => (fields.some((f) => cell(f)?.origin === "operator_correction") ? ("operator_correction" as const) : ("note_tape" as const));
+  const sourceOf = (fields: NoteTapeFieldKey[]) => (ctx.typed || fields.some((f) => cell(f)?.origin === "operator_correction") ? ("operator_correction" as const) : ("note_tape" as const));
 
   const events: PlannedNoteEvent[] = [];
   const perf: NoteTapeFieldKey[] = ["status", "paidThroughDate", "currentBalance"];
@@ -51,7 +51,7 @@ export function planNoteEvents(n: PreparedNote, ctx: NoteEventContext): PlannedN
       status: n.status,
       paidThroughDate: n.paidThroughDate,
       currentBalanceCents: n.currentBalanceCents,
-      dateBasis: ctx.asOf ? "the tape's as-of date" : "the tape states no as-of date; dated by the import",
+      ...(ctx.typed ? {} : { dateBasis: ctx.asOf ? "the tape's as-of date" : "the tape states no as-of date; dated by the import" }),
     },
     source: sourceOf(perf),
     sourceRef: ref(perf),
