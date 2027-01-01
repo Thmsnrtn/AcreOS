@@ -85,20 +85,21 @@ export interface MassachusettsRules {
 
 // ─── Federal — Tax Year 2025 ────────────────────────────────────────────────
 // Source: IRS Rev. Proc. 2024-40 (2025 inflation adjustments) + IRS 1040
-// instructions. Standard deduction & brackets are the FINAL published 2025
-// figures. SE-tax: 2025 Social Security wage base $176,100 (SSA 2024 press
+// instructions. Brackets are the FINAL published 2025 figures (Rev. Proc.
+// 2024-40). Its standard deduction was replaced by a law passed in 2025: the
+// amounts here are the ones Rev. Proc. 2025-32 section 3.01 puts in its place. SE-tax: 2025 Social Security wage base $176,100 (SSA 2024 press
 // release). These are the figures a 2025 return filed in early 2026 uses.
 const FEDERAL_2025: FederalRules = {
   taxYear: 2025,
   provisional: false,
   source:
-    "IRS Rev. Proc. 2024-40 (2025 std deduction + brackets); SSA 2025 wage base $176,100; IRS Schedule SE.",
+    "IRS Rev. Proc. 2024-40 (2025 brackets); IRS Rev. Proc. 2025-32 section 3.01 (2025 std deduction); SSA 2025 wage base $176,100; IRS Schedule SE.",
   standardDeduction: {
-    single: 15000,
-    married_joint: 30000,
-    married_separate: 15000,
-    head_of_household: 22500,
-    qualifying_widow: 30000,
+    single: 15750,
+    married_joint: 31500,
+    married_separate: 15750,
+    head_of_household: 23625,
+    qualifying_widow: 31500,
   },
   brackets: {
     single: [
@@ -209,7 +210,7 @@ const FEDERAL_2026: FederalRules = {
       { lowerBound: 17700, rate: 0.12 },
       { lowerBound: 67450, rate: 0.22 },
       { lowerBound: 105700, rate: 0.24 },
-      { lowerBound: 201775, rate: 0.32 },
+      { lowerBound: 201750, rate: 0.32 },
       { lowerBound: 256200, rate: 0.35 },
       { lowerBound: 640600, rate: 0.37 },
     ],
@@ -227,6 +228,79 @@ const FEDERAL_2026: FederalRules = {
     netEarningsFactor: 0.9235,
     seTaxRate: 0.153,
     socialSecurityWageBase: 184500,
+    oasdiRate: 0.124,
+    medicareRate: 0.029,
+    deductibleFraction: 0.5,
+  },
+};
+
+// ─── Federal — Tax Year 2027 (PROVISIONAL) ──────────────────────────────────
+// Source: IRS Rev. Proc. 2026-35 (2027 inflation adjustments) and the SSA's 2027
+// cost-of-living fact sheet (wage base $192,300). Provisional because a 2027
+// return is filed in early 2028 and a law can still change the figures.
+const FEDERAL_2027: FederalRules = {
+  taxYear: 2027,
+  provisional: true,
+  source:
+    "IRS Rev. Proc. 2026-35 (2027 std deduction + brackets); SSA 2027 wage base $192,300. Provisional — a 2027 return is filed in 2028; verify against final IRS instructions before filing.",
+  standardDeduction: {
+    single: 16600,
+    married_joint: 33200,
+    married_separate: 16600,
+    head_of_household: 24925,
+    qualifying_widow: 33200,
+  },
+  brackets: {
+    single: [
+      { lowerBound: 0, rate: 0.1 },
+      { lowerBound: 12800, rate: 0.12 },
+      { lowerBound: 52025, rate: 0.22 },
+      { lowerBound: 109125, rate: 0.24 },
+      { lowerBound: 208325, rate: 0.32 },
+      { lowerBound: 264550, rate: 0.35 },
+      { lowerBound: 661375, rate: 0.37 },
+    ],
+    married_joint: [
+      { lowerBound: 0, rate: 0.1 },
+      { lowerBound: 25600, rate: 0.12 },
+      { lowerBound: 104050, rate: 0.22 },
+      { lowerBound: 218250, rate: 0.24 },
+      { lowerBound: 416650, rate: 0.32 },
+      { lowerBound: 529100, rate: 0.35 },
+      { lowerBound: 793650, rate: 0.37 },
+    ],
+    married_separate: [
+      { lowerBound: 0, rate: 0.1 },
+      { lowerBound: 12800, rate: 0.12 },
+      { lowerBound: 52025, rate: 0.22 },
+      { lowerBound: 109125, rate: 0.24 },
+      { lowerBound: 208325, rate: 0.32 },
+      { lowerBound: 264550, rate: 0.35 },
+      { lowerBound: 396825, rate: 0.37 },
+    ],
+    head_of_household: [
+      { lowerBound: 0, rate: 0.1 },
+      { lowerBound: 18250, rate: 0.12 },
+      { lowerBound: 69650, rate: 0.22 },
+      { lowerBound: 109100, rate: 0.24 },
+      { lowerBound: 208300, rate: 0.32 },
+      { lowerBound: 264550, rate: 0.35 },
+      { lowerBound: 661350, rate: 0.37 },
+    ],
+    qualifying_widow: [
+      { lowerBound: 0, rate: 0.1 },
+      { lowerBound: 25600, rate: 0.12 },
+      { lowerBound: 104050, rate: 0.22 },
+      { lowerBound: 218250, rate: 0.24 },
+      { lowerBound: 416650, rate: 0.32 },
+      { lowerBound: 529100, rate: 0.35 },
+      { lowerBound: 793650, rate: 0.37 },
+    ],
+  },
+  selfEmployment: {
+    netEarningsFactor: 0.9235,
+    seTaxRate: 0.153,
+    socialSecurityWageBase: 192300,
     oasdiRate: 0.124,
     medicareRate: 0.029,
     deductibleFraction: 0.5,
@@ -258,15 +332,15 @@ const MA_2025: MassachusettsRules = {
 };
 
 // ─── Massachusetts — Tax Year 2026 (PROVISIONAL) ────────────────────────────
-// Source: MA DOR. Part B flat rate held at 5.0% (stable since 2020). Personal
-// exemptions held at the 2025 statutory figures pending the 2026 release. Fair
-// Share threshold projected to inflation-adjust upward (~$1,113,000); marked
-// provisional. Verify against the final 2026 Form 1 instructions.
+// Source: MA DOR. Part B flat rate 5.0% (Circular M, withholding tables
+// effective January 1, 2026). Personal exemptions and the Fair Share threshold
+// ($1,107,750) are the published 2026 figures. Provisional only because the
+// final 2026 Form 1 instructions are not out. Verify against them.
 const MA_2026: MassachusettsRules = {
   taxYear: 2026,
   provisional: true,
   source:
-    "MA DOR (provisional 2026): Part B rate 5.0% (stable since 2020); personal exemptions held at 2025 figures pending release; Fair Share threshold projected ~$1,113,000. Verify against final 2026 Form 1 instructions.",
+    "MA DOR (2026): personal exemptions Single $4,400 / MFJ $8,800 / HOH $6,800; Fair Share surtax +4% over $1,107,750. Part B rate 5.0% (Circular M, effective January 1, 2026). Provisional. Verify against final 2026 Form 1 instructions.",
   flatRate: 0.05,
   personalExemption: {
     single: 4400,
@@ -277,13 +351,14 @@ const MA_2026: MassachusettsRules = {
   },
   surtax: {
     rate: 0.04,
-    threshold: 1113000,
+    threshold: 1107750,
   },
 };
 
 const FEDERAL_BY_YEAR: Readonly<Record<number, FederalRules>> = {
   2025: FEDERAL_2025,
   2026: FEDERAL_2026,
+  2027: FEDERAL_2027,
 };
 
 const MA_BY_YEAR: Readonly<Record<number, MassachusettsRules>> = {
@@ -295,7 +370,7 @@ const MA_BY_YEAR: Readonly<Record<number, MassachusettsRules>> = {
 export const LATEST_FINAL_FEDERAL_YEAR = 2025;
 
 /** Years for which we have ANY federal rule table (final or provisional). */
-export const SUPPORTED_TAX_YEARS: readonly number[] = [2025, 2026];
+export const SUPPORTED_TAX_YEARS: readonly number[] = [2025, 2026, 2027];
 
 /**
  * Resolve the federal rule table for a tax year. Falls back to the nearest
@@ -312,13 +387,14 @@ export function getFederalRules(taxYear: number): {
   return { rules: fallback, exactMatch: false };
 }
 
-/** Resolve the MA rule table for a tax year, with the same fallback policy. */
+/** Resolve the MA rule table for a tax year. A later year uses the newest one on file, and the return names the year used. */
 export function getMassachusettsRules(taxYear: number): {
   rules: MassachusettsRules;
   exactMatch: boolean;
 } {
   const exact = MA_BY_YEAR[taxYear];
   if (exact) return { rules: exact, exactMatch: true };
-  const fallback = MA_BY_YEAR[LATEST_FINAL_FEDERAL_YEAR];
+  const newest = Math.max(...Object.keys(MA_BY_YEAR).map(Number));
+  const fallback = MA_BY_YEAR[taxYear > newest ? newest : LATEST_FINAL_FEDERAL_YEAR];
   return { rules: fallback, exactMatch: false };
 }

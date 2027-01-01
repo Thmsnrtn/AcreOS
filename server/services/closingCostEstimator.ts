@@ -37,7 +37,8 @@ export function estimateClosingCosts(
   propertyClass?: PropertyClass,
 ): ClosingCostEstimate {
   const safePrice = Math.max(0, salePrice || 0);
-  const feeInfo = getRecordingFees(state, county);
+  const asOfIsoDate = isoDateOf(closingDate ?? clock.now());
+  const feeInfo = getRecordingFees(state, county, asOfIsoDate);
   const stateConfig = STATE_DOCUMENT_CONFIGS[state.toUpperCase()];
 
   const recordingFee = feeInfo.estimatedRecordingFee;
@@ -47,7 +48,7 @@ export function estimateClosingCosts(
   const tt = estimateTransferTax(state, safePrice, {
     county,
     propertyClass,
-    asOfIsoDate: isoDateOf(closingDate ?? clock.now()),
+    asOfIsoDate,
   });
   const transferTax: number | null =
     tt.kind === "estimate" ? Math.round(tt.amountCents / 100) : tt.kind === "none" ? 0 : null;

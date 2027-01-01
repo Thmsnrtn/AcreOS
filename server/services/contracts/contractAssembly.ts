@@ -883,7 +883,7 @@ export function assembleContract(input: ContractAssemblyInput): ContractAssembly
         notaryRequired: config.notaryRequired,
         witnessCount: config.witnessCount,
         recordingOffice: config.recordingOffice,
-        transferTaxNotes: describeTransferTax(state, county),
+        transferTaxNotes: describeTransferTax(state, county, transferTaxContext.asOfIsoDate),
         attorneyStateForClosing: config.attorneyStateForClosing,
         practiceNotes: config.practiceNotes,
       },
@@ -953,7 +953,7 @@ function stateClosingBlock(
   // only when that table can compute it from the facts on this deal; the
   // statutory rule is always printed beside it, and any local taxes the
   // figure excludes are named.
-  const rule = describeTransferTax(config.state, tt.county);
+  const rule = describeTransferTax(config.state, tt.county, tt.asOfIsoDate);
   const est = purchasePriceRaw !== null
     ? estimateTransferTax(config.state, purchasePriceRaw, tt)
     : null;
