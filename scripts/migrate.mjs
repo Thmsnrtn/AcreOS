@@ -17091,6 +17091,10 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // migrations/0337_open_payment_links.sql.
   `ALTER TABLE "notes" ADD COLUMN IF NOT EXISTS "payment_link_id" text`,
   `ALTER TABLE "rental_leases" ADD COLUMN IF NOT EXISTS "rent_checkout_session_id" text`,
+  // 0340 — a mailing caught by a restart carries on where it stopped. Mirrors
+  // migrations/0340_mail_survives_a_restart.sql.
+  `ALTER TABLE "mail_shipments" ADD COLUMN IF NOT EXISTS "sending_since" timestamptz`,
+  `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "handed_over_at" timestamptz`,
 ];
 
 if (LIST_STATEMENTS) {

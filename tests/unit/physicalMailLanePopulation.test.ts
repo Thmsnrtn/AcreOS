@@ -317,7 +317,10 @@ describe("house mail is paid ONLY through the purchased-only debit (decision B)"
 
   it("the flusher's refunds of a pre-paid shipment withhold a piece whose billing is unknown", () => {
     const fl = src("server/services/mail/mailFlusher.ts");
-    expect(fl).toMatch(/const withheldCents = providerDidNotBill\(err\) \? 0 : debitShareCents\(ship, 1\)/);
+    // 2027-01-01: one path for both endings; the unknown piece's share is kept in each.
+    expect(fl).toMatch(/return failTheRest\(reason, !providerDidNotBill\(err\)\)/);
+    expect(fl).toMatch(/failUnsentShipment\(ship, pieces\.length, reason, keptCents \+ \(firstMayBeBilled \? debitShareCents\(ship, 1\) : 0\)\)/);
+    expect(fl).toMatch(/failedPieceNotBilled: !firstMayBeBilled/);
     expect(fl).toMatch(/err\.failedPieceNotBilled \? 0 : 1/);
   });
 });

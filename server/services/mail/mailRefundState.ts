@@ -10,8 +10,13 @@ import type { CreditsReturned } from "@shared/outreach/mailFailure";
 import { db } from "../../db";
 import { PRIOR_PERIOD_POOL_REFUND_FEATURE } from "../creditPool";
 
-/** The refund rows one mailing's debit can have: failed or cancelled, opted out in the hold, not billed. */
-const refundKeysOf = (debitKey: string) => [`${debitKey}:refund`, `${debitKey}:suppressed:refund`, `${debitKey}:unbilled:refund`];
+/** The refund rows one mailing's debit can have: failed or cancelled, opted out in the hold (and again after a restart), not billed. */
+const refundKeysOf = (debitKey: string) => [
+  `${debitKey}:refund`,
+  `${debitKey}:suppressed:refund`,
+  `${debitKey}:suppressed_later:refund`,
+  `${debitKey}:unbilled:refund`,
+];
 
 /** By mailing id. A mailing charged nothing up front is not in the map. */
 export async function creditsReturnedFor(

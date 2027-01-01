@@ -138,8 +138,9 @@ export const lobAdapter: MailProvider = {
     const costsAcreOsNothing = (r: { testMode?: boolean; credentialSource?: string }) =>
       r.testMode === true || r.credentialSource === "simulation" || r.credentialSource === "organization";
 
-    for (const piece of shipment.pieces) {
+    for (const [index, piece] of shipment.pieces.entries()) {
       try {
+        await shipment.handoff?.before(index);
         const recipientName = `${piece.recipient.firstName ?? ""} ${piece.recipient.lastName ?? ""}`.trim() || "Resident";
         const recipientAddress = {
           line1: piece.recipient.address1,
@@ -178,6 +179,7 @@ export const lobAdapter: MailProvider = {
             }
           }
           pieces.push({ providerPieceId: lobId, recipientRef: `${shipment.customerId}` });
+          await shipment.handoff?.accepted(index, lobId);
           totalCostCents += lobPieceCost(piece.pieceType);
         } else {
           const size = piece.pieceType === "postcard_6x9" ? "6x9" : "4x6";
@@ -192,6 +194,7 @@ export const lobAdapter: MailProvider = {
             housePrepaid: shipment.housePrepaid === true,
           });
           pieces.push({ providerPieceId: result.lobId, recipientRef: `${shipment.customerId}` });
+          await shipment.handoff?.accepted(index, result.lobId);
           totalCostCents += lobPieceCost(piece.pieceType);
           if (shipment.housePrepaid && costsAcreOsNothing(result)) unbilledPieceCount++;
         }

@@ -286,6 +286,25 @@ export function classifyExisting(
   }
 }
 
+/** What was recorded for this key, for a caller working out what an interrupted run got done. Null: never claimed. */
+export async function recordedOutcome(
+  organizationId: number,
+  actionKind: string,
+  idempotencyKey: string,
+): Promise<{ status: OutwardActionStatus; externalId: string | null } | null> {
+  const [row] = await db
+    .select({ status: outwardActions.status, externalId: outwardActions.externalId })
+    .from(outwardActions)
+    .where(
+      and(
+        eq(outwardActions.organizationId, organizationId),
+        eq(outwardActions.actionKind, actionKind),
+        eq(outwardActions.idempotencyKey, idempotencyKey),
+      ),
+    );
+  return row ?? null;
+}
+
 /**
  * How the executed provider call turned out.
  *
