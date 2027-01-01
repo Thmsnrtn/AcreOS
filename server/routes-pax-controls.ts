@@ -29,9 +29,9 @@
  *                     domain/level, or a sends rail above ask, is 422. A
  *                     PATCH that omits `rails` keeps the stored ones; one that
  *                     names some keeps the rest (PX-2). `mySites` (PX-7) is a
- *                     FULL replacement list of { host, label } — at most 50,
- *                     hosts must be bare hostnames (422 otherwise), deduplicated
- *                     by host; omitted = the stored list is kept. Cannot touch
+ *                     FULL replacement list of { host, label, page? } — at most
+ *                     50, hosts must be bare hostnames and a page must stay on
+ *                     its host (422 otherwise), deduplicated by host and page; omitted = the stored list is kept. Cannot touch
  *                     pausedUntil (the pause has its own two routes above;
  *                     routes-autonomy.ts's shallow-merge clobber is gone
  *                     with that file). Owner / admin only.
@@ -92,13 +92,15 @@ import {
   defaultPaxRails,
   effectiveControlsForMember,
   normalizeSiteHost,
+  normalizeSitePage,
+  siteKey,
   type PaxControls,
   type PaxLimits,
   type PaxMemberOverride,
   type PaxSendsRailLevel,
   type PaxSiteEntry,
 } from "@shared/pax-controls";
-import { PAX_LABELS, PAX_LIMIT_COPY, PAX_PAUSE_COPY } from "@shared/pax-glossary";
+import { PAX_LABELS, PAX_LIMIT_COPY, PAX_MY_SITES_COPY, PAX_PAUSE_COPY } from "@shared/pax-glossary";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
@@ -418,7 +420,7 @@ async function buildControls(
       return { rails: { records: { ...e.rails.records }, sends: e.rails.sends }, limits: { ...e.limits } };
     })(),
     // PX-7: the public sites Pax may run searches on (always an array; [] = none listed).
-    mySites: state.mySites.map((s) => ({ host: s.host, label: s.label })),
+    mySites: state.mySites.map((s) => ({ ...s })),
     rightNow: { waiting, changedTodayOnItsOwn, rulesRunning },
     runsOnItsOwn,
     // Convenience for the page: the glossary lines, printed in the ORG zone.
@@ -710,6 +712,7 @@ const mySiteEntrySchema = z
   .object({
     host: z.string().max(253).refine((h) => normalizeSiteHost(h) !== null, { message: "Not a bare website host" }),
     label: z.string().trim().min(1).max(PAX_SITE_LABEL_MAX),
+    page: z.string().refine((p) => normalizeSitePage(p) !== null, { message: "Not a page on that website" }).optional(),
   })
   .strict();
 
@@ -725,15 +728,18 @@ const controlsPatchSchema = z
   })
   .strict();
 
-/** The submitted list, hosts normalised, deduplicated by host (first label wins). */
-function normalizedSites(entries: ReadonlyArray<{ host: string; label: string }>): PaxSiteEntry[] {
+/** The submitted list, normalised, deduplicated by host and page (first label wins). */
+function normalizedSites(entries: readonly PaxSiteEntry[]): PaxSiteEntry[] {
   const seen = new Set<string>();
   const out: PaxSiteEntry[] = [];
   for (const e of entries) {
     const host = normalizeSiteHost(e.host);
-    if (!host || seen.has(host)) continue;
-    seen.add(host);
-    out.push({ host, label: e.label });
+    if (!host) continue;
+    const page = normalizeSitePage(e.page);
+    const site: PaxSiteEntry = { host, label: e.label, ...(page && page !== "/" ? { page } : {}) };
+    if (seen.has(siteKey(site))) continue;
+    seen.add(siteKey(site));
+    out.push(site);
   }
   return out;
 }
@@ -775,6 +781,7 @@ const storedControlsSchema = z
           .object({
             host: z.string().refine((h) => normalizeSiteHost(h) === h, { message: "Not a bare website host" }),
             label: z.string().min(1).max(PAX_SITE_LABEL_MAX),
+            page: z.string().refine((p) => normalizeSitePage(p) === p, { message: "Not a page on that website" }).optional(),
           })
           .strict(),
       )
@@ -806,7 +813,7 @@ router.patch("/controls", async (req: AuthenticatedRequest, res: Response) => {
       rails: { records: { ...current.rails.records }, sends: current.rails.sends },
       limits: { ...current.limits },
       members: { ...current.members },
-      mySites: current.mySites.map((s) => ({ host: s.host, label: s.label })),
+      mySites: current.mySites.map((s) => ({ ...s })),
     };
     // A PATCH that omits `rails` keeps the stored ones; one that names some
     // keeps the rest (the same field-by-field merge the switches get). Limits
@@ -824,6 +831,12 @@ router.patch("/controls", async (req: AuthenticatedRequest, res: Response) => {
     }
     // PX-7: `mySites` is a full replacement (omitted = keep the stored list).
     const mergedSites = mySitesPatch ? normalizedSites(mySitesPatch) : before.mySites;
+    // Pax finds a site by its name. Two that already shared one can still be tidied up.
+    const named = (s: PaxSiteEntry) => s.label.trim().toLowerCase();
+    const wasListed = (s: PaxSiteEntry) => before.mySites.some((b) => siteKey(b) === siteKey(s) && named(b) === named(s));
+    if (mergedSites.some((s) => !wasListed(s) && mergedSites.some((o) => o !== s && named(o) === named(s)))) {
+      return Errors.badRequest(res, PAX_MY_SITES_COPY.nameTaken);
+    }
     const next = storedControlsSchema.safeParse({
       ...before,
       ...scalarPatch,

@@ -202,6 +202,37 @@ describe.runIf(realDbAvailable)("rent-roll import: a lease that has already ende
     expect(await occupancyOf(parcel)).toEqual({ rentableUnits: 2, occupiedUnits: 1 });
   });
 
+  it("names every row it leaves out, by number, unit and reason, and the preview names the same ones first", async () => {
+    const parcel = await newParcel("left-out");
+    const old = row({ unit: "E", leaseStart: "2024-01-01", leaseEnd: "2024-12-31" });
+    expect((await post(`/api/parcels/${parcel}/rent-roll/import`, roll([old, row({ unit: "R", tenantFirst: "Lee" })]))).status).toBe(201);
+    const next = roll([
+      row({ unit: "N", tenantFirst: "Ann" }),
+      row({ unit: " R ", tenantFirst: "Lee" }),
+      { unit: "V", rentCents: 90000, isVacant: true },
+      { unit: "X", rentCents: 90000 },
+      old,
+      row({ unit: "N", tenantFirst: "Twice" }),
+      row({ unit: "E", tenantFirst: "New", leaseStart: "2025-01-01" }),
+    ]);
+    const has = "the unit already has a lease, so this row is left alone.";
+    const expected = [
+      { row: 2, unit: "R", reason: "unit_has_lease", message: has },
+      { row: 4, unit: "X", reason: "no_tenant_identity", message: "there is no tenant name, so the unit is saved with no lease." },
+      { row: 5, unit: "E", reason: "lease_recorded", message: "this ended lease is already recorded, so this row is left alone." },
+      { row: 6, unit: "N", reason: "unit_has_lease", message: has },
+    ];
+    const before = (await leasesOn(parcel)).length;
+    const preview = await post(`/api/parcels/${parcel}/rent-roll/preview`, next);
+    expect(preview.status).toBe(200);
+    expect(await leasesOn(parcel), "the preview saves nothing").toHaveLength(before);
+    const done = await post(`/api/parcels/${parcel}/rent-roll/import`, next);
+    expect(done.status).toBe(201);
+    expect(done.body.rowsLeftOut).toEqual(preview.body.rowsLeftOut);
+    expect(done.body.rowsLeftOut).toEqual(expected);
+    expect(done.body).toMatchObject({ createdLeases: 2, skippedRowCount: 1 });
+  });
+
   // 2026-12-28: an imported lease starts out active, so it never met the
   // lead-paint gate a lease entered by hand has to pass, and nothing said so.
   it("says which imported leases still need the lead-paint disclosure, without blocking any", async () => {

@@ -41,7 +41,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./db";
 import {
   tenants,
@@ -215,6 +215,105 @@ interface SkippedRow {
 }
 
 /**
+ * A row that does not come in whole, and why: the import and the preview both
+ * name it. `row` counts the rows as sent, from 1, which is how the screen that
+ * sent them counts its lines.
+ */
+interface RowLeftOut {
+  row: number;
+  unit: string;
+  reason: keyof typeof WHY_LEFT_OUT;
+  message: string;
+}
+
+const WHY_LEFT_OUT = {
+  unit_has_lease: "the unit already has a lease, so this row is left alone.",
+  lease_recorded: "this ended lease is already recorded, so this row is left alone.",
+  property_sold: "the property is marked sold, so the lease is added but this month's rent isn't charged.",
+  no_tenant_identity: "there is no tenant name, so the unit is saved with no lease.",
+  unit_unresolved: "the unit couldn't be saved or found, so nothing on this row is added. Import the row again.",
+} as const;
+
+const leftOut = (index: number, unit: string, reason: RowLeftOut["reason"]): RowLeftOut =>
+  ({ row: index + 1, unit, reason, message: WHY_LEFT_OUT[reason] });
+
+type RentRollUnit = z.infer<typeof unitSchema>;
+
+/**
+ * A row with no stated start is a sitting tenancy the roll gives no schedule
+ * for, and is recorded as starting today. An ENDED lease cannot start today
+ * (that is after it ended), and RangeMeridian will not invent a start the roll
+ * does not give: the only date the roll states, its end, is recorded, and the
+ * lease notes say so.
+ */
+function importedTerm(u: RentRollUnit, today: string): { ended: boolean; startDate: string } {
+  const ended = leaseHasEnded(u.leaseEnd, today);
+  return { ended, startDate: u.leaseStart ?? (ended ? u.leaseEnd! : today) };
+}
+
+/**
+ * The current month's charge for an imported row, before any sale is looked at.
+ * A row that STATES its lease dates is judged by the platform's own planner
+ * (planCurrentMonthCharge). A row with NO stated start is a lease already
+ * running, so its current month is a full period. An ended lease owes none.
+ */
+function importedMonthCharge(u: RentRollUnit, today: string): ReturnType<typeof planCurrentMonthCharge> {
+  const { ended, startDate } = importedTerm(u, today);
+  const currentMonth = `${today.slice(0, 7)}-01`;
+  if (ended) return { charge: null, skip: "ended" };
+  if (!u.leaseStart) {
+    return {
+      charge: { chargedForMonth: currentMonth, dueDate: currentMonth, amountCents: u.rentCents, hapPortionCents: null, tenantPortionCents: null },
+      skip: null,
+    };
+  }
+  return planCurrentMonthCharge({
+    startDate,
+    endDate: u.leaseEnd ?? null,
+    monthlyRentCents: u.rentCents,
+    today,
+    currentMonth,
+    previousMonth: `${addDaysIso(currentMonth, -1).slice(0, 7)}-01`,
+  });
+}
+
+/** Which rows an import would not bring in whole, as things stand now. Reads only. */
+async function rowsToBeLeftOut(args: {
+  organizationId: number;
+  propertyId: number;
+  units: readonly RentRollUnit[];
+  today: string;
+  sale: ReturnType<typeof propertySaleOf>;
+}): Promise<RowLeftOut[]> {
+  const leases = await db
+    .select({ label: rentalUnits.label, status: rentalLeases.status, startDate: rentalLeases.startDate, endDate: rentalLeases.endDate })
+    .from(rentalLeases)
+    .innerJoin(rentalUnits, eq(rentalUnits.id, rentalLeases.unitId))
+    .where(and(
+      eq(rentalLeases.organizationId, args.organizationId),
+      eq(rentalUnits.organizationId, args.organizationId),
+      eq(rentalUnits.propertyId, args.propertyId),
+      inArray(rentalLeases.status, ["active", "ended"]),
+    ));
+  const held = new Set(leases.filter((l) => l.status === "active").map((l) => l.label));
+  const over = new Set(leases.filter((l) => l.status === "ended").map((l) => `${l.startDate} ${l.endDate} ${l.label}`));
+  return args.units.flatMap((u, i) => {
+    if (u.isVacant) return [];
+    const label = normalizeUnitLabel(u.unit);
+    if (!u.tenantFirst && !u.tenantLast) return [leftOut(i, label, "no_tenant_identity")];
+    if (held.has(label)) return [leftOut(i, label, "unit_has_lease")];
+    const { ended, startDate } = importedTerm(u, args.today);
+    const term = `${startDate} ${u.leaseEnd} ${label}`;
+    if (ended && over.has(term)) return [leftOut(i, label, "lease_recorded")];
+    // What this row adds is there for the rows after it, as in the import.
+    if (ended) over.add(term);
+    else held.add(label);
+    const { charge } = importedMonthCharge(u, args.today);
+    return charge && withheldBySale(charge.chargedForMonth, args.sale) ? [leftOut(i, label, "property_sold")] : [];
+  });
+}
+
+/**
  * What the lead-paint gate would have said about the leases just imported.
  * A lease entered by hand cannot become active on a property that needs the
  * disclosure until it is confirmed (routes-rentals.ts). An import records
@@ -323,6 +422,7 @@ export function registerRentRollImportRoutes(app: Express): void {
 
       const [prop] = await db.select({
         id: properties.id, listPrice: properties.listPrice, marketValue: properties.marketValue,
+        status: properties.status, soldDate: properties.soldDate,
       }).from(properties)
         .where(and(eq(properties.id, propId), eq(properties.organizationId, orgId)));
       if (!prop) return Errors.notFound(res, "Parcel");
@@ -334,7 +434,14 @@ export function registerRentRollImportRoutes(app: Express): void {
           : null;
 
       const noi = computeNoi(parsed.data, askingCents);
-      return res.json({ noi, units: parsed.data.units });
+      const rowsLeftOut = await rowsToBeLeftOut({
+        organizationId: orgId,
+        propertyId: propId,
+        units: parsed.data.units,
+        today: zoneTodayIso(req.organization?.timezone),
+        sale: propertySaleOf(prop, req.organization?.timezone),
+      });
+      return res.json({ noi, units: parsed.data.units, rowsLeftOut });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -367,9 +474,10 @@ export function registerRentRollImportRoutes(app: Express): void {
         let soldPropertyLeases = 0;
         let vacantRows = 0;
         const skippedRows: SkippedRow[] = [];
+        const rowsLeftOut: RowLeftOut[] = [];
         const activeLeasesCreated: Array<{ leaseId: string; unit: string }> = [];
 
-        for (const u of parsed.data.units) {
+        for (const [index, u] of parsed.data.units.entries()) {
           // ONE normalisation, shared with the lease/unit writers. See
           // `normalizeUnitLabel` in server/routes-rentals.ts.
           const label = normalizeUnitLabel(u.unit);
@@ -429,6 +537,7 @@ export function registerRentRollImportRoutes(app: Express): void {
               logger.warn("[BH-5] rent roll: unit insert conflicted but no matching unit found", {
                 orgId, propId, label,
               });
+              rowsLeftOut.push(leftOut(index, label, "unit_unresolved"));
               skippedRows.push({
                 unit: label,
                 reason: "unit_unresolved",
@@ -453,6 +562,7 @@ export function registerRentRollImportRoutes(app: Express): void {
             // An occupied line with nobody on it. The unit is saved, but the
             // tenancy is NOT — say so rather than let the caller assume their
             // occupied row became a lease.
+            rowsLeftOut.push(leftOut(index, label, "no_tenant_identity"));
             skippedRows.push({
               unit: label,
               reason: "no_tenant_identity",
@@ -494,13 +604,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           //     create a new tenant + lease. That is correct — a new tenancy in
           //     the same unit is a new tenancy — and the summary reports it.
           const today = zoneTodayIso(req.organization?.timezone);
-          const ended = leaseHasEnded(u.leaseEnd, today);
-          // A row with no stated start is a sitting tenancy the roll gives no
-          // schedule for, and is recorded as starting today. An ENDED lease
-          // cannot start today (that is after it ended), and AcreOS will not
-          // invent a start the roll does not give: the only date the roll
-          // states, its end, is recorded, and the lease notes say so.
-          const startDate = u.leaseStart ?? (ended ? u.leaseEnd! : today);
+          const { ended, startDate } = importedTerm(u, today);
 
           const [activeLease] = await tx.select({ id: rentalLeases.id })
             .from(rentalLeases)
@@ -510,6 +614,7 @@ export function registerRentRollImportRoutes(app: Express): void {
               eq(rentalLeases.status, "active"),
             ));
           if (activeLease) {
+            rowsLeftOut.push(leftOut(index, label, "unit_has_lease"));
             existingLeases++;
             continue;
           }
@@ -529,6 +634,7 @@ export function registerRentRollImportRoutes(app: Express): void {
                 eq(rentalLeases.endDate, u.leaseEnd!),
               ));
             if (sameEnded) {
+              rowsLeftOut.push(leftOut(index, label, "lease_recorded"));
               existingLeases++;
               continue;
             }
@@ -583,44 +689,19 @@ export function registerRentRollImportRoutes(app: Express): void {
           });
 
           // Seed the current-month rent charge so the ledger isn't empty —
-          // but only a month the lease actually owes in full. A row that
-          // STATES its lease dates is judged by the platform's own planner
-          // (see planCurrentMonthCharge): a partial first or final period, a
-          // lease that starts in a later month, and a lease that has already
-          // ended are seeded nothing, and each is counted in the summary so
-          // the caller can see why the charge count is lower than the lease
-          // count. A row with NO stated start is a sitting tenancy the roll
-          // gives no schedule for; its current month is a full period of a
-          // lease already running, so it is seeded as before.
-          const currentMonth = `${today.slice(0, 7)}-01`;
-          let seed: PlannedRentCharge | null = {
-            chargedForMonth: currentMonth,
-            dueDate: currentMonth,
-            amountCents: u.rentCents,
-            hapPortionCents: null,
-            tenantPortionCents: null,
-          };
-          if (ended) {
-            // An ended lease owes no current month. Counted, never seeded.
-            seed = null;
-            endedLeases++;
-          } else if (u.leaseStart) {
-            const planned = planCurrentMonthCharge({
-              startDate,
-              endDate: u.leaseEnd ?? null,
-              monthlyRentCents: u.rentCents,
-              today,
-              currentMonth,
-              previousMonth: `${addDaysIso(currentMonth, -1).slice(0, 7)}-01`,
-            });
-            seed = planned.charge;
-            if (planned.skip === "future") futureStartLeases++;
-            else if (planned.skip === "partial") partialPeriodLeases++;
-            else if (planned.skip === "ended") endedLeases++;
-          }
-          if (seed && withheldBySale(currentMonth, sale)) {
+          // but only a month the lease actually owes in full
+          // (importedMonthCharge). Each kind of month that is seeded nothing is
+          // counted in the summary, so the caller can see why the charge count
+          // is lower than the lease count.
+          const planned = importedMonthCharge(u, today);
+          let seed = planned.charge;
+          if (planned.skip === "future") futureStartLeases++;
+          else if (planned.skip === "partial") partialPeriodLeases++;
+          else if (planned.skip === "ended") endedLeases++;
+          if (seed && withheldBySale(seed.chargedForMonth, sale)) {
             // The property is marked sold: no new rent, here as in the daily job.
             seed = null;
+            rowsLeftOut.push(leftOut(index, label, "property_sold"));
             soldPropertyLeases++;
           }
           if (seed) {
@@ -661,6 +742,7 @@ export function registerRentRollImportRoutes(app: Express): void {
           vacantRows,
           skippedRowCount: skippedRows.length,
           skippedRows,
+          rowsLeftOut,
           leadPaint: importedLeadPaint(prop, activeLeasesCreated),
         };
       });

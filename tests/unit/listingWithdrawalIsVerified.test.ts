@@ -231,6 +231,8 @@ describe("a listing's prices are numbers above zero (2026-12-31)", () => {
   it.each([
     ["changing", "put", "/api/listings/5", { askingPrice: "-5" }, /asking price/],
     ["changing", "put", "/api/listings/5", { askingPrice: "25000", minimumPrice: "-1" }, /lowest price/],
+    // Empty text is not "no price": the database refused it as a general error.
+    ["changing", "put", "/api/listings/5", { askingPrice: "25000", minimumPrice: "" }, /lowest price/],
     ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "0" }, /asking price/],
     ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "call me" }, /asking price/],
     ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "Infinity" }, /asking price/],

@@ -28,6 +28,7 @@
  *   - Render an uncomputable number as 0. A null metric shows "—".
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -467,7 +468,7 @@ export function UnderwritingWorkbench({
               <ReviewDateChoice value={reviewInDays} onChange={setReviewInDays} testIdPrefix={`${testIdPrefix}-review-in`} />
               {record.isError ? (
                 <p className="text-sm text-destructive" role="alert">
-                  {(record.error as Error).message} — nothing was recorded.
+                  {refusalMessage(record.error)} Nothing was recorded.
                 </p>
               ) : null}
               <Button

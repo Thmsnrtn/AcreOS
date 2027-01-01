@@ -6,8 +6,8 @@
  * escalated with receipts. The record is
  * docs/evidence/2026-12-19/commercial-support-drills.md. Every leg runs the
  * REAL code the product runs; only the data source is mocked (`db`, keyed by
- * table name with a per-call queue, recording every write; updates, deletes
- * and transactions refuse) and the clock is pinned to 2026-12-19:
+ * table name with a per-call queue, recording every write; updates and deletes
+ * refuse) and the clock is pinned to 2026-12-19:
  *
  *   Drill 1 (money moment): "My tenant says the CAM true-up overbills them
  *   for the mortgage." The real reconciliation route recovers only operating
@@ -61,6 +61,7 @@ vi.mock("../../server/db", async () => {
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
+      for: () => chain,
       then: (res: any, rej: any) => {
         const q = C.queues[table];
         const rows = q && q.length > 0 ? q.shift()! : (C.rows[table] ?? []);
@@ -82,15 +83,15 @@ vi.mock("../../server/db", async () => {
     };
     return chain;
   };
-  return {
-    db: {
-      select: () => read(),
-      insert,
-      update: () => { C.writes.push("update"); throw new Error("no update in drills"); },
-      delete: () => { C.writes.push("delete"); throw new Error("no delete in drills"); },
-      transaction: async () => { C.writes.push("transaction"); throw new Error("no transaction in drills"); },
-    },
+  const db = {
+    select: () => read(),
+    insert,
+    update: () => { C.writes.push("update"); throw new Error("no update in drills"); },
+    delete: () => { C.writes.push("delete"); throw new Error("no delete in drills"); },
+    // 2027-01-01: the CAM statement is saved in a transaction that holds its pool. What it writes is recorded as before.
+    transaction: async (work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(db),
   };
+  return { db };
 });
 vi.mock("../../server/storage", () => ({ storage: {} }));
 vi.mock("../../server/utils/clock", async (importOriginal) => {
@@ -183,7 +184,7 @@ beforeEach(() => {
 describe("COM drill 1 — money moment: the CAM true-up recovers operating costs only, at the lease's share, with its coverage said", () => {
   it("fixed 25% share: the mortgage interest is excluded, the billed figure is labelled operator-stated, and 3 of 12 months is disclosed", async () => {
     C.queues = {
-      cam_expense_pools: [[pool()]],
+      cam_expense_pools: [[pool()], [pool()]], // read, then held while the statement is saved
       rental_leases: [[lease(LEASE_A, { leaseType: "nnn", camProRataBps: 2_500 })]],
       property_expenses: [expenses()],
       rent_charges: [[]],
@@ -207,7 +208,7 @@ describe("COM drill 1 — money moment: the CAM true-up recovers operating costs
 
   it("no fixed share: 5,000 of the pool's 40,000 rentable sqft gives 12.50% of $66,000.00 = $8,250.00", async () => {
     C.queues = {
-      cam_expense_pools: [[pool()]],
+      cam_expense_pools: [[pool()], [pool()]], // read, then held while the statement is saved
       rental_leases: [[lease(LEASE_B, { leaseType: "nnn", rentableSqft: 5_000 })]],
       property_expenses: [expenses()],
       rent_charges: [[]],
