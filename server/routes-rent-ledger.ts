@@ -121,7 +121,7 @@ import {
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
-import { currentLeaseRents } from "./services/rental/leaseRent";
+import { currentLeaseRents, leaseRentForMonths } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
 import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
@@ -961,7 +961,7 @@ async function tenantPartOf(
 /** Propose (never charge) a late fee for one overdue charge. */
 async function proposalForCharge(args: {
   organizationId: number;
-  charge: Pick<typeof rentCharges.$inferSelect, "id" | "dueDate" | "lateFeeCents" | "lateFeeWaivedCents" | "hapPortionCents">;
+  charge: Pick<typeof rentCharges.$inferSelect, "id" | "chargedForMonth" | "dueDate" | "lateFeeCents" | "lateFeeWaivedCents" | "hapPortionCents">;
   lease: Pick<typeof rentalLeases.$inferSelect, "id" | "propertyId" | "monthlyRentCents" | "state" | "isSection8">;
   asOf: Date;
 }): Promise<{ proposal: UnitAwareLateFeeProposal; rule: LateFeeRule | null; daysLate: number; tenantPart: TenantPart | undefined }> {
@@ -969,9 +969,11 @@ async function proposalForCharge(args: {
   const units = await unitCountForProperty(args.organizationId, args.lease.propertyId);
   const daysLate = daysOverdue(String(args.charge.dueDate), args.asOf) ?? 0;
   const tenantPart = await tenantPartOf(args.organizationId, args.lease, args.charge);
+  // A rule's percentage is of the rent for the month that is late.
+  const rentFor = await leaseRentForMonths(args.organizationId, [args.lease]);
   const proposal = chargeableLateFeeProposal({
     rule: rule ? parseLateFeeRuleRow(rule) : null,
-    monthlyRentCents: args.lease.monthlyRentCents,
+    monthlyRentCents: rentFor(args.lease, args.charge.chargedForMonth),
     daysLate,
     units,
     state: args.lease.state,
@@ -1869,6 +1871,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         orgId,
         rows.filter((r) => hasHousingAuthorityPart(r.lease, r.charge)).map((r) => r.lease.id),
       );
+      const rentFor = await leaseRentForMonths(orgId, rows.map((r) => r.lease));
       const proposals: Array<Record<string, unknown>> = [];
       const commercialLaneCharges: Array<Record<string, unknown>> = [];
 
@@ -1900,7 +1903,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         const daysLate = daysOverdue(String(charge.dueDate), asOf) ?? 0;
         const proposal = chargeableLateFeeProposal({
           rule: rule ? parseLateFeeRuleRow(rule) : null,
-          monthlyRentCents: lease.monthlyRentCents,
+          monthlyRentCents: rentFor(lease, charge.chargedForMonth),
           daysLate,
           // A property with no leases and no units cannot reach this loop (the
           // row came off a lease), so the memo is always populated here; the

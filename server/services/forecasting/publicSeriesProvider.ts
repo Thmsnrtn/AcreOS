@@ -22,6 +22,7 @@
  */
 import { fetchGeo } from "../providers/fetchGeo";
 import type { DataCategory, DataProvider, LookupInput, LookupResult, ProviderHealthStatus } from "../providers/types";
+import { NoRecordError, NotAvailableError } from "../providers/lookupMiss";
 import { clock } from "../../utils/clock";
 import { STATES, seriesFamily, type SeriesFamilyId } from "@shared/forecasting/publicSeries";
 import { addMonths } from "@shared/forecasting/vintage";
@@ -194,7 +195,7 @@ export const publicSeriesProvider: DataProvider = {
     const spec = seriesFamily(family);
     if (spec.seriesIdFor(input.state) !== input.seriesId) throw new Error(`series ${input.seriesId} is not ${family} for ${input.state}`);
     const refusal = publicSeriesReadiness(family);
-    if (refusal) throw new Error(refusal);
+    if (refusal) throw new NotAvailableError(refusal);
     const today = isoDay(clock.now());
     let observations: SeriesObservation[];
     switch (family) {
@@ -209,7 +210,7 @@ export const publicSeriesProvider: DataProvider = {
         observations = await nassSeries(input.state);
         break;
     }
-    if (observations.length === 0) throw new Error(`${spec.publisher}: no observations for ${input.seriesId}`);
+    if (observations.length === 0) throw new NoRecordError(`${spec.publisher}: no observations for ${input.seriesId}`);
     const data: SeriesLookupData = { seriesId: input.seriesId, family, knownOn: today, observations };
     return {
       provider: "public-series",

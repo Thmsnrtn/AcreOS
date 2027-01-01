@@ -65,6 +65,8 @@ import { logShadowDiff } from "./resolveShadow";
 import { logger } from "../../utils/logger";
 import { traceAsync } from "../../tracing";
 import { clock } from "../../utils/clock";
+import type { LookupMissKind } from "@shared/parcel/lookupMiss";
+import type { LookupMiss } from "../providers/lookupMiss";
 
 // ── Public contract ───────────────────────────────────────────
 
@@ -114,6 +116,10 @@ export interface ResolvedCategory<T = unknown> {
   fromCache: boolean;
   /** True when served from EXPIRED cache (stale-while-revalidate). */
   stale: boolean;
+  /** Why there is no value. Null when there is one. */
+  miss: LookupMissKind | null;
+  /** When the value was read from its source (ISO), or null when there is none. */
+  retrievedAt: string | null;
   /** Which spine produced this: the registry (primary) or broker (fallback). */
   resolvedVia: "registry" | "broker";
 }
@@ -203,6 +209,7 @@ export async function resolveParcel(
     // waterfall shows whether a slow parcel lookup was the registry (county
     // provider / cache miss / circuit) vs the broker fallback below. Auto-
     // tagged with git.sha by traceAsync.
+    const misses = new Map<DataCategory, LookupMiss>();
     const registryMap = await traceAsync(
       "resolveParcel.registry.enrichAll",
       () =>
@@ -212,6 +219,7 @@ export async function resolveParcel(
           tier,
           creditBalance,
           opts.organizationId,
+          { onMiss: (miss) => misses.set(miss.category, miss) },
         ),
       {
         "parcel.categories": registryCats.join(","),
@@ -233,10 +241,12 @@ export async function resolveParcel(
           confidence: typeof r.confidence === "number" ? r.confidence : null,
           fromCache: r.cached,
           stale: r.stale ?? false,
+          miss: null,
+          retrievedAt: r.fetchedAt ? new Date(r.fetchedAt).toISOString() : null,
           resolvedVia: "registry",
         };
       } else {
-        results[category] = emptyCategory(category, "registry");
+        results[category] = emptyCategory(category, "registry", misses.get(category));
       }
     }
   }
@@ -268,7 +278,7 @@ export async function resolveParcel(
     } else {
       // Broker fallback requires coordinates; without them, honest empties.
       for (const category of brokerOnlyCats) {
-        results[category] = emptyCategory(category, "broker");
+        results[category] = emptyCategory(category, "broker", { kind: "not_available", sources: [] });
       }
     }
   }
@@ -308,17 +318,21 @@ export async function resolveParcel(
 function emptyCategory(
   category: DataCategory,
   via: "registry" | "broker",
+  // Not told why: say the source gave no answer, never that it has no record.
+  miss: Pick<LookupMiss, "kind" | "sources"> = { kind: "unreachable", sources: [] },
 ): ResolvedCategory {
   return {
     category,
     available: false,
     data: null,
-    source: null,
+    source: miss.sources[0] ?? null,
     sourceAsOf: null,
     classification: "unknown",
     confidence: null,
     fromCache: false,
     stale: false,
+    miss: miss.kind,
+    retrievedAt: null,
     resolvedVia: via,
   };
 }
@@ -336,11 +350,18 @@ function normalizeBroker(
         data: unknown;
         source?: { title?: string };
         fromCache?: boolean;
+        cachedAt?: Date | string;
+        fallbacksUsed?: string[];
       }
     | undefined,
 ): ResolvedCategory {
   const ok = !!br && br.success && br.data != null;
-  if (!ok || !br) return emptyCategory(category, "broker");
+  if (!ok || !br) {
+    // The broker names each source it tried and what went wrong; an empty list
+    // means there was no source for this category to try.
+    if (br?.success) return emptyCategory(category, "broker", { kind: "no_record", sources: br.source?.title ? [br.source.title] : [] });
+    return emptyCategory(category, "broker", br?.fallbacksUsed?.length === 0 ? { kind: "not_available", sources: [] } : undefined);
+  }
   const sourceTitle =
     ((br.data as { source?: string })?.source) || br.source?.title || null;
   return {
@@ -353,6 +374,8 @@ function normalizeBroker(
     confidence: null,
     fromCache: br.fromCache ?? false,
     stale: false,
+    miss: null,
+    retrievedAt: (br.cachedAt ? new Date(br.cachedAt) : clock.now()).toISOString(),
     resolvedVia: "broker",
   };
 }

@@ -166,18 +166,10 @@ function buildSchema(content: LearnContent, canonicalUrl: string) {
         name: "Learn",
         item: `${SITE_URL}/learn`,
       },
+      // No crumb for the topic: there is no page that lists its states.
       {
         "@type": "ListItem",
         position: 3,
-        name:
-          content.vertical === "land-flipping"
-            ? "Land flipping"
-            : "Note investing",
-        item: `${SITE_URL}/learn/${content.vertical}`,
-      },
-      {
-        "@type": "ListItem",
-        position: 4,
         name: content.stateName,
         item: canonicalUrl,
       },
