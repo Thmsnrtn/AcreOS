@@ -389,7 +389,7 @@ function ElevationProfileOverlay({
   const areaPath = `${pathData} L ${W} ${H} L 0 ${H} Z`;
 
   return (
-    <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-docked bg-background/97 backdrop-blur-md rounded-xl shadow-2xl border border-border/60 p-3 w-80">
+    <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-docked bg-background/95 backdrop-blur-md rounded-xl shadow-2xl border border-border/60 p-3 w-80">
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-1.5">
           <Mountain className="h-3.5 w-3.5 text-acr-warn" />
@@ -553,7 +553,7 @@ function SunControlPanel({
 
   return (
     <div
-      className="absolute bottom-28 right-3 z-dropdown bg-background/97 backdrop-blur-md rounded-xl shadow-2xl border border-border/60 p-3 w-60"
+      className="absolute bottom-28 right-3 z-dropdown bg-background/95 backdrop-blur-md rounded-xl shadow-2xl border border-border/60 p-3 w-60"
       data-testid="sun-control-panel"
     >
       <div className="flex items-center justify-between mb-2.5">

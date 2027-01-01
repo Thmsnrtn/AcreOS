@@ -226,7 +226,7 @@ export default function FounderHomePage() {
           <motion.div variants={staggerItem}>
             {brief.needsYouCount === 0 ? (
               <div className="flex items-center gap-2 rounded-lg border border-border bg-card p-4">
-                <CheckCircle2 className="h-5 w-5 text-[hsl(var(--acr-pos))]" aria-hidden="true" />
+                <CheckCircle2 className="h-5 w-5 text-acr-pos" aria-hidden="true" />
                 <p className="text-sm font-medium">Nothing needs you right now — the company is running itself.</p>
               </div>
             ) : brief.decision ? (
@@ -521,9 +521,9 @@ function StepAwayLine() {
       data-testid="letter-step-away-line"
     >
       {ready ? (
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-[hsl(var(--acr-pos))]" aria-hidden="true" />
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-acr-pos" aria-hidden="true" />
       ) : (
-        <Sparkles className="h-4 w-4 shrink-0 text-[hsl(var(--acr-warn))]" aria-hidden="true" />
+        <Sparkles className="h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
       )}
       <span className="min-w-0 flex-1 truncate font-medium">{data.headline}</span>
       <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -605,8 +605,8 @@ function UpNextSection() {
 }
 
 function VitalStat({ label, value, tone, sub, subTone, onClick, active, testId }: { label: string; value: string; tone?: "amber" | "red"; sub?: string; subTone?: "amber"; onClick?: () => void; active?: boolean; testId?: string }) {
-  const toneClass = tone === "red" ? "text-destructive" : tone === "amber" ? "text-[hsl(var(--acr-warn))]" : "";
-  const subClass = subTone === "amber" ? "text-[hsl(var(--acr-warn))]" : "text-muted-foreground";
+  const toneClass = tone === "red" ? "text-destructive" : tone === "amber" ? "text-acr-warn" : "";
+  const subClass = subTone === "amber" ? "text-acr-warn" : "text-muted-foreground";
   const body = (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>

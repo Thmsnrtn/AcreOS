@@ -66,7 +66,7 @@ export function DealCoach() {
           <QueryErrorState error={error as Error} onRetry={() => refetch()} title="Couldn't load what to work next" />
         ) : !data?.items?.length ? (
           <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <CheckCircle2 className="h-6 w-6 text-[hsl(var(--acr-pos))]" aria-hidden="true" />
+            <CheckCircle2 className="h-6 w-6 text-acr-pos" aria-hidden="true" />
             <p className="text-sm font-medium">You're all caught up</p>
             <p className="text-xs text-muted-foreground">No {dealsLower} need attention right now.</p>
           </div>

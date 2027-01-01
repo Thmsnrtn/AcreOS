@@ -60,6 +60,10 @@ export default {
           accent: acrTextToken("--acr-accent-text", "--acr-accent"),
           pos:    acrTextToken("--acr-pos-text", "--acr-pos"),
           neg:    acrTextToken("--acr-neg-text", "--acr-neg"),
+          // Second names for warn and pos. About 210 classes were written with
+          // them while neither existed, so each one produced no CSS at all.
+          warning: acrTextToken("--acr-warn-text", "--acr-warn"),
+          success: acrTextToken("--acr-pos-text", "--acr-pos"),
         },
       },
       borderRadius: {
@@ -224,9 +228,11 @@ export default {
           "brand-soft-ink": acrToken("--acr-brand-soft-ink"),
           accent: acrToken("--acr-accent"),
           pos:        acrToken("--acr-pos"),
+          success:    acrToken("--acr-pos"),
           "pos-soft": acrToken("--acr-pos-soft"),
           "pos-soft-ink": acrToken("--acr-pos-soft-ink"),
           warn:       acrToken("--acr-warn"),
+          warning:    acrToken("--acr-warn"),
           "warn-soft": acrToken("--acr-warn-soft"),
           "warn-soft-ink": acrToken("--acr-warn-soft-ink"),
           neg:       acrToken("--acr-neg"),

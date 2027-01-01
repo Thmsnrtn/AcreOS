@@ -319,7 +319,7 @@ function DraftCard({ draft }: { draft: RecourseDraftRow }) {
             <MessageSquareReply className="h-3 w-3" aria-hidden="true" />
             What the customer told us
           </p>
-          <p className="text-sm text-acr-ink-1 whitespace-pre-wrap">
+          <p className="text-sm text-acr-ink whitespace-pre-wrap">
             {draft.customerVerbatim ?? "(no written comment was left)"}
           </p>
           {draft.contextSummary && (
@@ -341,7 +341,7 @@ function DraftCard({ draft }: { draft: RecourseDraftRow }) {
                     ? " (recorded — customer opted out of email)"
                     : ""}
                 </p>
-                <p className="text-sm text-acr-ink-1 whitespace-pre-wrap">
+                <p className="text-sm text-acr-ink whitespace-pre-wrap">
                   {draft.sentBody}
                 </p>
               </div>

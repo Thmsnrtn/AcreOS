@@ -11,11 +11,11 @@ interface CostMixPieProps {
 }
 
 const PALETTE = [
-  "hsl(var(--acr-brand))",
-  "hsl(var(--acr-accent))",
-  "hsl(var(--acr-pos))",
-  "hsl(var(--acr-warn))",
-  "hsl(var(--acr-neg))",
+  "var(--acr-brand)",
+  "var(--acr-accent)",
+  "var(--acr-pos)",
+  "var(--acr-warn)",
+  "var(--acr-neg)",
   "hsl(var(--muted-foreground))",
 ];
 

@@ -142,7 +142,7 @@ function ReportPreview({ quarter }: { quarter: string }) {
 
       {/* Rendered markdown artifact — shown verbatim, monospace, never edited
           here (review surface only; no publish). */}
-      <pre className="whitespace-pre-wrap break-words rounded-card border bg-muted/40 p-4 text-sm leading-relaxed text-acr-ink-1">
+      <pre className="whitespace-pre-wrap break-words rounded-card border bg-muted/40 p-4 text-sm leading-relaxed text-acr-ink">
         {data.markdown}
       </pre>
 

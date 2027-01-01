@@ -32,7 +32,7 @@ export function LetterConfession({ misses }: { misses: LetterMiss[] }) {
       aria-label="Since last week — what went wrong"
     >
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-[hsl(var(--acr-warn))]" aria-hidden="true" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-acr-warn" aria-hidden="true" />
         <h2 className="text-sm font-semibold">Since last week — what went wrong</h2>
       </div>
       <ul role="list" className="mt-2 space-y-2.5">

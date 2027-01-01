@@ -1315,7 +1315,7 @@ export default function MapsPage() {
               <PortfolioStatPill
                 label="Owned"
                 value={`${portfolioStats.totalAcres.toFixed(0)} ac`}
-                color="border-sage-200 text-sage-700 dark:border-sage-800"
+                color="border-acr-brand text-acr-brand"
               />
             )}
             {showBuyerDemandHeatmap && (

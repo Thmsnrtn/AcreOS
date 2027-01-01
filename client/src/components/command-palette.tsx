@@ -957,7 +957,7 @@ export function CommandPalette() {
                   <span className="font-medium text-muted-foreground">Scope:</span>
                   <span
                     className="px-2 py-0.5 rounded-full text-caption font-medium"
-                    style={{ background: "var(--acr-bg-sunken)", color: "var(--acr-fg)" }}
+                    style={{ background: "var(--acr-bg-sunken)", color: "var(--acr-ink)" }}
                   >
                     :{activeScope}
                   </span>
