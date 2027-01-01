@@ -20,7 +20,7 @@ import {
   unverifiedDisclosureMessage,
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
-import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
+import { loadSigningProgress, ownSignatureRefusal, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import {
@@ -1339,6 +1339,13 @@ export function registerDocSystemRoutes(app: Express): void {
           }
           // The day it was completed is the day the last of them signed.
           if (before.allSigned) return void Errors.conflict(res, "Everyone has already signed this document.");
+          const refusal = ownSignatureRefusal(before, {
+            email: sessionEmail,
+            signerName: String(signerName),
+            ownNames: [[sessionUser?.firstName, sessionUser?.lastName].filter(Boolean).join(" "), org.name, org.legalEntityName],
+          });
+          if (refusal?.code === "someone_else") return void Errors.forbidden(res, refusal.message);
+          if (refusal) return void Errors.conflict(res, refusal.message);
         }
 
         const signature = await storage.createSignature({
