@@ -37,10 +37,8 @@ export async function removeRentStep(p: { organizationId: number; leaseId: strin
     const step = steps.find((s) => s.id === p.stepId);
     if (!step) return null;
     const from = `${step.effectiveMonth.slice(0, 7)}-01`;
-    // A later step to a set rent starts over, so this one plays no part from there on.
-    const startsOver = steps.find((s) => s.effectiveMonth > step.effectiveMonth && s.stepType === "fixed_amount" && s.amountCents !== null);
     const charged = await tx
-      .select({ month: rentCharges.chargedForMonth })
+      .select({ month: rentCharges.chargedForMonth, createdAt: rentCharges.createdAt })
       .from(rentCharges)
       .where(and(
         eq(rentCharges.organizationId, p.organizationId),
@@ -51,7 +49,13 @@ export async function removeRentStep(p: { organizationId: number; leaseId: strin
         gte(rentCharges.createdAt, step.createdAt),
       ))
       .orderBy(asc(rentCharges.chargedForMonth));
-    const months = charged.map((c) => c.month.slice(0, 7)).filter((m) => !startsOver || m < startsOver.effectiveMonth.slice(0, 7));
+    // A later step to a set rent starts over, so this one plays no part from
+    // there on. Only for rent charged once that later step was there.
+    const startedOver = (c: (typeof charged)[number]) =>
+      steps.some((s) =>
+        s.effectiveMonth > step.effectiveMonth && s.effectiveMonth.slice(0, 7) <= c.month.slice(0, 7) &&
+        s.stepType === "fixed_amount" && s.amountCents !== null && s.createdAt <= c.createdAt);
+    const months = charged.filter((c) => !startedOver(c)).map((c) => c.month.slice(0, 7));
     if (months.length > 0) {
       throw new RecordInUse(
         `Rent for ${named(months)} was charged with this step, so it was kept. If the step is wrong, add the right one for ${from.slice(0, 7)} and it replaces this one. Rent already charged stays as it is.`,

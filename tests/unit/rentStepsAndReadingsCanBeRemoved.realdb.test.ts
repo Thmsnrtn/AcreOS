@@ -105,6 +105,21 @@ describe.runIf(realDbAvailable)("taking back what was typed wrong", () => {
       expect((await remove(id, late)).status).toBe(409);
       expect((await remove(id, early)).status).toBe(200);
       expect(await left(id)).toEqual(["2026-06"]);
+      const before = await add(id, "2026-01");
+      await charge(id, "2026-03"); // Before the set rent takes over.
+      expect((await remove(id, before)).body.message).toContain("Rent for 2026-03 was charged with this step");
+    });
+
+    // 2027-01-01: a set rent typed after the rent was charged excused the step that charge had used.
+    it("is kept when the step that sets the rent afresh was typed after the month was charged", async () => {
+      const id = await makeLease();
+      const early = await add(id, "2026-01");
+      await charge(id, "2026-06");
+      await add(id, "2026-06", { stepType: "fixed_amount", amountCents: 600_000 });
+      await charge(id, "2026-07"); // This one came from the set rent.
+      const kept = await remove(id, early);
+      expect(kept.status).toBe(409);
+      expect(kept.body.message).toContain("Rent for 2026-06 was charged with this step");
     });
 
     it("is not found by another account or under another lease", async () => {

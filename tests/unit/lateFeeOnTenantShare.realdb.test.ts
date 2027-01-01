@@ -192,6 +192,15 @@ describe.runIf(realDbAvailable)("a late fee on rent a housing authority pays par
       expect(res.body.charge).toMatchObject({ balanceCents: 90_000, tenantUnpaidCents: 20_000 });
     });
 
+    it("never of more than the charge still owes", async () => {
+      // The authority paid $950, so $50 is left on a charge whose $300 share the tenant hasn't paid.
+      const { id, charge } = await makeLease(pct);
+      await pay(id, 95_000, "hap");
+      const res = await propose(charge);
+      expect(res.body.charge).toMatchObject({ balanceCents: 5_000, tenantUnpaidCents: 5_000 });
+      expect(res.body.proposal.lateFeeCents).toBe(500);
+    });
+
     it("gives none, and says why, when that share is paid or was never recorded; a flat fee included", async () => {
       for (const terms of [pct, { lateFeeType: "flat", lateFeeFlatCents: 5_000 }]) {
         const { id, charge } = await makeLease(terms);
