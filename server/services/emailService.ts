@@ -4,7 +4,7 @@ import { appOrigin } from "../utils/appOrigin";
 import { subjectForThisApp } from "../utils/deployEnvironment";
 import { storage } from '../storage';
 import { readIntegrationCredentials } from './integrationCredentials';
-import { emailCircuitBreaker } from '../utils/circuitBreaker';
+import { CircuitOpenError, emailCircuitBreakers } from '../utils/circuitBreaker';
 import { logger } from "../utils/logger";
 import { filterSuppressed } from "./emailSuppressions";
 import { ownerContactRefusal } from "./trust/ownerSuppression";
@@ -215,6 +215,7 @@ const RETRYABLE_ERRORS = new Set([
 
 function isRetryableError(error: any): boolean {
   if (!error) return false;
+  if (error instanceof CircuitOpenError) return true;
   const errorName = error.name || error.code || '';
   return RETRYABLE_ERRORS.has(errorName) || 
          errorName.includes('Throttl') || 
@@ -224,6 +225,7 @@ function isRetryableError(error: any): boolean {
 }
 
 function categorizeError(error: any): EmailErrorType {
+  if (error instanceof CircuitOpenError) return 'rate_limit';
   const errorName = error.name || error.code || '';
   const errorMessage = (error.message || '').toLowerCase();
   
@@ -255,6 +257,15 @@ function categorizeError(error: any): EmailErrorType {
 }
 
 /**
+ * An account that keeps failing is left alone for a minute. A refused address or
+ * an unverified sender does not count: the provider answered about one message.
+ */
+const ANSWERED_ABOUT_ONE_MESSAGE: ReadonlySet<EmailErrorType> = new Set(['recipient_rejected', 'sender_not_verified']);
+const accountMayBeDown = (err: unknown) => !ANSWERED_ABOUT_ONE_MESSAGE.has(categorizeError(err));
+
+const EMAIL_PAUSED_MESSAGE = 'The email account failed several times in a row, so sending is paused for a minute. This email was not sent. Try again shortly.';
+
+/**
  * N1 (#624 audit follow-up) — what a structured `performSend` failure proves
  * about whether the message went out, for the outward-action exec in
  * `sendEmail`.
@@ -280,7 +291,8 @@ function categorizeError(error: any): EmailErrorType {
  *     response, likewise a 4xx, not an acceptance.
  *   - `attempts === 0` — the return happened before the SES loop ran at
  *     all, whatever its errorType (a backstop for a future pre-transport
- *     refusal that forgets to set one).
+ *     refusal that forgets to set one), or that the account was paused when
+ *     the first attempt came up, so nothing was handed over (2027-01-01).
  *   - `someAttemptOutcomeUnknown` (#630 follow-up) — the final errorType
  *     describes only the LAST attempt; if ANY earlier attempt ended
  *     `network_error` / `unknown`, a later clean 4xx does not retroactively
@@ -289,7 +301,7 @@ function categorizeError(error: any): EmailErrorType {
  *   - `network_error` / `unknown` (or a missing errorType) — the SES call
  *     may have been accepted and the response lost (dropped connection,
  *     timeout), or the failure happened somewhere the result cannot place
- *     (circuit open, credential-resolution throw, MIME build). That is the
+ *     (credential-resolution throw, MIME build). That is the
  *     unknown case, and it maps to `ambiguous`, fail closed.
  */
 function isEmailFailureProvablyUnperformed(result: EmailResult): boolean {
@@ -1444,7 +1456,8 @@ export class EmailService {
           RawMessage: { Data: Buffer.from(rawMessage, 'utf8') },
         });
 
-        const response = await emailCircuitBreaker.call(() => client.send(command));
+        const breaker = emailCircuitBreakers.forAccount(source === 'organization' ? options.organizationId ?? null : null, accountMayBeDown);
+        const response = await breaker.call(() => client.send(command));
         const messageId = response.MessageId || `ses-${clock.nowMs()}`;
         const durationMs = clock.nowMs() - startTime;
         
@@ -1466,6 +1479,13 @@ export class EmailService {
         
         return { success: true, messageId, attempts };
       } catch (error: any) {
+        if (error instanceof CircuitOpenError) {
+          // Nothing was handed over on this attempt. After an earlier one, its
+          // error stands: that is the attempt whose outcome matters.
+          attempts = attempt;
+          lastError ??= error;
+          break;
+        }
         lastError = error;
         const errorType = categorizeError(error);
         if (errorType === 'network_error' || errorType === 'unknown') {
@@ -1700,6 +1720,7 @@ export class EmailService {
   }
 
   private formatErrorMessage(error: any, errorType: EmailErrorType): string {
+    if (error instanceof CircuitOpenError) return EMAIL_PAUSED_MESSAGE;
     const baseMessage = error?.message || 'Failed to send email';
     
     const friendlyMessages: Record<EmailErrorType, string> = {
