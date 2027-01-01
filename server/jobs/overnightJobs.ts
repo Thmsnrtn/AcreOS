@@ -10,7 +10,9 @@
  * is called from runScheduledJobs() and runs the real engine:
  *
  *   autonomous deal machine  once per UTC day, from 01:00;
- *                            morning briefings at 13 UTC, as before
+ *                            morning briefings from 13 UTC, caught up until
+ *                            16: each account gets one a day, because the send
+ *                            itself refuses a second under the day's key
  *
  * "Once per day" is decided by the run's own `background_jobs` row
  * (`isDailyRunDue`), not by catching an exact hour: a process that restarts
@@ -30,8 +32,9 @@ import { clock } from "../utils/clock";
 const DEAL_MACHINE_RUN_TYPE = "autonomous_deal_machine";
 /** The deal machine runs from this UTC hour. */
 const DEAL_MACHINE_FROM_HOUR_UTC = 1;
-/** Morning briefing hour (7 AM CT). */
-const MORNING_BRIEFING_HOUR_UTC = 13;
+/** The morning email goes out from 13:00 UTC (7 AM CT), and is caught up until 16:00. */
+const MORNING_BRIEFING_FROM_HOUR_UTC = 13;
+const MORNING_BRIEFING_UNTIL_HOUR_UTC = 16;
 
 function startOfUtcDay(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -54,7 +57,7 @@ async function isDailyRunDue(type: string, fromHourUtc: number, now: Date = cloc
 }
 
 /**
- * One deal-machine tick: the nightly run when due, the briefings at 13 UTC.
+ * One deal-machine tick: the nightly run when due, the briefings in the morning.
  *
  * A failure THROWS, so withJobLock records it in job_health_logs and the
  * "Deal autopilot" row in job health (routes-job-health.ts) goes red. The old
@@ -69,7 +72,8 @@ async function autonomousDealMachineTick(): Promise<void> {
     await runAutonomousDealMachineOnce({ source: "scheduler" });
     log("Autonomous deal machine nightly run finished", "deal-machine");
   }
-  if (clock.now().getUTCHours() === MORNING_BRIEFING_HOUR_UTC) {
+  const hour = clock.now().getUTCHours();
+  if (hour >= MORNING_BRIEFING_FROM_HOUR_UTC && hour < MORNING_BRIEFING_UNTIL_HOUR_UTC) {
     const result = await sendEnhancedMorningBriefings();
     log(`Morning briefings sent: ${result.sent}, failed: ${result.failed}`, "deal-machine");
   }
@@ -79,7 +83,7 @@ export function startAutonomousDealMachineJob() {
   const ONE_HOUR = 60 * 60 * 1000;
   const TTL_SECONDS = 55 * 60;
 
-  log("Registering autonomous deal machine job (hourly tick: nightly run once per UTC day from 01:00, briefings at 13 UTC)", "deal-machine");
+  log("Registering autonomous deal machine job (hourly tick: nightly run once per UTC day from 01:00, briefings from 13 UTC)", "deal-machine");
 
   trackInterval(() => {
     withJobLock("autonomous_deal_machine", TTL_SECONDS, autonomousDealMachineTick).catch((err) => {

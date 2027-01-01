@@ -36,6 +36,7 @@ import * as providerIntel from "../providerIntelligence";
 // the lookup). No cycle: changeDetection only pulls db/schema/logger.
 import { recordCategoryChanges, pointScopeRef } from "../openData/changeDetection";
 import { clock } from "../../utils/clock";
+import { missKindOf, type LookupMiss } from "./lookupMiss";
 
 /**
  * Build a deterministic cache key from provider + category + input.
@@ -141,10 +142,34 @@ export interface RegistryLookupOptions {
    * any provider is called (no purpose, no read).
    */
   purpose?: PurposeReceipt;
+  /**
+   * Told why, once, whenever there is nothing live to give back: the source has
+   * no record, it could not be reached, or there was nobody to ask. Without it
+   * a null from `lookup` says none of these, so never word it as "no record".
+   */
+  onMiss?: (miss: LookupMiss) => void;
+}
+
+/** One breaker per provider, or per outside source when a provider fronts several. */
+function breakerKey(provider: DataProvider, category: DataCategory): string {
+  return provider.breakerPerCategory ? `${provider.name}:${category}` : provider.name;
+}
+
+function sourceNameOf(provider: DataProvider, category: DataCategory): string {
+  return provider.sourceName?.(category) ?? provider.displayName;
 }
 
 /** Categories whose answer is about a person (owner contact detail, skip trace). */
 const PERSON_ADJACENT_CATEGORIES: ReadonlySet<DataCategory> = new Set<DataCategory>(["owner_info", "skip_trace"] as DataCategory[]);
+
+/**
+ * What a provider_cache row holds. Older rows ARE the payload; newer ones keep
+ * it under `data`, and there a null means the source gave no answer that day
+ * (kept by mistake before 2027-01-01), not that the envelope is the answer.
+ */
+function cachedPayload(row: Record<string, unknown>): unknown {
+  return "data" in row ? row.data : row;
+}
 
 // ── Circuit breaker constants ─────────────────────────────────
 
@@ -190,6 +215,7 @@ class ProviderRegistry {
   ): Promise<LookupResult | null> {
     if (PERSON_ADJACENT_CATEGORIES.has(category) && !(isReceipt(opts?.purpose, organizationId) && opts?.purpose.surface === "owner_contact_lookup")) {
       logger.warn(`Refused ${category} lookup: no purpose-ledger receipt`, { source: "ProviderRegistry", metadata: { organizationId } });
+      opts?.onMiss?.({ category, kind: "not_available", sources: [] });
       return null;
     }
     const candidates = this.getCandidates(category, input, orgTier, opts?.allowProviders);
@@ -199,6 +225,7 @@ class ProviderRegistry {
       logger.warn(`No providers available for category=${category} tier=${orgTier}`, {
         source: "ProviderRegistry",
       });
+      opts?.onMiss?.({ category, kind: "not_available", sources: [] });
       return null;
     }
 
@@ -215,6 +242,9 @@ class ProviderRegistry {
     // / live failure), we serve the freshest EXPIRED cache rather than null.
     let bestStale: LookupResult | null = null;
     let allFree = true;
+    // Who was asked and gave no answer, and who answered "nothing here".
+    const unreachable: string[] = [];
+    const noRecord: string[] = [];
 
     for (const reg of candidates) {
       const { provider } = reg;
@@ -236,24 +266,7 @@ class ProviderRegistry {
 
       const cacheKey = buildCacheKey(provider.name, category, input);
 
-      // Skip if circuit breaker is open — but first try serving stale cache so
-      // a flaky federal endpoint degrades to "as-of date" data, not a blank.
-      // After the cooloff, exactly one caller is let through as the half-open
-      // probe; its success/failure below closes or re-trips the breaker.
-      const gate = await this.breaker.shouldAllow(provider.name);
-      if (!gate.allowed) {
-        logger.info(`Skipping ${provider.name}: circuit breaker open`, {
-          source: "ProviderRegistry",
-        });
-        if (!bestStale) {
-          const stale = await this.readStaleCache(cacheKey).catch(() => null);
-          if (stale) bestStale = stale;
-        }
-        continue;
-      }
-
-      // ── Cache check (fresh, non-expired) ──────────────────
-      try {
+      const readFresh = async (): Promise<LookupResult | null> => {
         const cached = await this.readCache(cacheKey);
         if (cached) {
           logger.info(`Provider cache hit`, {
@@ -281,8 +294,38 @@ class ProviderRegistry {
               confidenceServed: cached.confidence,
             })
             .catch(() => {});
+        }
+        return cached;
+      };
+
+      // Skip if circuit breaker is open — but first try serving stale cache so
+      // a flaky federal endpoint degrades to "as-of date" data, not a blank.
+      // After the cooloff, exactly one caller is let through as the half-open
+      // probe; its success/failure below closes or re-trips the breaker.
+      const breakerName = breakerKey(provider, category);
+      const gate = await this.breaker.shouldAllow(breakerName);
+      if (!gate.allowed) {
+        logger.info(`Skipping ${provider.name}: circuit breaker open`, {
+          source: "ProviderRegistry",
+        });
+        // What we already hold for this place is still good: a resting source
+        // must not make it look missing.
+        const held = await readFresh().catch(() => null);
+        if (held) return held;
+        unreachable.push(sourceNameOf(provider, category));
+        if (!bestStale) {
+          const stale = await this.readStaleCache(cacheKey).catch(() => null);
+          if (stale) bestStale = stale;
+        }
+        continue;
+      }
+
+      // ── Cache check (fresh, non-expired) ──────────────────
+      try {
+        const cached = await readFresh();
+        if (cached) {
           // A claimed half-open probe that made no vendor call is handed back.
-          if (gate.probe) this.breaker.releaseProbe(provider.name, gate.claim);
+          if (gate.probe) this.breaker.releaseProbe(breakerName, gate.claim);
           return cached;
         }
       } catch (cacheErr) {
@@ -317,7 +360,7 @@ class ProviderRegistry {
           source: "ProviderRegistry",
           metadata: { need: costCents, have: creditBalance },
         });
-        if (gate.probe) this.breaker.releaseProbe(provider.name, gate.claim);
+        if (gate.probe) this.breaker.releaseProbe(breakerName, gate.claim);
         continue;
       }
 
@@ -327,7 +370,7 @@ class ProviderRegistry {
         const result = await provider.lookup(category, input, apiKeyOverride ? { apiKeyOverride } : undefined);
         const latencyMs = clock.nowMs() - start;
 
-        this.recordSuccess(provider.name);
+        this.recordSuccess(breakerName);
 
         // What THIS lookup cost — the provider says so on its result. A
         // provider that answered from a free source (the Regrid provider
@@ -394,7 +437,11 @@ class ProviderRegistry {
         // License guard (Beatrice): only cache-and-redistribute sources whose
         // posture is yes/attribution. Proprietary / review-required sources
         // are live-passthrough only — never persisted to the shared cache.
-        if (mayCacheAndRedistribute(finalResult.source)) {
+        // An empty answer is never kept: it would write over the last good one
+        // and then be served as if it were an answer.
+        if (finalResult.data == null) {
+          opts?.onMiss?.({ category, kind: "no_record", sources: [finalResult.source] });
+        } else if (mayCacheAndRedistribute(finalResult.source)) {
           this.writeCache(cacheKey, provider.name, category, finalResult, input).catch((writeErr) => {
             logger.warn(`Cache write error (non-fatal)`, {
               source: "ProviderRegistry",
@@ -410,7 +457,16 @@ class ProviderRegistry {
 
         return finalResult;
       } catch (error) {
-        this.recordFailure(provider.name);
+        const kind = missKindOf(error);
+        if (kind === "unreachable") unreachable.push(sourceNameOf(provider, category));
+        else if (kind === "no_record") noRecord.push(sourceNameOf(provider, category));
+        // "No record" from a free source means it is working. A paid source is
+        // still rested after three of them, as before, so it is never asked (or
+        // billed) more often. One that is not set up was not asked at all.
+        if (kind === "not_available") {
+          if (gate.probe) this.breaker.releaseProbe(breakerName, gate.claim);
+        } else if (kind === "unreachable" || costCents > 0) this.recordFailure(breakerName);
+        else this.recordSuccess(breakerName);
 
         // Provider-intelligence telemetry (non-blocking).
         providerIntel
@@ -439,13 +495,22 @@ class ProviderRegistry {
           },
         });
 
-        // Stale-while-revalidate fallback for THIS provider.
-        if (!bestStale) {
+        // Stale-while-revalidate fallback for THIS provider. Not when it just
+        // answered "no record": that answer is newer than anything we kept.
+        if (!bestStale && kind !== "no_record") {
           const stale = await this.readStaleCache(cacheKey).catch(() => null);
           if (stale) bestStale = stale;
         }
       }
     }
+
+    opts?.onMiss?.(
+      unreachable.length > 0
+        ? { category, kind: "unreachable", sources: Array.from(new Set(unreachable)) }
+        : noRecord.length > 0
+          ? { category, kind: "no_record", sources: Array.from(new Set(noRecord)) }
+          : { category, kind: "not_available", sources: [] },
+    );
 
     // All live providers exhausted. Prefer stale cache over a blank card.
     if (bestStale) {
@@ -497,7 +562,8 @@ class ProviderRegistry {
     input: LookupInput,
     orgTier: ProviderTier,
     creditBalance: number,
-    organizationId?: number
+    organizationId?: number,
+    opts?: Pick<RegistryLookupOptions, "onMiss">
   ): Promise<Map<DataCategory, LookupResult>> {
     let remainingBalance = creditBalance;
     const results = new Map<DataCategory, LookupResult>();
@@ -505,7 +571,7 @@ class ProviderRegistry {
     // Run lookups in parallel, but each deducts from a shared balance.
     // For simplicity, run sequentially to track balance correctly.
     for (const category of categories) {
-      const result = await this.lookup(category, input, orgTier, remainingBalance, organizationId);
+      const result = await this.lookup(category, input, orgTier, remainingBalance, organizationId, opts);
       if (result) {
         results.set(category, result);
         remainingBalance -= result.costCents;
@@ -751,7 +817,7 @@ class ProviderRegistry {
       fetchedAt: row.createdAt ?? now,
       cached: true,
       latencyMs: 0,
-      data: data.data ?? data,
+      data: cachedPayload(data),
       source: (data.source as string) ?? row.provider,
       sourceAsOf: sourceAsOfRaw != null ? new Date(sourceAsOfRaw) : null,
       classification: (data.classification as DataClassification) ?? "authoritative",
@@ -777,7 +843,7 @@ class ProviderRegistry {
       )
       .limit(1);
 
-    if (!row) return null;
+    if (!row || cachedPayload(row.responseData as Record<string, unknown>) == null) return null;
     return this.rowToResult(row, now, false);
   }
 
@@ -802,7 +868,7 @@ class ProviderRegistry {
       .orderBy(desc(providerCache.createdAt))
       .limit(1);
 
-    if (!row) return null;
+    if (!row || cachedPayload(row.responseData as Record<string, unknown>) == null) return null;
     return this.rowToResult(row, now, true);
   }
 
@@ -876,7 +942,8 @@ class ProviderRegistry {
       const prevEnvelope = previousRow.responseData as Record<string, unknown>;
       // Mirror rowToResult's hydration: provenance-era rows nest the payload
       // under .data; pre-provenance rows ARE the payload.
-      const prevData = prevEnvelope?.data ?? prevEnvelope;
+      const prevData = cachedPayload(prevEnvelope);
+      if (prevData == null) return; // an old empty answer: nothing was known, so nothing changed
       const prevAsOfRaw = prevEnvelope?.sourceAsOf as string | number | null | undefined;
       recordCategoryChanges({
         category,

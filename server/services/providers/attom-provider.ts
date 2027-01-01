@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import crypto from "crypto";
 import { clock } from "../../utils/clock";
+import { NoRecordError, NotAvailableError } from "./lookupMiss";
 import { postureAllowsRedistribution } from "./data-licenses";
 
 const ATTOM_BASE = "https://api.gateway.attomdata.com";
@@ -97,6 +98,9 @@ async function attomFetch(path: string, apiKey: string): Promise<unknown> {
   });
 
   if (!response.ok) {
+    // ATTOM can say "nothing found" as an error reply carrying this word.
+    const body = await response.text().catch(() => "");
+    if (body.includes("SuccessWithoutResult")) throw new NoRecordError("ATTOM has no record for this search");
     throw new Error(`ATTOM API error: ${response.status} ${response.statusText}`);
   }
 
@@ -204,7 +208,7 @@ export const attomProvider: DataProvider = {
     const apiKey = ctx?.apiKeyOverride ?? getApiKey();
 
     if (!apiKey) {
-      throw new Error("ATTOM API key not configured");
+      throw new NotAvailableError("ATTOM API key not configured");
     }
 
     if (input.type === "county") {

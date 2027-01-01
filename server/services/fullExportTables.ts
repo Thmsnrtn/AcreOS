@@ -1,18 +1,24 @@
 /**
  * The full export's record tables beyond the ones with their own exporter:
- * rentals, tax certificates, custom fields, campaigns and tasks, one CSV each.
+ * rentals, tax certificates, custom fields, campaigns, tasks, emails, lead
+ * activity (call notes), offers and offer letters, one CSV each.
  *
  * Every column goes out under its own name, except on tenants (below). A
  * column kept in integer cents is written in dollars without the "Cents", as
  * payments.csv writes money. Every read names the organization.
  */
-import { asc, eq, getTableColumns } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, sql } from "drizzle-orm";
 import {
   campaigns,
   customFieldDefinitions,
   customFieldValues,
+  inboxMessages,
+  leadActivities,
+  leadEmails,
   leaseAddendums,
   leaseTenants,
+  offerLetters,
+  offers,
   rentalLeases,
   rentalUnits,
   rentCharges,
@@ -26,6 +32,16 @@ import {
 import type { PgTable } from "drizzle-orm/pg-core";
 import { db } from "../db";
 import { escapeCSV } from "./importExport";
+import { FilePacker, type PackedFile } from "./packedFile";
+
+/** Rows read at a time from the tables that can be very large. Small, because one row can be a long email. */
+const PAGE = 200;
+
+/**
+ * The most these files may take up together, compressed. The archive is put
+ * together in memory and kept in one database row.
+ */
+const MAX_PACKED_BYTES = 100 * 1024 * 1024;
 
 /** The organization's own id says nothing in its own archive; an operation key is a retry token. */
 const INTERNAL = ["organizationId", "operationKey"];
@@ -45,10 +61,16 @@ interface ExportTable {
   entity: string;
   describe: string;
   columns: string[];
-  read: (organizationId: number) => Promise<Array<Record<string, unknown>>>;
+  /** The whole table, or, where that can be very large, the next PAGE rows after an id. */
+  read?: (organizationId: number) => Promise<Array<Record<string, unknown>>>;
+  readPage?: (organizationId: number, afterId: number) => Promise<Array<Record<string, unknown> & { id: number }>>;
 }
 
 const columnsOf = (table: PgTable): string[] => Object.keys(getTableColumns(table)).filter((c) => !INTERNAL.includes(c));
+
+/** An email's HTML is mostly markup and many times its text, so it goes in only where there is no text. */
+const htmlWithoutText = (t: typeof leadEmails | typeof inboxMessages) =>
+  sql<string | null>`case when btrim(coalesce(${t.bodyText}, '')) = '' then ${t.bodyHtml} end`;
 
 export const FULL_EXPORT_TABLES: readonly ExportTable[] = [
   {
@@ -150,6 +172,41 @@ export const FULL_EXPORT_TABLES: readonly ExportTable[] = [
     columns: columnsOf(tasks),
     read: (org) => db.select().from(tasks).where(eq(tasks.organizationId, org)).orderBy(asc(tasks.id)),
   },
+  {
+    entity: "lead-emails",
+    describe: "emails on your leads: the replies they sent, and the emails you wrote to them in the app",
+    columns: columnsOf(leadEmails),
+    readPage: (org, afterId) =>
+      db.select({ ...getTableColumns(leadEmails), bodyHtml: htmlWithoutText(leadEmails) }).from(leadEmails).where(and(eq(leadEmails.organizationId, org), gt(leadEmails.id, afterId))).orderBy(asc(leadEmails.id)).limit(PAGE),
+  },
+  {
+    entity: "inbox-messages",
+    describe: "emails received in your Inbox",
+    columns: columnsOf(inboxMessages),
+    readPage: (org, afterId) =>
+      db.select({ ...getTableColumns(inboxMessages), bodyHtml: htmlWithoutText(inboxMessages) }).from(inboxMessages).where(and(eq(inboxMessages.organizationId, org), gt(inboxMessages.id, afterId))).orderBy(asc(inboxMessages.id)).limit(PAGE),
+  },
+  {
+    entity: "lead-activities",
+    describe: "what happened on each lead: call notes, texts, emails and changes, with the date",
+    columns: columnsOf(leadActivities),
+    readPage: (org, afterId) =>
+      db.select().from(leadActivities).where(and(eq(leadActivities.organizationId, org), gt(leadActivities.id, afterId))).orderBy(asc(leadActivities.id)).limit(PAGE),
+  },
+  {
+    entity: "offers",
+    describe: "offers you drafted or sent, with the amounts and the answers",
+    columns: columnsOf(offers),
+    readPage: (org, afterId) =>
+      db.select().from(offers).where(and(eq(offers.organizationId, org), gt(offers.id, afterId))).orderBy(asc(offers.id)).limit(PAGE),
+  },
+  {
+    entity: "offer-letters",
+    describe: "offer letters, with their wording",
+    columns: columnsOf(offerLetters),
+    readPage: (org, afterId) =>
+      db.select().from(offerLetters).where(and(eq(offerLetters.organizationId, org), gt(offerLetters.id, afterId))).orderBy(asc(offerLetters.id)).limit(PAGE),
+  },
 ];
 
 const isCents = (column: string): boolean => /[a-z]Cents$/.test(column);
@@ -161,8 +218,59 @@ function cell(column: string, value: unknown): string {
   return escapeCSV(typeof value === "object" ? JSON.stringify(value) : value);
 }
 
-export async function fullExportTableCsv(table: ExportTable, organizationId: number): Promise<{ csv: string; rows: number }> {
-  const rows = await table.read(organizationId);
-  const header = table.columns.map((c) => (isCents(c) ? c.replace(/Cents$/, "") : c)).join(",");
-  return { csv: [header, ...rows.map((r) => table.columns.map((c) => cell(c, r[c])).join(","))].join("\n"), rows: rows.length };
+const line = (table: ExportTable, row: Record<string, unknown>): string => table.columns.map((c) => cell(c, row[c])).join(",");
+
+/** One table as a CSV, compressed as it is read; null once it takes more than `room`. */
+async function packTable(table: ExportTable, organizationId: number, room: number): Promise<{ packed: PackedFile; rows: number } | null> {
+  const packer = new FilePacker();
+  let rows = 0;
+  const add = async (page: Array<Record<string, unknown>>) => {
+    rows += page.length;
+    if (page.length > 0) await packer.add(`\n${page.map((r) => line(table, r)).join("\n")}`);
+  };
+  try {
+    await packer.add(table.columns.map((c) => (isCents(c) ? c.replace(/Cents$/, "") : c)).join(","));
+    if (table.read) await add(await table.read(organizationId));
+    if (table.readPage) {
+      for (let afterId = 0; packer.packedBytes <= room; ) {
+        const page = await table.readPage(organizationId, afterId);
+        await add(page);
+        if (page.length < PAGE) break;
+        afterId = page[page.length - 1].id;
+      }
+    }
+    const packed = await packer.finish();
+    return packed.deflated.length > room ? null : { packed, rows };
+  } finally {
+    packer.drop();
+  }
+}
+
+/**
+ * The tables asked for, as files for the archive. One that would take it past
+ * `limit` is left out whole, never cut short, and a note with its name takes
+ * its place, so the rest of the archive is still built.
+ */
+export async function packFullExportTables(organizationId: number, wanted: ReadonlySet<string>, limit = MAX_PACKED_BYTES) {
+  const files: Array<{ name: string; packed: PackedFile } | { name: string; data: Buffer }> = [];
+  const counts: Record<string, number> = {};
+  const tooLarge: string[] = [];
+  let room = limit;
+  for (const table of FULL_EXPORT_TABLES) {
+    if (!wanted.has(table.entity)) continue;
+    const name = `${table.entity}.csv`;
+    const made = await packTable(table, organizationId, room);
+    if (!made) {
+      tooLarge.push(name);
+      files.push({
+        name: `${table.entity}-NOT-INCLUDED.txt`,
+        data: Buffer.from(`${name} (${table.describe}) would make this archive too large to build, so it isn't here. The other files are complete. Contact support for a copy of it.\n`, "utf8"),
+      });
+      continue;
+    }
+    room -= made.packed.deflated.length;
+    files.push({ name, packed: made.packed });
+    counts[table.entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = made.rows;
+  }
+  return { files, counts, tooLarge };
 }

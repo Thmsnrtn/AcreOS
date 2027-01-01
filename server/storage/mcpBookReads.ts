@@ -29,7 +29,8 @@
 import { and, asc, count, desc, eq, gt, isNull, ne, notInArray, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { deals, leads, properties, type Deal, type Lead, type Property } from "@shared/schema";
-import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { dealValueCentsSql } from "./dealValueSql";
 import { LIST_READ_CAP } from "./listCap";
 import { readAllPages, WHOLE_BOOK_PAGE } from "./wholeBookReads";
 
@@ -238,7 +239,7 @@ export async function mcpBookCounts(orgId: number): Promise<McpBookCounts> {
       .select({
         status: deals.status,
         n: count(),
-        pipeline: sql<string>`coalesce(sum(coalesce(${deals.offerAmount}, ${deals.acceptedAmount}, 0)), 0)`,
+        pipelineCents: sql<string>`coalesce(sum(${dealValueCentsSql()}), 0)`,
         revenue: sql<string>`coalesce(sum(coalesce(${deals.acceptedAmount}, ${deals.offerAmount}, 0)), 0)`,
       })
       .from(deals)
@@ -249,7 +250,9 @@ export async function mcpBookCounts(orgId: number): Promise<McpBookCounts> {
     leadsByStatus: tally(leadRows),
     propertiesByStatus: tally(propertyRows),
     dealsByStatus: tally(dealRows),
-    dealPipelineValue: dealRows.reduce((s, r) => s + Number(r.pipeline), 0),
+    // Open deals only: a closed or cancelled one is no longer in the pipeline.
+    dealPipelineValue:
+      dealRows.filter((r) => (ACTIVE_DEAL_STATUSES as readonly string[]).includes(r.status)).reduce((s, r) => s + Number(r.pipelineCents), 0) / 100,
     closedDealRevenue: dealRows.filter((r) => r.status === "closed").reduce((s, r) => s + Number(r.revenue), 0),
   };
 }
