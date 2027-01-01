@@ -100,7 +100,8 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
   // (orgId, teamMemberId, dealId, salePriceCents), the order the wedge suite guards.
   const expectOneFor = async (id: number) => {
     expect(await statusOf(id)).toBe("closed");
-    expect(H.recorded).toEqual([[org.id, agent, id, 32_000_000]]);
+    // 2027-01-01: a fifth argument, the day it closed, is pinned in its own case below.
+    expect(H.recorded.map((a) => a.slice(0, 4))).toEqual([[org.id, agent, id, 32_000_000]]);
     const { zoneToday } = await import("../../server/utils/orgToday");
     const year = zoneToday(org.timezone ?? "UTC").getUTCFullYear();
     const credited = (await commissions.getAgentCommissionSummaries(org.id, year)).find((a) => a.teamMemberId === agent)!;
@@ -179,6 +180,20 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
     const id = await deal();
     await others[who](id);
     await expectOneFor(id);
+  });
+
+  // Entered in January, a December closing was dated by when Close was pressed.
+  it.each(["the shared deal write", "a bulk move"])("the commission is dated by the deal's closing date, and a date ahead counts as now: %s", async (who) => {
+    const past = await deal({ closingDate: new Date("2025-12-31T00:00:00.000Z") });
+    await others[who](past);
+    const year = async (y: number, id: number) =>
+      (await commissions.getAgentCommissionSummaries(org.id, y)).flatMap((a) => a.records).some((r) => r.dealId === id);
+    expect([await year(2025, past), await year(2026, past)]).toEqual([true, false]);
+    const before = Date.now();
+    const ahead = await deal({ closingDate: new Date(before + 400 * 86_400_000) });
+    await others[who](ahead);
+    const closedAt = H.recorded.find((a) => a[2] === ahead)![4] as Date;
+    expect(Math.abs(closedAt.getTime() - before)).toBeLessThan(60_000);
   });
 
   it("a commission that cannot be saved never undoes the close", async () => {

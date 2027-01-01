@@ -38,6 +38,7 @@ import { LAND_PROFILE_FIELD_LABELS, LAND_PROFILE_FIELD_ORDER } from "@shared/lan
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
 import { orgTodayIso } from "../utils/orgToday";
+import { liveProperty } from "../storage/liveBook";
 import { liveNote } from "../storage/liveNotes";
 
 export type LandToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
@@ -98,7 +99,7 @@ async function loadProperty(orgId: number, propertyId: unknown) {
   const [row] = await db
     .select()
     .from(properties)
-    .where(and(eq(properties.id, id), eq(properties.organizationId, orgId)))
+    .where(and(eq(properties.id, id), eq(properties.organizationId, orgId), liveProperty()))
     .limit(1);
   return row ?? null;
 }

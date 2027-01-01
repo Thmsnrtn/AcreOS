@@ -41,6 +41,7 @@ import {
   rentalUnits,
   tenants,
 } from "@shared/schema";
+import { isCalendarDate } from "@shared/dates/calendar";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { orgTodayIso } from "../utils/orgToday";
 
@@ -591,7 +592,7 @@ export async function paxRecordRentPayment(
   const amountCents = typeof args.amount_cents === "number" ? args.amount_cents : Number(args.amount_cents);
   const receivedAt = typeof args.received_at === "string" ? args.received_at : "";
   const today = await orgTodayIso(orgId);
-  if (!Number.isInteger(amountCents) || amountCents <= 0 || !DATE.test(receivedAt)) {
+  if (!Number.isInteger(amountCents) || amountCents <= 0 || !DATE.test(receivedAt) || !isCalendarDate(receivedAt)) {
     return {
       ok: false,
       refusal: {
