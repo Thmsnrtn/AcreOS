@@ -10,6 +10,7 @@ import { usd } from "@/lib/format";
 import { SkipToContent } from "@/components/skip-to-content";
 import { PublicFooter } from "@/components/public-footer";
 import { usePageMeta } from "@/hooks/use-document-title";
+import { byokTierAllows } from "@shared/billing/byok-tiers";
 import { TIER_LIMITS } from "@shared/billing/tier-limits";
 import {
   PRICING_TIER_COPY,
@@ -90,7 +91,7 @@ const FEATURES: Feature[] = [
     // a bare ✗ here contradicted the in-app checklist on the very page meant
     // to convert. It is a cap, not free postage: RangeMeridian mails nothing free
     // (founder decisions 2026-10-17 A + B), so the cell says what happens.
-    free: "Up to 5 letters (own Lob/PostGrid or purchased credits)",
+    free: "Up to 5 letters (purchased credits)",
     starter: fmtCountOrCross(TIER_LIMITS.starter.campaigns),
     pro: fmtCountOrCross(TIER_LIMITS.pro.campaigns),
     scale: fmtCountOrCross(TIER_LIMITS.scale.campaigns),
@@ -132,7 +133,15 @@ const FEATURES: Feature[] = [
   { name: "Document generation", free: true, starter: true, pro: true, scale: true },
   { name: "Portfolio mapping", free: true, starter: true, pro: true, scale: true },
   { name: "Stripe Connect payments", free: false, starter: true, pro: true, scale: true },
-  { name: "Direct mail integration", free: false, starter: true, pro: true, scale: true },
+  // Mail on purchased credits is on every plan; connecting a Lob or PostGrid
+  // account is a plan rule (shared/billing/byok-tiers.ts), so it is read there.
+  {
+    name: "Direct mail on your own Lob or PostGrid account",
+    free: byokTierAllows(null, "lob"),
+    starter: byokTierAllows("starter", "lob"),
+    pro: byokTierAllows("pro", "lob"),
+    scale: byokTierAllows("scale", "lob"),
+  },
   { name: "SMS/voice outreach", free: false, starter: false, pro: true, scale: true },
   { name: "Priority support", free: false, starter: false, pro: true, scale: true },
 ];
@@ -249,11 +258,6 @@ export default function PricingPage() {
             </Badge>
           )}
         </div>
-        {annual && (
-          <p className="text-center text-xs text-muted-foreground mt-3">
-            Pay by ACH on yearly plans to save ~$18 in processing fees per payment.
-          </p>
-        )}
       </section>
 
       {/* Tier cards */}

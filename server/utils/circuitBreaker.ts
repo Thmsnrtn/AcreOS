@@ -28,6 +28,12 @@ export interface CircuitBreakerOptions {
   /** Sliding window in ms to count failures (default: 60_000). If the number of
    *  failures within this window reaches failureThreshold, the circuit opens. */
   monitorWindowMs?: number;
+  /**
+   * Whether an error says the SERVICE is in trouble. One that says no to this
+   * request (a bad address, a wrong price id) is an answer: the service is up.
+   * Default: every error counts.
+   */
+  countsAsFailure?: (err: unknown) => boolean;
   /** Optional callback invoked when circuit state changes */
   onStateChange?: (name: string, from: CircuitState, to: CircuitState) => void;
 }
@@ -41,6 +47,7 @@ export class CircuitBreaker {
   private readonly failureThreshold: number;
   private readonly resetTimeoutMs: number;
   private readonly monitorWindowMs: number;
+  private readonly countsAsFailure: (err: unknown) => boolean;
   private readonly onStateChange?: (name: string, from: CircuitState, to: CircuitState) => void;
 
   constructor(
@@ -50,6 +57,7 @@ export class CircuitBreaker {
     this.failureThreshold = options.failureThreshold ?? 5;
     this.resetTimeoutMs = options.resetTimeoutMs ?? 30_000;
     this.monitorWindowMs = options.monitorWindowMs ?? 60_000;
+    this.countsAsFailure = options.countsAsFailure ?? (() => true);
     this.onStateChange = options.onStateChange;
   }
 
@@ -73,7 +81,8 @@ export class CircuitBreaker {
       this.onSuccessInternal();
       return result;
     } catch (err) {
-      this.onFailureInternal();
+      if (this.countsAsFailure(err)) this.onFailureInternal();
+      else this.onSuccessInternal();
       throw err;
     }
   }
@@ -168,6 +177,11 @@ export const stripeCircuitBreaker = new CircuitBreaker("stripe", {
   failureThreshold: 3,
   resetTimeoutMs: 15_000,
   monitorWindowMs: 60_000,
+  // A 4xx other than "too many requests" is Stripe answering about one request.
+  countsAsFailure: (err) => {
+    const status = (err as { statusCode?: unknown } | null)?.statusCode;
+    return !(typeof status === "number" && status >= 400 && status < 500 && status !== 429);
+  },
   onStateChange: stateChangeLogger,
 });
 
@@ -178,12 +192,35 @@ export const redisCircuitBreaker = new CircuitBreaker("redis", {
   onStateChange: stateChangeLogger,
 });
 
-export const emailCircuitBreaker = new CircuitBreaker("email", {
-  failureThreshold: 3,
-  resetTimeoutMs: 60_000,
-  monitorWindowMs: 120_000,
-  onStateChange: stateChangeLogger,
-});
+/**
+ * One pause per email ACCOUNT. Customers send through their own, and one of
+ * them failing says nothing about ours or anyone else's.
+ */
+class EmailCircuitBreakers {
+  private readonly byAccount = new Map<string, CircuitBreaker>();
+
+  /** `organizationId` for a customer's own account, null for ours. */
+  forAccount(organizationId: number | null, countsAsFailure: (err: unknown) => boolean): CircuitBreaker {
+    const name = organizationId === null ? "email" : `email:org-${organizationId}`;
+    let breaker = this.byAccount.get(name);
+    if (!breaker) {
+      breaker = new CircuitBreaker(name, {
+        failureThreshold: 3,
+        resetTimeoutMs: 60_000,
+        monitorWindowMs: 120_000,
+        countsAsFailure,
+        onStateChange: stateChangeLogger,
+      });
+      this.byAccount.set(name, breaker);
+    }
+    return breaker;
+  }
+
+  reset(): void {
+    this.byAccount.clear();
+  }
+}
+export const emailCircuitBreakers = new EmailCircuitBreakers();
 
 // Breakers for data-source-broker external API categories
 export const enrichmentCircuitBreaker = new CircuitBreaker("enrichment", {
@@ -215,5 +252,4 @@ export const circuitBreakers = {
   county_api: countyApiCircuitBreaker,
   twilio: twilioCircuitBreaker,
   redis: redisCircuitBreaker,
-  email: emailCircuitBreaker,
 } as const;

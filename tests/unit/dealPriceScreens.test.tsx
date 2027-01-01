@@ -91,7 +91,7 @@ beforeEach(() => {
   refuse = null;
   toast.mockReset();
   deals = [dealRow()];
-  totals = { totalDeals: 1, acquisitions: 1, dispositions: 0, totalPipelineValue: 0, closedValue: 0, closedWithoutPriceCount: 0, stalledCount: 0, warningCount: 0 };
+  totals = { totalDeals: 1, acquisitions: 1, dispositions: 0, totalPipelineValue: 0, openWithoutPriceCount: 0, closedValue: 0, closedWithoutPriceCount: 0, stalledCount: 0, warningCount: 0 };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
@@ -306,10 +306,17 @@ describe("the Deals page", () => {
     expect(must("text-closed-without-price").textContent).toContain("2");
   });
 
+  it("Pipeline value says how many open deals have no price", async () => {
+    totals = { ...totals, totalPipelineValue: 32000, openWithoutPriceCount: 3 };
+    await mount(<DealsPage embedded />);
+    expect(must("text-pipeline-without-price").textContent).toContain("3 deals with no price");
+  });
+
   it("and says nothing when every close has one", async () => {
     totals = { ...totals, closedValue: 20000 };
     await mount(<DealsPage embedded />);
     expect(q("text-closed-without-price")).toBeNull();
+    expect(q("text-pipeline-without-price")).toBeNull();
   });
 });
 

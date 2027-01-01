@@ -1732,6 +1732,7 @@ function LotListImportCard({ defaultAuctionId }: { defaultAuctionId: number | nu
           <Button
             variant="outline"
             size="sm"
+            className="shrink-0"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
             data-testid="button-toggle-import"

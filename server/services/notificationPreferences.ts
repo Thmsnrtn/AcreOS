@@ -273,6 +273,25 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
     ],
   },
   {
+    id: "summaries",
+    label: "Summary emails",
+    description: "How your business is doing, sent to the account owner",
+    events: [
+      {
+        id: "summary.daily_briefing",
+        label: "Your daily email",
+        description: "Every morning: your open deals, leads to call and what to do first. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
+      },
+      {
+        id: "summary.monthly_letter",
+        label: "Your monthly letter from Pax",
+        description: "On the 1st: what happened last month, and one thing to do next. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
+      },
+    ],
+  },
+  {
     id: "system",
     label: "System",
     description: "Notices from the workflows you set up",

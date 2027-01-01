@@ -1386,7 +1386,8 @@ export async function exportNotesToCSV(
       escapeCSV(note.borrowerId),
       escapeCSV(formatCurrency(note.originalPrincipal)),
       escapeCSV(formatCurrency(note.currentBalance)),
-      escapeCSV(formatCurrency(note.interestRate)),
+      // A percentage, not money: two decimals turned a 9.875% loan into 9.88%.
+      escapeCSV(note.interestRate),
       escapeCSV(note.termMonths),
       escapeCSV(formatCurrency(note.monthlyPayment)),
       escapeCSV(formatCurrency(note.serviceFee)),

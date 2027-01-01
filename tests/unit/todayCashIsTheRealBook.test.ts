@@ -44,7 +44,8 @@ describe("Today's money is the real book", () => {
     const at = src.indexOf("sampleParcels = await samplePropertyIds(orgId);");
     expect(at).toBeGreaterThan(0);
     const tail = src.slice(at, src.indexOf("res.json({", at));
-    expect(tail).toMatch(/const activeDeals = realDeals\.filter/);
+    // (2027-01-01) Valued by the one shared rule, still over the filtered set.
+    expect(tail).toMatch(/const openDeals = openDealsValue\(realDeals\)/);
     // (2026-12-20, ruling 5) The notes are classified by the ONE rule
     // (`classifyNote`, via openNotes / summarizeNoteBook) — still over the
     // filtered set: the real book only.
