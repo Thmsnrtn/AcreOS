@@ -71,10 +71,16 @@ describe("the transition rule", () => {
 
 type Site = { unit: string; kind: "completion" | "dispatch"; mirrored: boolean };
 
+/**
+ * The function a site belongs to. The function handed to a transaction is part
+ * of the one around it (2027-01-01: a signature is saved in one transaction,
+ * and its assignment is told once that is done).
+ */
 function enclosingBody(node: ts.Node): ts.Node | null {
   let n: ts.Node | undefined = node.parent;
   while (n) {
-    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) {
+    const ofTransaction = n.parent && ts.isCallExpression(n.parent) && n.parent.arguments.some((a) => a === n) && ["withTransaction", "transaction"].includes(calleeName(n.parent));
+    if (!ofTransaction && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n))) {
       return n;
     }
     n = n.parent;
@@ -217,6 +223,21 @@ describe("every completion and dispatch of a document reaches its assignment", (
         }
       });`;
 
+    const inTransaction = (after: string) => `
+      app.post("/x", async (req, res) => {
+        const saved = await withTransaction(async (tx) => {
+          const progress = await loadSigningProgress(1, 2, [], tx);
+          await storage.updateGeneratedDocument(2, statusPatchFor(progress), 1, undefined, undefined, tx);
+          return progress;
+        });
+        ${after}
+      });
+      app.post("/y", async (req, res) => { await mirrorAssignmentsForDocument(1, 2, "completed"); });`;
+
+    it("a completion saved in a transaction is judged by the handler around it", () => {
+      expect(sitesIn("t1.ts", inTransaction(""))).toEqual([expect.objectContaining({ kind: "completion", mirrored: false })]);
+      expect(sitesIn("t2.ts", inTransaction('if (saved.allSigned) await mirrorAssignmentsForDocument(1, 2, "completed");'))).toEqual([expect.objectContaining({ mirrored: true })]);
+    });
     it("a completion with no mirror (a comment naming it does not count) is red", () => {
       expect(sitesIn("c1.ts", completionNoMirror)).toEqual([expect.objectContaining({ kind: "completion", mirrored: false })]);
     });

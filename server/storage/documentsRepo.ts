@@ -9,7 +9,7 @@
 
 import { and, desc, eq, max, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { db } from "../db";
+import { db, type PrimaryDb } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
 import {
   documentTemplates,
@@ -584,20 +584,20 @@ Notary Public</p>
     return created;
   },
 
-  async updateGeneratedDocument(this: DatabaseStorage, id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string) {
+  async updateGeneratedDocument(this: DatabaseStorage, id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string, tx: PrimaryDb = db) {
     const conditions = [eq(generatedDocuments.id, id)];
     if (organizationId) conditions.push(eq(generatedDocuments.organizationId, organizationId));
     const { content } = updates;
-    const save = async (on: Pick<Tx, "update">) => {
-      const [updated] = await on.update(generatedDocuments)
+    const save = async (writer: Pick<Tx, "update">) => {
+      const [updated] = await writer.update(generatedDocuments)
         .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
         .where(and(...conditions))
         .returning();
       return updated;
     };
-    if (content === undefined || content === null) return save(db);
+    if (content === undefined || content === null) return save(tx);
     // New wording: the wording it replaces is kept first, as for a template.
-    return db.transaction(async (tx) => {
+    return tx.transaction(async (tx) => {
       const [existing] = await tx.select().from(generatedDocuments).where(and(...conditions)).for("update").limit(1);
       if (existing && content !== existing.content) {
         await keepVersion(tx, {
@@ -610,12 +610,12 @@ Notary Public</p>
   },
 
   // Native E-Signatures
-  async getSignatures(this: DatabaseStorage, orgId: number, documentId?: number) {
+  async getSignatures(this: DatabaseStorage, orgId: number, documentId?: number, tx: Pick<PrimaryDb, "select"> = db) {
     let conditions = [eq(signatures.organizationId, orgId)];
     if (documentId) {
       conditions.push(eq(signatures.documentId, documentId));
     }
-    return db.select().from(signatures)
+    return tx.select().from(signatures)
       .where(and(...conditions))
       .orderBy(desc(signatures.signedAt));
   },
@@ -626,8 +626,8 @@ Notary Public</p>
     return sig;
   },
 
-  async createSignature(this: DatabaseStorage, signature: InsertSignature) {
-    const [created] = await db.insert(signatures).values(signature).returning();
+  async createSignature(this: DatabaseStorage, signature: InsertSignature, tx: Pick<PrimaryDb, "insert"> = db) {
+    const [created] = await tx.insert(signatures).values(signature).returning();
     return created;
   },
 

@@ -10,7 +10,7 @@
  * routes.ts stays explicit.
  */
 import type { Express } from "express";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import { and, desc, eq } from "drizzle-orm";
 import {
   generatedDocuments,
@@ -237,114 +237,125 @@ export function registerPublicSignRoutes(app: Express): void {
         return sendError(res, 403, "FORBIDDEN", "Invalid or expired signing link");
       }
 
-      const [doc] = await db
-        .select()
-        .from(generatedDocuments)
-        .where(eq(generatedDocuments.id, docId))
-        .limit(1);
-      if (!doc) return Errors.notFound(res, "Document");
+      // The document is held from here until the signature and the new status
+      // are saved, so everything checked below is still true when they are. A
+      // sender calling the document back at the same moment, or the same person
+      // signing twice, waits its turn and then sees what the other one did.
+      const signed = await withTransaction(async (tx) => {
+        const [doc] = await tx
+          .select()
+          .from(generatedDocuments)
+          .where(eq(generatedDocuments.id, docId))
+          .limit(1)
+          .for("update");
+        if (!doc) return void Errors.notFound(res, "Document");
 
-      const refusal = signingLinkRefusal(doc);
-      if (refusal) return sendError(res, 410, "GONE", refusal);
+        const refusal = signingLinkRefusal(doc);
+        if (refusal) return void sendError(res, 410, "GONE", refusal);
 
-      const signers = (doc.signers || []) as Array<{
-        id: string;
-        name: string;
-        email: string;
-        role: string;
-        signedAt?: string;
-        signatureUrl?: string;
-        order?: number;
-      }>;
-      const signerIdx = signers.findIndex((x) => x.id === String(signerId));
-      if (signerIdx < 0) return sendError(res, 403, "FORBIDDEN", "Invalid or expired signing link");
+        const signers = (doc.signers || []) as Array<{
+          id: string;
+          name: string;
+          email: string;
+          role: string;
+          signedAt?: string;
+          signatureUrl?: string;
+          order?: number;
+        }>;
+        const signerIdx = signers.findIndex((x) => x.id === String(signerId));
+        if (signerIdx < 0) return void sendError(res, 403, "FORBIDDEN", "Invalid or expired signing link");
 
-      const signer = signers[signerIdx];
+        const signer = signers[signerIdx];
 
-      // Progress comes from the signatures table, not from the roster. See
-      // services/esign/signingProgress.ts: writing progress back onto
-      // `generated_documents.signers` tripped the immutability trigger for
-      // every signer after the first, so no multi-signer document could be
-      // completed. The already-signed guard below used to read the roster
-      // marker this path itself wrote; it now reads the evidence.
-      const priorProgress = await loadSigningProgress(doc.organizationId, doc.id, signers);
-      if (priorProgress.hasSigned(String(signerId))) {
-        return sendError(res, 409, "CONFLICT", "This document has already been signed");
-      }
+        // Progress comes from the signatures table, not from the roster. See
+        // services/esign/signingProgress.ts: writing progress back onto
+        // `generated_documents.signers` tripped the immutability trigger for
+        // every signer after the first, so no multi-signer document could be
+        // completed. The already-signed guard below used to read the roster
+        // marker this path itself wrote; it now reads the evidence.
+        const priorProgress = await loadSigningProgress(doc.organizationId, doc.id, signers, tx);
+        if (priorProgress.hasSigned(String(signerId))) {
+          return void sendError(res, 409, "CONFLICT", "This document has already been signed");
+        }
 
-      // E-SIGN Act §101(c) server-side gate (Workstream A): before we will
-      // record a signature on a consumer document, a consent audit row must
-      // exist for this (signer_email, document_id) at the current disclosure
-      // version. The client renders the consent dialog first, but a regulator
-      // can't trust the client — the server enforces the gate independently.
-      const consentFilters = [
-        eq(signingConsentAudit.documentId, doc.id),
-        eq(signingConsentAudit.disclosureVersion, ESIGN_DISCLOSURE_VERSION),
-      ];
-      if (signer.email) {
-        consentFilters.push(eq(signingConsentAudit.signerEmail, signer.email));
-      }
-      const [consentRow] = await db
-        .select({ id: signingConsentAudit.id })
-        .from(signingConsentAudit)
-        .where(and(...consentFilters))
-        .orderBy(desc(signingConsentAudit.consentedAt))
-        .limit(1);
-      if (!consentRow) {
-        return sendError(res, 412, "ESIGN_CONSENT_REQUIRED", "E-SIGN Act §101(c) consent has not been captured for this signer + document. " +
-            "The signing UI must present the five required disclosures before submitting a signature.");
-      }
+        // E-SIGN Act §101(c) server-side gate (Workstream A): before we will
+        // record a signature on a consumer document, a consent audit row must
+        // exist for this (signer_email, document_id) at the current disclosure
+        // version. The client renders the consent dialog first, but a regulator
+        // can't trust the client — the server enforces the gate independently.
+        const consentFilters = [
+          eq(signingConsentAudit.documentId, doc.id),
+          eq(signingConsentAudit.disclosureVersion, ESIGN_DISCLOSURE_VERSION),
+        ];
+        if (signer.email) {
+          consentFilters.push(eq(signingConsentAudit.signerEmail, signer.email));
+        }
+        const [consentRow] = await tx
+          .select({ id: signingConsentAudit.id })
+          .from(signingConsentAudit)
+          .where(and(...consentFilters))
+          .orderBy(desc(signingConsentAudit.consentedAt))
+          .limit(1);
+        if (!consentRow) {
+          return void sendError(res, 412, "ESIGN_CONSENT_REQUIRED", "E-SIGN Act §101(c) consent has not been captured for this signer + document. " +
+              "The signing UI must present the five required disclosures before submitting a signature.");
+        }
 
-      // What the signer saw must be what is signed. A pending_signature document
-      // is still editable, so the content may have changed after the page
-      // loaded; the page echoes the hash it was handed, and a difference
-      // refuses with nothing recorded. The signer reloads and reviews.
-      const currentContentHash = hashDocumentContent(doc.content);
-      const viewedHash =
-        typeof viewedContentHash === "string" && viewedContentHash.length > 0 ? viewedContentHash : null;
-      if (currentContentHash !== null && viewedHash === null) {
-        return sendError(
-          res,
-          400,
-          "viewed_content_hash_required",
-          "This signing page is out of date — reload to review the current version before signing.",
-        );
-      }
-      if (viewedHash !== currentContentHash) {
-        return sendError(
-          res,
-          409,
-          "content_changed_since_view",
-          "This document changed since you opened it — reload to review the current version.",
-        );
-      }
+        // What the signer saw must be what is signed. A pending_signature document
+        // is still editable, so the content may have changed after the page
+        // loaded; the page echoes the hash it was handed, and a difference
+        // refuses with nothing recorded. The signer reloads and reviews.
+        const currentContentHash = hashDocumentContent(doc.content);
+        const viewedHash =
+          typeof viewedContentHash === "string" && viewedContentHash.length > 0 ? viewedContentHash : null;
+        if (currentContentHash !== null && viewedHash === null) {
+          return void sendError(
+            res,
+            400,
+            "viewed_content_hash_required",
+            "This signing page is out of date — reload to review the current version before signing.",
+          );
+        }
+        if (viewedHash !== currentContentHash) {
+          return void sendError(
+            res,
+            409,
+            "content_changed_since_view",
+            "This document changed since you opened it — reload to review the current version.",
+          );
+        }
 
-      await storage.createSignature({
-        organizationId: doc.organizationId,
-        documentId: doc.id,
-        signerName: signer.name,
-        signerEmail: signer.email || null,
-        signerRole: signer.role || "signer",
-        signatureData: String(signatureData),
-        signatureType: signatureType === "typed" ? "typed" : "drawn",
-        ipAddress: req.ip || (req.headers["x-forwarded-for"] as string) || null,
-        userAgent: (req.headers["user-agent"] as string) || null,
-        consentGiven: consentGiven !== false,
-        consentText: SIGNER_CONSENT_TEXT,
-        // The content this signer is signing, as read for this request, hashed
-        // exactly as the operator route and every integrity reader hash it.
-        // Without it the sealed PDF and the completion certificate have nothing
-        // to check this signature against.
-        documentContentHash: currentContentHash,
+        await storage.createSignature({
+          organizationId: doc.organizationId,
+          documentId: doc.id,
+          signerName: signer.name,
+          signerEmail: signer.email || null,
+          signerRole: signer.role || "signer",
+          signatureData: String(signatureData),
+          signatureType: signatureType === "typed" ? "typed" : "drawn",
+          ipAddress: req.ip || (req.headers["x-forwarded-for"] as string) || null,
+          userAgent: (req.headers["user-agent"] as string) || null,
+          consentGiven: consentGiven !== false,
+          consentText: SIGNER_CONSENT_TEXT,
+          // The content this signer is signing, as read for this request, hashed
+          // exactly as the operator route and every integrity reader hash it.
+          // Without it the sealed PDF and the completion certificate have nothing
+          // to check this signature against.
+          documentContentHash: currentContentHash,
+        }, tx);
+
+        // Re-derive from the signatures table now that this signature exists.
+        // The patch deliberately carries status fields ONLY — no `signers`, no
+        // `content`, no `variables` — so `acreos_block_signed_doc_mutation_trigger`
+        // cannot fire. Restoring the roster write here reintroduces the 500 that
+        // made every second signer fail.
+        const progress = await loadSigningProgress(doc.organizationId, doc.id, signers, tx);
+        await storage.updateGeneratedDocument(doc.id, statusPatchFor(progress), doc.organizationId, undefined, undefined, tx);
+        return { doc, signer, progress };
       });
+      if (!signed) return; // refused above, with nothing saved
+      const { doc, signer, progress } = signed;
 
-      // Re-derive from the signatures table now that this signature exists.
-      // The patch deliberately carries status fields ONLY — no `signers`, no
-      // `content`, no `variables` — so `acreos_block_signed_doc_mutation_trigger`
-      // cannot fire. Restoring the roster write here reintroduces the 500 that
-      // made every second signer fail.
-      const progress = await loadSigningProgress(doc.organizationId, doc.id, signers);
-      await storage.updateGeneratedDocument(doc.id, statusPatchFor(progress));
       // A linked contract assignment follows its document to `signed`
       // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
       if (progress.allSigned) {

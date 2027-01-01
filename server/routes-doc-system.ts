@@ -3,12 +3,12 @@ import { appOrigin } from "./utils/appOrigin";
 import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
-import { contractAssignments, deals, properties, leads, organizations, teamMembers } from "@shared/schema";
+import { contractAssignments, deals, generatedDocuments, properties, leads, organizations, teamMembers } from "@shared/schema";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
@@ -1274,10 +1274,6 @@ export function registerDocSystemRoutes(app: Express): void {
         if (targetDoc.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
           return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
         }
-        // A signature moves the document on, which would put a withdrawn one back out.
-        if (targetDoc.status === "cancelled" || targetDoc.status === "archived") {
-          return Errors.conflict(res, `This document is ${targetDoc.status}, so it can't be signed.`);
-        }
       }
 
       // ── An operator may sign for themselves, never for a counterparty ─────
@@ -1313,47 +1309,65 @@ export function registerDocSystemRoutes(app: Express): void {
       // any subsequent mutation of the content will not match the stored hash.
       // The public signing route records the same hash through the same
       // function (services/esign/contentIntegrity.ts).
-      let documentContentHash: string | null = null;
-      if (documentId) {
-        const targetDoc = await storage.getGeneratedDocument(org.id, documentId);
-        documentContentHash = hashDocumentContent(targetDoc?.content);
-      }
-
-      const signature = await storage.createSignature({
-        organizationId: org.id,
-        documentId: documentId || null,
-        signerName,
-        signerEmail: signerEmail || null,
-        signerRole: signerRole || "signer",
-        signatureData,
-        signatureType: signatureType || "drawn",
-        ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
-        userAgent: req.headers['user-agent'] || null,
-        consentGiven: consentGiven !== false,
-        consentText: consentText || SIGNER_CONSENT_TEXT,
-        documentContentHash,
-      });
-      
-      // Advance document status from the SIGNATURES, never by rewriting the
-      // roster. See services/esign/signingProgress.ts: the roster rewrite this
-      // block used to perform tripped `acreos_block_signed_doc_mutation_trigger`
-      // for every signer after the first, so no multi-signer document could be
-      // completed. `statusPatchFor` carries status fields only.
-      if (documentId) {
-        const document = await storage.getGeneratedDocument(org.id, documentId);
-        if (document) {
-          const roster = (document.signers || []) as RosterSigner[];
-          const progress = await loadSigningProgress(org.id, documentId, roster);
-          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress), org.id);
-          // A linked contract assignment follows its document to `signed`
-          // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
-          if (progress.allSigned) {
-            await mirrorAssignmentsForDocument(org.id, documentId, "completed");
+      //
+      // The document is held until the signature and its new status are saved:
+      // a withdrawal at the same moment waits, or is seen here and refuses.
+      const saved = await withTransaction(async (tx) => {
+        const [held] = documentId
+          ? await tx.select().from(generatedDocuments)
+              .where(and(eq(generatedDocuments.id, Number(documentId)), eq(generatedDocuments.organizationId, org.id)))
+              .limit(1).for("update")
+          : [];
+        if (documentId && !held) return void Errors.notFound(res, "Document");
+        // A signature moves the document on, which would put a withdrawn one back out.
+        if (held?.status === "cancelled" || held?.status === "archived") {
+          return void Errors.conflict(res, `This document is ${held.status}, so it can't be signed.`);
+        }
+        // One that somebody had signed keeps its status when it is withdrawn.
+        // Its expiry is what says so.
+        if (held?.expiresAt && held.expiresAt <= clock.now()) {
+          return void Errors.conflict(res, "This document was withdrawn, or its time to sign ran out, so it can't be signed.");
+        }
+        const roster = (held?.signers || []) as RosterSigner[];
+        if (held) {
+          const before = await loadSigningProgress(org.id, held.id, roster, tx);
+          if (before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
+            return void Errors.conflict(res, "You have already signed this document.");
           }
         }
-      }
-      
-      res.json({ success: true, signature });
+
+        const signature = await storage.createSignature({
+          organizationId: org.id,
+          documentId: documentId || null,
+          signerName,
+          signerEmail: signerEmail || null,
+          signerRole: signerRole || "signer",
+          signatureData,
+          signatureType: signatureType || "drawn",
+          ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
+          userAgent: req.headers['user-agent'] || null,
+          consentGiven: consentGiven !== false,
+          consentText: consentText || SIGNER_CONSENT_TEXT,
+          documentContentHash: hashDocumentContent(held?.content),
+        }, tx);
+
+        // Advance document status from the SIGNATURES, never by rewriting the
+        // roster. See services/esign/signingProgress.ts: the roster rewrite this
+        // block used to perform tripped `acreos_block_signed_doc_mutation_trigger`
+        // for every signer after the first, so no multi-signer document could be
+        // completed. `statusPatchFor` carries status fields only.
+        if (!held) return { signature, allSigned: false };
+        const progress = await loadSigningProgress(org.id, held.id, roster, tx);
+        await storage.updateGeneratedDocument(held.id, statusPatchFor(progress), org.id, undefined, undefined, tx);
+        return { signature, allSigned: progress.allSigned };
+      });
+      if (!saved) return; // refused above, with nothing saved
+
+      // A linked contract assignment follows its document to `signed`
+      // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
+      if (saved.allSigned) await mirrorAssignmentsForDocument(org.id, Number(documentId), "completed");
+
+      res.json({ success: true, signature: saved.signature });
     } catch (error) {
       logger.error("Create signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
