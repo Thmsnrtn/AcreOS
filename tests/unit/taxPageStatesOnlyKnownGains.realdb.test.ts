@@ -294,7 +294,9 @@ describe.runIf(realDbAvailable)("the tax page counts only sales whose gain is kn
       await deal(org, await parcel(org, { purchaseDate: at("2023-07-20") }));
       const p = await position(org);
       expect(p.recommendations.length).toBeGreaterThanOrEqual(5);
-      const text = JSON.stringify([p.recommendations, p.transactions]);
+      // Words only (2027-01-01): a record whose id happened to be 1031 read as a 1031 exchange.
+      const text = JSON.stringify([p.recommendations, p.transactions], (key, v) => (typeof v === "number" || /id$/i.test(key) ? undefined : v));
+      expect(text).toContain("Dealer vs. Investor Status Review");
       expect(text).not.toMatch(/saving|1031|defer entire|Consider holding|eliminate/i);
     });
 
