@@ -40,7 +40,7 @@ const PAST_NAME = "12 Oak St, Austin · unit 3B · Sam Ortiz and Lee Chan";
 const LEFT_NAME = "9 Elm Ave, Austin · whole property · Dana Reyes";
 const none = { returned: null, statement: null, kept: [] };
 const base = {
-  propertyId: 42, unitLabel: "3B", startDate: "2025-11-01", monthlyRentCents: 140_000, rentDueDayOfMonth: 1,
+  propertyId: 42, unitLabel: "3B", startDate: "2025-11-01", monthlyRentCents: 140_000, currentRentCents: 140_000, rentDueDayOfMonth: 1,
   securityDepositCents: 150_000, isSection8: false, state: "TX", versionNumber: 1, pastEnd: null,
 };
 const pastEnd = { endDate: "2026-10-31", rentPostedThrough: "2026-10-01" };

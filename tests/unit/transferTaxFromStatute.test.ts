@@ -125,8 +125,11 @@ describe("no tax, local-only, refused and dated rules", () => {
   it("NE refuses a transfer dated before its current rate took effect", () => {
     expect(estimateTransferTax("NE", 100_000, { asOfIsoDate: "2026-01-15" }).kind).toBe("refused");
   });
+  // 2027-01-01: this pinned a refusal from 2027-01-01, when the table held only the 2026 thresholds. It now holds the ones
+  // Washington published for 2027 through 2030, so the same rule is pinned on the day after those.
   it("WA refuses a transfer after its bracket thresholds expire", () => {
-    expect(estimateTransferTax("WA", 600_000, { propertyClass: "vacant_land", asOfIsoDate: "2027-02-01" }).kind).toBe("refused");
+    const on = (asOfIsoDate: string) => estimateTransferTax("WA", 600_000, { propertyClass: "vacant_land", asOfIsoDate }).kind;
+    expect([on("2030-12-31"), on("2031-01-01")]).toEqual(["estimate", "refused"]);
   });
   it("CO under $500 is not taxed", () => {
     expect(estimateTransferTax("CO", 400).kind).toBe("none");

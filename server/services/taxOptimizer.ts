@@ -36,8 +36,8 @@ import { zoneTodayIso } from "../utils/orgToday";
 // nobody has checked is REFUSED (assertTaxTableCovers), never estimated on
 // another year's rates.
 
-/** The tax years the flat rates have been checked for. */
-export const TAX_TABLE_YEARS: readonly number[] = [2024, 2025, 2026];
+/** The tax years the flat rates have been checked for. 2027: IRS Rev. Proc. 2026-35 §§ 3.01 and 3.03, and Topic 559. */
+export const TAX_TABLE_YEARS: readonly number[] = [2024, 2025, 2026, 2027];
 /** How every estimate here is computed — returned with each estimate. */
 const TAX_ESTIMATE_BASIS =
   "Flat 15% federal rate on long-term gains and 24% on short-term gains, plus 3.8% NIIT above the $200,000 single-filer threshold. Not computed from your income or filing status. A gain is the sale price less the purchase price and the closing and improvement costs recorded on the deals. Losses are not subtracted.";

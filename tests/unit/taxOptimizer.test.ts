@@ -49,7 +49,7 @@ function saleOf(over: { price?: string; cost?: string | null; boughtOn?: string 
 
 // 2026-12-30: these used to check a copy of the 2024 brackets kept in this
 // file. The page has never used brackets, so they now ask the service itself.
-describe.each([2024, 2025, 2026])("the flat federal rates, tax year %i", (year) => {
+describe.each([2024, 2025, 2026, 2027])("the flat federal rates, tax year %i", (year) => {
   const closesOn = `${year}-06-15`;
   const longAgo = `${year - 3}-01-10`;
   const thisYear = `${year}-01-10`;

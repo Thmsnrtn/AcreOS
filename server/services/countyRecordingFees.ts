@@ -81,12 +81,12 @@ const COUNTY_OVERRIDES: Record<string, Partial<RecordingFeeInfo>> = {
   // table, and a second copy of a rate is how the tables drifted.
 };
 
-export function getRecordingFees(state: string, county: string): RecordingFeeInfo {
+export function getRecordingFees(state: string, county: string, asOfIsoDate: string = isoDateOf(clock.now())): RecordingFeeInfo {
   const stateUpper = state.toUpperCase().trim();
   const countyKey = `${stateUpper}|${county}`;
   const override = COUNTY_OVERRIDES[countyKey] || {};
 
-  const rule = transferTaxRuleFor(stateUpper, county);
+  const rule = transferTaxRuleFor(stateUpper, county, asOfIsoDate);
   const feePerPage = override.recordingFeePerPage ?? STATE_RECORDING_FEE_PER_PAGE[stateUpper] ?? 20;
   const typicalPages = 3;
   const transferPer1000 =
@@ -110,7 +110,7 @@ export function getRecordingFees(state: string, county: string): RecordingFeeInf
     typicalPages,
     estimatedRecordingFee: feePerPage * typicalPages,
     transferTaxPer1000: transferPer1000,
-    transferTaxRule: describeTransferTax(stateUpper, county),
+    transferTaxRule: describeTransferTax(stateUpper, county, asOfIsoDate),
     transferTaxPaidBy: rule?.customaryPayer ?? "varies",
     specialNotes: override.specialNotes ?? [],
     source,
@@ -150,11 +150,12 @@ export function estimateClosingCosts(
   totalExcludes: string[];
   breakdown: RecordingFeeInfo;
 } {
-  const info = getRecordingFees(state, county);
+  const asOfIsoDate = opts.asOfIsoDate ?? isoDateOf(clock.now());
+  const info = getRecordingFees(state, county, asOfIsoDate);
   const est = estimateTransferTax(state, purchasePrice, {
     county,
     propertyClass: opts.propertyClass,
-    asOfIsoDate: opts.asOfIsoDate ?? isoDateOf(clock.now()),
+    asOfIsoDate,
   });
   // A refused estimate is null, never 0 — 0 would read as "no tax".
   const transferTaxTotal: number | null =
