@@ -18,6 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -36,6 +39,8 @@ interface Contractor extends ContractorFacts {
   /** The part of it that is added to a 1099-NEC (not card, not payment app). */
   ytdCountedCents: number;
   lifetimePaidCents: number;
+  /** Everything paid in each calendar year that has a payment. */
+  paidByYear: Record<string, number>;
 }
 
 interface ContractorList {
@@ -64,6 +69,8 @@ export default function ContractorsPage() {
   const [taxIdType, setTaxIdType] = useState<"ein" | "ssn">("ein");
 
   const [open, setOpen] = useState<{ what: "pay" | "payments" | "edit"; contractor: Contractor } | null>(null);
+  /** The year whose payments are shown; null follows the organization's own year. */
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
   const viewOnly = useUserPermissions().data?.role === "viewer";
 
   const list = useQuery<ContractorList>({
@@ -105,6 +112,13 @@ export default function ContractorsPage() {
   });
 
   const book = list.data;
+  const year = pickedYear ?? book?.year ?? 0;
+  const isThisYear = year === book?.year;
+  const years = book
+    ? [...new Set([book.year, year, ...book.contractors.flatMap((c) => Object.keys(c.paidByYear).map(Number))])].sort((a, b) => b - a)
+    : [];
+  const paidIn = (c: Contractor) => c.paidByYear[year] ?? 0;
+  const rows = book ? [...book.contractors].sort((a, b) => paidIn(b) - paidIn(a)) : [];
   const overThreshold = book?.contractors.filter((c) => c.ytdCountedCents >= book.necThresholdCents).length;
 
   return (
@@ -176,6 +190,21 @@ export default function ContractorsPage() {
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : book && book.contractors.length > 0 ? (
+            <>
+            {years.length > 1 && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+              <Label htmlFor="contractors-year" className="text-xs">Show payments made in</Label>
+              <Select value={String(year)} onValueChange={(v) => setPickedYear(Number(v) === book.year ? null : Number(v))}>
+                <SelectTrigger id="contractors-year" className="h-9 w-28"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!isThisYear && (
+                <p className="text-xs text-muted-foreground" data-testid="contractors-past-year">
+                  The totals you recorded for {year}, card and payment-app payments included. They don't say whether a form is owed.
+                </p>
+              )}
+            </div>}
             <TableScroll>
             <table className="w-full text-sm">
               <thead>
@@ -183,13 +212,13 @@ export default function ContractorsPage() {
                   <th className="px-3 py-2 text-left font-medium">Name</th>
                   <th className="px-3 py-2 text-left font-medium">Business</th>
                   <th className="px-3 py-2 text-left font-medium">Tax ID</th>
-                  <th className="px-3 py-2 text-right font-medium">Paid in {book.year}</th>
+                  <th className="px-3 py-2 text-right font-medium">Paid in {year}</th>
                   <th className="px-3 py-2 text-right font-medium">Lifetime</th>
-                  <th className="px-3 py-2 text-left font-medium">1099 status</th>
+                  {isThisYear && <th className="px-3 py-2 text-left font-medium">1099 status</th>}
                 </tr>
               </thead>
               <tbody>
-                {book.contractors.map((c) => (
+                {rows.map((c) => (
                   <tr key={c.id} className="border-b border-border/40">
                     <td className="px-3 py-2 font-medium">
                       {c.name}
@@ -212,13 +241,13 @@ export default function ContractorsPage() {
                     <td className="px-3 py-2 text-muted-foreground">{c.businessName || "—"}</td>
                     <td className="px-3 py-2 font-mono text-xs">{c.taxIdMasked}</td>
                     <td className="px-3 py-2 text-right">
-                      {formatCents(c.ytdPaidCents)}
-                      {c.ytdCountedCents !== c.ytdPaidCents && (
+                      {formatCents(paidIn(c))}
+                      {isThisYear && c.ytdCountedCents !== c.ytdPaidCents && (
                         <p className="text-xs text-muted-foreground">{formatCents(c.ytdCountedCents)} toward 1099-NEC</p>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right text-muted-foreground">{formatCents(c.lifetimePaidCents)}</td>
-                    <td className="px-3 py-2">
+                    {isThisYear && <td className="px-3 py-2">
                       {c.ytdCountedCents >= book.necThresholdCents ? (
                         c.taxIdMasked === "—" ? (
                           <Badge variant="destructive" className="text-xs"><AlertTriangle className="w-3 h-3 mr-1" /> need W-9</Badge>
@@ -228,12 +257,13 @@ export default function ContractorsPage() {
                       ) : (
                         <Badge variant="outline" className="text-xs">below current threshold</Badge>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
             </table>
             </TableScroll>
+            </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No contractors yet. Add your sub bench above so YTD totals + 1099-NEC tracking start working.

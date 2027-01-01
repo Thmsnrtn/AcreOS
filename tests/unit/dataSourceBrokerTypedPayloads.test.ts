@@ -38,7 +38,7 @@ vi.mock("../../server/db", () => {
   });
   return { db: proxy };
 });
-vi.mock("../../server/storage", () => ({ storage: {} }));
+vi.mock("../../server/storage", () => ({ storage: { getDataSources: async () => [] } }));
 
 const SRC = stripComments(readFileSync("server/services/data-source-broker.ts", "utf8"));
 
@@ -124,8 +124,10 @@ describe("a source that did not answer is not a source that said no (2026-12-31)
   const answering = (replies: Record<string, unknown>) => vi.spyOn(global, "fetch").mockImplementation((async (url: unknown) => {
     const hit = Object.entries(replies).find(([part]) => String(url).includes(part));
     if (!hit) throw new Error("no route to host");
-    return { ok: true, status: 200, json: async () => hit[1] };
+    if (hit[1] === DOWN) return { ok: false, status: 503, json: async () => ({}), text: async () => "Service Unavailable" };
+    return { ok: true, status: 200, json: async () => hit[1], text: async () => JSON.stringify(hit[1]) };
   }) as unknown as typeof fetch);
+  const DOWN = Symbol("503");
   const REFUSED = { error: { code: 400, message: "Invalid query parameters" } };
   const NONE = { features: [] };
 
@@ -150,9 +152,202 @@ describe("a source that did not answer is not a source that said no (2026-12-31)
     const none = answering({ "http": NONE });
     expect((await broker.queryTransportation(35, -110)).highways).toEqual([]);
     none.mockRestore();
-    const refused = answering({ "http": REFUSED });
-    expect(await broker.queryTransportation(35, -110)).toMatchObject({ highways: null, summary: { nearbyHighways: null } });
+    // 2027-01-01: refused by all four is no answer at all, so only the highways refuse here.
+    const refused = answering({ "National_Highway": REFUSED, "http": NONE });
+    expect(await broker.queryTransportation(35, -110)).toMatchObject({ highways: null, bridges: [], summary: { nearbyHighways: null } });
     refused.mockRestore();
+  });
+
+  /**
+   * Every lookup that fills a section of a property and has one source behind it:
+   * the method, and what that source says when it answers "nothing here".
+   */
+  const NOTHING_HERE: Array<[method: string, reply: unknown, reading: Record<string, unknown> | null]> = [
+    ["querySoilData", {}, { soilType: "Unknown", suitability: null }],
+    ["queryEpaData", [], { facilityCount: 0, riskLevel: "low" }],
+    ["queryElevation", { value: -1000000 }, null], // no elevation there, and no other source either
+    ["queryClimate", { daily: {} }, null],
+    ["queryLandCover", { value: "NoData" }, { nlcdClass: null, className: "Unknown" }],
+    ["queryCropland", { Result: "0,Background" }, { cropCode: null, cropName: "Background" }],
+    ["queryAgriculturalValues", [{ Year: 2023, State: "TX", Value: 1 }], { stateAvgPerAcre: null, countyAvgPerAcre: null }],
+    ["queryEpaFrs", { Results: {} }, { totalCount: 0, riskLevel: "low" }],
+    ["queryPlss", NONE, { section: null }],
+    ["queryWatershed", NONE, { huc8: null, huc12: null }],
+    ["queryUsdaClu", NONE, { farmNumber: null }],
+    ["queryFemaFlood", NONE, { status: "unmapped", zone: null }],
+    ["queryNwiWetlands", NONE, { hasWetlands: false }],
+    ["queryDemographics", { result: { geographies: { "Census Tracts": [] } } }, { available: false }],
+    ["queryTransportation", NONE, { tigerRoads: [], hasPavedRoad: false, hasDirtRoad: false, localRoadCount: 0, summary: { nearbyHighways: 0, nearbyBridges: 0, nearbyRailroads: 0, nearbyLocalRoads: 0 } }],
+  ];
+
+  it.each(NOTHING_HERE)("%s: nothing there is an answer", async (method, reply, reading) => {
+    const spy = answering({ "http": reply });
+    const asked = broker[method](35, -110, "NM", "Bernalillo");
+    if (reading) expect(await asked).toMatchObject(reading);
+    else await expect(asked).rejects.toThrow();
+    spy.mockRestore();
+  });
+
+  it.each(NOTHING_HERE.flatMap(([method]) => [
+    [method, "an error sent as an ordinary reply", REFUSED],
+    [method, "an EPA-style refusal", { Results: { Error: { ErrorMessage: "Too many requests" } } }],
+    [method, "an empty reply", null],
+    [method, "a 503", DOWN],
+  ] as Array<[string, string, unknown]>))("%s: %s is no answer", async (method, _what, reply) => {
+    const spy = answering({ "http": reply });
+    await expect(broker[method](35, -110, "NM", "Bernalillo")).rejects.toThrow();
+    spy.mockRestore();
+  });
+
+  it.each([["lookupFloodZone", NONE, "unmapped"], ["lookupWetlands", NONE, undefined], ["lookupSoilData", {}, undefined], ["lookupEpaData", [], undefined]] as const)(
+    "the deal checklist's %s: nothing there is an answer, a refusal is not", async (method, none, status) => {
+      const { dataSourceLookupService } = await import("../../server/services/data-source-lookup");
+      const spy = answering({ "http": none });
+      const said = await dataSourceLookupService[method]({ latitude: 35, longitude: -110 });
+      expect([said.success, said.data.status]).toEqual([true, status]);
+      spy.mockRestore();
+      for (const reply of [REFUSED, { message: "busy" }, null, DOWN]) {
+        const refused = answering({ "http": reply });
+        const quiet = await dataSourceLookupService[method]({ latitude: 35, longitude: -110 });
+        expect([quiet.success, quiet.data.status]).toEqual([false, "unavailable"]);
+        refused.mockRestore();
+      }
+    });
+
+  it("water: nothing there is an answer, a refusal is not", async () => {
+    const none = answering({ "waterservices": { value: { timeSeries: [] } }, "hydro.nationalmap": NONE });
+    expect(await broker.queryWaterResources(35, -110)).toMatchObject({
+      streamGauges: [], currentConditions: [], watershed: null, summary: { nearbyGauges: 0, hasActiveReadings: false, inWatershed: false },
+    });
+    none.mockRestore();
+    for (const reply of [REFUSED, null, DOWN]) {
+      const refused = answering({ "http": reply });
+      await expect(broker.queryWaterResources(35, -110)).rejects.toThrow("No water source answered");
+      refused.mockRestore();
+    }
+  });
+
+  it("water: one source that answers keeps its reading, and the others stay unknown", async () => {
+    const map = answering({ "hydro.nationalmap": { features: [{ attributes: { HUC12: "1302", NAME: "Rio" } }] }, "waterservices": REFUSED });
+    expect(await broker.queryWaterResources(35, -110)).toMatchObject({
+      streamGauges: null, currentConditions: null, watershed: { huc12: "1302" }, summary: { nearbyGauges: null, hasActiveReadings: null, inWatershed: true },
+    });
+    map.mockRestore();
+    const gauges = answering({ "nwis/site": { value: { timeSeries: Array.from({ length: 14 }, () => ({})) } }, "http": REFUSED });
+    const r = await broker.queryWaterResources(35, -110);
+    expect(r).toMatchObject({ currentConditions: null, watershed: null, summary: { nearbyGauges: 14, hasActiveReadings: null, inWatershed: null } });
+    expect(r.streamGauges).toHaveLength(10);
+    gauges.mockRestore();
+  });
+
+  it("roads: one source that answers keeps its reading, and the others stay unknown", async () => {
+    const spy = answering({ "tigerweb": NONE, "http": REFUSED });
+    expect(await broker.queryTransportation(35, -110)).toMatchObject({
+      highways: null, bridges: null, railroads: null, tigerRoads: [], hasPavedRoad: false, localRoadCount: 0,
+      summary: { nearbyHighways: null, nearbyBridges: null, nearbyRailroads: null, nearbyLocalRoads: 0 },
+    });
+    spy.mockRestore();
+    const others = answering({ "National_Bridge": NONE, "http": REFUSED });
+    expect(await broker.queryTransportation(35, -110)).toMatchObject({
+      bridges: [], tigerRoads: null, hasPavedRoad: null, hasDirtRoad: null, localRoadCount: null, summary: { nearbyBridges: 0, nearbyLocalRoads: null },
+    });
+    others.mockRestore();
+  });
+
+  it("roads: every road is counted and read, not only the ones listed", async () => {
+    const dirt = Array.from({ length: 24 }, () => ({ attributes: { MTFCC: "S1500" } }));
+    const many = { features: Array.from({ length: 13 }, () => ({ attributes: {} })) };
+    const spy = answering({ "tigerweb": { features: [...dirt, { attributes: { MTFCC: "S1400" } }] }, "http": many });
+    const r = await broker.queryTransportation(35, -110);
+    expect([r.hasPavedRoad, r.localRoadCount, (r.tigerRoads as unknown[]).length]).toEqual([true, 25, 20]);
+    expect(r.summary).toEqual({ nearbyHighways: 13, nearbyBridges: 13, nearbyRailroads: 13, nearbyLocalRoads: 25 });
+    expect([r.highways, r.bridges, r.railroads].map((l) => (l as unknown[]).length)).toEqual([10, 10, 10]);
+    spy.mockRestore();
+  });
+
+  it("population: figures that did not come back are no answer", async () => {
+    const geo = { result: { geographies: { "Census Tracts": [{ STATE: "35", COUNTY: "001", TRACT: "000100", NAME: "Tract 1" }] } } };
+    for (const reply of [REFUSED, [["B01003_001E"]], null, DOWN]) {
+      const spy = answering({ "geocoding.geo.census": geo, "api.census.gov": reply });
+      await expect(broker.queryDemographics(35, -110)).rejects.toThrow("Census ACS");
+      spy.mockRestore();
+    }
+    const spy = answering({ "geocoding.geo.census": geo, "api.census.gov": [["B01003_001E"], ["4120", "51000"]] });
+    expect(await broker.queryDemographics(35, -110)).toMatchObject({ population: 4120, medianHouseholdIncome: 51000 });
+    spy.mockRestore();
+  });
+
+  it("climate: days with no reading are left out, and a record of only those is no answer", async () => {
+    const some = answering({ "http": { daily: { temperature_2m_max: [20, null, 30], temperature_2m_min: [null], precipitation_sum: [] } } });
+    expect(await broker.queryClimate(35, -110)).toMatchObject({ avgHighTempF: 77, avgLowTempF: null, annualPrecipInches: null });
+    some.mockRestore();
+    const blank = answering({ "http": { daily: { temperature_2m_max: [null], temperature_2m_min: [null], precipitation_sum: [null] } } });
+    await expect(broker.queryClimate(35, -110)).rejects.toThrow("gave no climate record");
+    blank.mockRestore();
+  });
+
+  it("cropland: an error sent as the result's text is no answer", async () => {
+    for (const second of [REFUSED, { value: "busy" }]) {
+      const spy = answering({ "GetCropValue": { Result: "Error: busy" }, "WMS_CroplandRaster": second });
+      await expect(broker.queryCropland(35, -110)).rejects.toThrow("CropScape gave no answer");
+      spy.mockRestore();
+    }
+    const off = answering({ "GetCropValue": REFUSED, "WMS_CroplandRaster": { value: "NoData" } });
+    expect(await broker.queryCropland(35, -110)).toMatchObject({ cropCode: null, cropName: "Unknown" });
+    off.mockRestore();
+  });
+
+  it("the watershed's second source is asked when the first refuses or is down", async () => {
+    // An empty list of replies never reaches the first source at all.
+    for (const first of [{ "waters10": DOWN }, { "waters10": REFUSED }, { "waters10": null }, {}]) {
+      const spy = answering({ ...first, "hydrowfs": { features: [{ attributes: { huc8: "13020203", name: "Rio" } }] } });
+      expect(await broker.queryWatershed(35, -110)).toMatchObject({ huc8: "13020203", watershedName: "Rio" });
+      spy.mockRestore();
+    }
+  });
+
+  it("the watershed's second source has to answer too before there is none", async () => {
+    const spy = answering({ "waters10": {}, "hydrowfs": REFUSED });
+    await expect(broker.queryWatershed(35, -110)).rejects.toThrow("USGS WBD gave no answer");
+    spy.mockRestore();
+    const down = answering({ "waters10": {}, "hydrowfs": DOWN });
+    await expect(broker.queryWatershed(35, -110)).rejects.toThrow("USGS WBD API error: 503");
+    down.mockRestore();
+    const first = answering({ "waters10": { output: { hydro_code: "130202030101", wbd_name: "Rio" } }, "hydrowfs": REFUSED });
+    expect(await broker.queryWatershed(35, -110)).toMatchObject({ huc12: "130202030101", watershedName: "Rio" });
+    first.mockRestore();
+  });
+
+  it("elevation and cropland: the second source's answer is used when the first refuses", async () => {
+    const spy = answering({ "epqs": REFUSED, "open-elevation": { results: [{ elevation: 100 }] }, "GetCropValue": REFUSED, "WMS_CroplandRaster": { value: "1" } });
+    expect(await broker.queryElevation(35, -110)).toMatchObject({ elevationFeet: 328, source: "Open-Elevation (SRTM)" });
+    expect(await broker.queryCropland(35, -110)).toMatchObject({ cropCode: 1, cropName: "Corn" });
+    spy.mockRestore();
+  });
+
+  it("sea level is an elevation", async () => {
+    const spy = answering({ "epqs": { value: 0 } });
+    expect(await broker.queryElevation(35, -110)).toMatchObject({ elevationFeet: 0, elevationMeters: 0 });
+    spy.mockRestore();
+  });
+
+  it("the county's land value is an answer when the state's list is down", async () => {
+    const spy = answering({
+      "geocoding.geo.census": { result: { geographies: { Counties: [{ STATE: "35", COUNTY: "001" }] } } },
+      "landvalues.json": DOWN,
+      "quickstats": { data: [{ Value: "1,250" }] },
+    });
+    expect(await broker.queryAgriculturalValues(35, -110, "NM", "Bernalillo")).toMatchObject({ countyAvgPerAcre: 1250, stateAvgPerAcre: null });
+    spy.mockRestore();
+  });
+
+  it("nearby EPA sites are counted past the ten that are listed", async () => {
+    const spy = answering({ "tri_facility": Array.from({ length: 23 }, (_, i) => ({ FACILITY_NAME: `Plant ${i}` })) });
+    const r = await broker.queryEpaData(35, -110);
+    expect([r.facilityCount, (r.superfundSites as unknown[]).length, r.riskLevel]).toEqual([23, 10, "high"]);
+    const { summarizeEnvironmentalRisk } = await import("../../server/services/environmentalRiskSummary");
+    expect(summarizeEnvironmentalRisk({ environmental: { success: true, data: r } }, ["environmental"]).factors.join()).toContain("nearby (23)");
+    spy.mockRestore();
   });
 });
 

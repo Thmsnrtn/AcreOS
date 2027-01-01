@@ -117,9 +117,11 @@ const writers = scan(sources);
 describe("every write that can close a deal asks the closing gate", () => {
   it("reads the whole server and finds the repository's writers", () => {
     expect(sources.length).toBeGreaterThan(800);
-    // updateDeal (1), bulkDeleteDeals (1), bulkUpdateDeals (2), and the two
-    // property-delete cascades. A drop means the parse stopped seeing one.
-    expect(writers.length).toBeGreaterThanOrEqual(6);
+    // 2027-01-01: updateDeal (1), bulkUpdateDeals (3), and the one delete the
+    // three deletes share, so the floor of six became the writers by file.
+    expect(writers.map((w) => w.at.split(":")[0]).sort()).toEqual([
+      ...Array(4).fill("server/storage/dealRepo.ts"), "server/storage/deleteDeals.ts",
+    ]);
     expect(writers.filter((w) => w.canClose).length).toBeGreaterThanOrEqual(3);
   });
 

@@ -31,7 +31,7 @@ for (const [file, name] of [["units-panel", "UnitsPanel"], ["expenses-panel", "E
 
 const LEASE = {
   id: "lease-1", propertyId: 42, unitLabel: "3B", status: "active", startDate: "2026-01-01", endDate: "2026-11-30",
-  monthlyRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
+  monthlyRentCents: 140_000, currentRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
 };
 let lease: typeof LEASE;
 let calls: Array<{ method: string; url: string; body: Record<string, unknown> | null }> = [];

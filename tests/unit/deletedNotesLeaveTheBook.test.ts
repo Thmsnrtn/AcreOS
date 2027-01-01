@@ -240,6 +240,11 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "DSAR export must disclose every row about the subject, including soft-deleted notes still held.",
   },
+  // 2027-01-01: the purge locks the note's row before it looks for a debit clearing on it.
+  "server/storage/noteRepo.ts#purgeSampleNote": {
+    sites: 1,
+    why: "Sample clear hard-deletes the sample note by its id, and one already soft-deleted must still be locked and purged.",
+  },
   "server/storage/sampleBookReads.ts#notesOnParcels": {
     sites: 1,
     why: "Sample clear finds every note on a sample parcel so it can purge or keep it; a soft-deleted sample note must still be found and purged.",

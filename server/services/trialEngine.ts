@@ -1,10 +1,10 @@
 /**
  * Pillar E / E1 — Trial-to-paid conversion automation.
  *
- * Runs daily. For each org with a trial in the conversion window:
+ * Runs hourly through the working day. For each org with a trial in the conversion window:
  *
  *   - 24h before trial end: send "trial ending tomorrow" nudge
- *   - Within a day after trial end: send "trial ended" follow-up
+ *   - After trial end (three days at most): send "trial ended" follow-up
  *
  * Each touch is idempotent via subscriptionHistory rows so we never
  * double-send. The actual email goes through the existing email registry
@@ -18,12 +18,14 @@
 
 import { db } from "../db";
 import { organizations, subscriptionHistory, users } from "@shared/schema";
-import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
 const REMINDER_EVENT = "trial_ending_reminder_sent";
 const EXPIRED_EVENT = "trial_ended_followup_sent";
+/** The owner opted out of these emails: there is nothing to retry. */
+const OPTED_OUT_EVENT = "trial_notice_opted_out";
 
 export interface TrialEngineResult {
   remindersSent: number;
@@ -32,8 +34,10 @@ export interface TrialEngineResult {
 }
 
 /**
- * Has the org already received a given lifecycle email in the last 7 days?
- * Prevents double-sending if the cron retries or runs twice in a day.
+ * Has the org already received a given lifecycle email in the last 7 days (or
+ * opted out of it)? The job runs every hour of the working day, so this is what
+ * keeps it to one notice. A row an older version wrote for a send that failed
+ * (`sent: false`) is not a notice received.
  */
 async function alreadyTouched(orgId: number, eventType: string): Promise<boolean> {
   const cutoff = new Date(clock.nowMs() - 7 * 24 * 60 * 60 * 1000);
@@ -43,7 +47,16 @@ async function alreadyTouched(orgId: number, eventType: string): Promise<boolean
     .where(
       and(
         eq(subscriptionHistory.organizationId, orgId),
-        eq(subscriptionHistory.eventType, eventType),
+        or(
+          and(
+            eq(subscriptionHistory.eventType, eventType),
+            sql`${subscriptionHistory.metadata}->>'sent' IS DISTINCT FROM 'false'`,
+          ),
+          and(
+            eq(subscriptionHistory.eventType, OPTED_OUT_EVENT),
+            sql`${subscriptionHistory.metadata}->>'notice' = ${eventType}`,
+          ),
+        ),
         gte(subscriptionHistory.eventAt, cutoff),
       ),
     )
@@ -92,7 +105,7 @@ async function ownerOf(ownerId: string | null): Promise<{ email: string; firstNa
 async function sendTrialEmail(
   org: { id: number; ownerId: string | null },
   kind: "trial_ending" | "trial_ended",
-): Promise<{ sent: boolean; reason?: string }> {
+): Promise<{ sent: boolean; optedOut?: boolean; reason?: string }> {
   try {
     const owner = await ownerOf(org.ownerId);
     if (!owner) return { sent: false, reason: "no email on file for the org owner" };
@@ -103,7 +116,7 @@ async function sendTrialEmail(
       kind === "trial_ending"
         ? await sendRegisteredEmail("trial_ending", { firstName, daysLeft: 1 }, options)
         : await sendRegisteredEmail("trial_ended", { firstName }, options);
-    return result.success ? { sent: true } : { sent: false, reason: result.error ?? "not sent" };
+    return result.success ? { sent: true } : { sent: false, optedOut: result.suppressed === true, reason: result.error ?? "not sent" };
   } catch (err) {
     return { sent: false, reason: err instanceof Error ? err.message : String(err) };
   }
@@ -144,10 +157,10 @@ function trialWithoutAPlan() {
 export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
   const now = clock.now();
   const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  // The job runs once a day, so the look-back is a full day: a six-hour one
-  // missed every trial that ended in the other eighteen. alreadyTouched keeps
-  // it to one notice per org.
-  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  // Three days back, so a notice that could not be sent the day the trial ended
+  // (the email provider was down, the worker was restarting) still goes out.
+  // alreadyTouched keeps it to one notice per org.
+  const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
 
   let remindersSent = 0;
   let followupsSent = 0;
@@ -177,12 +190,14 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       continue;
     }
     const result = await sendTrialEmail(org, "trial_ending");
-    await recordTouch(org.id, REMINDER_EVENT, {
-      sent: result.sent,
-      reason: result.reason ?? null,
-      trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
-    });
+    // Recorded only when it went. A failed send leaves no row, so the next run
+    // tries again; an owner who opted out is not asked twice.
+    if (result.optedOut) await recordTouch(org.id, OPTED_OUT_EVENT, { notice: REMINDER_EVENT });
     if (result.sent) {
+      await recordTouch(org.id, REMINDER_EVENT, {
+        sent: true,
+        trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
+      });
       remindersSent++;
       logger.info("[trial-engine] reminder sent", {
         source: "trial-engine",
@@ -196,7 +211,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
     }
   }
 
-  // ── Followup cohort: trial ended in last 24h ─────────────────────────────
+  // ── Followup cohort: trial ended in the last three days ──────────────────
   const followupRows = await db
     .select({
       id: organizations.id,
@@ -209,7 +224,7 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       and(
         isNotNull(organizations.trialEndsAt),
         lte(organizations.trialEndsAt, now),
-        gte(organizations.trialEndsAt, dayAgo),
+        gte(organizations.trialEndsAt, threeDaysAgo),
         trialWithoutAPlan(),
       ),
     );
@@ -220,12 +235,14 @@ export async function runTrialExpiryCycle(): Promise<TrialEngineResult> {
       continue;
     }
     const result = await sendTrialEmail(org, "trial_ended");
-    await recordTouch(org.id, EXPIRED_EVENT, {
-      sent: result.sent,
-      reason: result.reason ?? null,
-      trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
-    });
+    // Recorded only when it went. A failed send leaves no row, so the next run
+    // tries again; an owner who opted out is not asked twice.
+    if (result.optedOut) await recordTouch(org.id, OPTED_OUT_EVENT, { notice: EXPIRED_EVENT });
     if (result.sent) {
+      await recordTouch(org.id, EXPIRED_EVENT, {
+        sent: true,
+        trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
+      });
       followupsSent++;
       logger.info("[trial-engine] followup sent", {
         source: "trial-engine",

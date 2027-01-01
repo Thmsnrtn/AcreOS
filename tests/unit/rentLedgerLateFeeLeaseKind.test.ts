@@ -50,6 +50,9 @@ function chain(result: unknown) {
   return link;
 }
 
+/** (2027-01-01) The contractual fee also reads what was paid on the charge, and when. Nothing was. */
+const NO_PAYMENTS = chain([]);
+
 function handlerFor(method: string, path: string): Handler {
   const routes: Array<{ method: string; path: string; args: unknown[] }> = [];
   const capture = (m: string) => (p: string, ...args: unknown[]) => routes.push({ method: m, path: p, args });
@@ -218,7 +221,8 @@ describe("mixed book, direction 1 — a commercial lease in a non-commercial org
   it("reaches the contractual proposal from its own terms", async () => {
     dbMock.select
       .mockReturnValueOnce(chain([chargeFor(COMM_LEASE, COMM_CHARGE_ID)]))
-      .mockReturnValueOnce(chain([COMM_LEASE]));
+      .mockReturnValueOnce(chain([COMM_LEASE]))
+      .mockReturnValue(NO_PAYMENTS);
     const res = fakeRes();
     await handlerFor("post", "/api/rent-charges/:id/commercial-late-fee")(
       bhReq({ params: { id: COMM_CHARGE_ID } }),
@@ -285,7 +289,8 @@ describe("single-kind books behave exactly as before", () => {
   it("a commercial lease in a commercial org still gets its contractual proposal", async () => {
     dbMock.select
       .mockReturnValueOnce(chain([chargeFor(COMM_LEASE, COMM_CHARGE_ID)]))
-      .mockReturnValueOnce(chain([COMM_LEASE]));
+      .mockReturnValueOnce(chain([COMM_LEASE]))
+      .mockReturnValue(NO_PAYMENTS);
     const res = fakeRes();
     await handlerFor("post", "/api/rent-charges/:id/commercial-late-fee")(
       commercialOrgReq({ params: { id: COMM_CHARGE_ID } }),
@@ -338,7 +343,8 @@ describe("a lease that matches neither lane still refuses, in plain words", () =
   it("commercial kind but no late-fee terms: the contractual engine refuses rather than invent a fee", async () => {
     dbMock.select
       .mockReturnValueOnce(chain([chargeFor(COMM_LEASE_NO_FEE_TERMS, NO_FEE_CHARGE_ID)]))
-      .mockReturnValueOnce(chain([COMM_LEASE_NO_FEE_TERMS]));
+      .mockReturnValueOnce(chain([COMM_LEASE_NO_FEE_TERMS]))
+      .mockReturnValue(NO_PAYMENTS);
     const res = fakeRes();
     await handlerFor("post", "/api/rent-charges/:id/commercial-late-fee")(
       bhReq({ params: { id: NO_FEE_CHARGE_ID } }),

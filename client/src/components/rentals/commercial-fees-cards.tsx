@@ -77,9 +77,17 @@ interface LedgerCharge {
   dueDate: string;
   chargeType: string;
   balanceCents: number;
+  voidedAt?: string | null;
+  payments?: Array<{ receivedAt: string; amountCents: number }>;
 }
 
+/** Settled now, by a payment that came after the due date. */
+const paidLate = (c: LedgerCharge): boolean =>
+  c.balanceCents <= 0 && !c.voidedAt && (c.payments ?? []).some((p) => p.amountCents > 0 && p.receivedAt > c.dueDate);
+
 interface LateFeeOutcome {
+  /** Set when the charge was paid off by the day asked about. */
+  paidOn?: string | null;
   proposal: {
     applicable: boolean;
     lateFeeCents: number | null;
@@ -318,7 +326,7 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
       return res.json();
     },
   });
-  const open = (ledger.data?.charges ?? []).filter((c) => c.balanceCents > 0);
+  const feeable = (ledger.data?.charges ?? []).filter((c) => c.balanceCents > 0 || paidLate(c));
   const out = propose.data;
 
   return (
@@ -354,15 +362,15 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
           <h4 className="text-sm font-medium">Propose a fee on an overdue charge</h4>
           {ledger.isLoading ? <Loading /> : ledger.isError ? (
             <QueryErrorState error={ledger.error instanceof Error ? ledger.error : null} onRetry={() => ledger.refetch()} compact title="Couldn't load this lease's charges" />
-          ) : open.length === 0 ? (
-            <p className="text-sm text-muted-foreground" data-testid="lf-no-charges">No charge on this lease has an open balance.</p>
+          ) : feeable.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="lf-no-charges">No charge on this lease is unpaid or was paid late.</p>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
               <Pick
                 id="lf-charge"
                 label="Charge"
                 value={chargeId}
-                options={open.map((c) => [c.id, `${c.chargedForMonth.slice(0, 7)} · ${c.chargeType.replace(/_/g, " ")} · ${$(c.balanceCents)} open, due ${c.dueDate}`])}
+                options={feeable.map((c) => [c.id, `${c.chargedForMonth.slice(0, 7)} · ${c.chargeType.replace(/_/g, " ")} · ${c.balanceCents > 0 ? `${$(c.balanceCents)} open` : "paid late"}, due ${c.dueDate}`])}
                 onChange={setChargeId}
               />
               <Field id="lf-as-of" label="As of (blank = today)" type="date" value={asOf} onChange={setAsOf} />
@@ -374,6 +382,7 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
           {propose.isError && <p className="text-xs text-destructive" role="alert" data-testid="lf-refusal">{msg(propose.error)}</p>}
           {out && (
             <div className="rounded-md border border-border p-3 text-sm space-y-1" data-testid="lf-result">
+              {out.paidOn && <p data-testid="lf-paid-on">This charge was paid off on {out.paidOn}. The fee is worked out on what was owed until then.</p>}
               <p>
                 {out.charge.daysLate} day{out.charge.daysLate === 1 ? "" : "s"} past due on a {$(out.charge.balanceCents)} balance (due {out.charge.dueDate}).
                 {out.charge.tenantUnpaidCents !== undefined && ` A housing authority pays part of this rent, so only the tenant's own unpaid ${$(out.charge.tenantUnpaidCents)} counts as overdue.`}

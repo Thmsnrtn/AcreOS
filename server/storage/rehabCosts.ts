@@ -8,7 +8,7 @@
  * purpose: it says who was paid, for the 1099, and the same money is already in
  * the lines.
  */
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { rehabHoldingCostEntries, rehabLineItems, rehabs } from "@shared/schema";
 import type { RehabCosts } from "@shared/outcomes/saleProfit";
@@ -53,4 +53,20 @@ export async function readRehabCosts(organizationId: number): Promise<Map<number
     if (costs) { costs.holdingEntriesTotalCents += e.cents; costs.holdingEntryCount++; }
   }
   return byProperty;
+}
+
+/**
+ * What the priced line items of each project add up to, by project id. Feeds
+ * `rehabBudget` (shared/rehab/budget.ts); a project with no lines isn't in it.
+ */
+export async function pricedLineTotals(organizationId: number, rehabId?: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ rehabId: rehabLineItems.rehabId, cents: sql<string>`SUM(${rehabLineItems.budgetCents})` })
+    .from(rehabLineItems)
+    .where(and(
+      eq(rehabLineItems.organizationId, organizationId),
+      rehabId === undefined ? undefined : eq(rehabLineItems.rehabId, rehabId),
+    ))
+    .groupBy(rehabLineItems.rehabId);
+  return new Map(rows.map((r) => [r.rehabId, Number(r.cents)]));
 }

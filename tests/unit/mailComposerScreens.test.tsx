@@ -147,6 +147,47 @@ describe("compose", () => {
     expect(message().value).toBe("Hello from summer");
   });
 
+  // Added 2026-12-31: picking a template replaced typed words without asking.
+  it("a template asks before it replaces words the customer typed, and only then", async () => {
+    templates = [
+      { id: 5, name: "Spring", copy: "Hello from spring", campaigns: 1, sends: 10 },
+      { id: 6, name: "Fall", copy: "Hello from fall", campaigns: 1, sends: 10 },
+    ];
+    await show(<ComposeTab />);
+    await until(() => text().includes("Spring") && text().includes("Fall"));
+    // Nothing typed, then another template's untouched text: no question.
+    await click($("template-use-5"));
+    await click($("template-use-6"));
+    expect($("confirm-dialog-title")).toBeNull();
+    expect(message().value).toBe("Hello from fall");
+
+    await type("textarea-copy", "My own words");
+    await click($("template-use-5"));
+    expect($("confirm-dialog-title")?.textContent).toBe("Replace your message?");
+    expect($("confirm-dialog-description")?.textContent).toContain("Spring");
+    expect(message().value).toBe("My own words");
+    await click($("button-confirm-cancel"));
+    expect(message().value).toBe("My own words");
+    expect($("template-use-5")?.textContent).toBe("Use");
+
+    await click($("template-use-5"));
+    await click($("button-confirm-action"));
+    expect(message().value).toBe("Hello from spring");
+    expect($("template-use-5")?.textContent).toBe("Selected");
+    await until(() => $("confirm-dialog-title") === null);
+  });
+
+  it("a template with no words of its own leaves the typed message alone and asks nothing", async () => {
+    templates = [{ id: 5, name: "Blank", copy: "", campaigns: 1, sends: 10 }];
+    await show(<ComposeTab />);
+    await until(() => text().includes("Blank"));
+    await type("textarea-copy", "My own words");
+    await click($("template-use-5"));
+    expect($("confirm-dialog-title")).toBeNull();
+    expect($("template-use-5")?.textContent).toBe("Selected");
+    expect(message().value).toBe("My own words");
+  });
+
   it("with no templates, promises no save", async () => {
     await show(<ComposeTab />);
     await until(() => text().includes("No templates yet"));

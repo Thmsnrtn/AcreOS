@@ -118,7 +118,7 @@ describe("the rent link", () => {
   const LEDGER = `GET /api/leases/${LEASE}/ledger`;
   const ledger = (balanceCents: number) => ({
     body: {
-      lease: { id: LEASE, propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, rentDueDayOfMonth: 1, securityDepositCents: 0, isSection8: false, state: "TX", versionNumber: 1, status: "active" },
+      lease: { id: LEASE, propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, currentRentCents: 140_000, rentDueDayOfMonth: 1, securityDepositCents: 0, isSection8: false, state: "TX", versionNumber: 1, status: "active" },
       charges: [{ id: "c1", chargedForMonth: "2026-11-01", dueDate: "2026-11-01", amountCents: 140_000, lateFeeCents: 0, paidCents: 140_000 - balanceCents, balanceCents, legalPosture: "late", lateFeeWaivedCents: 0, payments: [] }],
       unappliedPayments: [],
       totals: { totalDueCents: 140_000, totalPaidCents: 140_000 - balanceCents, totalBalanceCents: balanceCents, totalLateFeesCents: 0 },

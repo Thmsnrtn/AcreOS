@@ -160,7 +160,10 @@ describe("the borrower portal toggle no longer over-promises", () => {
     // Armed, AND the lender's 90-day wind-down is not over (ruling
     // 2026-09-29 #3): after it the server refuses the debit, so promising
     // one would be false.
-    expect(portalSource).toContain("autopayEnabled && autopayArmed && !paymentsClosed && (");
+    // (2027-01-01) Nor while the payment is more than the borrower authorized:
+    // that debit is refused too. borrowerPortalAmountDue.test.tsx renders it.
+    expect(portalSource).toContain("const autopayCollects = autopayEnabled && autopayArmed && !overAuthorization;");
+    expect(portalSource).toContain("{autopayCollects && !paymentsClosed && (");
     expect(portalSource).toMatch(/const paymentsClosed = data\.servicing\?\.phase === "ended";/);
     // The old unconditional promise must be gone.
     expect(portalSource).not.toContain("we'll collect this payment automatically");

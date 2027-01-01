@@ -28,11 +28,12 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, lte, ne, or, sq
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
+import { scheduledWorkHold } from "./services/orgOperating";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadMayBeMailedSql } from "./services/leadContactability";
 import { leadsMailedSince } from "./services/preMailDedupe";
-import { PROPERTY_STATE_NOTE_LABEL, parcelStateOfLead, stateCodeOf } from "@shared/leads/parcelState";
+import { PROPERTY_STATE_NOTE_LABEL, parcelStateOfLead, spellingsOfState, stateCodeOf } from "@shared/leads/parcelState";
 import { returnAddressOf } from "@shared/outreach/returnAddress";
 import { returnAddressInUse } from "./services/mail/returnAddress";
 import { creditsReturnedFor } from "./services/mail/mailRefundState";
@@ -386,7 +387,7 @@ async function resolveAudience(
     conditions.push(
       sql`(${or(
         mailStateMayBe(states),
-        sql`${leads.propertyAddress} ~* ${states.join("|")}`,
+        sql`${leads.propertyAddress} ~* ${states.flatMap(spellingsOfState).join("|")}`,
         like(leads.notes, `%${PROPERTY_STATE_NOTE_LABEL}%`),
       )})`,
     );
@@ -1188,7 +1189,10 @@ export function registerOutreachMailRoutes(app: Express): void {
         if (existing.status !== "queued") {
           return Errors.badRequest(res, existing.status === "cancelled" ? "This mailing is already cancelled." : CANNOT_CANCEL_NOW);
         }
-        if (existing.leavesAt.getTime() <= clock.nowMs()) {
+        // A read-only account's mailing waits past its time and nobody has
+        // picked it up, so it can still be stopped. The update below settles
+        // any race with the send worker.
+        if (existing.leavesAt.getTime() <= clock.nowMs() && !scheduledWorkHold(getOrganization(req))) {
           return Errors.badRequest(res, CANNOT_CANCEL_NOW);
         }
 

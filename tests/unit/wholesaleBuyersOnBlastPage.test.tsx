@@ -288,7 +288,8 @@ describe("what a blast says it did", () => {
   });
 
   it("changing the audience after the preview turns Send off until it is previewed again", async () => {
-    on("POST", /blast-buyers$/, { body: { recipientCount: 1, recipients: [], suppressedCount: 0 } });
+    // (2027-01-01) One recipient, named: Send counts the ticked names now, and the server always sends them.
+    on("POST", /blast-buyers$/, { body: { recipientCount: 1, recipients: [{ buyerProfileId: 4, name: "Bea Buyer", email: "b@x.test", matchScore: 91 }], suppressedCount: 0 } });
     await open();
     await click(q("new-blast-button"));
     await click(byId("bb-property"));
@@ -298,6 +299,49 @@ describe("what a blast says it did", () => {
     expect((q("confirm-send-blast") as HTMLButtonElement).disabled).toBe(false);
     type("bb-score", "10");
     expect((q("confirm-send-blast") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("names who said no and lists everyone else with a tick; an unticked buyer is not sent it", async () => {
+    const recipients = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ buyerProfileId: n, name: `Buyer ${n}`, email: `b${n}@x.test`, matchScore: 90 }));
+    on("POST", /blast-buyers$/, (body) =>
+      body.dryRun
+        ? { body: { recipientCount: 7, recipients, declinedCount: 1, declined: [{ buyerProfileId: 9, name: "Nora No" }], suppressedCount: 0 } }
+        : { status: 201, body: { recipientCount: 6, blast: { id: "b1", sentCount: 6, failedCount: 0, status: "sent" } } });
+    await open();
+    await click(q("new-blast-button"));
+    await click(byId("bb-property"));
+    type("bb-subject", "Land");
+    type("bb-body", "Five acres");
+    const preview = () => click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Preview") ?? null);
+    await preview();
+    expect(q("blast-declined")!.textContent).toBe("1 left out: this buyer said no to this propertyNora No");
+    const ticks = () => [...document.querySelectorAll<HTMLInputElement>('[data-testid^="blast-buyer-"]')];
+    expect(ticks()).toHaveLength(7);
+    expect(ticks()[6].closest("label")!.textContent).toContain("Buyer 7");
+    const sendButton = () => q("confirm-send-blast") as HTMLButtonElement;
+    expect(sendButton().textContent).toContain("Send to 7 buyers");
+
+    for (const t of ticks()) await click(t);
+    expect(sendButton().disabled).toBe(true);
+    for (const t of ticks().slice(0, 6)) await click(t);
+    expect(sendButton().textContent).toContain("Send to 6 buyers");
+    await click(sendButton());
+    expect(sentTo("POST", /blast-buyers$/).filter((b) => !b.dryRun).map((b) => b.leaveOutBuyerIds)).toEqual([[7]]);
+  });
+
+  it("a new audience starts with everyone ticked", async () => {
+    on("POST", /blast-buyers$/, { body: { recipientCount: 1, recipients: [{ buyerProfileId: 4, name: "Bea Buyer", email: "b@x.test", matchScore: 91 }], suppressedCount: 0 } });
+    await open();
+    await click(q("new-blast-button"));
+    await click(byId("bb-property"));
+    type("bb-subject", "Land");
+    type("bb-body", "Five acres");
+    const preview = () => click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Preview") ?? null);
+    await preview();
+    await click(q("blast-buyer-4"));
+    type("bb-score", "10");
+    await preview();
+    expect((q("blast-buyer-4") as HTMLInputElement).checked).toBe(true);
   });
 
   it("the sent blast names each buyer and gives each failure's reason", async () => {

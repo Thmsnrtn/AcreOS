@@ -61,6 +61,8 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { organizations, properties, offers, offerLetters, leads } from "@shared/schema";
 import { arvCalculations, rehabs } from "@shared/schema/fix-and-flip";
+import { rehabBudget } from "@shared/rehab/budget";
+import { pricedLineTotals } from "./storage/rehabCosts";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
@@ -800,6 +802,9 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           })
           .from(rehabs)
           .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId)));
+        const rehabBudgeted = rehab
+          ? rehabBudget((await pricedLineTotals(orgId, rehab.id)).get(rehab.id), rehab.budgetTotalCents)
+          : null;
 
         // Each candidate carries where it came from so the client can badge it
         // and the operator can see WHY a field pre-filled.
@@ -818,8 +823,12 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           },
           arv,
           rehabEstimate:
-            rehab?.budgetTotalCents != null
-              ? { cents: rehab.budgetTotalCents, source: "rehab_budget", rehabId: rehab.id }
+            rehab && rehabBudgeted && rehabBudgeted.cents !== null
+              ? {
+                  cents: rehabBudgeted.cents,
+                  source: rehabBudgeted.source === "lines" ? "rehab_lines" : "rehab_budget",
+                  rehabId: rehab.id,
+                }
               : decimalDollarsToCents(prop.estimatedRepairCost) !== null
                 ? {
                     cents: decimalDollarsToCents(prop.estimatedRepairCost) as number,

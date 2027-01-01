@@ -106,6 +106,14 @@ export async function getOrgObject(organizationId: number, ref: string): Promise
   return Buffer.from(await body.transformToByteArray());
 }
 
+/** Delete one object — only for a reference inside the org's prefix. */
+export async function deleteOrgObject(organizationId: number, ref: string): Promise<void> {
+  const Key = keyForOrg(organizationId, ref);
+  const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
+  await (await s3()).send(new DeleteObjectCommand({ Bucket: bucket(), Key }));
+  logger.info("[documentStore] deleted object", { organizationId, key: Key });
+}
+
 /**
  * Delete EVERY object under the org's prefix (`org/<orgId>/`). The erasure
  * path's byte step (legal-run Leg 6.4, LQ-07 §3.1): before this, org erasure

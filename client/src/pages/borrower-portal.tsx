@@ -81,6 +81,8 @@ type AutopayStatus = {
     challengeTtlSeconds: number;
   } | null;
   scheduledDebitCents: number;
+  /** The payment has grown past what the borrower authorized, so autopay won't take it. */
+  overAuthorization?: boolean;
   statusMessage: string;
 };
 
@@ -581,6 +583,8 @@ function BorrowerDashboard({
   const [isStartingBankSetup, setIsStartingBankSetup] = useState(false);
 
   const autopayArmed = autopayStatus?.mandate.armed === true;
+  const overAuthorization = autopayArmed && autopayStatus?.overAuthorization === true;
+  const autopayCollects = autopayEnabled && autopayArmed && !overAuthorization;
 
   const [showPayoffQuote, setShowPayoffQuote] = useState(false);
   const [payoffQuote, setPayoffQuote] = useState<PayoffQuote | null>(null);
@@ -1208,10 +1212,16 @@ function BorrowerDashboard({
                 {/* Only claim automatic collection when a debit could really
                     be created: autopay on AND a stored, confirmed bank
                     authorization. Anything less says what's still missing. */}
-                {autopayEnabled && autopayArmed && !paymentsClosed && (
+                {autopayCollects && !paymentsClosed && (
                   <p className="text-xs text-acr-pos dark:text-acr-pos mt-1 flex items-center gap-1 justify-center sm:justify-start">
                     <CheckCircle className="w-3 h-3" aria-hidden="true" /> Autopay is on — we'll debit your
                     {autopayStatus?.mandate.accountLast4 ? ` account ending ${autopayStatus.mandate.accountLast4}` : ' authorized bank account'} on this due date.
+                  </p>
+                )}
+                {overAuthorization && !paymentsClosed && (
+                  <p className="text-xs text-acr-warn dark:text-acr-warn mt-1 flex items-center gap-1 justify-center sm:justify-start" data-testid="text-autopay-over-authorization">
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" /> Autopay won't take this payment: it is more than
+                    you authorized. Please pay it yourself.
                   </p>
                 )}
                 {autopayEnabled && !autopayArmed && !isLoadingAutopayStatus && !paymentsClosed && (
@@ -1228,14 +1238,14 @@ function BorrowerDashboard({
                   onClick={() => handleMakePayment(amountDueDollars, "payment")}
                   disabled={isProcessingPayment || paymentsClosed || amountDueDollars <= 0}
                   data-testid="button-make-payment"
-                  variant={autopayEnabled && autopayArmed ? "outline" : "default"}
+                  variant={autopayCollects ? "outline" : "default"}
                 >
                   {isProcessingPayment ? (
                     <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden="true" />
                   ) : (
                     <CreditCard className="w-5 h-5 mr-2" aria-hidden="true" />
                   )}
-                  {autopayEnabled && autopayArmed ? "Pay early" : "Pay now"}
+                  {autopayCollects ? "Pay early" : "Pay now"}
                 </Button>
                 {catchUp && (
                   <Button
@@ -1369,7 +1379,9 @@ function BorrowerDashboard({
                       <p className="text-sm font-medium" data-testid="text-autopay-status">
                         {autopayStatus?.mandate.accountDisconnected
                           ? 'Stopped'
-                          : autopayEnabled && autopayArmed
+                          : overAuthorization
+                          ? 'Not taking this payment'
+                          : autopayCollects
                           ? 'Enabled'
                           : autopayEnabled
                             ? 'On — not yet collecting'
@@ -2119,7 +2131,7 @@ function BorrowerDashboard({
             data-testid="mobile-button-pay"
           >
             <CreditCard className="w-5 h-5" aria-hidden="true" />
-            <span className="text-xs">{autopayEnabled && autopayArmed ? "Pay early" : "Pay now"}</span>
+            <span className="text-xs">{autopayCollects ? "Pay early" : "Pay now"}</span>
           </Button>
           <Button
             variant="ghost"

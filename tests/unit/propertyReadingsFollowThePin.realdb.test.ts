@@ -163,6 +163,71 @@ describe.runIf(realDbAvailable)("a property's readings follow its pin — real d
     expect(await row(id)).toMatchObject({ latitude: "36.5", enrichmentData: null });
   });
 
+  it("a pin moved east or west is a move too", async () => {
+    const id = await add();
+    h.answers = { flood_zone: FLOOD };
+    await look(id);
+    h.answers = {};
+    expect((await edit(id, { longitude: "-110.2" })).body.enrichmentData).toBeNull();
+    await vi.waitFor(() => expect(h.asked).toHaveLength(2), { timeout: 20_000, interval: 50 });
+    // And one moved while the lookups ran.
+    const other = await add();
+    h.answers = { flood_zone: FLOOD };
+    h.whileLooking = async () => {
+      h.whileLooking = null;
+      await (await import("../../server/storage")).storage.updateProperty(other, { longitude: "-111" }, h.org.id);
+    };
+    await look(other);
+    expect(await row(other)).toMatchObject({ longitude: "-111", enrichmentData: null });
+  });
+
+  it("a pin moved while the readings are being saved waits, and the readings go with the old pin", async () => {
+    const id = await add();
+    const { db } = await import("../../server/db");
+    const { properties } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    h.answers = { flood_zone: FLOOD };
+    let run: Promise<unknown> = Promise.resolve();
+    let saved = false;
+    await db.transaction(async (tx) => {
+      await tx.update(properties).set({ latitude: "36.9" }).where(eq(properties.id, id));
+      run = look(id).then(() => { saved = true; });
+      await vi.waitFor(() => expect(h.asked).toHaveLength(1), { timeout: 20_000, interval: 50 });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(saved).toBe(false); // it waits for the move to finish
+    });
+    await run;
+    expect(await row(id)).toMatchObject({ latitude: "36.9", enrichmentData: null });
+  });
+
+  it("a kept reading keeps the name of the source that gave it", async () => {
+    const id = await add();
+    h.answers = { flood_zone: FLOOD, soil: SOIL };
+    await look(id);
+    const source = (await facts(id))!.provenance.soil;
+    expect(source).toBeTruthy();
+    h.answers = { flood_zone: DRY };
+    await look(id);
+    expect((await facts(id))!.provenance.soil).toEqual(source);
+  });
+
+  it("the figure the Census sends for \"held back\" is not an income", async () => {
+    const id = await add();
+    h.answers = { demographics: { population: 1200, medianHouseholdIncome: -666666666, medianHomeValue: -666666666 } };
+    const said = await look(id);
+    expect(said.demographics?.population).toBe(1200);
+    expect(said.demographics?.medianIncome).toBeUndefined();
+    expect(said.demographics?.medianHomeValue).toBeUndefined();
+  });
+
+  it("the EPA count on file is how many there are, not how many are listed", async () => {
+    const id = await add();
+    h.answers = { environmental: { superfundSites: Array.from({ length: 10 }, () => ({})), facilityCount: 23, riskLevel: "high" } };
+    expect((await look(id)).environment?.epaFacilitiesNearby).toBe(23);
+    h.answers = { environmental: { superfundSites: [{}], riskLevel: "medium" } }; // an answer stored before the count was
+    expect((await look(id)).environment?.epaFacilitiesNearby).toBe(1);
+  });
+
   it("a save that fails is a failure, not a success", async () => {
     const id = await add();
     h.answers = { flood_zone: { zone: "Zone \u0000", riskLevel: "high" } }; // Postgres refuses this character

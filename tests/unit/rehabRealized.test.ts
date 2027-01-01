@@ -35,6 +35,10 @@ describe("gradeRealized — the full case", () => {
     expect(g.holdDays).toBe(181);
   });
 
+  it("has no hold days when the start date is after the closing, never a negative count", () => {
+    expect(gradeRealized(input({ startedAt: "2027-01-01" })).holdDays).toBeNull();
+  });
+
   it("computes the realized net from recorded facts only", () => {
     // 30_000_000 − 1_500_000 − 12_000_000 − 240_000 − 6_000_000 − 900_000
     expect(g.realizedNetCents).toBe(9_360_000);

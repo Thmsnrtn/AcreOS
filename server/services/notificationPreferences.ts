@@ -196,6 +196,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: false, sms: false, push: true, inApp: true },
       },
       {
+        id: "finance.rent_late",
+        label: "Rent is late",
+        description: "When rent on one of your leases is past due and past any grace period",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+      {
         // 2026-12-29: its own switch, not the borrower's. A landlord with no
         // notes has no reason to look under a borrower's dispute.
         id: "finance.rent_dispute",

@@ -109,6 +109,7 @@ describeReal("the rest of an installment, and no more (real DB)", () => {
       },
       emitPaymentReceived: (e) => { events.push(e); },
       tellLender: async () => undefined,
+      tellLenderNotRecorded: async () => undefined,
       tellLenderAutopayStopped: async () => undefined,
       isSimulated: () => false,
       now: () => LATER,

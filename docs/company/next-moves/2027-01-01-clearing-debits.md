@@ -1,0 +1,26 @@
+## 2027-01-01 — A note waits for the autopay debit on it, late rent reaches the landlord, and a buyer who said no isn't asked again
+
+**What was wrong.** An autopay debit takes a few business days to clear. In those days the lender could delete the note; the borrower's money then arrived with no note to go on, the lender was told nothing, and the hourly check looked at it forever. The borrower was also called past due while their payment was on its way: the team got a notice, missed-payment workflows started, and a past due notice could be sent. The borrower portal said "Autopay is on" after the payment had grown past what the borrower authorized, though autopay would not take it. When rent went late, the landlord got a banner with no real words and nothing in the bell or by email. A buyer who had turned a property down was sent its next blast, and the sender could not leave anyone out.
+
+**What changed.**
+- A note can't be deleted while a debit on it is clearing. The message says why and when to try again. "Clear data" is refused the same way, before anything is removed, and a sample note with a debit on it is kept. Nothing else a customer can use deletes a loan note: there is no bulk delete, undoing an import removes leads only, and Pax has no tool for it.
+- Erasing an account doesn't wait. The erasure rules are as they were. The note and the record of its debit are deleted together, so the check stops, and there is no lender account left to tell.
+- If a debit still settles for a note that is gone, the lender gets the notice card payments already raise, once. The check stops only after that notice is saved.
+- While a debit is clearing, nobody is told the borrower is past due, no missed-payment workflow starts, no reminder is prepared, and a past due notice can't be sent. This is checked again at the moment of sending. If the debit is returned, late handling picks up as usual.
+- The next payment date can't be changed while a debit is clearing. Saving the same date, or anything else on the note, still works.
+- When the payment or its escrow goes above what the borrower authorized, the portal says autopay can't take it, shows both amounts, and asks them to pay it themselves.
+- Late rent: one notice for each late charge, in the bell and by email, with the tenant, the unit, the amount and the days late. It has its own switch, "Rent is late", and goes to the same people as a missed note payment. If only a housing authority's part is unpaid, it says so and doesn't call the tenant late. If the records don't say whose part is whose, it says that. The banners for late rent and for a late note payment now have real words.
+- Buyer blasts: a buyer who said no to a property is left out of its next blast and named in the preview. Their latest answer counts, and a reply that was taken back doesn't. Every recipient is listed with a tick, and an unticked buyer isn't sent that blast. The limit of two blasts a week and the opt-outs are unchanged.
+- The delete-note dialog says what happens: payments are kept. When a delete is refused, the reason is shown.
+- The commercial late fee is worked out on what was owed on the day asked about, not on today's balance. Rent that was paid late can be picked too, and its fee is counted to the day it was paid off.
+
+**Proof.** On a real database, with Stripe and email stood in for: `clearingDebitHoldsTheNote.realdb.test.ts` (the delete, edit, "Clear data" and portal routes, a delete and a debit at the same moment, a debit that settles for a deleted note, the reminders, and the erasure), `teamNotices.realdb.test.ts` (the daily loan and rent jobs, who is told, and the words), `wholesaleBuyerList.realdb.test.ts` (the blasts) and `commercialMistakesCanBeUndone.realdb.test.ts` (the commercial fee). The screens are rendered in `wholesaleBuyersOnBlastPage`, `commercialPanel`, `noteDrawerSetsBorrower` and `borrowerPortalAmountDue`. Forty-three deliberate breaks were each caught; three got past the first version of the tests, which were made stricter. The tests around it: 4717 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+
+**Left open.**
+- If a lender disconnects Stripe while a debit is clearing, we may never learn how it ended. The note can't be deleted until we do, and its borrower isn't called late.
+- The lender isn't told when they raise a payment above what the borrower authorized. Only the borrower's portal says it.
+- Finance and Today still work out "late" from the due date alone, so a note can show as late there while its debit is clearing. Pax can still mark a note for follow-up inside the account; it sends nothing to the borrower.
+- A past due notice prepared before a debit started stays in the list. Sending it is refused, with the reason.
+- When only a housing authority's part is unpaid, the charge is still marked late on the rent roll.
+- A change to how a tenant's part is worked out is waiting in another pull request. Once both are in, `lateRentOwed.ts` should use its `loadTenantParts`, and the commercial fee should use the tenant's part as it stood on the day asked about.
+- A blast looks at the 500 best matches before it leaves out the buyers who said no.

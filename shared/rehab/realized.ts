@@ -78,7 +78,7 @@ export interface RealizedGradeInput {
 }
 
 export interface RealizedGrade {
-  /** Whole days startedAt → closingDate; null when either is missing/unparseable. */
+  /** Whole days startedAt → closingDate; null when either is missing, or the start is after the close. */
   holdDays: number | null;
   investedCents: number | null;
   investedParts: {
@@ -168,7 +168,7 @@ export function gradeRealized(input: RealizedGradeInput): RealizedGrade {
   const startMs = utcDayMs(startedAt);
   const closeMs = utcDayMs(facts.closingDate);
   const holdDays =
-    startMs === null || closeMs === null
+    startMs === null || closeMs === null || closeMs < startMs
       ? null
       : Math.round((closeMs - startMs) / MS_PER_DAY);
 
