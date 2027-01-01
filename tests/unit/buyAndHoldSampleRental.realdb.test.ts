@@ -102,7 +102,9 @@ describe.runIf(realDbAvailable)("buy_and_hold sample data shows the rental job â
     const { organizations, properties, rentalUnits, rentalLeases, rentCharges, rentPayments, lateFeeRules } = await import("@shared/schema");
     const { sql, eq } = await import("drizzle-orm");
 
-    const [org] = await db.insert(organizations).values({ name: tag, slug: tag, ownerId: `${tag}-o` } as never).returning();
+    // The sample's months are counted in UTC, so the account is too (2027-01-01): on Eastern time the
+    // evening of a month's last day is still the old month, and its newest expense isn't in the twelve yet.
+    const [org] = await db.insert(organizations).values({ name: tag, slug: tag, ownerId: `${tag}-o`, timezone: "UTC" } as never).returning();
     orgId = org.id;
 
     // Ohio's rule as the platform's own seed script records it: no statutory
