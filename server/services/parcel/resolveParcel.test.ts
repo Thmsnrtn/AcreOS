@@ -212,6 +212,8 @@ function cat(over: Partial<ResolvedCategory> = {}): ResolvedCategory {
     confidence: 90,
     fromCache: false,
     stale: false,
+    miss: null,
+    retrievedAt: "2025-06-02T00:00:00.000Z",
     resolvedVia: "registry",
     ...over,
   };

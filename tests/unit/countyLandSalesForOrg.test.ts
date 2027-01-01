@@ -13,7 +13,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-const state = { byok: false, platformKeyed: true, debitAllowed: true, result: null as any, lookupThrows: false };
+const state = { byok: false, platformKeyed: true, debitAllowed: true, result: null as any, lookupThrows: false, miss: "no_record" };
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/services/byok/dataByok", () => ({
@@ -36,6 +36,7 @@ vi.mock("../../server/services/providers/provider-registry", () => ({
     lookup: async (category: string, input: any, _tier: string, _bal: number, orgId: number, opts: any) => {
       calls.push(`lookup:${category}:${input.type}:${orgId}:${(opts?.allowProviders ?? []).join(",")}:${opts?.poolPreDebited ? "pre" : "byok"}`);
       if (state.lookupThrows) throw new Error("breaker store unreachable");
+      if (!state.result) opts.onMiss({ category, kind: state.miss, sources: ["ATTOM"] });
       return state.result;
     },
   },
@@ -48,7 +49,7 @@ const sale = { apn: "1", saleDate: "2026-06-01", salePrice: 20_000, acreage: 20,
 
 beforeEach(() => {
   calls.length = 0;
-  Object.assign(state, { byok: false, platformKeyed: true, debitAllowed: true, result: { data: [sale], cached: false, costCents: 20 }, lookupThrows: false });
+  Object.assign(state, { byok: false, platformKeyed: true, debitAllowed: true, result: { data: [sale], cached: false, costCents: 20 }, lookupThrows: false, miss: "no_record" });
 });
 
 describe("county land sales for an organization", () => {
@@ -81,6 +82,14 @@ describe("county land sales for an organization", () => {
   it("nothing billable: the pre-debit is refunded", async () => {
     state.result = null;
     expect(await fetchCountyLandSalesForOrg(7, Q, { confirmCharge: true })).toMatchObject({ status: "no_data" });
+    expect(calls).toEqual(["debit", "lookup:comps:county:7:attom:pre", "refund"]);
+  });
+
+  it("ATTOM not answering is not 'no sales', and is refunded the same", async () => {
+    state.result = null;
+    state.miss = "unreachable";
+    const r = await fetchCountyLandSalesForOrg(7, Q, { confirmCharge: true });
+    expect(r).toMatchObject({ status: "unavailable", reason: "source_unreachable", message: expect.stringContaining("We couldn't get an answer from ATTOM just now") });
     expect(calls).toEqual(["debit", "lookup:comps:county:7:attom:pre", "refund"]);
   });
 
