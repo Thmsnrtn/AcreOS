@@ -75,7 +75,8 @@ import {
   type ImportSkipReason,
 } from "./importExport";
 import { DOCUMENT_IMPORTED, importedDocumentMeta, liveImportedDocuments, mimeOf } from "./importedDocuments";
-import { FULL_EXPORT_TABLES, fullExportTableCsv } from "./fullExportTables";
+import { FULL_EXPORT_TABLES, packFullExportTables } from "./fullExportTables";
+import { crc32, type PackedFile } from "./packedFile";
 import { storeObjectDocument } from "./objectDocuments";
 import { importOverPlanLimit, importPlanLimitMessage } from "./importPlanLimit";
 import { exportAcquiredNotesToCSV } from "./notes/acquiredNotesExport";
@@ -161,28 +162,8 @@ async function keepImportedDocument(
 //   - DEFLATE compression (zlib.deflateRaw)
 //   - CRC32 (precomputed table)
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c = (CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)) >>> 0;
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-interface ZipEntry {
-  name: string;
-  data: Buffer;
-}
+/** A file whole, or one already compressed as it was written. */
+type ZipEntry = { name: string } & ({ data: Buffer } | { packed: PackedFile });
 
 export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
   const localChunks: Buffer[] = [];
@@ -191,8 +172,8 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
 
   for (const entry of entries) {
     const nameBuf = Buffer.from(entry.name, "utf8");
-    const compressed = await deflateRaw(entry.data);
-    const crc = crc32(entry.data);
+    const { deflated: compressed, size, crc } =
+      "packed" in entry ? entry.packed : { deflated: await deflateRaw(entry.data), size: entry.data.length, crc: crc32(entry.data) };
     const localHeader = Buffer.alloc(30);
     localHeader.writeUInt32LE(0x04034b50, 0); // local file header signature
     localHeader.writeUInt16LE(20, 4); // version needed
@@ -202,7 +183,7 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
     localHeader.writeUInt16LE(0, 12); // mod date
     localHeader.writeUInt32LE(crc, 14);
     localHeader.writeUInt32LE(compressed.length, 18);
-    localHeader.writeUInt32LE(entry.data.length, 22);
+    localHeader.writeUInt32LE(size, 22);
     localHeader.writeUInt16LE(nameBuf.length, 26);
     localHeader.writeUInt16LE(0, 28); // extra field length
 
@@ -218,7 +199,7 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
     central.writeUInt16LE(0, 14);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(compressed.length, 20);
-    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt32LE(size, 24);
     central.writeUInt16LE(nameBuf.length, 28);
     central.writeUInt16LE(0, 30); // extra
     central.writeUInt16LE(0, 32); // comment
@@ -250,7 +231,9 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
 /** A ZIP that can't be opened at all. Its message is ours, written for the customer. */
 class ZipReadError extends Error {}
 
-interface ReadZipEntry extends ZipEntry {
+interface ReadZipEntry {
+  name: string;
+  data: Buffer;
   /** Why this one file couldn't be unpacked; the others still can. */
   problem?: string;
 }
@@ -1174,7 +1157,7 @@ designed to be portable to other CRMs.
 - \`leads.csv\`            — all leads (sellers + buyers)
 - \`properties.csv\`       — properties + parcels
 - \`deals.csv\`            — acquisition / disposition deals
-- \`communications.csv\`   — email/SMS history (one row per message)
+- \`communications.csv\`   — texts and imported messages (one row per message); emails are in \`lead-emails.csv\` and \`inbox-messages.csv\`
 - \`notes.csv\`            — seller-financed (originated) notes
 - \`acquired-notes.csv\`   — acquired notes (paper you bought), in the note-tape column set; re-import it through the note-tape import
 - \`payments.csv\`         — note payments (servicing ledger + acquired-note ledger)
@@ -1184,16 +1167,32 @@ ${FULL_EXPORT_TABLES.map((t) => `- \`${t.entity}.csv\``.padEnd(26) + ` — ${t.d
 - \`attachments/\`         — files brought in by a documents import, keyed by entity type + ID
 - \`schema.json\`          — export schema version + entity counts
 
+A reply from a lead is in both \`lead-emails.csv\` and \`inbox-messages.csv\`. An
+email's HTML version is there only when it has no text version.
+
+A lead you deleted isn't in \`leads.csv\`. Their texts, emails, call notes, offers
+and offer letters are still in those files.
+
+If one of the files above would be too large to build, a note named after it is
+in its place, and the other files are complete.
+
 Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
 screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
 (open those on their record); and settings, templates and connected accounts.
+
+Only the files listed above are in this archive. What the app holds and this
+archive leaves out includes your conversations with Pax, the copy of a campaign
+or sequence email that went to each person (the campaign's own wording is in
+\`campaigns.csv\`), call transcripts, postal mail history, rehab budgets, buyers
+and due diligence checklists.
 
 ## Bringing it back into RangeMeridian
 
 \`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
 Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
-import. The rental, tax certificate, custom field, campaign and task files are a
-record to keep or to load elsewhere; RangeMeridian has no import for them.
+import. The rental, tax certificate, custom field, campaign, task, email, lead
+activity and offer files are a record to keep or to load elsewhere;
+RangeMeridian has no import for them.
 
 ## Importing into another CRM
 
@@ -1256,12 +1255,9 @@ export async function runExportJob(job: ExportJob): Promise<void> {
       archiveEntries.push({ name: "payments.csv", data: Buffer.from(csv, "utf8") });
       counts.payments = csv.split("\n").length - 1;
     }
-    for (const table of FULL_EXPORT_TABLES) {
-      if (!requestedTypes.has(table.entity)) continue;
-      const { csv, rows } = await fullExportTableCsv(table, orgId);
-      archiveEntries.push({ name: `${table.entity}.csv`, data: Buffer.from(csv, "utf8") });
-      counts[table.entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = rows;
-    }
+    const tables = await packFullExportTables(orgId, requestedTypes);
+    archiveEntries.push(...tables.files);
+    Object.assign(counts, tables.counts);
     if (requestedTypes.has("audit-log")) {
       const csv = await buildAuditLogCsv(orgId);
       archiveEntries.push({ name: "audit-log.csv", data: Buffer.from(csv, "utf8") });
@@ -1317,6 +1313,8 @@ export async function runExportJob(job: ExportJob): Promise<void> {
       organizationId: orgId,
       generatedAt: clock.now().toISOString(),
       counts,
+      // Files too large to build: a note with the file's name is in its place.
+      notIncluded: tables.tooLarge,
       params,
     };
     archiveEntries.push({
