@@ -17100,6 +17100,7 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // migrations/0340_mail_survives_a_restart.sql.
   `ALTER TABLE "mail_shipments" ADD COLUMN IF NOT EXISTS "sending_since" timestamptz`,
   `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "handed_over_at" timestamptz`,
+  `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "unbilled" boolean NOT NULL DEFAULT false`,
 ];
 
 if (LIST_STATEMENTS) {

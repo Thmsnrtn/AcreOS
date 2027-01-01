@@ -136,7 +136,7 @@ export const lobAdapter: MailProvider = {
     // simulated send, or the org's OWN key (the org's Lob account billed it).
     let unbilledPieceCount = 0;
     const costsAcreOsNothing = (r: { testMode?: boolean; credentialSource?: string }) =>
-      r.testMode === true || r.credentialSource === "simulation" || r.credentialSource === "organization";
+      shipment.housePrepaid === true && (r.testMode === true || r.credentialSource === "simulation" || r.credentialSource === "organization");
 
     for (const [index, piece] of shipment.pieces.entries()) {
       try {
@@ -153,6 +153,7 @@ export const lobAdapter: MailProvider = {
         if (piece.pieceType === "letter_10") {
           const html = piece.vars?.htmlContent ?? piece.templateId ?? "";
           let lobId: string;
+          let unbilled = false;
           try {
             const result = await directMail.sendLetter({
               organizationId: shipment.organizationId,
@@ -168,7 +169,7 @@ export const lobAdapter: MailProvider = {
               housePrepaid: shipment.housePrepaid === true,
             });
             lobId = result.lobId;
-            if (shipment.housePrepaid && costsAcreOsNothing(result)) unbilledPieceCount++;
+            unbilled = costsAcreOsNothing(result);
           } catch (err) {
             // Replay of a piece Lob already accepted under this key: it IS
             // in the mail. Record it as accepted with its real id.
@@ -179,7 +180,8 @@ export const lobAdapter: MailProvider = {
             }
           }
           pieces.push({ providerPieceId: lobId, recipientRef: `${shipment.customerId}` });
-          await shipment.handoff?.accepted(index, lobId);
+          if (unbilled) unbilledPieceCount++;
+          await shipment.handoff?.accepted(index, lobId, unbilled);
           totalCostCents += lobPieceCost(piece.pieceType);
         } else {
           const size = piece.pieceType === "postcard_6x9" ? "6x9" : "4x6";
@@ -194,9 +196,10 @@ export const lobAdapter: MailProvider = {
             housePrepaid: shipment.housePrepaid === true,
           });
           pieces.push({ providerPieceId: result.lobId, recipientRef: `${shipment.customerId}` });
-          await shipment.handoff?.accepted(index, result.lobId);
+          const unbilled = costsAcreOsNothing(result);
+          if (unbilled) unbilledPieceCount++;
+          await shipment.handoff?.accepted(index, result.lobId, unbilled);
           totalCostCents += lobPieceCost(piece.pieceType);
-          if (shipment.housePrepaid && costsAcreOsNothing(result)) unbilledPieceCount++;
         }
       } catch (err) {
         // DEFECT-0105: a failure after earlier pieces were accepted must say

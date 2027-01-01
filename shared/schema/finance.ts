@@ -448,6 +448,9 @@ export const mailShipmentPieces = pgTable("mail_shipment_pieces", {
   // Set just before the piece is handed to the provider (migration 0340). Still
   // 'pending' with this set = its answer was lost, and it may be printed.
   handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+  // Accepted, pre-paid, and cost RangeMeridian nothing (migration 0340): its
+  // share of the charge comes back when the mailing ends, whichever run ends it.
+  unbilled: boolean("unbilled").notNull().default(false),
   printedAt: timestamp("printed_at", { withTimezone: true }),
   inTransitAt: timestamp("in_transit_at", { withTimezone: true }),
   expectedDeliveryAt: timestamp("expected_delivery_at", { withTimezone: true }),

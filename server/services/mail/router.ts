@@ -56,8 +56,8 @@ export interface MailPiece {
 export interface PieceHandoff {
   /** Just before a piece is handed to the provider. A throw hands over nothing more. */
   before(index: number): Promise<void>;
-  /** As soon as the provider has accepted it. Never throws. */
-  accepted(index: number, providerPieceId: string): Promise<void>;
+  /** As soon as the provider has accepted it. `costUsNothing`: counted in unbilledPieceCount. Never throws. */
+  accepted(index: number, providerPieceId: string, costUsNothing?: boolean): Promise<void>;
 }
 
 export interface MailShipment {

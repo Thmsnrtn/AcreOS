@@ -10,11 +10,10 @@ import type { CreditsReturned } from "@shared/outreach/mailFailure";
 import { db } from "../../db";
 import { PRIOR_PERIOD_POOL_REFUND_FEATURE } from "../creditPool";
 
-/** The refund rows one mailing's debit can have: failed or cancelled, opted out in the hold (and again after a restart), not billed. */
+/** The refund rows one mailing's debit can have: failed or cancelled, opted out in the hold, not billed. */
 const refundKeysOf = (debitKey: string) => [
   `${debitKey}:refund`,
   `${debitKey}:suppressed:refund`,
-  `${debitKey}:suppressed_later:refund`,
   `${debitKey}:unbilled:refund`,
 ];
 

@@ -11,9 +11,9 @@ export function creditsReturnedWords(returned: CreditsReturned | null): string |
   return null;
 }
 
-/** Said of the piece that was being handed over when our sender stopped. */
+/** Said when our sender was cut off while handing pieces over. The counts beside it say how many. */
 export const PRINTING_UNKNOWN =
-  "We restarted while one piece was being handed to the mail provider, so we can't tell whether it was printed. It was not sent again, and what it cost was not returned.";
+  "Our sender was interrupted while handing this mailing to the mail provider, so we can't tell whether the rest was printed. It was not sent again, and what it cost was not returned.";
 
 /** Every sentence of ours about a mailing that stopped says one of these. A provider's or a database's text never does. */
 const WE_WROTE_IT = /nothing was (?:mailed|charged|quoted)|Settings → /i;
