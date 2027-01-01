@@ -43,7 +43,7 @@
  * are not the only thing being read.
  */
 import { describe, expect, it, vi } from "vitest";
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 // @ts-expect-error — plain ESM script module with no type declarations
@@ -500,19 +500,23 @@ describe("the answer kept on disk", () => {
     vi.resetModules();
     return (await import("../helpers/stripComments")).stripComments(src);
   };
+  const kept = (file: string): string | null => {
+    try { return readFileSync(file, "utf8"); } catch { return null; }
+  };
   // Unique text per run, so a run never starts with a saved answer of its own.
   const unique = Date.now();
 
   it("is the same answer the parser gives, first time and from disk", async () => {
     const src = source(unique);
     const file = savedAnswerFile(src);
-    expect(existsSync(file)).toBe(false);
+    expect(kept(file)).toBeNull();
     expect(await freshStrip(src)).toBe(stripped(unique));
-    expect(existsSync(file), "nothing was saved, so every gate still parses every file").toBe(true);
+    const answer = kept(file);
+    expect(answer, "nothing was saved, so every gate still parses every file").not.toBeNull();
     expect(await freshStrip(src)).toBe(stripped(unique));
     // And it is really read: an answer that names only the first comment is
     // well formed, so the second comment stays.
-    const [first] = JSON.parse(readFileSync(file, "utf8")) as [[number, number]];
+    const [first] = JSON.parse(answer!) as [[number, number]];
     writeFileSync(file, JSON.stringify([first]));
     expect(await freshStrip(src)).toContain("too */");
     rmSync(file);
@@ -561,7 +565,7 @@ describe("the answer kept on disk", () => {
     const src = source(unique + 2);
     const file = answerFileFor(path.resolve("scripts/lib/strip-comments.mjs"), src);
     expect(stripCommentsPreservingLines(src)).toBe(stripped(unique + 2));
-    expect(existsSync(file)).toBe(true);
+    expect(kept(file)).not.toBeNull();
     rmSync(file);
   });
 });
