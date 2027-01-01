@@ -139,6 +139,17 @@ function formatUsd(n: string | number | null | undefined, fallback = "—"): str
   return usd(num, { noCents: true });
 }
 
+const openedOnComps = () => window.location.hash === "#comps";
+
+/**
+ * On a phone the tabs sit below the first screen and Comparables is off to the
+ * right, so the Comps button looked as if it did nothing. One function for the
+ * life of the page: React calls it once, when the tab first appears.
+ */
+function bringCompsIntoView(tab: HTMLElement | null) {
+  if (tab && openedOnComps()) tab.scrollIntoView({ block: "start", inline: "center" });
+}
+
 export default function ParcelDetailPage() {
   const [, params] = useRoute<{ id: string }>("/parcels/:id");
   const id = params?.id ? parseInt(params.id, 10) : null;
@@ -298,14 +309,14 @@ function ParcelDetailDesktop({ id }: { id: number | null }) {
         </div>
 
         {/* Tabbed sections */}
-        <Tabs defaultValue={window.location.hash === "#comps" ? "comps" : "overview"} className="space-y-4">
+        <Tabs defaultValue={openedOnComps() ? "comps" : "overview"} className="space-y-4">
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="diligence">Due diligence</TabsTrigger>
             <TabsTrigger value="financial">Financial</TabsTrigger>
             <TabsTrigger value="land-status">Land status</TabsTrigger>
             <TabsTrigger value="subdivision">Subdivision</TabsTrigger>
-            <TabsTrigger value="comps">Comparables</TabsTrigger>
+            <TabsTrigger value="comps" ref={bringCompsIntoView} className="scroll-mt-20">Comparables</TabsTrigger>
             <TabsTrigger value="arv">ARV</TabsTrigger>
             <TabsTrigger value="actions">Actions</TabsTrigger>
           </TabsList>

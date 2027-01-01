@@ -22,18 +22,21 @@ import { CSV_IMPORT_MAX_ROWS_PER_REQUEST as BATCH } from "@shared/leads/csvImpor
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
+const FAULT = { status: 500, body: { error: "INTERNAL", message: "It stopped", statusCode: 500 } };
+let stop = FAULT;
 let batchesAccepted: number;
 const flush = (ms = 40) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const tid = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 beforeEach(async () => {
   toasts.length = 0;
+  stop = FAULT;
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("fetch", vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     if (!url.endsWith("/api/leads/csv-import")) return reply(200, { id: 1 });
-    if (batchesAccepted-- <= 0) return reply(500, { error: "INTERNAL", message: "It stopped", statusCode: 500 });
+    if (batchesAccepted-- <= 0) return reply(stop.status, stop.body);
     const sent = JSON.parse(String(init?.body)).rows.length;
     return reply(200, { imported: sent, skippedExisting: 0, skippedInvalid: 0, skippedDuplicateInFile: 0, errors: [] });
   }));
@@ -68,6 +71,17 @@ async function importFile(apnOf: (row: number) => string) {
 }
 
 describe("an import that stops part-way", () => {
+  it("quotes a refusal as one sentence, without its code", async () => {
+    batchesAccepted = 0;
+    stop = { status: 400, body: { error: "BAD_REQUEST", message: "Your plan holds 500 leads.", statusCode: 400 } };
+    expect(await importFile(() => "")).toMatch(/ were not imported: Your plan holds 500 leads\. Try again\.$/);
+  });
+
+  it("doesn't quote an error of ours", async () => {
+    batchesAccepted = 0;
+    expect(await importFile(() => "")).toMatch(/ were not imported: the request failed\. Try again\.$/);
+  });
+
   it("says the same file is safe to import again when every imported row had an APN", async () => {
     batchesAccepted = 1;
     const said = await importFile((i) => `100-${i}`);
