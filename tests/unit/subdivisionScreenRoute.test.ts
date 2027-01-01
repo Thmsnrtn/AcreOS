@@ -80,6 +80,8 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 
 import { registerSubdivisionScreenRoutes } from "../../server/routes-subdivision-screen";
 import { properties, subdivisionPlans, subdivisionScreenRuns } from "@shared/schema";
+// 2026-12-31: earlier drawings share the plans table, so both reads leave them out.
+import { livePlan } from "../../server/services/subdivision/planVersions";
 import { runBuildabilityScreen } from "../../shared/subdivision/buildabilityScreen";
 import { estimateLotYield } from "../../shared/subdivision/lotYield";
 
@@ -154,7 +156,7 @@ describe("POST /api/parcels/:id/screen", () => {
     expect(rendered(state.reads[0].where)).toEqual(rendered(and(eq(properties.id, 42), eq(properties.organizationId, 7))));
     // §4.2: the drawn counts as they stood at the run are FROZEN on the record (org-scoped read).
     expect(inputs.drawnPlansAtRun).toEqual([{ planId: "p1", name: "Plan A", lotCount: 12 }]);
-    expect(rendered(state.reads[1].where)).toEqual(rendered(and(eq(subdivisionPlans.organizationId, 7), eq(subdivisionPlans.parentParcelId, 42))));
+    expect(rendered(state.reads[1].where)).toEqual(rendered(and(eq(subdivisionPlans.organizationId, 7), eq(subdivisionPlans.parentParcelId, 42), livePlan())));
   });
 
   it("a child lot is refused (screen its parent); a non-numeric id is refused — both before anything is written", async () => {
@@ -214,7 +216,7 @@ describe("GET /api/parcels/:id/screen-runs", () => {
     expect(res.body.latestReconciliation[0]).toMatchObject({ drawn: 9, relation: "within_range" });
     expect(res.body.truncated).toBe(false);
     expect(rendered(state.reads[0].where)).toEqual(rendered(and(eq(subdivisionScreenRuns.organizationId, 7), eq(subdivisionScreenRuns.parentParcelId, 42))));
-    expect(rendered(state.reads[1].where)).toEqual(rendered(and(eq(subdivisionPlans.organizationId, 7), eq(subdivisionPlans.parentParcelId, 42))));
+    expect(rendered(state.reads[1].where)).toEqual(rendered(and(eq(subdivisionPlans.organizationId, 7), eq(subdivisionPlans.parentParcelId, 42), livePlan())));
     expect(state.inserts).toHaveLength(0);
   });
 

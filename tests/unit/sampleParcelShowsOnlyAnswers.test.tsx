@@ -16,18 +16,21 @@ import { PropertyEnrichmentWidget, type EnrichmentData } from "@/components/prop
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const FAILED = (cats: string[]) => Object.fromEntries(cats.map((c) => [c, "FEMA ArcGIS: fetch failed ENOTFOUND; usgs-fallback"]));
+/** 2026-12-31: nothing works these scores out any more, but older saved lookups still carry them. They stay off the page. */
+const OLD_SCORES = (riskScore: number): object => ({ scores: { riskScore } });
 /** Flood answered; the rest of its card, soil's half, and whole sources did not. */
 const PARTIAL: EnrichmentData = {
   hazards: { floodZone: "AE", floodRisk: "high", overallRiskScore: 30, overallRiskLevel: "medium" },
   environment: { soilType: "Brewster gravelly loam" },
-  infrastructure: { accessScore: 50 },
+  transportation: { highwaysWithin5Miles: null },
+  publicLands: { onBLM: false, onUSFS: null, onNPS: false },
   elevation: { elevationFeet: 3912, source: "USGS 3DEP" },
-  scores: { overallScore: 58, investmentScore: 61, developmentScore: 50, riskScore: 30 },
+  ...OLD_SCORES(30),
   // 2026-12-21: was natural_hazards; earthquake and wildfire now come from FEMA's index and the Forest Service map.
   errors: FAILED(["wetlands", "fema_nri", "environmental", "climate"]),
 };
 const NOTHING: EnrichmentData = {
-  scores: { overallScore: 55, investmentScore: 60, developmentScore: 50, riskScore: 0 },
+  ...OLD_SCORES(0),
   errors: FAILED(["flood_zone", "wetlands", "soil", "elevation"]),
 };
 
@@ -67,14 +70,17 @@ describe("the sample parcel", () => {
     expect(text()).toContain("Brewster gravelly loam");
     expect(text()).toContain("3,912");
     expect(text()).toContain("4 public sources didn't answer just now");
-    expect(text()).not.toMatch(/Unknown|N\/A|ENOTFOUND|could not be fetched/);
+    expect(text()).not.toMatch(/Unknown|N\/A|ENOTFOUND|could not be fetched|Not checked/);
     // Unanswered is not "No" and not zero.
-    expect(text()).not.toContain("Wetlands Present");
+    expect(text()).not.toMatch(/Wetlands(Mapped|None mapped)/);
     expect(text()).not.toContain("EPA Sites Nearby");
     // Worked out from sources that did not answer.
     expect(document.querySelector('[data-testid="card-scores"]')).toBeNull();
     expect(text()).not.toContain("Overall Risk");
-    expect(document.querySelector('[data-testid="card-infrastructure"]')).toBeNull();
+    // 2026-12-31: the infrastructure card is gone (no source answers it); highways follow the same rule.
+    expect(document.querySelector('[data-testid="card-transportation"]')).toBeNull();
+    expect(document.querySelector('[data-testid="on-blm"]')!.textContent).toBe("Bureau of Land ManagementNo");
+    expect(document.querySelector('[data-testid="on-usfs"]')).toBeNull();
 
     await act(async () => { document.querySelector<HTMLElement>('[data-testid="button-sample-retry"]')!.click(); });
     await flush();
@@ -92,11 +98,14 @@ describe("the sample parcel", () => {
 describe("a customer's own parcel", () => {
   it("keeps the unknown fields and every failed source visible", async () => {
     await act(async () => { root.render(<PropertyEnrichmentWidget enrichmentData={PARTIAL} />); });
-    expect(text()).toContain("Some data could not be fetched");
-    expect(document.querySelectorAll('[data-testid="card-errors"] li')).toHaveLength(4);
+    // 2026-12-31: the sources are named in plain words; it used to print the raw failure text.
+    expect(document.querySelector('[data-testid="silent-sources"]')!.textContent).toBe("No answer for wetlands, FEMA county ratings, Superfund sites, climate.");
+    expect(text()).not.toContain("ENOTFOUND");
+    expect(document.querySelector('[data-testid="highways"]')!.textContent).toBe("Not checked");
+    expect(document.querySelector('[data-testid="on-usfs"]')!.textContent).toBe("National forestNot checked");
     expect(text()).toContain("Wildfire");
     expect(text()).toContain("Unknown");
-    expect(text()).not.toMatch(/Wetlands PresentNo/);
-    expect(text()).toMatch(/Wetlands PresentUnknown/);
+    expect(text()).not.toMatch(/WetlandsNone mapped/);
+    expect(text()).toMatch(/WetlandsUnknown/);
   });
 });

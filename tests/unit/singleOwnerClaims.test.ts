@@ -155,11 +155,6 @@ const ALLOWED: Record<string, string> = {
     "and the statute register each expose their own prose-only entries. Duplicated " +
     "IDIOM, not duplicated state; merging them would couple two registries that " +
     "are deliberately independent.",
-  "shared/subdivision/lotPricing.ts::deriveBasePerAcreCents":
-    "Not a copy: routes-lot-pricing.ts imports this one as " +
-    "`deriveBasePerAcreCentsPure` and wraps it in a DB load that fetches the parent " +
-    "parcel. The wrapper shares the name because it answers the same question one " +
-    "layer up, and it delegates the arithmetic rather than restating it.",
   "server/services/aiRouter.ts::modelForTier":
     "Different tier vocabularies. aiRouter maps ITS complexity tiers to models; " +
     "solene-chat-config maps the Solene chat tiers (strategic/conversational/fast/" +

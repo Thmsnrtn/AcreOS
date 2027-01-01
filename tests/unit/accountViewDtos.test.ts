@@ -101,6 +101,7 @@ vi.mock("../../server/db", () => ({ db: {} }));
 
 import { registerAuthRoutes } from "../../server/auth/routes";
 import { registerOrganizationRoutes } from "../../server/routes-organization";
+import { storage } from "../../server/storage";
 
 /** Every column of `table`, each set to a distinct non-null value. */
 function fullRow(table: Table, overrides: Record<string, unknown>): Record<string, unknown> {
@@ -141,6 +142,8 @@ const EXPECTED_ORG_KEYS: Record<ViewerRole, string[]> = Object.fromEntries(
       "settings",
       "subscriptionStatus",
       "subscriptionTier",
+      // 2026-12-31: the account's own time zone, for the card in Settings that sets it.
+      "timezone",
       "trialUsed",
     ],
   ]),
@@ -256,6 +259,47 @@ describe("PATCH /api/organization", () => {
     expect(res.body.name).toBe("Renamed Co");
     expect(keysOf(res.body)).toEqual(EXPECTED_ORG_KEYS.owner);
     for (const k of NEVER_SERVED_ORG) expect(res.body).not.toHaveProperty(k);
+  });
+});
+
+describe("PATCH /api/organization: the time zone", () => {
+  const save = (body: object) => request(app).patch("/api/organization").send(body);
+  /** What reached the column, one entry per save that got through. */
+  const written = () => vi.mocked(storage.updateOrganization).mock.calls.map(([, updates]) => updates.timezone);
+  beforeEach(() => vi.mocked(storage.updateOrganization).mockClear());
+
+  it("saves the column that due dates and reports read", async () => {
+    seed("owner");
+    const res = await save({ timezone: "America/Denver" });
+    expect(res.status).toBe(200);
+    expect(res.body.timezone).toBe("America/Denver");
+    expect(written()).toEqual(["America/Denver"]);
+  });
+
+  it("refuses anything but a named zone, and changes nothing", async () => {
+    seed("owner");
+    // Postgres reads an offset's sign the other way round, so an offset is no answer.
+    for (const timezone of ["", "Mars/Base", "+05:00", "UTC", "Mountain Time", null]) {
+      const res = await save({ timezone });
+      expect(res.status, String(timezone)).toBe(422);
+    }
+    expect(written()).toEqual([]);
+  });
+
+  it("does not take one inside `settings`, where nothing would read it", async () => {
+    seed("owner");
+    h.state.org = { ...h.state.org, timezone: "America/Denver", settings: {} };
+    const res = await save({ settings: { timezone: "America/Chicago", companyPhone: "1" } });
+    expect(res.body.settings).toEqual({ companyPhone: "1" });
+    expect(res.body.timezone).toBe("America/Denver");
+  });
+
+  it("is an owner's or admin's to change", async () => {
+    for (const role of ["member", "va", "viewer"] as const) {
+      seed(role);
+      expect((await save({ timezone: "America/Chicago" })).status, role).toBe(403);
+    }
+    expect(written()).toEqual([]);
   });
 });
 

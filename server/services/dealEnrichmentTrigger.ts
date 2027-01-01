@@ -24,11 +24,9 @@ export async function triggerDealEnrichmentAsync(
         parcel: enrichmentResult.parcel,
         hazards: enrichmentResult.hazards,
         environment: enrichmentResult.environment,
-        infrastructure: enrichmentResult.infrastructure,
         demographics: enrichmentResult.demographics,
         publicLands: enrichmentResult.publicLands,
         transportation: enrichmentResult.transportation,
-        water: enrichmentResult.water,
         scores: enrichmentResult.scores,
         errors: enrichmentResult.errors,
       };

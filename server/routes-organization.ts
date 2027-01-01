@@ -65,6 +65,7 @@ import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
 import { isEmailShape } from "@shared/security/emailShape";
+import { namedTimeZone } from "@shared/dates/timeZones";
 
 // Customer-safe slice of the organizations.settings jsonb blob. The Settings
 // page sends the whole current blob back with one key changed, so this schema
@@ -74,7 +75,6 @@ import { isEmailShape } from "@shared/security/emailShape";
 // MERGES the parsed slice over the stored blob so privileged keys survive
 // from the DB, never from the client.
 const orgSettingsPatchSchema = z.object({
-  timezone: z.string().max(64).optional(),
   currency: z.string().max(8).optional(),
   defaultInterestRate: z.number().optional(),
   defaultTermMonths: z.number().int().optional(),
@@ -105,6 +105,17 @@ const orgSettingsPatchSchema = z.object({
 // settings") and the UI reverted silently.
 const updateOrganizationSchema = z.object({
   name: z.string().min(1).max(255).optional(),
+  // The column every due date, report and Pax reads. It used to be accepted
+  // inside `settings` instead, where nothing reads it.
+  timezone: z
+    .string()
+    .transform((zone, ctx) => {
+      const named = namedTimeZone(zone);
+      if (named) return named;
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Choose a time zone from the list." });
+      return z.NEVER;
+    })
+    .optional(),
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
@@ -1774,7 +1785,7 @@ export function registerOrganizationRoutes(app: Express): void {
       //
       // Most of what this accepts is per-org UI state any member legitimately
       // toggles (showTips, checklistDismissed, notificationsConfigured).
-      // `mailMode`, `timezone` and `currency` are not: they are org-wide
+      // `mailMode` and `currency` are not: they are org-wide
       // operational settings, and `canAccessSettings` is false for member, va
       // and viewer precisely to deny them.
       //
@@ -1783,7 +1794,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // blunt gate makes. Splitting the endpoint is the right long-term shape;
       // refusing just the org-wide subset is the honest fix that costs nobody
       // anything today.
-      const ORG_WIDE_SETTINGS = ["mailMode", "timezone", "currency"] as const;
+      const ORG_WIDE_SETTINGS = ["mailMode", "currency"] as const;
       const touchesOrgWide = ORG_WIDE_SETTINGS.some(
         (k) => (req.body ?? {})[k] !== undefined,
       );
@@ -1799,7 +1810,6 @@ export function registerOrganizationRoutes(app: Express): void {
         checklistDismissed: z.boolean().optional(),
         notificationsConfigured: z.boolean().optional(),
         mailMode: z.enum(["test", "live"]).optional(),
-        timezone: z.string().optional(),
         currency: z.string().optional(),
       }).strict();
       const parsed = allowed.safeParse(req.body);

@@ -14,17 +14,8 @@ function encodeFiltersToParams(filters: GisFilterState): URLSearchParams {
   if (filters.excludeFloodZones) {
     params.set("noFlood", "1");
   }
-  if (filters.nearInfrastructure) {
-    params.set("nearInfra", "1");
-    if (filters.infrastructureDistanceMiles !== defaultGisFilters.infrastructureDistanceMiles) {
-      params.set("infraMiles", String(filters.infrastructureDistanceMiles));
-    }
-  }
   if (filters.lowHazardRiskOnly) {
     params.set("lowRisk", "1");
-  }
-  if (filters.minimumInvestmentScore > 0) {
-    params.set("minScore", String(filters.minimumInvestmentScore));
   }
   
   return params;
@@ -40,19 +31,8 @@ function decodeFiltersFromParams(searchString: string): Partial<GisFilterState> 
   if (params.get("noFlood") === "1") {
     partial.excludeFloodZones = true;
   }
-  if (params.get("nearInfra") === "1") {
-    partial.nearInfrastructure = true;
-    const miles = params.get("infraMiles");
-    if (miles) {
-      partial.infrastructureDistanceMiles = parseInt(miles, 10) || defaultGisFilters.infrastructureDistanceMiles;
-    }
-  }
   if (params.get("lowRisk") === "1") {
     partial.lowHazardRiskOnly = true;
-  }
-  const minScore = params.get("minScore");
-  if (minScore) {
-    partial.minimumInvestmentScore = parseInt(minScore, 10) || 0;
   }
   
   return partial;
@@ -108,7 +88,8 @@ export function usePersistedGisFilters() {
     // Then check localStorage
     const storedFilters = loadFromStorage();
     if (storedFilters) {
-      return { ...defaultGisFilters, ...storedFilters };
+      // Only the filters there still are: a saved one that is gone must not count as on.
+      return { excludeFloodZones: storedFilters.excludeFloodZones === true, lowHazardRiskOnly: storedFilters.lowHazardRiskOnly === true };
     }
     
     return defaultGisFilters;
@@ -179,10 +160,7 @@ export function usePersistedGisFilters() {
 
   // Check if current filters differ from defaults
   const hasActiveFilters = 
-    filters.excludeFloodZones ||
-    filters.nearInfrastructure ||
-    filters.lowHazardRiskOnly ||
-    filters.minimumInvestmentScore > 0;
+    filters.excludeFloodZones || filters.lowHazardRiskOnly;
 
   return {
     filters,

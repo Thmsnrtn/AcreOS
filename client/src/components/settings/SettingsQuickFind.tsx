@@ -41,6 +41,7 @@ const CATALOG: SettingsEntry[] = [
   { label: "Password", description: "Change account password", tab: "security", keywords: "password change reset login" },
   { label: "Team members", description: "Invite + role + view-only", tab: "organization", keywords: "team members invite role admin user seat" },
   { label: "Company contact details", description: "Phone, email and address printed on your documents", tab: "organization", keywords: "company contact phone number email address letterhead statement offer letter contract flyer" },
+  { label: "Time zone", description: "When your day starts, for due dates and reports", tab: "organization", keywords: "time zone timezone clock eastern central mountain pacific due date late today" },
   { label: "Lead routing", description: "Who gets a lead added from the Leads list", tab: "organization", keywords: "lead routing assignment assign rules round robin take turns territory location distribute va rep teammate", href: LEAD_ROUTING_PATH },
   { label: "Co-owners", description: "Org co-owner / shared workspace", tab: "organization", keywords: "co-owner co owner shared organization owner ownership" },
   { label: "Org goals", description: "Targets for deals, notes, payments and leads", tab: "organization", keywords: "goals revenue targets lead deal metrics okr" },

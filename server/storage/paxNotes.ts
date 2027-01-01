@@ -36,7 +36,8 @@ export async function appendLeadNote(
   return updated;
 }
 
-const savedData = sql`(case when jsonb_typeof(${properties.dueDiligenceData}) = 'object' then ${properties.dueDiligenceData} else '{}'::jsonb end)`;
+/** `dueDiligenceData` as it is in the row at that moment, or an empty object. One column, several things in it. */
+export const savedData = sql`(case when jsonb_typeof(${properties.dueDiligenceData}) = 'object' then ${properties.dueDiligenceData} else '{}'::jsonb end)`;
 
 /**
  * Appends to `dueDiligenceData.researchNotes`, the Research Notes box on the

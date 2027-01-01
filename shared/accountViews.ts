@@ -81,6 +81,7 @@ export function toAuthUserView(user: User, isFounder: boolean): AuthUserView {
  *   investorType        layout-sidebar, notes, getting-started-checklist
  *   onboardingCompleted onboarding state (e2e production audit reads it)
  *   onboardingData      layout-sidebar, properties, rent-roll, CmaPanel, finance-commissions, checklist
+ *   timezone            settings (time zone card), onboarding-v2 (first set-up)
  *   settings            settings, dashboard-settings, feature-hints, AssignmentPanel, checklist
  */
 const ORGANIZATION_VIEW_FIELDS = [
@@ -93,6 +94,7 @@ const ORGANIZATION_VIEW_FIELDS = [
   "investorType",
   "onboardingCompleted",
   "onboardingData",
+  "timezone",
   "settings",
 ] as const satisfies readonly (keyof Organization)[];
 

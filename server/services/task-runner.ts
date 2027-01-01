@@ -313,10 +313,11 @@ class TaskRunnerService {
     }
     runningPromptOrgs.add(org.id);
     const startedAt = clock.nowMs();
-    // Prefer the org-level timezone so all scheduled prompts for an org fire
-    // at consistent local times. Fall back to the task's own timezone, then
-    // the platform default. (Mirrors paxScheduler's effectiveTimezone.)
-    const effectiveTimezone = org.timezone || task.config?.timezone || PROMPT_DEFAULT_TIMEZONE;
+    // The time zone of the person who scheduled it, as saved with it. The org's
+    // came first until 2026-12-31, and every org has one (it starts as New
+    // York), so "every day at 8 AM" set in Los Angeles ran at 8 once and at 5
+    // from the second day on.
+    const effectiveTimezone = task.config?.timezone || org.timezone || PROMPT_DEFAULT_TIMEZONE;
     try {
       const prompt = task.config?.prompt;
       const userId = task.config?.userId;

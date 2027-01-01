@@ -203,7 +203,8 @@ const READERS: Record<string, { n: number; role: Role; why: string }> = {
   "server/services/smsService.ts::handleIncomingSMS": { n: 1, role: "other", why: "STOP write" },
   "server/services/consentStamp.ts::<module>": { n: 1, role: "other", why: "type" },
   "server/services/consentStamp.ts::stampConsentForInsert": { n: 2, role: "other", why: "write stamp" },
-  "server/services/consentStamp.ts::stampConsentForUpdate": { n: 4, role: "other", why: "write stamp" },
+  // 2026-12-31: 4 → 13. It also takes consent off a lead whose number changes.
+  "server/services/consentStamp.ts::stampConsentForUpdate": { n: 13, role: "other", why: "write stamp; withdraws consent with a changed number" },
   "server/services/consentStamp.ts::stripConsentForImport": { n: 2, role: "other", why: "import strip" },
   "server/services/leadEvents.ts::<module>": { n: 1, role: "other", why: "field list" },
   "server/ai/paxSourceExtraction.ts::looksLikeLead": { n: 1, role: "other", why: "shape detection" },

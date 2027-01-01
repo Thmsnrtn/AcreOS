@@ -90,8 +90,8 @@ export interface LandProfileFields {
   // ── The buy/no-buy decision fields ───────────────────────────
   /** FEMA flood zone, e.g. "Zone X", "Zone AE". */
   floodZone?: LandField<string>;
-  /** Percentage of the parcel mapped as wetlands (0–100). */
-  wetlandsPercentage?: LandField<number>;
+  /** Is a wetland mapped at the pin? The lookup asks about one point, not the parcel. */
+  wetlandsAtPin?: LandField<boolean>;
   /** USDA land capability class, e.g. "II", "IV". */
   soilCapabilityClass?: LandField<string>;
   /**
@@ -152,7 +152,7 @@ export const LAND_PROFILE_FIELD_LABELS: Record<keyof LandProfileFields, string> 
   legalDescription: "Legal description",
   plss: "PLSS legal (section/township/range)",
   floodZone: "Flood zone",
-  wetlandsPercentage: "Wetlands",
+  wetlandsAtPin: "Wetlands at the pin",
   wildfireHazard: "Wildfire hazard",
   soilCapabilityClass: "Soil capability class",
   septicSuitability: "Septic suitability",
@@ -170,7 +170,7 @@ export const LAND_PROFILE_FIELD_LABELS: Record<keyof LandProfileFields, string> 
 export const LAND_PROFILE_FIELD_ORDER: Array<keyof LandProfileFields> = [
   "acreage",
   "floodZone",
-  "wetlandsPercentage",
+  "wetlandsAtPin",
   "wildfireHazard",
   "soilCapabilityClass",
   "septicSuitability",

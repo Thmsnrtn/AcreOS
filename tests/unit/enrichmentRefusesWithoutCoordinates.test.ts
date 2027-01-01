@@ -143,8 +143,13 @@ describe("property enrichment without coordinates", () => {
       return /propertyEnrichmentService\.enrichProperty\(/.test(src) && /\.(get|post|put|patch)\(\s*["']/.test(src);
     });
     const names = routeCallers.map((f) => f.slice(root.length + 1)).sort();
-    expect(names).toEqual(["routes-admin.ts", "routes-property-enrichment.ts"]);
-    for (const f of routeCallers) {
+    expect(names).toEqual(["routes-admin.ts", "routes-properties.ts", "routes-property-enrichment.ts"]);
+    // 2026-12-31: saving a moved pin starts a lookup and answers without it, so a refusal has no request to
+    // answer. It runs only once both coordinates read as numbers, and a failure is logged.
+    const moved = stripComments(readFileSync(join(root, "routes-properties.ts"), "utf8"));
+    expect(moved.match(/propertyEnrichmentService\.enrichProperty\(/g)).toHaveLength(1);
+    expect(moved).toMatch(/if \(!isNaN\(lat\) && !isNaN\(lng\)\) \{\s*propertyEnrichmentService\.enrichProperty\(org\.id, propertyId, true\)\.catch\(err =>\s*logger\.warn\(/);
+    for (const f of routeCallers.filter((p) => !p.endsWith("/routes-properties.ts"))) {
       expect(stripComments(readFileSync(f, "utf8")), f).toMatch(/respondToEnrichmentRefusal\(res, err\)|enrichmentRefusalOf\(err\)/);
     }
     // The deal routes' background enrichment (moved out of routes-deals.ts into

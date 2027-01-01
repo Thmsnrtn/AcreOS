@@ -124,6 +124,16 @@ describe("it records a decision, with the scenario behind it", () => {
     expect(input.subjectId).toBe(OWN_PROPERTY);
   });
 
+  it("says what share of the lowest sale was offered, for whichever tier was picked", async () => {
+    for (const [tier, pct] of [["aggressive", 20], ["standard", 25], ["competitive", 33]] as const) {
+      recordDecision.mockClear();
+      await request(app()).post("/api/data-intel/blind-offer/commit").send({ ...goodBody, tier });
+      const input = (recordDecision.mock.calls[0] as unknown as [number, { rationale: string }])[1];
+      expect(input.rationale).toContain(`at ${pct}% of the lowest comparable sale`);
+      expect(input.rationale).not.toContain(tier);
+    }
+  });
+
   it("records the two tiers NOT taken as alternatives", async () => {
     await request(app())
       .post("/api/data-intel/blind-offer/commit")

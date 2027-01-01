@@ -557,13 +557,8 @@ export function registerPropertyRoutes(app: Express): void {
       }
       
       const validated = updatePropertySchema.parse(sanitizedBody);
-      // `dueDiligenceData` is one JSON column holding several things (research
-      // notes, the Pursue / Pass decision, tax-distress facts). A caller sends
-      // the keys it changed; the rest stay. Every other field not sent is
-      // already left alone by the partial schema.
-      if (validated.dueDiligenceData && typeof validated.dueDiligenceData === "object" && existingProperty.dueDiligenceData) {
-        validated.dueDiligenceData = { ...existingProperty.dueDiligenceData, ...validated.dueDiligenceData };
-      }
+      // A field not sent is left alone; so is each key of `dueDiligenceData` not
+      // sent (`updateProperty` merges that column in the database).
       const property = await storage.updateProperty(propertyId, validated, org.id);
 
       // Wave B — property.status_changed. `existingProperty` is the real
@@ -617,12 +612,8 @@ export function registerPropertyRoutes(app: Express): void {
         const lat = parseFloat(String(property.latitude));
         const lng = parseFloat(String(property.longitude));
         if (!isNaN(lat) && !isNaN(lng)) {
-          propertyEnrichmentService.enrichByCoordinates(lat, lng, {
-            propertyId,
-            state: property.state || undefined,
-            county: property.county || undefined,
-            apn: property.apn || undefined,
-          }).catch(err =>
+          // The readings about the old point went with it; this puts the new ones on file.
+          propertyEnrichmentService.enrichProperty(org.id, propertyId, true).catch(err =>
             logger.warn(`[AutoEnrich] Background enrichment failed for property ${propertyId}`, err instanceof Error ? err : undefined)
           );
         }
@@ -1069,7 +1060,8 @@ export function registerPropertyRoutes(app: Express): void {
         logger.info(`[CompsEndpoint] Skipping credit pre-check for org ${org.id} - ${isResidentialOrg ? 'residential org (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
 
-      const radiusMiles = parseFloat(req.query.radius as string) || 5;
+      const { getPropertyComps, compsQueryIsBillable, COMPS_MAX_RADIUS_MILES } = await import("./services/comps");
+      const radiusMiles = Math.min(parseFloat(req.query.radius as string) || COMPS_MAX_RADIUS_MILES, COMPS_MAX_RADIUS_MILES);
       const filters: import("./services/comps").CompsFilters = {};
       
       if (req.query.minAcreage) filters.minAcreage = parseFloat(req.query.minAcreage as string);
@@ -1080,8 +1072,6 @@ export function registerPropertyRoutes(app: Express): void {
       if (req.query.maxResults) filters.maxResults = parseInt(req.query.maxResults as string);
       
       const subjectAcreage = property.sizeAcres ? parseFloat(String(property.sizeAcres)) : 0;
-      
-      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       
       // Build property attributes for desirability scoring
       const propertyAttributes = {
@@ -1106,7 +1096,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsEndpoint] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.cached ? 'answered from our own copy' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json({
@@ -1173,10 +1163,10 @@ export function registerPropertyRoutes(app: Express): void {
         logger.info(`[CompsSearch] Skipping credit pre-check for org ${org.id} - ${isResidentialOrg ? 'residential org (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
 
-      const radiusMiles = radius || 5;
+      const { getPropertyComps, compsQueryIsBillable, COMPS_MAX_RADIUS_MILES } = await import("./services/comps");
+      const radiusMiles = Math.min(radius || COMPS_MAX_RADIUS_MILES, COMPS_MAX_RADIUS_MILES);
       const acreage = subjectAcreage || 0;
 
-      const { getPropertyComps, compsQueryIsBillable } = await import("./services/comps");
       const result = await getPropertyComps(lat, lng, acreage, radiusMiles, filters || {}, undefined, org.id);
 
       // Same rule as /api/properties/:id/comps above (compsQueryIsBillable).
@@ -1187,7 +1177,7 @@ export function registerPropertyRoutes(app: Express): void {
           radiusMiles,
         });
       } else {
-        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
+        logger.info(`[CompsSearch] Skipping credit usage for org ${org.id} - ${!result.success ? 'lookup failed' : result.cached ? 'answered from our own copy' : result.residential ? 'residential seam (registry meters comps_lookup)' : 'using org Regrid credentials'}`);
       }
       
       res.json(result);

@@ -1,7 +1,7 @@
 /**
  * What the customer's own team is told when something happens on their account:
  * a seller replied, a payment is past due, a note is paid off, an import
- * finished. In the app and by email, each by the person's own switch in
+ * finished, a mailing did not go out. In the app and by email, each by the person's own switch in
  * Settings → Notifications (notificationLivePairs.ts lists which).
  *
  * Nothing here throws. Each is called after the thing it reports is committed,
@@ -9,6 +9,7 @@
  */
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { acquiredNotes, leadEmails, leads, notes, type Lead } from "@shared/schema";
+import { creditsReturnedWords, plainMailFailure, type CreditsReturned } from "@shared/outreach/mailFailure";
 import { db } from "../db";
 import { liveNote } from "../storage/liveNotes";
 import { logger } from "../utils/logger";
@@ -217,5 +218,44 @@ export async function tellTeamLeadsImported(done: {
     });
   } catch (err) {
     failed("import finished", done.orgId, err);
+  }
+}
+
+/** A mailing queued in Outreach did not go out, or only part of it did, once its hold was over. */
+export async function tellTeamMailingFailed(mailing: {
+  orgId: number;
+  shipmentId: number;
+  label: string | null;
+  queuedBy: string | null;
+  unsentPieces: number;
+  mailedPieces: number;
+  reason: string;
+  creditsReturned: CreditsReturned | null;
+}): Promise<void> {
+  try {
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    await dispatchTeamNotice({
+      orgId: mailing.orgId,
+      eventId: "campaign.mail_failed",
+      key: String(mailing.shipmentId),
+      items: [
+        {
+          about: { kind: "org_leads", madeBy: mailing.queuedBy },
+          title: mailing.mailedPieces > 0 ? "Part of a mailing did not go out" : "A mailing did not go out",
+          message: [
+            `${mailing.label ? `"${mailing.label}": ` : ""}${plural(mailing.unsentPieces, "piece")} not mailed${mailing.mailedPieces > 0 ? `, ${mailing.mailedPieces.toLocaleString("en-US")} mailed` : ""}.`,
+            plainMailFailure(mailing.reason),
+            creditsReturnedWords(mailing.creditsReturned),
+          ]
+            .filter(Boolean)
+            .join(" "),
+          path: "/outreach/mail#in-flight",
+          entityType: "mail_shipment",
+          entityId: mailing.shipmentId,
+        },
+      ],
+    });
+  } catch (err) {
+    failed("failed mailing", mailing.orgId, err);
   }
 }

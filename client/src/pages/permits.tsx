@@ -37,6 +37,10 @@ interface StalledGate {
 interface StalledResponse {
   count: number;
   stalled: StalledGate[];
+  /** Gates submitted or in review, late or not. */
+  submitted: number;
+  /** Those with no expected date, which nothing can call late or on time. */
+  submittedWithoutDate: number;
   asOf: string;
 }
 
@@ -146,7 +150,17 @@ export default function PermitsPage() {
             </TableScroll>
           ) : (
             <p className="text-sm text-muted-foreground py-3">
-              Nothing stalled. Either no checklists yet — or every gate is moving on time. Brigid would say: it's the latter on a good day, the former before the first project lands.
+              {!stalled.data || stalled.data.submitted === 0
+                ? "No permit gate is submitted or in review right now."
+                : stalled.data.submittedWithoutDate === 0
+                  ? `Nothing stalled. ${stalled.data.submitted === 1 ? "The one submitted gate is" : `All ${stalled.data.submitted} submitted gates are`} still before the expected date.`
+                  : "No gate is past its expected date."}
+            </p>
+          )}
+          {stalled.data && stalled.data.submittedWithoutDate > 0 && (
+            <p className="text-sm text-acr-warning" data-testid="permits-undated">
+              {stalled.data.submittedWithoutDate === 1 ? "1 submitted gate has" : `${stalled.data.submittedWithoutDate} submitted gates have`} no
+              expected date, so we can't tell whether {stalled.data.submittedWithoutDate === 1 ? "it is" : "they are"} late. Add the date on the parcel's Subdivision tab.
             </p>
           )}
         </CardContent>
@@ -182,7 +196,7 @@ export default function PermitsPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground mt-6">
-        Attach a checklist from /parcels/:id → Subdivision tab. Once gates are
+        Attach a checklist on a parcel's Subdivision tab. Once gates are
         submitted with an expected-return date, they'll appear above when stalled.
         <ArrowRight className="w-3 h-3 inline" aria-hidden="true" />
       </p>

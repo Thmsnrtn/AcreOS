@@ -6,16 +6,14 @@
  * send him; I want the previous plans intact when he comes back two weeks
  * later asking why I changed the cul-de-sac."
  *
- * The polygon-draw UI on the map (mapbox-gl-draw integration) is a
- * separate frontend deliverable; this PR ships the persistence layer and
- * a list/get/save API surface so plans can be created, named, versioned,
- * and switched between status states (draft / engineer_review /
- * county_submitted / recorded / abandoned).
+ * Saving a new drawing keeps the one before it as its own row, listed under
+ * the plan and open to look at (services/subdivision/planVersions.ts).
  */
 
+import { isDeepStrictEqual } from "node:util";
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, asc, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { db } from "./db";
 import {
   subdivisionPlans,
@@ -30,6 +28,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { zoneTodayIso } from "./utils/orgToday";
 import { emitPlanStatusChange } from "./services/subdivisionEvents";
+import { drawingColumns, livePlan, measureDrawing, SUPERSEDED, versionOf, versionsOf } from "./services/subdivision/planVersions";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
@@ -78,26 +77,6 @@ const updateSchema = z.object({
   geojson: featureCollectionSchema.optional(),
   notes: z.string().optional(),
 });
-
-function summarizeGeojson(gj: z.infer<typeof featureCollectionSchema>): { lotCount: number; totalRoadFeet: number; totalAcres: number } {
-  let lotCount = 0;
-  let totalRoadFeet = 0;
-  let totalAcres = 0;
-  if (!gj?.features) return { lotCount, totalRoadFeet, totalAcres };
-  for (const f of gj.features) {
-    const k = f.properties?.kind;
-    if (k === "lot") {
-      lotCount++;
-      const a = f.properties?.areaAcres;
-      if (typeof a === "number" && Number.isFinite(a)) totalAcres += a;
-    }
-    if (k === "road_centerline") {
-      const ft = f.properties?.frontageFeet;
-      if (typeof ft === "number" && Number.isFinite(ft)) totalRoadFeet += ft;
-    }
-  }
-  return { lotCount, totalRoadFeet, totalAcres };
-}
 
 export function registerSubdivisionPlanRoutes(app: Express): void {
   // Setback envelope for the plan editor: shrink the parent boundary inward
@@ -158,9 +137,8 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
             name: subdivisionPlans.name,
             versionNumber: subdivisionPlans.versionNumber,
             status: subdivisionPlans.status,
-            lotCount: subdivisionPlans.lotCount,
-            totalAcres: subdivisionPlans.totalAcres,
-            totalRoadFeet: subdivisionPlans.totalRoadFeet,
+            geojson: subdivisionPlans.geojson,
+            versionOf,
             notes: subdivisionPlans.notes,
             createdAt: subdivisionPlans.createdAt,
             updatedAt: subdivisionPlans.updatedAt,
@@ -172,7 +150,15 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
           ))
           .orderBy(desc(subdivisionPlans.updatedAt));
 
-        return res.json({ plans });
+        // Measured from the drawing each time, so a plan saved before lots and
+        // roads were measured shows its totals too.
+        const rows = plans.map(({ geojson, ...p }) => ({ ...p, ...measureDrawing(geojson) }));
+        return res.json({
+          plans: rows.filter((p) => p.status !== SUPERSEDED).map((p) => ({
+            ...p,
+            versions: rows.filter((v) => v.versionOf === p.id).sort((a, b) => b.versionNumber - a.versionNumber),
+          })),
+        });
       } catch (err) {
         return Errors.internal(res, err);
       }
@@ -225,17 +211,13 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
         // V-Tax-1 T4b: no plat spend on a parcel still held by a tax position.
         if (!(await refuseRedeemableDeedSpend(res, orgId, parentId, "A subdivision plan"))) return;
 
-        const summary = parsed.data.geojson ? summarizeGeojson(parsed.data.geojson) : { lotCount: 0, totalRoadFeet: 0, totalAcres: 0 };
-
         const [plan] = await db.insert(subdivisionPlans).values({
           organizationId: orgId,
           parentParcelId: parentId,
           name: parsed.data.name,
           status: parsed.data.status,
           geojson: parsed.data.geojson ?? null,
-          lotCount: summary.lotCount || null,
-          totalRoadFeet: summary.totalRoadFeet || null,
-          totalAcres: summary.totalAcres > 0 ? String(summary.totalAcres) : null,
+          ...drawingColumns(parsed.data.geojson),
           notes: parsed.data.notes ?? null,
           createdBy: userId,
         }).returning();
@@ -248,9 +230,9 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
     },
   );
 
-  // Update — bumps version_number when geojson changes (Brigid: keep previous
-  // plans intact when Earl comes back two weeks later asking why I changed
-  // the cul-de-sac).
+  // Update. A changed drawing gets the next version number, and the drawing it
+  // replaces is kept as its own row first (Brigid: keep previous plans intact
+  // when Earl comes back two weeks later asking why I changed the cul-de-sac).
   app.patch(
     "/api/plans/:planId",
     isAuthenticated,
@@ -261,28 +243,57 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
         const parsed = updateSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-        const [existing] = await db
-          .select()
+        const planId = routeParam(req.params.planId);
+        const [found] = await db
+          .select({ parentParcelId: subdivisionPlans.parentParcelId, status: subdivisionPlans.status })
           .from(subdivisionPlans)
-          .where(and(
-            eq(subdivisionPlans.id, routeParam(req.params.planId)),
-            eq(subdivisionPlans.organizationId, orgId),
-          ));
-        if (!existing) return Errors.notFound(res, "Subdivision plan");
-        if (!(await refuseRedeemableDeedSpend(res, orgId, existing.parentParcelId, "Changing a subdivision plan"))) return;
-
-        const updates: Record<string, unknown> = { updatedAt: clock.now() };
-        if (parsed.data.name !== undefined) updates.name = parsed.data.name;
-        if (parsed.data.status !== undefined) updates.status = parsed.data.status;
-        if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;
-        if (parsed.data.geojson !== undefined) {
-          updates.geojson = parsed.data.geojson;
-          updates.versionNumber = existing.versionNumber + 1;
-          const s = summarizeGeojson(parsed.data.geojson);
-          updates.lotCount = s.lotCount || null;
-          updates.totalRoadFeet = s.totalRoadFeet || null;
-          updates.totalAcres = s.totalAcres > 0 ? String(s.totalAcres) : null;
+          .where(and(eq(subdivisionPlans.id, planId), eq(subdivisionPlans.organizationId, orgId)));
+        if (!found) return Errors.notFound(res, "Subdivision plan");
+        if (found.status === SUPERSEDED) {
+          return Errors.conflict(res, "This is an earlier version, kept as it was. Open the plan itself to change it.");
         }
+        if (!(await refuseRedeemableDeedSpend(res, orgId, found.parentParcelId, "Changing a subdivision plan"))) return;
+
+        const { geojson, ...fields } = parsed.data;
+        const saved = await db.transaction(async (tx) => {
+          // Held until saved, so two people saving at once each keep the drawing they replace.
+          const [before] = await tx
+            .select()
+            .from(subdivisionPlans)
+            .where(and(eq(subdivisionPlans.id, planId), eq(subdivisionPlans.organizationId, orgId), livePlan()))
+            .for("update");
+          if (!before) return null;
+          const redrawn = geojson !== undefined && !isDeepStrictEqual(geojson, before.geojson);
+          if (redrawn && before.geojson?.features?.length) {
+            await tx.insert(subdivisionPlans).values({
+              organizationId: orgId,
+              parentParcelId: before.parentParcelId,
+              name: before.name,
+              versionNumber: before.versionNumber,
+              status: SUPERSEDED,
+              geojson: { ...before.geojson, versionOf: before.id },
+              lotCount: before.lotCount,
+              totalRoadFeet: before.totalRoadFeet,
+              totalAcres: before.totalAcres,
+              notes: before.notes,
+              createdBy: before.createdBy,
+              createdAt: before.createdAt,
+              updatedAt: before.updatedAt,
+            });
+          }
+          const [after] = await tx
+            .update(subdivisionPlans)
+            .set({
+              ...fields,
+              ...(redrawn ? { geojson, versionNumber: before.versionNumber + 1, ...drawingColumns(geojson) } : {}),
+              updatedAt: clock.now(),
+            })
+            .where(and(eq(subdivisionPlans.id, planId), eq(subdivisionPlans.organizationId, orgId)))
+            .returning();
+          return { before, after };
+        });
+        if (!saved) return Errors.notFound(res, "Subdivision plan");
+        const { before: existing, after: updated } = saved;
 
         // Resolve the parent parcel (real properties.* columns) so the plan
         // lifecycle emitter can label the parcel + carry county/state. address
@@ -295,13 +306,7 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
             state: properties.state,
           })
           .from(properties)
-          .where(eq(properties.id, existing.parentParcelId));
-
-        const [updated] = await db
-          .update(subdivisionPlans)
-          .set(updates)
-          .where(eq(subdivisionPlans.id, existing.id))
-          .returning();
+          .where(and(eq(properties.id, existing.parentParcelId), eq(properties.organizationId, orgId)));
 
         // SD-7 audit Wave 1 (beta→core): fire plat.submitted on a genuine
         // →county_submitted transition and subdivision.phase_recorded on a
@@ -322,7 +327,7 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
   );
 
   // Delete (typically status=abandoned is preferable, but allow hard-delete
-  // for never-shared drafts).
+  // for never-shared drafts). Its earlier drawings go with it.
   app.delete(
     "/api/plans/:planId",
     isAuthenticated,
@@ -330,13 +335,18 @@ export function registerSubdivisionPlanRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
-        const [deleted] = await db
-          .delete(subdivisionPlans)
-          .where(and(
-            eq(subdivisionPlans.id, routeParam(req.params.planId)),
-            eq(subdivisionPlans.organizationId, orgId),
-          ))
-          .returning({ id: subdivisionPlans.id });
+        const deleted = await db.transaction(async (tx) => {
+          const [plan] = await tx
+            .delete(subdivisionPlans)
+            .where(and(
+              eq(subdivisionPlans.id, routeParam(req.params.planId)),
+              eq(subdivisionPlans.organizationId, orgId),
+              livePlan(),
+            ))
+            .returning({ id: subdivisionPlans.id });
+          if (plan) await tx.delete(subdivisionPlans).where(and(eq(subdivisionPlans.organizationId, orgId), versionsOf(plan.id)));
+          return plan;
+        });
         if (!deleted) return Errors.notFound(res, "Subdivision plan");
         return res.json({ deleted: true, id: deleted.id });
       } catch (err) {

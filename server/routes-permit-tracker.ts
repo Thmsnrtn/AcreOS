@@ -179,11 +179,14 @@ const createChecklistSchema = z.object({
   title: z.string().optional(),
 });
 
+/** A calendar day, or blank to clear it. */
+const gateDate = z.iso.date().or(z.literal("")).optional().nullable();
+
 const updateGateSchema = z.object({
   status: z.enum(PERMIT_GATE_STATUSES).optional(),
-  submittedAt: z.string().optional().nullable(),
-  expectedReturnAt: z.string().optional().nullable(),
-  completedAt: z.string().optional().nullable(),
+  submittedAt: gateDate,
+  expectedReturnAt: gateDate,
+  completedAt: gateDate,
   feeCents: z.coerce.number().int().nonnegative().optional().nullable(),
   contactName: z.string().optional().nullable(),
   contactEmail: z.string().email().optional().nullable().or(z.literal("")),
@@ -266,7 +269,7 @@ export function registerPermitTrackerRoutes(app: Express): void {
           const cgates = gatesByChecklist.get(c.id) ?? [];
           const completed = cgates.filter((g) => g.status === "approved" || g.status === "skipped").length;
           const stalled = cgates.filter((g) => isStalledGate(g, today)).length;
-          return { ...c, gates: cgates, completedCount: completed, stalledCount: stalled };
+          return { ...c, gates: cgates.map((g) => ({ ...g, stalled: isStalledGate(g, today) })), completedCount: completed, stalledCount: stalled };
         });
 
         return res.json({ checklists: out });
@@ -480,6 +483,17 @@ export function registerPermitTrackerRoutes(app: Express): void {
         const orgId = getOrganizationId(req);
         const today = zoneTodayIso(req.organization?.timezone);
 
+        const withReviewer = sql`${permitGates.status} IN ('submitted', 'in_review')`;
+        // A gate with no expected date can't be called late or on time, so the
+        // answer says how many there are.
+        const [waiting] = await db
+          .select({
+            total: sql<number>`count(*)::int`,
+            undated: sql<number>`(count(*) filter (where ${permitGates.expectedReturnAt} is null))::int`,
+          })
+          .from(permitGates)
+          .where(and(eq(permitGates.organizationId, orgId), withReviewer));
+
         const stalled = await db
           .select({
             id: permitGates.id,
@@ -494,7 +508,7 @@ export function registerPermitTrackerRoutes(app: Express): void {
           .from(permitGates)
           .where(and(
             eq(permitGates.organizationId, orgId),
-            sql`${permitGates.status} IN ('submitted', 'in_review')`,
+            withReviewer,
             sql`${permitGates.expectedReturnAt} IS NOT NULL`,
             lte(permitGates.expectedReturnAt, today),
           ))
@@ -503,6 +517,8 @@ export function registerPermitTrackerRoutes(app: Express): void {
         return res.json({
           count: stalled.length,
           stalled,
+          submitted: waiting?.total ?? 0,
+          submittedWithoutDate: waiting?.undated ?? 0,
           asOf: today,
         });
       } catch (err) {

@@ -24,13 +24,19 @@ import { OUTREACH_LANGUAGES, outreachLanguageForLead, type OutreachLanguage, typ
 import type { Express, Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requirePermission } from "./utils/permissions";
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadMayBeMailedSql } from "./services/leadContactability";
+import { leadsMailedSince } from "./services/preMailDedupe";
+import { PROPERTY_STATE_NOTE_LABEL, parcelStateOfLead, stateCodeOf } from "@shared/leads/parcelState";
+import { returnAddressOf } from "@shared/outreach/returnAddress";
+import { returnAddressInUse } from "./services/mail/returnAddress";
+import { creditsReturnedFor } from "./services/mail/mailRefundState";
+import { plainMailFailure } from "@shared/outreach/mailFailure";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { db, type PrimaryDb } from "./db";
@@ -77,6 +83,7 @@ import { removeCountySuffix } from "@shared/parcel/countySuffix";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
+const CANNOT_CANCEL_NOW = "This mailing is no longer on hold, so it can't be cancelled.";
 const HOLD_WINDOW_MINUTES = 30;
 // Only what a provider actually delivers (shared/outreach/mailOptions.ts):
 // handwritten / next-day / batch / EDDM were offered and priced but mailed as
@@ -163,11 +170,20 @@ function mailPoolActionFor(provider: string, pieceType: string): CreditAction {
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
+const stateCode = z.string().regex(/^[A-Za-z]{2}$/, "Use the 2-letter state code");
+
 const audienceFilterSchema = z.object({
   leadListIds: z.array(z.number().int().positive()).optional(),
   savedViewIds: z.array(z.number().int().positive()).optional(),
-  states: z.array(z.string().length(2)).optional(),
+  /** Where the LAND is. */
+  states: z.array(stateCode).optional(),
   counties: z.array(z.string()).optional(),
+  /** Where the owner's mail goes. */
+  ownerStates: z.array(stateCode).optional(),
+  /** Leads kept as buyers are left out unless this is set. */
+  includeBuyers: z.boolean().optional(),
+  /** Leave out anyone mailed in the last DEDUPE_LOOKBACK_DAYS days. */
+  skipRecentlyMailed: z.boolean().optional(),
   acreageMin: z.number().nonnegative().optional(),
   acreageMax: z.number().nonnegative().optional(),
 });
@@ -223,11 +239,18 @@ interface Recipient {
   city: string;
   state: string;
   zip: string;
-  lastContactedAt: Date | null;
+  /** A piece went to them in the last DEDUPE_LOOKBACK_DAYS days (preMailDedupe's rule). */
+  recentlyMailed: boolean;
   /** Heirs' property / partial-interest markers on the lead's record. */
   heirs: HeirsAssessment;
   /** The owner's outreach language — only ever stated or customer-chosen (outreachLanguage.ts). */
   language: OutreachLanguageVerdict;
+}
+
+interface Audience {
+  recipients: Recipient[];
+  /** How many `skipRecentlyMailed` left out. */
+  recentlyMailedLeftOut: number;
 }
 
 /**
@@ -299,12 +322,16 @@ const normCounty = (c: string) => removeCountySuffix(c.trim().toLowerCase()).rep
  * views have no programmatic resolver, so both are refused rather than
  * approximated; a county needs its state (a "Washington County" exists in 30
  * states); more than MAX_AUDIENCE recipients is refused, never cut.
+ *
+ * `states` is where the LAND is (shared/leads/parcelState.ts). It was matched
+ * against `leads.state`, the owner's mailing state, so every out-of-state
+ * owner of land in the chosen county was silently left out.
  */
 async function resolveAudience(
   organizationId: number,
   filter: z.infer<typeof audienceFilterSchema>,
   leadScope: AssignedLeadScope | undefined,
-): Promise<Recipient[]> {
+): Promise<Audience> {
   if (filter.leadListIds && filter.leadListIds.length > 0) {
     throw new AudienceRefusal(
       "list_membership_unavailable",
@@ -318,7 +345,7 @@ async function resolveAudience(
       "Saved views can't choose mail recipients yet. Filter by state, county and acreage instead.",
     );
   }
-  const states = (filter.states ?? []).map((s) => s.trim().toUpperCase()).filter(Boolean);
+  const states = (filter.states ?? []).map((s) => s.toUpperCase());
   const counties = Array.from(new Set((filter.counties ?? []).map(normCounty).filter(Boolean)));
   if (counties.length > 0 && states.length !== 1) {
     // One state per county send: with two states and two counties, every
@@ -333,7 +360,6 @@ async function resolveAudience(
 
   const conditions = [
     eq(leads.organizationId, organizationId),
-    sql`${leads.deletedAt} IS NULL`,
     // SUPPRESSION. A seller who texts STOP has `doNotContact` and `optOutDate`
     // set by handleInboundOptKeyword, and the consent-revocation record written
     // alongside it names `direct_mail` among the revoked channels
@@ -346,7 +372,23 @@ async function resolveAudience(
     sql`${leads.state} IS NOT NULL`,
     sql`${leads.zip} IS NOT NULL`,
   ];
-  if (states.length > 0) conditions.push(inArray(sql`upper(trim(${leads.state}))`, states));
+  const ownerStates = (filter.ownerStates ?? []).map((s) => s.toUpperCase());
+  // SQL only narrows what is read; the exact answer is `landIsIn` and
+  // `ownerIsIn` below. A state column may hold the full name ("Texas"), and
+  // the land's own state may be in the property address or the import's note.
+  const mailStateMayBe = (codes: string[]) =>
+    or(inArray(sql`upper(trim(${leads.state}))`, codes), sql`length(trim(${leads.state})) > 2`);
+  if (states.length > 0) {
+    conditions.push(
+      sql`(${or(
+        mailStateMayBe(states),
+        sql`${leads.propertyAddress} ~* ${states.join("|")}`,
+        like(leads.notes, `%${PROPERTY_STATE_NOTE_LABEL}%`),
+      )})`,
+    );
+  }
+  if (ownerStates.length > 0) conditions.push(sql`(${mailStateMayBe(ownerStates)})`);
+  if (!filter.includeBuyers) conditions.push(ne(leads.type, "buyer"));
   if (counties.length > 0) {
     conditions.push(
       // "\\s" in source is "\s" in the SQL: a template literal cooks "\s" to "s",
@@ -358,34 +400,52 @@ async function resolveAudience(
   if (filter.acreageMin !== undefined) conditions.push(gte(leads.acreage, String(filter.acreageMin)));
   if (filter.acreageMax !== undefined) conditions.push(lte(leads.acreage, String(filter.acreageMax)));
 
-  const rows = await db
-    .select({
-      id: leads.id,
-      firstName: leads.firstName,
-      lastName: leads.lastName,
-      address: leads.address,
-      city: leads.city,
-      state: leads.state,
-      zip: leads.zip,
-      lastContactedAt: leads.lastContactedAt,
-      notes: leads.notes,
-      outreachLanguage: leads.outreachLanguage,
-      outreachLanguageSource: leads.outreachLanguageSource,
-    })
-    .from(leads)
-    // A person limited to their assigned leads chooses among those.
-    .where(and(...conditions, inLeadScope(leadScope)))
-    .orderBy(asc(leads.id))
-    .limit(MAX_AUDIENCE + 1);
+  const readAfter = (lastId: number) =>
+    db
+      .select({
+        id: leads.id,
+        firstName: leads.firstName,
+        lastName: leads.lastName,
+        address: leads.address,
+        city: leads.city,
+        state: leads.state,
+        zip: leads.zip,
+        propertyAddress: leads.propertyAddress,
+        notes: leads.notes,
+        outreachLanguage: leads.outreachLanguage,
+        outreachLanguageSource: leads.outreachLanguageSource,
+      })
+      .from(leads)
+      // A person limited to their assigned leads chooses among those.
+      .where(and(...conditions, isNull(leads.deletedAt), gt(leads.id, lastId), inLeadScope(leadScope)))
+      .orderBy(asc(leads.id))
+      .limit(MAX_AUDIENCE + 1);
+  type LeadRow = Awaited<ReturnType<typeof readAfter>>[number];
+  const landIsIn = (r: LeadRow) => states.length === 0 || states.includes(stateCodeOf(parcelStateOfLead(r)) ?? "");
+  const ownerIsIn = (r: LeadRow) => ownerStates.length === 0 || ownerStates.includes(stateCodeOf(r.state) ?? "");
 
-  if (rows.length > MAX_AUDIENCE) {
-    throw new AudienceRefusal(
-      "audience_too_large",
-      `More than ${MAX_AUDIENCE.toLocaleString()} leads match — narrow the audience; nothing was cut off silently.`,
-    );
+  const recent = await leadsMailedSince(organizationId, new Date(clock.nowMs() - DEDUPE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000));
+  const rows: LeadRow[] = [];
+  let recentlyMailedLeftOut = 0;
+  for (let lastId = 0; ; ) {
+    const page = await readAfter(lastId);
+    for (const r of page) {
+      if (!landIsIn(r) || !ownerIsIn(r)) continue;
+      if (filter.skipRecentlyMailed && recent.has(r.id)) recentlyMailedLeftOut++;
+      else rows.push(r);
+    }
+    // The cap is on who would be mailed, not on how many rows were read.
+    if (rows.length > MAX_AUDIENCE) {
+      throw new AudienceRefusal(
+        "audience_too_large",
+        `More than ${MAX_AUDIENCE.toLocaleString()} leads match — narrow the audience; nothing was cut off silently.`,
+      );
+    }
+    if (page.length <= MAX_AUDIENCE) break;
+    lastId = page[page.length - 1].id;
   }
 
-  return rows.map((r) => ({
+  const recipients = rows.map((r) => ({
     leadId: r.id,
     firstName: r.firstName,
     lastName: r.lastName,
@@ -393,10 +453,11 @@ async function resolveAudience(
     city: r.city!,
     state: r.state!,
     zip: r.zip!,
-    lastContactedAt: r.lastContactedAt,
+    recentlyMailed: recent.has(r.id),
     heirs: assessHeirsProperty({ names: [r.firstName, r.lastName, `${r.firstName ?? ""} ${r.lastName ?? ""}`], text: [r.notes] }),
     language: outreachLanguageForLead(r),
   }));
+  return { recipients, recentlyMailedLeftOut };
 }
 
 /**
@@ -449,6 +510,8 @@ interface QuotePayload {
   alternatives: ProviderQuote[];
   recentlyMailedCount: number;
   recentlyMailedFraction: number;
+  /** People left out because the investor asked to skip anyone mailed recently. */
+  recentlyMailedLeftOut: number;
   /**
    * Recipients whose record shows heirs' property or a partial / undivided
    * interest (shared/regulatory/heirsProperty.ts) — warned before the send,
@@ -468,7 +531,7 @@ interface QuotePayload {
 
 async function buildQuote(
   organizationId: number,
-  recipients: Recipient[],
+  { recipients, recentlyMailedLeftOut }: Audience,
   pieceType: PieceType,
   speed: MailShipmentSpeed,
   copy: string | undefined,
@@ -477,10 +540,7 @@ async function buildQuote(
   const pieces = recipientsToMailPieces(recipients, pieceType);
 
   // Recent-mail dedupe warn signal (UX-only — caller decides to warn).
-  const cutoff = new Date(clock.nowMs() - DEDUPE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
-  const recentlyMailedCount = recipients.filter(
-    (r) => r.lastContactedAt && r.lastContactedAt >= cutoff,
-  ).length;
+  const recentlyMailedCount = recipients.filter((r) => r.recentlyMailed).length;
   const recentlyMailedFraction = recipients.length > 0 ? recentlyMailedCount / recipients.length : 0;
 
   const digest = audienceDigest(recipients, pieceType, copy);
@@ -507,6 +567,7 @@ async function buildQuote(
       alternatives: [],
       recentlyMailedCount,
       recentlyMailedFraction,
+      recentlyMailedLeftOut,
     };
   }
 
@@ -562,6 +623,7 @@ async function buildQuote(
     alternatives: viable.filter((q) => q.provider !== provider),
     recentlyMailedCount,
     recentlyMailedFraction,
+    recentlyMailedLeftOut,
     ...heirs,
   };
 }
@@ -599,8 +661,8 @@ export function registerOutreachMailRoutes(app: Express): void {
 
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
-        const quote = await buildQuote(orgId, recipients, parsed.data.pieceType, parsed.data.speed, parsed.data.copy, parsed.data.language ?? "en");
+        const audience = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
+        const quote = await buildQuote(orgId, audience, parsed.data.pieceType, parsed.data.speed, parsed.data.copy, parsed.data.language ?? "en");
         res.json(quote);
       } catch (err) {
         if (err instanceof AudienceRefusal) return sendAudienceRefusal(res, err);
@@ -643,7 +705,7 @@ export function registerOutreachMailRoutes(app: Express): void {
       }
       try {
         const orgId = getOrganizationId(req);
-        const recipients = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
+        const { recipients } = await resolveAudience(orgId, parsed.data.audienceFilter, await assignedLeadScopeForRequest(req));
         const offset = parsed.data.offset ?? 0;
         const limit = parsed.data.limit ?? 50;
         res.json({
@@ -699,6 +761,12 @@ export function registerOutreachMailRoutes(app: Express): void {
         return Errors.badRequest(res, "An Idempotency-Key header identifying this send is required");
       }
 
+      // What is printed is this text. Without it the pieces came out blank and
+      // were paid for.
+      if (!copy?.trim()) {
+        return Errors.badRequest(res, "Write your message first. Nothing was queued or charged.", { reason: "empty_copy" });
+      }
+
       // The ethical-outreach check (shared/regulatory/ethicalOutreach.ts):
       // deceptive copy — an official-notice look, a guarantee, a claimed
       // conversation, a manufactured deadline — is refused before anything is
@@ -710,7 +778,7 @@ export function registerOutreachMailRoutes(app: Express): void {
       // never carry deceptive copy past the check the typed copy faces.
       const templateCopy = templateId != null ? await latestTemplateCopy(org.id, templateId) : null;
       const outreachFindings = [
-        ...checkOutreachTemplate({ text: copy ?? "" }),
+        ...checkOutreachTemplate({ text: copy }),
         ...(templateCopy ? checkOutreachTemplate({ text: templateCopy }) : []),
       ];
       if (refusesSend(outreachFindings)) {
@@ -738,12 +806,13 @@ export function registerOutreachMailRoutes(app: Express): void {
         // ONE audience read. The quote, the cap, the debit and the pieces
         // written all come from this set (it used to be read twice, so the
         // count charged and the pieces queued could differ).
-        const recipients = await resolveAudience(org.id, audienceFilter, await assignedLeadScopeForRequest(req));
+        const audience = await resolveAudience(org.id, audienceFilter, await assignedLeadScopeForRequest(req));
+        const { recipients } = audience;
         if (recipients.length === 0) {
           return Errors.badRequest(res, "No recipients match this audience filter");
         }
 
-        const quote = await buildQuote(org.id, recipients, pieceType, speed, copy);
+        const quote = await buildQuote(org.id, audience, pieceType, speed, copy);
         if (quote.audienceDigest !== expectedAudienceDigest) {
           // The set changed between the quote the investor confirmed and now
           // (a lead added, removed, opted out or re-addressed). Nothing is
@@ -815,6 +884,9 @@ export function registerOutreachMailRoutes(app: Express): void {
         }
 
         const leavesAt = new Date(clock.nowMs() + HOLD_WINDOW_MINUTES * 60 * 1000);
+        // Kept with the mailing: it may not leave under a different address
+        // nobody has verified (services/mail/returnAddress.ts).
+        const sender = await returnAddressInUse(org.id);
 
         // Lens 3 (Pricing Coherence) — debit the customer's credit pool for
         // the piece count BEFORE we persist the shipment. The /credits/summary
@@ -922,8 +994,8 @@ export function registerOutreachMailRoutes(app: Express): void {
                 deliveryEtaDays: quote.deliveryEtaDays,
                 label: label ?? null,
                 templateId: templateId ?? null,
-                copySnapshot: copy ?? null,
-                audienceFilter,
+                copySnapshot: copy,
+                audienceFilter: sender ? { ...audienceFilter, returnAddress: returnAddressOf(sender) } : audienceFilter,
                 leavesAt,
                 // Persist the exact draw so the flusher can refund on a send
                 // failure (never charge-without-send) + the cancel path can
@@ -1110,12 +1182,14 @@ export function registerOutreachMailRoutes(app: Express): void {
         if (!existing) return Errors.notFound(res, "Mail shipment");
 
         if (existing.status !== "queued") {
-          return Errors.badRequest(res, `Cannot cancel — shipment is ${existing.status}`);
+          return Errors.badRequest(res, existing.status === "cancelled" ? "This mailing is already cancelled." : CANNOT_CANCEL_NOW);
         }
         if (existing.leavesAt.getTime() <= clock.nowMs()) {
-          return Errors.badRequest(res, "Hold window has passed; shipment already in flight");
+          return Errors.badRequest(res, CANNOT_CANCEL_NOW);
         }
 
+        // Only while it is still held: the send worker may have picked it up
+        // since the read above, and that mail is going out.
         const [updated] = await db
           .update(mailShipments)
           .set({
@@ -1123,8 +1197,9 @@ export function registerOutreachMailRoutes(app: Express): void {
             cancelledAt: clock.now(),
             cancellationReason: typeof req.body?.reason === "string" ? req.body.reason : "user_cancelled",
           })
-          .where(and(eq(mailShipments.id, idParam), eq(mailShipments.organizationId, orgId)))
+          .where(and(eq(mailShipments.id, idParam), eq(mailShipments.organizationId, orgId), eq(mailShipments.status, "queued")))
           .returning();
+        if (!updated) return Errors.conflict(res, CANNOT_CANCEL_NOW);
 
         // Refund the pool draw posted at queue time. Prefer the EXACT debit
         // now persisted on the shipment (debitEventKey + debitedCents) — no
@@ -1170,8 +1245,9 @@ export function registerOutreachMailRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
 
       try {
-        // "Active" = anything that isn't fully delivered or cancelled.
-        const inFlightStatuses = ["queued", "sending", "sent", "partial_failed"];
+        // Everything but what was cancelled. A failed mailing used to be left
+        // out, so it vanished from the only list that would have said so.
+        const inFlightStatuses = ["queued", "sending", "sent", "partial_failed", "failed"];
 
         const shipments = await db
           .select()
@@ -1225,12 +1301,18 @@ export function registerOutreachMailRoutes(app: Express): void {
           .groupBy(mailShipmentPieces.shipmentId);
 
         const attrByShipment = new Map(attribution.map((a) => [a.shipmentId, a]));
+        const notAllMailed = shipments.filter((s) => s.status !== "queued" && s.cancellationReason);
+        const creditsReturned = await creditsReturnedFor(orgId, notAllMailed);
 
         res.json({
           shipments: shipments.map((s) => {
             const a = attrByShipment.get(s.id);
             return {
               ...serializeShipment(s),
+              // Why all of it, or some of it, was not mailed.
+              problem: notAllMailed.includes(s)
+                ? { reason: plainMailFailure(s.cancellationReason), creditsReturned: creditsReturned.get(s.id) ?? null }
+                : null,
               stageCounts: byShipment.get(s.id) ?? {},
               qrScans: a?.qrScans ?? 0,
               inboundCalls: a?.inboundCalls ?? 0,
@@ -1542,6 +1624,8 @@ export function registerOutreachMailRoutes(app: Express): void {
             campaigns: sql<number>`count(distinct ${mailShipments.id})::int`,
             sends: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece})::int`,
             responses: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece} and ${respondedPiece})::int`,
+            // What Use puts in the message box.
+            copy: sql<string | null>`(array_agg(${mailShipments.copySnapshot} order by ${mailShipments.queuedAt} desc) filter (where ${mailShipments.copySnapshot} is not null))[1]`,
             latestLabel: sql<string | null>`(array_agg(${mailShipments.label} order by ${mailShipments.queuedAt} desc))[1]`,
           })
           .from(mailShipments)
@@ -1558,6 +1642,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           rows.map((r) => ({
             id: r.templateId as number,
             name: r.latestLabel || `Template #${r.templateId}`,
+            copy: r.copy ?? "",
             campaigns: r.campaigns,
             sends: r.sends,
             ...(r.sends > 0 ? { responseRate: r.responses / r.sends } : {}),

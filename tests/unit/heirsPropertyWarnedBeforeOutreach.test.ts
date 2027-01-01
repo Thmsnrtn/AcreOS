@@ -61,7 +61,8 @@ vi.mock("../../server/db", () => {
     const c: any = { select: () => c, from: () => c, where: () => c, orderBy: () => c, limit: () => c, groupBy: () => c, innerJoin: () => c, leftJoin: () => c, then: (ok: any, no: any) => Promise.resolve(R.rows).then(ok, no) };
     return c;
   };
-  return { db: { select: () => chain(), insert: () => ({ values: () => ({ returning: async () => [] }) }), update: () => ({ set: () => ({ where: async () => [] }) }) }, withTransaction: async (fn: any) => fn(chain()) };
+  // 2026-12-31: the quote also asks who was mailed recently (selectDistinct).
+  return { db: { select: () => chain(), selectDistinct: () => chain(), insert: () => ({ values: () => ({ returning: async () => [] }) }), update: () => ({ set: () => ({ where: async () => [] }) }) }, withTransaction: async (fn: any) => fn(chain()) };
 });
 vi.mock("../../server/auth", () => ({ isAuthenticated: (_q: unknown, _s: unknown, next: () => void) => next() }));
 vi.mock("../../server/middleware/getOrCreateOrg", () => ({

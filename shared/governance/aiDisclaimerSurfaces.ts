@@ -80,7 +80,6 @@ export const AI_DISCLAIMER_SURFACES: readonly AiDisclaimerSurface[] = [
   { file: `${C}deal-feed/daily-deal-feed.tsx`, status: "added", before: "none", component: "RequiredDisclaimer", variant: "ai" },
   { file: `${C}due-diligence-panel.tsx`, status: "added", before: "none", component: "RequiredDisclaimer", variant: "ai" },
   { file: `${P}portfolio.tsx`, status: "added", before: "none", component: "RequiredDisclaimer", variant: "ai" },
-  { file: `${P}portfolio-optimizer.tsx`, status: "added", before: "none", component: "RequiredDisclaimer", variant: "ai" },
   {
     file: `${C}ai-reasoning.tsx`,
     status: "covered-by-host",
@@ -91,6 +90,7 @@ export const AI_DISCLAIMER_SURFACES: readonly AiDisclaimerSurface[] = [
   // ── Already carried a (non-"ai") disclaimer ───────────────────────────
   { file: `${P}finance.tsx`, status: "present", component: "DisclaimerBanner", variant: "finance" },
   { file: `${P}tax-optimizer.tsx`, status: "present", component: "RequiredDisclaimer", variant: "financial" },
+  { file: `${P}portfolio-optimizer.tsx`, status: "present", component: "RequiredDisclaimer", variant: "financial" }, // its AI recommendations were removed 2026-12-30
 
   // ── Marked not-advice (judgement calls — see reasons) ────────────────
   { file: `${C}content-generation.tsx`, status: "not-advice", reason: "Marketing/share copy generation (campaign subject+body); no importer in client/src today, so nothing mounts it." },
