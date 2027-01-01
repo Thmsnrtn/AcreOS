@@ -13,6 +13,8 @@
  * Routes:
  *   POST /api/rehabs/:rehabId/photos    — multipart upload (max 10 / req)
  *   GET  /api/rehabs/:rehabId/photos    — list photos grouped server-side
+ *   PATCH  /api/rehabs/:rehabId/photos/:photoId — move a photo to another tag
+ *   DELETE /api/rehabs/:rehabId/photos/:photoId — remove a photo and its file
  *
  * Storage: today we stub the blob store with a deterministic key path
  * (`rehabs/<rehabId>/<photoId>.<ext>`) and persist that key. When the
@@ -22,6 +24,7 @@
  */
 
 import type { Express, Response } from "express";
+import { z } from "zod";
 import { and, eq, desc } from "drizzle-orm";
 import { db } from "./db";
 import {
@@ -41,7 +44,7 @@ import {
 import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { persistPhotoBytes, photoStorageAvailable, PHOTO_STORAGE_UNAVAILABLE_MESSAGE } from "./services/photoStorage";
-import { signedOrgObjectUrl } from "./services/documentStore";
+import { deleteOrgObject, signedOrgObjectUrl } from "./services/documentStore";
 import { routeParam } from "./utils/routeParams";
 
 const photoUpload = createUploadMiddleware({ maxSizeMB: 10, maxFiles: 10, allowedTypes: ["image"] });
@@ -58,6 +61,9 @@ function extensionFromMime(mime: string | undefined): string {
   }
 }
 
+
+/** Null leaves the photo untagged. */
+const retagSchema = z.object({ tag: z.enum(REHAB_PHOTO_TAGS).nullable() }).strict();
 
 function isValidTag(t: unknown): t is RehabPhotoTag {
   return typeof t === "string" && (REHAB_PHOTO_TAGS as readonly string[]).includes(t);
@@ -269,6 +275,66 @@ export function registerRehabPhotoRoutes(app: Express): void {
           storageAvailable,
           groups: withUrls,
         });
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // ── PATCH /api/rehabs/:rehabId/photos/:photoId ───────────────────────────
+  app.patch(
+    "/api/rehabs/:rehabId/photos/:photoId",
+    isAuthenticated,
+    getOrCreateOrg,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const parsed = retagSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+        const [photo] = await db.update(rehabPhotos)
+          .set({ tag: parsed.data.tag })
+          .where(and(
+            eq(rehabPhotos.id, routeParam(req.params.photoId)),
+            eq(rehabPhotos.rehabId, routeParam(req.params.rehabId)),
+            eq(rehabPhotos.organizationId, orgId),
+          ))
+          .returning({ id: rehabPhotos.id, tag: rehabPhotos.tag });
+        if (!photo) return Errors.notFound(res, "Photo");
+        return res.json({ photo });
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // ── DELETE /api/rehabs/:rehabId/photos/:photoId ──────────────────────────
+  // The row and its file go together: if the file can't be deleted the row
+  // stays, so a photo that looks gone is gone.
+  app.delete(
+    "/api/rehabs/:rehabId/photos/:photoId",
+    isAuthenticated,
+    getOrCreateOrg,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const userId = getUserId(req);
+        const rehabId = routeParam(req.params.rehabId);
+        const photoId = routeParam(req.params.photoId);
+        const removed = await db.transaction(async (tx) => {
+          const [photo] = await tx.delete(rehabPhotos)
+            .where(and(
+              eq(rehabPhotos.id, photoId),
+              eq(rehabPhotos.rehabId, rehabId),
+              eq(rehabPhotos.organizationId, orgId),
+            ))
+            .returning({ id: rehabPhotos.id, s3Key: rehabPhotos.s3Key });
+          // A record from before photos were stored has no file to delete.
+          if (photo?.s3Key.startsWith("s3://")) await deleteOrgObject(orgId, photo.s3Key);
+          return photo;
+        });
+        if (!removed) return Errors.notFound(res, "Photo");
+        logger.info("[FF-7] rehab photo removed", { orgId, userId, metadata: { rehabId, photoId } });
+        return res.json({ deleted: true, id: removed.id });
       } catch (err) {
         return Errors.internal(res, err);
       }
