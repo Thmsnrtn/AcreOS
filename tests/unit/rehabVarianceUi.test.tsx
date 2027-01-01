@@ -57,6 +57,7 @@ const BIDS = {
     { id: "b1", contractorId: "c1", contractorName: "GC One", totalCents: 2_430_000, submittedAt: null, validUntil: null, categoryBreakdown: { kitchen: 1_650_000, flooring: 780_000 }, isAccepted: true, rejectedAt: null,
       vsEstimate: [{ category: "flooring", bidCents: 780_000, estimateCents: 600_000, deltaCents: 180_000, deltaPct: 30 }, { category: "kitchen", bidCents: 1_650_000, estimateCents: 1_500_000, deltaCents: 150_000, deltaPct: 10 }] },
       ],
+  committedFromOtherBids: [] as Array<{ lineId: string; category: string; committedCents: number; acceptedCents: number | null; contractorName: string }>,
   categories: ["flooring", "kitchen"],
   matrix: [
     { category: "flooring", cells: [{ bidId: "b1", contractorName: "GC One", cents: 780_000 }, { bidId: "b2", contractorName: "GC Two", cents: null }], minCents: 780_000, maxCents: 780_000, spreadCents: 0 },
@@ -80,6 +81,7 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 afterEach(async () => {
+  BIDS.committedFromOtherBids = [];
   await act(async () => root.unmount());
   container.remove();
   globalThis.fetch = realFetch;
@@ -155,5 +157,23 @@ describe("rehab page — three-way variance", () => {
     expect(q("bid-delta-b1-kitchen")?.textContent).toBe("+10% vs your estimate");
     expect(q("bid-apply-to-lines")?.textContent).toMatch(/GC One's accepted bid/);
     expect(q("button-apply-bid-to-lines")).not.toBeNull();
+    expect(q("bid-lines-from-another"), "only when a line holds another bid's amount").toBeNull();
+  });
+
+  it("lines still holding another bid's amounts are named, with what the accepted bid says", async () => {
+    BIDS.committedFromOtherBids = [
+      { lineId: "l1", category: "kitchen", committedCents: 930_000, acceptedCents: 1_650_000, contractorName: "GC Two" },
+      { lineId: "l2", category: "exterior_paint", committedCents: 200_000, acceptedCents: null, contractorName: "GC Two" },
+    ];
+    await renderPage();
+    const said = q("bid-lines-from-another")?.textContent ?? "";
+    expect(said).toContain("kitchen: $9,300 committed, the amount in GC Two's bid. GC One's bid says $16,500.");
+    expect(said).toContain("exterior paint: $2,000 committed, the amount in GC Two's bid. GC One's bid has no amount for it, so change that line yourself.");
+    expect(said).toContain("then apply the bid");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    BIDS.committedFromOtherBids = [BIDS.committedFromOtherBids[1]];
+    await renderPage();
+    expect(q("bid-lines-from-another")?.textContent, "applying the bid wouldn't change it").not.toContain("then apply the bid");
   });
 });

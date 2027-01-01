@@ -16,6 +16,7 @@ import {
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
 import { lateNotes, noteRiskFromBook } from "@shared/notes/noteBookReports";
+import { leadNotOptedOutSql } from "../services/leadContactability";
 import { clock } from "../utils/clock";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
 
@@ -175,6 +176,8 @@ export async function agingLeadCandidates(orgId: number, now: Date, scope?: Assi
         eq(leads.organizationId, orgId),
         sql`${leads.deletedAt} IS NULL`,
         notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
+        // An aging lead is one to contact; someone who said stop is not.
+        leadNotOptedOutSql(),
         sql`(coalesce(${leads.lastContactedAt}, ${leads.createdAt}) IS NULL OR coalesce(${leads.lastContactedAt}, ${leads.createdAt}) <= ${cutoff})`,
         inLeadScope(scope),
       ) as SQL,

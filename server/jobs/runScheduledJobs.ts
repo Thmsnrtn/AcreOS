@@ -1695,15 +1695,13 @@ function startOnboardingSweeperJob() {
  */
 function startCustomerLetterJob() {
   const ONE_HOUR = 60 * 60 * 1000;
-  log('Registering customer letter generator (1st of month, 15:00 UTC)', 'sovereign');
+  log('Registering customer letter generator (1st of month, from 15:00 UTC)', 'sovereign');
   trackInterval(async () => {
-    const now = clock.now();
-    if (now.getUTCDate() !== 1 || now.getUTCHours() !== 15) return;
-    // Monthly window — TTL = 60m (covers 15:xx UTC window). Per-org
-    // letters are idempotent by (orgId, monthKey) but the cross-org
-    // iteration itself burns OpenAI tokens — lock keeps that single-fire.
+    const { monthlyLettersDue, runMonthlyCustomerLetters } = await import('../services/customerNarrative');
+    if (!monthlyLettersDue(clock.now())) return;
+    // Every tick for the rest of the day catches up what a restart cut short: an
+    // org that has its letter gets no other, and a send is made once (its key).
     withJobLock("customer_letters_monthly", 60 * 60, async () => {
-      const { runMonthlyCustomerLetters } = await import('../services/customerNarrative');
       const r = await runMonthlyCustomerLetters();
       log(
         `[customer-letters] generated ${r.succeeded}/${r.orgsProcessed} for ${r.monthKey} (${r.failed} failed)`,

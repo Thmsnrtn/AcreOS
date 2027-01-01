@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -20,18 +19,14 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import {
   Shield,
-  TrendingUp,
-  TrendingDown,
-  Minus,
   RefreshCw,
-  AlertTriangle,
-  CheckCircle,
   Info,
   Layers,
   BarChart2,
-  Target,
 } from 'lucide-react';
 import { formatDate } from "@/lib/format";
+import { measuredLine, partsOf, savedScore } from "@/lib/land-score";
+import { LAND_SCORE_DIMENSIONS, landCreditScale, partsLine } from "@shared/land-score/parts";
 
 const reassurance = "Your selection is unchanged — try again.";
 
@@ -41,15 +36,6 @@ function scoreTier(score: number): "excellent" | "very good" | "good" | "fair" |
   if (score >= 580) return "good";
   if (score >= 500) return "fair";
   return "poor";
-}
-
-// Server rows persist `overallScore` on a 0–100 scale; this surface presents
-// the FICO-style 300–850 "credit scale". Map with the SAME formula the server
-// uses (lcsCreditScale) so the number the client shows matches the scale the
-// server graded on. Guard against missing/non-numeric values (older rows).
-function toCreditScore(overall0to100: number | null | undefined): number | null {
-  if (typeof overall0to100 !== "number" || Number.isNaN(overall0to100)) return null;
-  return Math.round(300 + (overall0to100 / 100) * 550);
 }
 
 // The row has no `riskLevel` column — the server derives one from the 300–850
@@ -81,19 +67,9 @@ const RISK_BADGE: Record<string, string> = {
   fair: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink',
   poor: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink',
   high: 'bg-acr-neg-soft text-acr-neg-soft-ink dark:bg-acr-neg-soft/30 dark:text-acr-neg-soft-ink',
-  // Portfolio risk-band labels (server emits low/medium/high from riskScore)
-  low: 'bg-acr-pos-soft text-acr-pos-soft-ink dark:bg-acr-pos-soft/30 dark:text-acr-pos-soft-ink',
-  medium: 'bg-acr-warn-soft text-acr-warn-soft-ink dark:bg-acr-warn-soft/30 dark:text-acr-warn-soft-ink',
 };
 
-const DIMENSION_LABELS: Record<string, string> = {
-  location: 'Location',
-  physical: 'Physical',
-  legal: 'Legal',
-  financial: 'Financial',
-  environmental: 'Environmental',
-  market: 'Market',
-};
+const DIMENSION_LABELS: Record<string, string> = Object.fromEntries(LAND_SCORE_DIMENSIONS.map((d) => [d.key, d.name]));
 
 function ScoreGauge({ score }: { score: number }) {
   const pct = ((score - 300) / 550) * 100;
@@ -170,24 +146,14 @@ function DimensionRadar({ factors }: { factors: Record<string, any> }) {
   );
 }
 
-const INVESTOR_STRATEGIES = [
-  { value: 'cash_flow', label: 'Cash flow' },
-  { value: 'appreciation', label: 'Appreciation' },
-  { value: 'flip', label: 'Flip' },
-] as const;
-
-type InvestorStrategy = 'cash_flow' | 'appreciation' | 'flip';
-
 export default function LandCreditPage() {
   useDocumentTitle("Land Credit Score");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
-  const [investorStrategy, setInvestorStrategy] = useState<InvestorStrategy>('cash_flow');
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const propertyId = useId();
-  const strategyId = useId();
 
   const { data: featureImportanceData, isLoading: featuresLoading, error: featuresError, refetch: refetchFeatures } = useQuery({
     queryKey: ['land-credit', 'feature-importance'],
@@ -271,20 +237,12 @@ export default function LandCreditPage() {
   // NOT at a top-level `factors` key. Optional — pre-S2a rows may lack it.
   const factors = latestScore?.scoreBreakdown?.factors;
   // Mapped 300–850 credit score for this parcel (from the 0–100 overallScore column).
-  const latestCreditScore = toCreditScore(latestScore?.overallScore);
+  const latestCreditScore = savedScore(latestScore);
   const latestRiskLevel =
     latestCreditScore != null ? riskLevelFromCreditScore(latestCreditScore) : null;
-  const distribution = portfolioData?.distribution;
+  // No score on file is not an average of zero.
+  const distribution = portfolioData?.distribution?.gradeDistribution?.length > 0 ? portfolioData.distribution : null;
   const featureImportance: any[] = featureImportanceData?.features ?? [];
-
-  // Personalized score
-  const personalizedScore =
-    latestCreditScore != null
-      ? (() => {
-          const adj: Record<InvestorStrategy, number> = { cash_flow: 3, appreciation: 8, flip: 13 };
-          return Math.min(850, Math.max(300, latestCreditScore + (adj[investorStrategy] || 0)));
-        })()
-      : null;
 
   // Historical score trend data — map each row's 0–100 overallScore to the
   // 300–850 scale the chart's Y axis expects. Rows carry `createdAt` only.
@@ -294,7 +252,7 @@ export default function LandCreditPage() {
       .reverse()
       .map((h: any) => ({
         date: new Date(h.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        score: toCreditScore(h.overallScore),
+        score: savedScore(h),
       }))
       .filter((d: { score: number | null }) => d.score != null);
 
@@ -310,7 +268,7 @@ export default function LandCreditPage() {
             Land Credit Score
           </h1>
           <p className="text-muted-foreground mt-1">
-            Proprietary 300–850 intelligence score for every parcel — the FICO equivalent for land.
+            One 300–850 figure for a parcel, from its soil, flood zone, wetlands, zoning, road access and price per acre. It scores the land, not a person.
           </p>
         </div>
         <Button
@@ -346,19 +304,6 @@ export default function LandCreditPage() {
                 aria-label="Property to score"
               />
             </div>
-            <div>
-              <Label htmlFor={strategyId} className="text-xs">Investor strategy</Label>
-              <Select value={investorStrategy} onValueChange={(v) => setInvestorStrategy(v as InvestorStrategy)}>
-                <SelectTrigger id={strategyId} className="w-56">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {INVESTOR_STRATEGIES.map(s => (
-                    <SelectItem key={s.value} value={s.value}>Optimize: {s.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
             <Button
               disabled={!selectedPropertyId || scoreMutation.isPending}
               onClick={() => scoreMutation.mutate(selectedPropertyId)}
@@ -376,25 +321,18 @@ export default function LandCreditPage() {
                 <DialogContent className="max-w-2xl">
                   <DialogHeader>
                     <DialogTitle>Score drill-down</DialogTitle>
-                    <DialogDescription>Factor-level analysis with improvement suggestions</DialogDescription>
+                    <DialogDescription>{measuredLine(latestScore) ?? "This score was saved before we kept which parts were measured. Calculate it again to see them."}</DialogDescription>
                   </DialogHeader>
                   <ul className="space-y-3 pt-2 list-none p-0 m-0" aria-label="Score factors">
                     {factors && Object.entries(factors).map(([key, val]: [string, any]) => {
                       const score = val?.score ?? 0;
                       const dim = DIMENSION_LABELS[key];
-                      const trendIcon = score >= 65 ? "improving" : score >= 45 ? "neutral" : "declining";
+                      const parts = partsOf(latestScore, key);
                       return (
                         <li key={key} className="p-3 border rounded-card">
                           <div className="flex items-center justify-between mb-2">
                             <span className="font-medium capitalize">{dim}</span>
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm tabular-nums" aria-label={`${dim} score: ${score} of 100, trend ${trendIcon}`}>{score}/100</span>
-                              {score >= 65
-                                ? <TrendingUp className="w-4 h-4 text-acr-pos" aria-hidden="true" />
-                                : score >= 45
-                                ? <Minus className="w-4 h-4 text-acr-warn" aria-hidden="true" />
-                                : <TrendingDown className="w-4 h-4 text-acr-neg" aria-hidden="true" />}
-                            </div>
+                            <span className="text-sm tabular-nums">{score}/100</span>
                           </div>
                           <Progress
                             value={score}
@@ -405,11 +343,12 @@ export default function LandCreditPage() {
                             aria-valuemax={100}
                             aria-label={`${dim} dimension score`}
                           />
-                          <p className="text-xs text-muted-foreground">
-                            {score < 60
-                              ? `Improvement needed: focus on ${key} factors to increase score.`
-                              : `This dimension is performing well.`}
-                          </p>
+                          {parts && parts.measured.length > 0 && (
+                            <p className="text-xs">Measured: {parts.measured.map((m) => (m.source ? `${m.name} (${m.source})` : m.name)).join(", ")}</p>
+                          )}
+                          {parts && parts.assumed.length > 0 && (
+                            <p className="text-xs text-muted-foreground">Assumed: {parts.assumed.join(", ")}</p>
+                          )}
                         </li>
                       );
                     })}
@@ -481,6 +420,9 @@ export default function LandCreditPage() {
                       </Badge>
                     )}
                   </div>
+                  {measuredLine(latestScore) && (
+                    <p className="text-xs text-center text-muted-foreground" data-testid="land-credit-measured">{measuredLine(latestScore)}</p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Last updated <time dateTime={latestScore.createdAt}>{formatDate(latestScore.createdAt)}</time>
                   </p>
@@ -521,103 +463,6 @@ export default function LandCreditPage() {
                   </ul>
                 </CardContent>
               </Card>
-
-              {/* Strengths / Weaknesses / Recommendations — these arrays live ONLY on
-                  the POST /score response, which the mutation discards; history rows
-                  do not carry them. Guarded on real data so the cards stay hidden
-                  honestly rather than fabricating placeholder insights. */}
-              {latestScore.strengths?.length > 0 && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-acr-pos dark:text-acr-pos">
-                      <CheckCircle className="w-4 h-4" aria-hidden="true" />
-                      Strengths
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2 list-none p-0 m-0" aria-label="Score strengths">
-                      {latestScore.strengths.map((s: string, i: number) => (
-                        <li key={i} className="flex items-start gap-2 text-sm">
-                          <TrendingUp className="w-4 h-4 mt-0.5 text-acr-pos shrink-0" aria-hidden="true" />
-                          {s}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Weaknesses */}
-              {latestScore.weaknesses?.length > 0 && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-acr-warn dark:text-acr-warn">
-                      <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                      Weaknesses
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2 list-none p-0 m-0" aria-label="Score weaknesses">
-                      {latestScore.weaknesses.map((w: string, i: number) => (
-                        <li key={i} className="flex items-start gap-2 text-sm">
-                          <TrendingDown className="w-4 h-4 mt-0.5 text-acr-warn shrink-0" aria-hidden="true" />
-                          {w}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Recommendations */}
-              {latestScore.recommendations?.length > 0 && (
-                <Card className="lg:col-span-1">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Info className="w-4 h-4 text-acr-accent" aria-hidden="true" />
-                      Recommendations
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2 list-none p-0 m-0" aria-label="Recommendations to improve score">
-                      {latestScore.recommendations.map((r: string, i: number) => (
-                        <li key={i} className="flex items-start gap-2 text-sm">
-                          <Minus className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" aria-hidden="true" />
-                          {r}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Personalized Score */}
-              {personalizedScore && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                      <Target className="w-4 h-4 text-acr-brand" aria-hidden="true" />
-                      Personalized for {INVESTOR_STRATEGIES.find(s => s.value === investorStrategy)?.label}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <dl className="flex items-center gap-4">
-                      <div>
-                        <dt className="text-xs text-muted-foreground">Base score</dt>
-                        <dd className="text-2xl font-bold tabular-nums">{latestCreditScore}</dd>
-                      </div>
-                      <div className="text-muted-foreground" aria-hidden="true">→</div>
-                      <div>
-                        <dt className="text-xs text-muted-foreground">Adjusted score</dt>
-                        <dd className="text-2xl font-bold text-acr-brand tabular-nums">{personalizedScore}</dd>
-                      </div>
-                    </dl>
-                    <p className="text-xs text-muted-foreground mt-2">
-                      Adjusted by weighting factors most relevant to {investorStrategy.replace(/_/g, ' ')} strategy.
-                    </p>
-                  </CardContent>
-                </Card>
-              )}
 
               {/* Historical Score Trend */}
               {scoreTrend.length > 1 && (
@@ -689,7 +534,7 @@ export default function LandCreditPage() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-5xl font-bold text-primary tabular-nums">
-                    {toCreditScore(distribution.avgScore) ?? '—'}
+                    {landCreditScale(distribution.avgScore)}
                   </div>
                   <div className="text-sm text-muted-foreground mt-1">300–850 scale</div>
                 </CardContent>
@@ -802,14 +647,7 @@ export default function LandCreditPage() {
 
               {!featuresLoading && !featuresError && (
               <ul className="space-y-4 list-none p-0 m-0" aria-label="Scoring factors and their weights">
-                {(featureImportance.length > 0 ? featureImportance : [
-                  { factor: 'Location', weight: 25, description: 'Market strength, population growth, economic health, accessibility' },
-                  { factor: 'Financial', weight: 20, description: 'Cash flow, appreciation, liquidity, tax burden, maintenance cost' },
-                  { factor: 'Physical', weight: 20, description: 'Topography, soil quality, water access, utilities, road access' },
-                  { factor: 'Legal', weight: 15, description: 'Zoning, restrictions, mineral rights, water rights, clear title' },
-                  { factor: 'Environmental', weight: 10, description: 'Flood risk, wildfire, contamination, wetlands, endangered species' },
-                  { factor: 'Market', weight: 10, description: 'Demand, supply, price history, days on market, comparables' },
-                ]).map((f: any) => (
+                {(featureImportance.length > 0 ? featureImportance : LAND_SCORE_DIMENSIONS.map((d) => ({ factor: d.name, weight: d.weight, description: partsLine(d) }))).map((f: any) => (
                   <li key={f.factor} className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="font-medium">{f.factor}</span>

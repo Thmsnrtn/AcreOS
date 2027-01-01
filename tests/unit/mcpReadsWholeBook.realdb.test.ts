@@ -227,8 +227,9 @@ describeReal("the MCP servers read the whole book (real DB)", () => {
     expect(r.data.properties).toEqual({ total: FRESH + 5, byStatus: { prospect: FRESH, owned: 4, sold: 1 } });
     expect(r.data.deals.total).toBe(FRESH + 3);
     expect(r.data.deals.byStatus).toEqual({ negotiating: FRESH, closed: 2, cancelled: 1 });
-    // Σ (offer, else accepted): 5000 × $1 + 100 + 200 + 50.
-    expect(r.data.deals.pipelineValue).toBe(FRESH + 350);
+    // (2027-01-01) The open deals only, as Today and the Deals page say it: 5000 × $1.
+    // It used to add the closed deals' $300 and the cancelled one's $50.
+    expect(r.data.deals.pipelineValue).toBe(FRESH);
     // The one active note; the 5000 fresh notes are paid off.
     expect(r.data.finance).toEqual({ activeNotes: 1, monthlyCashflow: 100, totalOutstanding: 1000 });
   }, 60_000);

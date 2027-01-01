@@ -189,6 +189,8 @@ function primeStatutoryReads(lease: object, lateFeeCents = 0, chargeId = RES_CHA
     .mockReturnValueOnce(chain([lease]))
     .mockReturnValueOnce(chain([RULE_ROW]))
     .mockReturnValueOnce(chain([]))
+    // 2027-01-01: the lease's scheduled rent changes (none).
+    .mockReturnValueOnce(chain([]))
     // The apply's locked re-read (risk-money audit M10): unchanged.
     .mockReturnValueOnce(chain([chargeFor(lease as { id: string }, chargeId, lateFeeCents)]));
   dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
@@ -416,6 +418,8 @@ describe("the org-wide queue routes each charge by its lease's kind", () => {
         { charge: chargeFor(COMM_LEASE, COMM_CHARGE_ID), lease: COMM_LEASE },
         { charge: chargeFor(RES_LEASE, RES_CHARGE_ID, 5_000), lease: RES_LEASE },
       ]))
+      // 2027-01-01: the lease's scheduled rent changes (none).
+      .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([RULE_ROW]))
       .mockReturnValueOnce(chain([]));
     dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });

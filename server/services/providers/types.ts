@@ -200,6 +200,13 @@ export interface DataProvider {
    * Return 0 for free providers.
    */
   costPerLookupCents(category: DataCategory): number;
+  /** The source behind a category, as shown to people ("FEMA NFHL"). Defaults to displayName. */
+  sourceName?(category: DataCategory): string;
+  /**
+   * True when each category is a different outside source. The circuit breaker
+   * then counts each on its own, so FEMA being down does not stop USDA.
+   */
+  readonly breakerPerCategory?: boolean;
   /** Whether the provider has valid credentials configured */
   isConfigured(organizationId?: number): Promise<boolean>;
   /** Perform a single-category lookup */

@@ -34,6 +34,7 @@ import { wsServer } from "../websocket";
 import { dispatchForTool, type PaxAskOrigin, type PaxAskSourceRef } from "@shared/pax-controls";
 import { clock } from "../utils/clock";
 import type { LeadViewer } from "./noticeLeadScope";
+import { waitingAsk } from "./waitingAsk";
 
 /**
  * Tools that require an explicit human approval before execution
@@ -136,19 +137,7 @@ export async function proposePendingAction(params: {
   const contentHash = actionContentHash(params.toolName, params.args);
   const now = clock.nowMs();
 
-  const existing = await db
-    .select()
-    .from(pendingActions)
-    .where(
-      and(
-        eq(pendingActions.organizationId, params.organizationId),
-        eq(pendingActions.toolName, params.toolName),
-        eq(pendingActions.contentHash, contentHash),
-        eq(pendingActions.status, "pending"),
-      ),
-    );
-
-  const live = existing.find((row) => row.expiresAt && row.expiresAt.getTime() > now);
+  const live = await waitingAsk(params.organizationId, params.toolName, params.args);
   if (live) return live;
 
   const inserted = await db

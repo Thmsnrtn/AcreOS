@@ -176,7 +176,8 @@ describeReal("Pax's system context reads the whole book (real DB)", () => {
     expect(m.deals.keyStats.closed).toBe(2);
     expect(m.deals.keyStats.acquisitions).toBe(5000);
     expect(m.deals.keyStats.dispositions).toBe(2);
-    expect(m.deals.keyStats.totalPipelineValue).toBe(5200);
+    // (2027-01-01) Pax is told this is the OPEN deals, so the two closed $100 sales are out.
+    expect(m.deals.keyStats.totalPipelineValue).toBe(5000);
     expect(m.deals.recentCount).toBe(5000);
 
     // Serviced notes: 5000 fresh active + 2 old active + 1 defaulted.

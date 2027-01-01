@@ -50,6 +50,7 @@ import { esc, landFactsJsonLd, renderLandFactsHtml } from "./services/publicLand
 import { DISCLAIMER_INFORMATIONAL_SCORE } from "./services/legalDisclaimers";
 import type { PublicParcelReport } from "@shared/schema";
 import { routeParam } from "./utils/routeParams";
+import { couldNotReachText } from "@shared/parcel/lookupMiss";
 
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || APP_ORIGIN;
 
@@ -140,6 +141,14 @@ router.get(
             reason: "daily_capacity",
             message:
               "New public reports are at today's capacity. Reports that already exist still load — try this parcel again tomorrow, or sign up to run lookups inside RangeMeridian.",
+            land,
+          });
+        }
+        if (result.reason === "source_unreachable") {
+          return res.json({
+            found: false,
+            reason: "source_unreachable",
+            message: couldNotReachText("County GIS"),
             land,
           });
         }
@@ -331,7 +340,9 @@ export function registerPublicParcelReportPages(app: Express): void {
         const png = await sharp(Buffer.from(buildOgSvg(report))).png().toBuffer();
         publicParcelReportEventsTotal.inc({ event: "og_image" });
         res.setHeader("Content-Type", "image/png");
-        res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
+        // A card drawn while a source was out is replaced as soon as the report is.
+        const maxAge = report.lcs.waitingOn?.length ? 3600 : 86400;
+        res.setHeader("Cache-Control", `public, max-age=${maxAge}, s-maxage=${maxAge}`);
         return res.send(png);
       } catch (err) {
         // Errors.internal auto-logs — no separate logger.error needed.

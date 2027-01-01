@@ -351,6 +351,28 @@ describe.runIf(realDbAvailable)("rehab budget, days held, contractor years and b
       }
     });
 
+    it("accepting a second bid says which lines still hold the first one's amounts, until it is applied", async () => {
+      const held = async () => (await get(`/api/rehabs/${rehab}/bids`)).committedFromOtherBids;
+      const first = await bidOf(150_000, { category_breakdown: JSON.stringify({ kitchen: 100_000, flooring: 50_000 }) });
+      await q("UPDATE contractors SET name = 'First GC' WHERE id = $1", first.contractor);
+      const second = await bidOf(90_000);
+      await line(rehab, "kitchen", 80_000, 100_000);
+      await line(rehab, "flooring", 40_000, 50_000);
+      await line(rehab, "roof", 40_000, 45_000); // typed by hand: no bid says this
+      expect(await held(), "nothing is accepted yet").toEqual([]);
+      await accept(first.id)().expect(200);
+      expect(await held(), "the lines are the accepted bid's own").toEqual([]);
+
+      await accept(second.id)().expect(200);
+      const sorted = (await held()).sort((a: { category: string }, b: { category: string }) => a.category.localeCompare(b.category));
+      expect(sorted).toEqual([
+        { lineId: expect.any(String), category: "flooring", committedCents: 50_000, acceptedCents: null, contractorName: "First GC" },
+        { lineId: expect.any(String), category: "kitchen", committedCents: 100_000, acceptedCents: 90_000, contractorName: "First GC" },
+      ]);
+      await request(app).post(`/api/bids/${second.id}/apply-to-lines`).send({ categories: ["kitchen"], replaceCommitted: true }).expect(200);
+      expect((await held()).map((l: { category: string }) => l.category)).toEqual(["flooring"]);
+    });
+
     it("an accepted bid stays while its amounts are committed on the lines, then goes and the others open up again", async () => {
       const accepted = await bidOf(100_000, { is_accepted: true });
       const other = await bidOf(90_000, { rejected_at: "2026-12-01T00:00:00Z" });

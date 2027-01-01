@@ -20,10 +20,11 @@
  *
  * `scope` narrows the LEAD figures to one team member's assigned leads.
  */
-import { and, count, desc, eq, gt, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { deals, leads, notes, properties } from "@shared/schema";
-import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { dealValueCentsSql } from "./dealValueSql";
 import { liveNote } from "./liveNotes";
 import { openNote } from "./openNotes";
 import { inLeadScope, type AssignedLeadScope } from "./leadScope";
@@ -102,7 +103,8 @@ export async function paxBookContext(orgId: number, since: Date, scope?: Assigne
     .select({
       acquisitions: sql<number>`count(*) filter (where ${deals.type} = 'acquisition')`,
       dispositions: sql<number>`count(*) filter (where ${deals.type} = 'disposition')`,
-      offers: sql<string>`coalesce(sum(${deals.offerAmount}), 0)`,
+      // Pax is told "Pipeline value (open deals)": the Deals page's deals, at its value.
+      openCents: sql<string>`coalesce(sum(${dealValueCentsSql()}) filter (where ${inArray(deals.status, ACTIVE_DEAL_STATUSES)}), 0)`,
     })
     .from(deals)
     .where(and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])));
@@ -167,7 +169,7 @@ export async function paxBookContext(orgId: number, since: Date, scope?: Assigne
       closed: dealsByStatus["closed"] ?? 0,
       acquisitions: Number(dealSumRow?.acquisitions ?? 0),
       dispositions: Number(dealSumRow?.dispositions ?? 0),
-      totalPipelineValue: Number(dealSumRow?.offers ?? 0),
+      totalPipelineValue: Number(dealSumRow?.openCents ?? 0) / 100,
       newThisWeek: Number(dealNewRow?.n ?? 0),
       recent: recentDeals,
     },

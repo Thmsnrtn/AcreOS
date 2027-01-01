@@ -170,7 +170,7 @@ describe("seam routing — keyed → registry lookup restricted to residential-c
     expect(tier).toBe("pro"); // ATTOM's registration tier — access is key+metering-governed
     expect(balance).toBe(20); // the one lookup the pool just paid for
     expect(orgId).toBe(42);
-    expect(opts).toEqual({ allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, poolPreDebited: true });
+    expect(opts).toEqual({ allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, onMiss: expect.any(Function), poolPreDebited: true });
     expect(poolDebitMock).toHaveBeenCalledTimes(1);
     expect(poolDebitMock.mock.calls[0][0]).toMatchObject({ organizationId: 42, action: "comps_lookup", units: 1 });
     expect(RESIDENTIAL_CAPABLE_PROVIDERS).toEqual(["attom"]);
@@ -184,7 +184,7 @@ describe("seam routing — keyed → registry lookup restricted to residential-c
     const outcome = await getResidentialValuation(42, SUBJECT);
     expect(outcome.status).toBe("ok");
     expect(lookupMock.mock.calls[0][0]).toBe("valuation");
-    expect(lookupMock.mock.calls[0][5]).toEqual({ allowProviders: ["attom"], poolPreDebited: true });
+    expect(lookupMock.mock.calls[0][5]).toEqual({ allowProviders: ["attom"], onMiss: expect.any(Function), poolPreDebited: true });
   });
 
   it("address subjects map to the address LookupInput", async () => {
@@ -273,14 +273,24 @@ describe("seam routing — keyed → registry lookup restricted to residential-c
     expect(refundMock).not.toHaveBeenCalled();
   });
 
-  it("registry null (provider failed / circuit open) → honest no_data, never a fabricated result", async () => {
+  // 2027-01-01: this pinned "provider failed → no_data", which told the customer
+  // ATTOM had no comparables when nobody had heard from ATTOM. The refund and
+  // never-a-fabricated-result parts stand; the two reasons are now apart.
+  it.each([
+    ["no_record", "no_data", "no residential comparables"],
+    ["unreachable", "unavailable", "We couldn't get an answer from ATTOM just now"],
+  ])("registry null because of %s → %s, with the debit returned", async (kind, status, words) => {
     platformKeyed = true;
     poolRemaining = 100;
-    lookupMock.mockResolvedValue(null);
+    lookupMock.mockImplementation(async (...args: unknown[]) => {
+      (args[5] as { onMiss: (m: unknown) => void }).onMiss({ category: "comps", kind, sources: ["ATTOM"] });
+      return null;
+    });
     const outcome = await getResidentialComps(42, SUBJECT);
-    expect(outcome.status).toBe("no_data");
-    if (outcome.status !== "no_data") throw new Error("unreachable");
-    expect(outcome.message).toContain("no residential comparables");
+    expect(outcome.status).toBe(status);
+    if (outcome.status === "ok") throw new Error("unreachable");
+    expect(outcome.message).toContain(words);
+    expect(refundMock).toHaveBeenCalledTimes(1);
   });
 });
 

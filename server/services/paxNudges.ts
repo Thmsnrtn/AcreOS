@@ -3,6 +3,7 @@
 
 import { db } from "../db";
 import { eq, and, lt, isNull, count, desc, gte, or, lte, sql, notInArray } from "drizzle-orm";
+import { openDealsValue } from "@shared/deals/dealValue";
 import { realDeal, realLead } from "./onboarding/sampleFilters";
 import {
   organizations, leads, properties, deals, tasks,
@@ -183,18 +184,17 @@ async function generateNudgesForOrg(org: Organization): Promise<void> {
 
   // ── Pipeline health ───────────────────────────────────────────────────────
   try {
-    const allDeals = await db.select({ id: deals.id, status: deals.status, offerAmount: deals.offerAmount })
+    const allDeals = await db.select({ status: deals.status, offerAmount: deals.offerAmount, acceptedAmount: deals.acceptedAmount })
       .from(deals)
       .where(and(eq(deals.organizationId, orgId), realDeal()));
-    const activeDeals = allDeals.filter(d => !["closed", "lost", "cancelled"].includes(d.status ?? ""));
-    const totalValue = activeDeals.reduce((s, d) => s + Number(d.offerAmount ?? 0), 0);
-    if (activeDeals.length > 0 && totalValue > 0) {
+    const open = openDealsValue(allDeals);
+    if (open.cents > 0) {
       nudgesToInsert.push({
         organizationId: orgId,
-        content: `You have ${activeDeals.length} active deals worth $${totalValue.toLocaleString()} in your pipeline. Run a pipeline analysis to identify the best opportunities.`,
+        content: `You have ${open.count} active deals worth $${(open.cents / 100).toLocaleString()} in your pipeline${open.withoutPrice > 0 ? ` (${open.withoutPrice} with no price yet)` : ""}. Run a pipeline analysis to identify the best opportunities.`,
         category: "opportunity",
         priority: 4,
-        actionPrompt: `/pipeline — Analyze my current pipeline of ${activeDeals.length} deals. Which have the highest probability of closing and what should I focus on?`,
+        actionPrompt: `/pipeline — Analyze my current pipeline of ${open.count} deals. Which have the highest probability of closing and what should I focus on?`,
       });
     }
   } catch {}

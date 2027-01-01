@@ -276,6 +276,31 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         description: "When something waiting for your tap expired — ask Pax to draft it again",
         defaultChannels: { email: false, sms: false, push: false, inApp: true },
       },
+      {
+        id: "pax.prompt_stopped",
+        label: "A scheduled prompt stopped running",
+        description: "When a plan limit stops your scheduled prompts, or one is turned off because the person who set it up left your team",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+    ],
+  },
+  {
+    id: "summaries",
+    label: "Summary emails",
+    description: "How your business is doing, sent to the account owner",
+    events: [
+      {
+        id: "summary.daily_briefing",
+        label: "Your daily email",
+        description: "Every morning: your open deals, leads to call and what to do first. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
+      },
+      {
+        id: "summary.monthly_letter",
+        label: "Your monthly letter from Pax",
+        description: "On the 1st: what happened last month, and one thing to do next. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
+      },
     ],
   },
   {
