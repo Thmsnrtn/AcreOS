@@ -9,11 +9,11 @@ Pax read out "0 views, 0 inquiries" for a listing. Nothing counts either, so it 
 **What changed.**
 
 - The next run is the next time the clock in that zone shows the hour, on the right day. Days are counted on the calendar.
-- "Skip for now" saves the device's time zone first. It only does so the first time, so a zone chosen later in Settings is never undone. If the zone can't be saved, skipping still works.
+- "Skip for now" saves the device's time zone first. It only does so the first time, so a zone chosen later in Settings is never undone. If the app can't tell whether it is the first time, it leaves the zone alone. If the zone can't be saved, skipping still works.
 - Pax no longer gives a listing's views and inquiries, and knows they aren't counted.
 - A lowest price sent as empty text is refused with the reason.
 
-**Proof.** `promptScheduleParity.test.ts` asks for the next run every five hours through a year, in six zones, clock changes included. It also lists the eight answers where the old sum was wrong. `timeZoneCard.test.tsx` presses "Skip for now" on the real page. Ten deliberate breaks each fail a test. The tests around it: 1748 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `promptScheduleParity.test.ts` asks for the next run every five hours through a year, in six zones, clock changes included. It also lists the eight answers where the old sum was wrong. `timeZoneCard.test.tsx` presses "Skip for now" on the real page. Eleven deliberate breaks each fail a test. The tests around it: 1748 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 

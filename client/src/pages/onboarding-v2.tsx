@@ -350,7 +350,9 @@ export default function OnboardingV2() {
   // zone chosen in Settings. Not worth stopping sign-up for.
   const saveDeviceZone = async () => {
     const zone = deviceTimeZone();
-    const before = onboardingStatus?.data;
+    // Can't tell whether this is the first time through: leave the zone alone.
+    if (!onboardingStatus) return;
+    const before = onboardingStatus.data;
     if (!zone || zone === orgData?.timezone || before?.businessType || before?.skipped) return;
     await timeZoneMutation
       .mutateAsync(zone)

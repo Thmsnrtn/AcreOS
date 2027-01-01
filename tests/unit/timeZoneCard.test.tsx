@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   role: "owner",
   fail: null as string | null,
   refuseZone: false,
+  statusDown: false,
   device: "America/Denver" as string | null,
   patches: [] as Record<string, unknown>[],
   reads: [] as string[],
@@ -55,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  Object.assign(h, { org: { id: 7, name: "Cedar Land", timezone: "America/New_York", settings: {} }, setup: {}, role: "owner", fail: null, refuseZone: false, device: "America/Denver", patches: [], reads: [], skips: [] });
+  Object.assign(h, { org: { id: 7, name: "Cedar Land", timezone: "America/New_York", settings: {} }, setup: {}, role: "owner", fail: null, refuseZone: false, device: "America/Denver", patches: [], reads: [], skips: [], statusDown: false });
   queryClient.clear();
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -64,6 +65,7 @@ beforeEach(() => {
     if (h.fail && url.includes(h.fail)) return json({ error: "x", message: "down", statusCode: 500 }, 500);
     if (url.includes("/api/me/ai-disclosure/status")) return json({ disclosed: true, version: AI_DISCLOSURE_VERSION, at: "2026-11-01T00:00:00Z" });
     if (url.includes("/api/me/permissions")) return json({ role: h.role, permissions: {} });
+    if (url.includes("/api/onboarding/status") && h.statusDown) return json({ error: "INTERNAL", message: "Something went wrong", statusCode: 500 }, 500);
     if (url.includes("/api/onboarding/status")) return json({ completed: false, currentStep: 0, data: h.setup });
     if (url.includes("/api/onboarding/skip")) h.skips.push(h.patches.length);
     if (url.includes("/onboarding-verticals.json")) return json(verticals);
@@ -213,6 +215,12 @@ describe("the zone a new account starts on", () => {
 
   it.each([{ skipped: true }, { businessType: "land_flipper" }])("is left alone when set-up is skipped a second time (%j)", async (before) => {
     h.setup = before;
+    await skip();
+    expect(zones()).toEqual([]);
+  });
+
+  it("is left alone when the app can't tell whether set-up was done before", async () => {
+    h.statusDown = true;
     await skip();
     expect(zones()).toEqual([]);
   });
