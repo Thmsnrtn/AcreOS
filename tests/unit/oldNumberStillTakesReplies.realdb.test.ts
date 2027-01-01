@@ -131,6 +131,35 @@ describe.runIf(realDbAvailable)("after the sending number changes — real datab
     expect(await stopTo(OLD)).toEqual({ status: 200, optedOut: true });
   });
 
+  /** Settings → disconnect, the same button for both forms below. */
+  const disconnect = async () => (await request(app).delete("/api/byok/twilio")).status;
+  const RECONNECTS = [["the key form", retypeTheKey], ["the texting form", smsSettings]] as const;
+
+  it.each(RECONNECTS)("disconnected first, then connected with a new number in %s: a STOP to the old one still arrives", async (_form, connect) => {
+    expect(await disconnect()).toBe(200);
+    expect(await sender()).toBeNull();
+    expect(await connect()).toBe(200);
+    expect(await sender()).toBe(NEW);
+    expect(await stopTo(OLD)).toEqual({ status: 200, optedOut: true });
+  });
+
+  it("only the last connection counts: reconnecting the same number lists nothing, and another account claims nothing", async () => {
+    await disconnect();
+    expect((await request(app).post("/api/byok").send({ channel: "twilio", plaintext: `${ACCOUNT}:${TOKEN}:${OLD}` })).status).toBe(200);
+    expect((await numbers()).map((n) => n.phoneNumber)).toEqual([NEW]);
+    await disconnect();
+    expect((await request(app).post("/api/byok").send({ channel: "twilio", plaintext: `${OTHER_ACCOUNT}:${TOKEN}:${NEW}` })).status).toBe(200);
+    expect((await numbers()).map((n) => n.phoneNumber)).toEqual([NEW]);
+  });
+
+  it("the last connection is told as an account and a number, never the login", async () => {
+    await disconnect();
+    const { getByokCredential, lastConnectedTwilioNumber } = await import("../../server/services/byok/key-vault");
+    expect(await lastConnectedTwilioNumber(org.id)).toEqual({ accountSid: ACCOUNT, phoneNumber: OLD });
+    expect(await getByokCredential({ organizationId: org.id, channel: "twilio" })).toBeNull();
+    expect(await lastConnectedTwilioNumber(-1)).toBeNull();
+  });
+
   it("a number the account no longer has is not put on the list", async () => {
     onAccount = onAccount.filter((n) => n.phone_number !== OLD);
     expect(await setDefault()).toBe(200);

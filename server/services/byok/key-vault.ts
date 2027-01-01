@@ -122,6 +122,40 @@ export async function setByokCredential(args: SetByokCredentialArgs): Promise<By
   };
 }
 
+/** One stored row, decrypted. Null, and logged, when it can't be. */
+function open(row: typeof byokCredentials.$inferSelect): string | null {
+  // bytea round-trips as Buffer via node-postgres. Some drivers (Neon HTTP)
+  // may return a string — guard both shapes.
+  const envelope = Buffer.isBuffer(row.credentialKeyEncrypted)
+    ? row.credentialKeyEncrypted.toString("utf8")
+    : String(row.credentialKeyEncrypted);
+  try {
+    return decrypt(envelope);
+  } catch (err) {
+    logger.error(
+      `[byok] decrypt failed for org=${row.organizationId} channel=${row.channel} fingerprint=...${row.credentialKeyFingerprint}`,
+      err,
+    );
+    return null;
+  }
+}
+
+/**
+ * The Twilio account and number this customer connected last, whether or not
+ * they have disconnected it since. Never the login itself: a disconnected one
+ * must not be used again, and nobody who asks for the number needs it.
+ */
+export async function lastConnectedTwilioNumber(organizationId: number): Promise<{ accountSid: string; phoneNumber: string } | null> {
+  const [row] = await db
+    .select()
+    .from(byokCredentials)
+    .where(and(eq(byokCredentials.organizationId, organizationId), eq(byokCredentials.channel, "twilio")))
+    .orderBy(desc(byokCredentials.createdAt))
+    .limit(1);
+  const [accountSid, , phoneNumber] = ((row && open(row)) ?? "").split(":");
+  return accountSid && phoneNumber ? { accountSid, phoneNumber } : null;
+}
+
 /**
  * Decrypt the active credential for (org, channel). Returns null when no
  * active credential exists. Updates last_used_at on hit.
@@ -158,26 +192,8 @@ export async function getByokCredential(
     .orderBy(desc(byokCredentials.createdAt))
     .limit(1);
 
-  if (!row) return null;
-
-  // bytea round-trips as Buffer via node-postgres. Some drivers (Neon HTTP)
-  // may return a string — guard both shapes.
-  const envelope = Buffer.isBuffer(row.credentialKeyEncrypted)
-    ? row.credentialKeyEncrypted.toString("utf8")
-    : String(row.credentialKeyEncrypted);
-
-  let plaintext: string;
-  try {
-    plaintext = decrypt(envelope);
-  } catch (err) {
-    logger.error(
-      `[byok] decrypt failed for org=${organizationId} channel=${channel} fingerprint=...${row.credentialKeyFingerprint}`,
-      err,
-    );
-    return null;
-  }
-
-  if (opts.touchLastUsed === false) return plaintext;
+  const plaintext = row ? open(row) : null;
+  if (!row || plaintext === null || opts.touchLastUsed === false) return plaintext;
 
   // Fire-and-forget lastUsedAt bump.
   db

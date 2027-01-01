@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({ key: null as string | null, numbers: [] as Array<R
 
 vi.mock("../../server/services/byok/key-vault", () => ({
   getByokCredential: vi.fn(async () => h.key),
+  lastConnectedTwilioNumber: vi.fn(async () => (h.key ? { accountSid: h.key.split(":")[0], phoneNumber: h.key.split(":")[2] } : null)),
   setByokCredential: vi.fn(async (args: { plaintext: string }) => { h.key = args.plaintext; }),
 }));
 vi.mock("../../server/db", () => ({ db: {}, pool: {} }));
@@ -130,6 +131,37 @@ describe("a bought number", () => {
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(words);
     expect(h.numbers).toHaveLength(2);
+  });
+});
+
+describe("a purchase whose ending is lost", () => {
+  // Twilio may have sold the number by then. "Something went wrong" invites a
+  // second try, and a second number on the customer's bill.
+  const buy = async () => (await request(app).post("/api/phone-numbers").send({ phoneNumber: "+15125550333" }));
+  const checkFirst = (res: { status: number; body: { message: string } }) => {
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/may have been bought. Check your Twilio account before you try again/);
+    expect(res.body.message).not.toMatch(/secret-detail/);
+  };
+
+  it("because the connection dropped", async () => {
+    answer = "down";
+    checkFirst(await buy());
+    expect(h.numbers).toHaveLength(2);
+  });
+
+  it("because the answer was cut short", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"sid":"PN', { status: 201 })));
+    checkFirst(await buy());
+    expect(h.numbers).toHaveLength(2);
+  });
+
+  it("because the number couldn't be added to our list", async () => {
+    answer = { status: 201, body: { phone_number: "+15125550333", sid: PN, friendly_name: "x" } };
+    const { storage } = await import("../../server/storage");
+    const add = vi.spyOn(storage, "createProvisionedPhoneNumber").mockRejectedValueOnce(new Error("secret-detail"));
+    checkFirst(await buy());
+    add.mockRestore();
   });
 });
 
