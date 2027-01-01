@@ -87,6 +87,9 @@ import { BRAND_MARK_PATHS, BRAND_NAME_PATH, LIT_PARCEL_ON_DARK, LOGO_LIMESTONE }
 /** A saved report serves as-is for 30 days before a hit triggers refresh. */
 export const REPORT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** With a source that could not be reached, for about an hour: then it is asked again. */
+const REPORT_RETRY_MS = 60 * 60 * 1000;
+
 /** Daily generation count that raises an alert-spine warning (volume spike). */
 export const PUBLIC_REPORT_DAILY_ALERT = Number(
   process.env.PUBLIC_REPORT_DAILY_ALERT || 250,
@@ -310,6 +313,9 @@ export function soilSubScore(data: unknown): number | null {
  *  - partialScore is computed over scored dimensions only (weights
  *    renormalized) on the same 300–850 scale + grade thresholds as the
  *    in-app score; null when nothing could be scored.
+ *  - A source that could not be reached is not the same as one with nothing
+ *    here: its dimension stays locked and there is NO partialScore until it
+ *    answers, because leaving it out moves the score without saying so.
  */
 export function computePartialLcs(
   categories: PublicReportFactCategory[],
@@ -331,6 +337,17 @@ export function computePartialLcs(
   if (floodScore !== null) envParts.push({ name: "floodRisk", score: floodScore, source: flood?.source ?? "FEMA NFHL" });
   if (wetScore !== null) envParts.push({ name: "wetlands", score: wetScore, source: wetlands?.source ?? "USFWS NWI" });
 
+  const unreachable = (...cats: string[]) =>
+    cats.flatMap((cat) => {
+      const c = byCat.get(cat);
+      return c && !c.available && c.miss === "unreachable" ? [c.source ?? GEO_SOURCE_NAMES[cat]] : [];
+    });
+  const waitingFor: Partial<Record<PublicLcsDimensionKey, string[]>> = {
+    environmental: unreachable("flood_zone", "wetlands"),
+    physical: unreachable("soil"),
+  };
+  const waitingOn = Object.values(waitingFor).flat();
+
   // ── Physical: USDA SSURGO soil (the one sub-factor free data informs) ──
   const soil = get("soil");
   const soilScore = soil ? soilSubScore(soil.data) : null;
@@ -343,7 +360,8 @@ export function computePartialLcs(
     const weight = LCS_DIMENSION_WEIGHTS[key];
     const parts =
       key === "environmental" ? envParts : key === "physical" ? physParts : [];
-    if (parts.length === 0) {
+    const waiting = waitingFor[key] ?? [];
+    if (parts.length === 0 || waiting.length > 0) {
       return {
         key,
         label: DIMENSION_LABELS[key],
@@ -353,6 +371,7 @@ export function computePartialLcs(
         coverage: [],
         missing: LOCKED_SUBFACTORS[key],
         sources: [],
+        ...(waiting.length > 0 ? { waitingOn: waiting } : {}),
       };
     }
     const score = Math.round(
@@ -384,7 +403,7 @@ export function computePartialLcs(
     totalWeight > 0 ? Math.round((scoredWeight / totalWeight) * 100) : 0;
   let partialScore: number | null = null;
   let partialGrade: string | null = null;
-  if (scored.length > 0) {
+  if (scored.length > 0 && waitingOn.length === 0) {
     const weighted =
       scored.reduce((s, d) => s + (d.score as number) * d.weight, 0) /
       scoredWeight;
@@ -400,6 +419,7 @@ export function computePartialLcs(
     weightCoveredPct,
     partialScore,
     partialGrade,
+    ...(waitingOn.length > 0 ? { waitingOn } : {}),
     dimensions,
     modelVersion: PUBLIC_LCS_MODEL_VERSION,
     computedAt: clock.now().toISOString(),
@@ -413,13 +433,58 @@ export function computePartialLcs(
 
 export type ReportResult =
   | { ok: true; report: PublicParcelReport; generated: boolean }
-  | { ok: false; reason: "no_free_source" | "daily_capacity" };
+  /** source_unreachable: the county's parcel records did not answer, so we do not know. */
+  | { ok: false; reason: "no_free_source" | "source_unreachable" | "daily_capacity" };
+
+/**
+ * A saved value that is really "nobody answered". Until 2027-01-01 a source
+ * that failed was saved either as no value with no reason, or as an envelope
+ * around an empty one.
+ */
+function savedWithoutAnswer(c: PublicReportFactCategory): boolean {
+  if (!c.available) return c.miss === undefined;
+  const d = c.data as Record<string, unknown> | null;
+  return !!d && "data" in d && d.data === null && "classification" in d;
+}
+
+/** Older rows, read with today's words: what was never answered says so, and is not scored. */
+function asReadToday(report: PublicParcelReport): PublicParcelReport {
+  const saved = report.facts.categories ?? [];
+  if (!saved.some(savedWithoutAnswer)) return report;
+  const categories = saved.map((c) =>
+    savedWithoutAnswer(c)
+      ? { ...c, available: false, data: null, classification: "unknown" as const, fromCache: false, miss: "unreachable" as const }
+      : c,
+  );
+  return { ...report, facts: { ...report.facts, categories }, lcs: computePartialLcs(categories) };
+}
+
+/**
+ * A source that could not be reached never replaces what it told us before:
+ * the saved value stays, with the day it was read. Only for the same spot: if
+ * the parcel has since moved on the map, the old reading is for other land.
+ */
+function keepSavedFacts(facts: PublicReportFacts, saved: PublicParcelReport | null): PublicReportFacts {
+  const was = saved?.facts.parcel?.centroid;
+  const is = facts.parcel.centroid;
+  const sameSpot = !!was && !!is && Math.abs(was.lat - is.lat) < 0.001 && Math.abs(was.lng - is.lng) < 0.001;
+  if (!saved || !sameSpot) return facts;
+  const categories = facts.categories.map((c) => {
+    if (c.available || c.miss !== "unreachable") return c;
+    const kept = saved.facts.categories.find((s) => s.category === c.category && s.available);
+    if (!kept) return c;
+    const readOn = kept.retrievedAt ?? (saved.refreshedAt ? new Date(saved.refreshedAt).toISOString() : null);
+    return { ...kept, miss: "unreachable" as const, retrievedAt: readOn };
+  });
+  return { ...facts, categories };
+}
 
 function isFresh(report: PublicParcelReport): boolean {
   const refreshed = report.refreshedAt
     ? new Date(report.refreshedAt).getTime()
     : 0;
-  return clock.nowMs() - refreshed < REPORT_TTL_MS;
+  const waiting = (report.facts.categories ?? []).some((c) => c.miss === "unreachable");
+  return clock.nowMs() - refreshed < (waiting ? REPORT_RETRY_MS : REPORT_TTL_MS);
 }
 
 async function findReport(key: ReportKey): Promise<PublicParcelReport | null> {
@@ -434,7 +499,7 @@ async function findReport(key: ReportKey): Promise<PublicParcelReport | null> {
       ),
     )
     .limit(1);
-  return row ?? null;
+  return row ? asReadToday(row) : null;
 }
 
 /** UTC-day generation count — the spike detector + hard-cap input. */
@@ -516,6 +581,9 @@ async function freeGeoCategories(centroid: { lat: number; lng: number }): Promis
       sourceAsOf: r?.sourceAsOf ?? null,
       classification: ok ? r.classification : "unknown",
       fromCache: ok ? r.fromCache : false,
+      // A value from an expired copy is only served when the source is down.
+      miss: ok ? (r.stale ? "unreachable" : null) : r?.miss ?? "unreachable",
+      retrievedAt: ok ? r.retrievedAt ?? null : null,
     };
   });
 }
@@ -525,7 +593,9 @@ async function freeGeoCategories(centroid: { lat: number; lng: number }): Promis
  * orgTier:"free" + maxTier:"free" with no org/credit context — the registry's
  * tier filter makes paid providers structurally unreachable on this path.
  */
-async function buildFacts(key: ReportKey): Promise<PublicReportFacts | null> {
+async function buildFacts(
+  key: ReportKey,
+): Promise<PublicReportFacts | "no_free_source" | "source_unreachable"> {
   // 0) A parcel RangeMeridian keeps answers its own identity: centroid and acres come
   //    from the owned row and the county GIS is not called at all.
   const owned = await findOwnedParcelRow(key.state, key.countySlug, key.apn);
@@ -577,7 +647,8 @@ async function buildFacts(key: ReportKey): Promise<PublicReportFacts | null> {
 
   // Without a county match there are no coordinates and therefore no facts —
   // the permalink stays honest (404) instead of fabricating an empty report.
-  if (!parcelData || !centroid) return null;
+  if (!parcelData && parcelCat?.miss === "unreachable") return "source_unreachable";
+  if (!parcelData || !centroid) return "no_free_source";
 
   const acresRaw = parcelData.data?.acres;
   const acres =
@@ -686,25 +757,29 @@ export async function getOrCreateReport(key: ReportKey): Promise<ReportResult> {
     return { ok: false, reason: "daily_capacity" };
   }
 
-  let facts: PublicReportFacts | null = null;
+  let built: Awaited<ReturnType<typeof buildFacts>>;
   try {
-    facts = await buildFacts(key);
+    built = await buildFacts(key);
   } catch (err) {
     logger.error("[public-parcel-report] fact build failed", err instanceof Error ? err : undefined, {
       metadata: { state: key.state, county: key.countySlug },
     });
-    facts = null;
+    built = "source_unreachable"; // it broke part way: we do not know what the county has
   }
 
-  if (!facts) {
+  if (typeof built === "string") {
     publicParcelReportEventsTotal.inc({ event: "unavailable" });
     if (existing) {
       // Upstream blinked but we have a saved report — keep serving it.
       return { ok: true, report: existing, generated: false };
     }
-    return { ok: false, reason: "no_free_source" };
+    return { ok: false, reason: built };
   }
 
+  // With a source missing, read the saved row again right before writing: a
+  // visit at the same moment may have had its answer.
+  const waiting = built.categories.some((c) => !c.available && c.miss === "unreachable");
+  const facts = waiting ? keepSavedFacts(built, await findReport(key)) : built;
   const lcs = computePartialLcs(facts.categories);
 
   const values = {

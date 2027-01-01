@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { PRODUCT_NAME } from "@shared/brand";
 
 const BASE_TITLE = `${PRODUCT_NAME} — The Operating System for Land Investors`;
@@ -13,7 +13,9 @@ const BASE_TITLE = `${PRODUCT_NAME} — The Operating System for Land Investors`
 export function useDocumentTitle(title: string | null | undefined, bare = false) {
   useEffect(() => {
     if (!title) return;
-    const next = bare ? title : `${title} · ${PRODUCT_NAME}`;
+    // Some pages spell the product's name themselves; it is added once.
+    const own = ` — ${PRODUCT_NAME}`;
+    const next = bare ? title : `${title.endsWith(own) ? title.slice(0, -own.length) : title} · ${PRODUCT_NAME}`;
     const prev = document.title;
     document.title = next;
     return () => {
@@ -23,6 +25,34 @@ export function useDocumentTitle(title: string | null | undefined, bare = false)
       }
     };
   }, [title, bare]);
+}
+
+/** The page's own name out of document.title, or "" while no page has given one. */
+function pageName(): string {
+  if (typeof document === "undefined") return "";
+  const title = document.title.trim();
+  const suffix = ` · ${PRODUCT_NAME}`;
+  if (title.endsWith(suffix)) return title.slice(0, -suffix.length).trim();
+  return title === PRODUCT_NAME || title.startsWith(`${PRODUCT_NAME} — `) ? "" : title;
+}
+
+/**
+ * The name of the page on screen, followed as it changes. A page sets its title
+ * AFTER the shell around it has drawn, so reading document.title once gives the
+ * page before, or the product's tagline on a fresh load.
+ */
+export function usePageName(): string {
+  const [name, setName] = useState(pageName);
+  useEffect(() => {
+    const update = () => setName(pageName());
+    update();
+    const titleEl = document.querySelector("title");
+    if (!titleEl) return;
+    const obs = new MutationObserver(update);
+    obs.observe(titleEl, { childList: true, characterData: true, subtree: true });
+    return () => obs.disconnect();
+  }, []);
+  return name;
 }
 
 /**

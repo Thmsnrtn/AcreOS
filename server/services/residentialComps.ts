@@ -38,6 +38,7 @@
  */
 
 import { providerRegistry } from "./providers/provider-registry";
+import type { LookupMiss } from "./providers/lookupMiss";
 import { attomProvider } from "./providers/attom-provider";
 import { getConnectedDataProviders } from "./byok/dataByok";
 import type { DataCategory, LookupInput, LookupResult } from "./providers/types";
@@ -72,7 +73,7 @@ export type ResidentialLookupOutcome =
    */
   | {
       status: "unavailable";
-      reason: "attom_not_connected" | "insufficient_credits";
+      reason: "attom_not_connected" | "insufficient_credits" | "source_unreachable";
       message: string;
     }
   /** ATTOM was reachable in principle but the lookup produced nothing. */
@@ -160,6 +161,7 @@ async function residentialLookup(
   }
 
   let result: Awaited<ReturnType<typeof providerRegistry.lookup>>;
+  const misses: LookupMiss[] = [];
   try {
     result = await providerRegistry.lookup(
       category,
@@ -170,7 +172,7 @@ async function residentialLookup(
       // The pool has already paid for exactly one platform lookup; BYOK pays 0.
       byok ? 0 : costCents,
       organizationId,
-      { allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, ...(byok ? {} : { poolPreDebited: true }) },
+      { allowProviders: RESIDENTIAL_CAPABLE_PROVIDERS, onMiss: (m) => misses.push(m), ...(byok ? {} : { poolPreDebited: true }) },
     );
   } catch (err) {
     // The lookup itself threw (its circuit-breaker read or key resolution
@@ -208,6 +210,13 @@ async function residentialLookup(
     );
   }
 
+  if (!result && misses.some((m) => m.kind !== "no_record")) {
+    return {
+      status: "unavailable",
+      reason: "source_unreachable",
+      message: `We couldn't get an answer from ATTOM just now, so we don't know whether it has ${category === "comps" ? "comparables" : "a valuation"} for this property. Try again later.`,
+    };
+  }
   if (!result) {
     return {
       status: "no_data",

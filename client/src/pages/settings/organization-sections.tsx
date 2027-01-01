@@ -114,7 +114,7 @@ export function GoalsSettings() {
             </div>
             <Button
               size="sm"
-              className="min-h-11 pointer-fine:sm:min-h-9"
+              className="min-h-11 shrink-0 pointer-fine:sm:min-h-9"
               onClick={() => setShowForm(v => !v)}
               variant={showForm ? "outline" : "default"}
               data-testid="button-toggle-new-goal"

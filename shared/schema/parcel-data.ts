@@ -16,6 +16,7 @@
 import { pgTable, text, serial, integer, boolean, timestamp, numeric, jsonb, index, uniqueIndex, real, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "../db/createInsertSchema";
 import { z } from "zod";
+import type { LookupMissKind } from "../parcel/lookupMiss";
 import { countyDiscoveryQueue, dataSources, organizations } from "../schema";
 
 // ============================================
@@ -46,6 +47,14 @@ export interface PublicReportFactCategory {
   sourceAsOf: string | null;
   classification: "authoritative" | "estimate" | "modeled" | "unknown";
   fromCache: boolean;
+  /**
+   * Why there is no value. "unreachable" beside a value means the source could
+   * not be reached just now and the value is the last one it gave, read on
+   * `retrievedAt`. Absent on rows saved before 2027-01-01.
+   */
+  miss?: LookupMissKind | null;
+  /** When the value was read from its source (ISO). */
+  retrievedAt?: string | null;
 }
 
 export interface PublicReportFacts {
@@ -98,6 +107,8 @@ export interface PublicLcsDimension {
   missing: string[];
   /** Government sources backing the scored sub-factors. */
   sources: string[];
+  /** Sources this dimension uses that could not be reached: it is not scored without them. */
+  waitingOn?: string[];
 }
 
 export interface PublicLcs {
@@ -115,6 +126,8 @@ export interface PublicLcs {
   /** 300–850 over scored dimensions only (weights renormalized); null when nothing scored. */
   partialScore: number | null;
   partialGrade: string | null;
+  /** Sources a score needs that could not be reached. While there are any, there is no score. */
+  waitingOn?: string[];
   dimensions: PublicLcsDimension[];
   modelVersion: string;
   computedAt: string;
