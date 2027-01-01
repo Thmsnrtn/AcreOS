@@ -13,6 +13,7 @@
 import { describe, it, expect } from "vitest";
 import {
   computeUtilityBillback,
+  isRateReadable,
   renderUtilityBillbackStatement,
 } from "../../shared/rental/utilityBillback";
 import { formatCents } from "../../shared/finance/cents";
@@ -356,5 +357,52 @@ describe("the statement never claims a charge", () => {
   it("a wholly refused billback has no pad statements at all", () => {
     const r = computeUtilityBillback({ method: "rubs", masterBillCents: null, basis: "equal", pads: [{ unitId: "u1", basisValue: null }] });
     expect(renderPadStatement(r, "u1", CTX)).toBeNull();
+  });
+});
+
+describe("a rate below a cent (2026-12-31)", () => {
+  const bill = (ratePerUnitCents: number, reads: Array<[number, number]>) =>
+    computeUtilityBillback({
+      method: "submeter",
+      ratePerUnitCents,
+      pads: reads.map(([priorReading, currentReading], i) => ({ unitId: `u${i}`, label: `Pad ${i + 1}`, priorReading, currentReading })),
+    });
+
+  it("bills $0.125 a unit exactly", () => {
+    expect(bill(12.5, [[100, 1100]]).allocatedCents).toBe(12_500);
+    expect(bill(0.4275, [[0, 10_000]]).allocatedCents).toBe(4_275); // $0.004275 a gallon
+  });
+
+  it("rounds each pad once, a half cent up, and the total is the sum of what the pads are billed", () => {
+    // 1 × 12.5¢ = 12.5¢ → 13¢, three times over. Rounding the total instead would give 38¢.
+    const r = bill(12.5, [[0, 1], [0, 1], [0, 1]]);
+    expect(r.perPad.map((p) => p.allocatedCents)).toEqual([13, 13, 13]);
+    expect(r.allocatedCents).toBe(39);
+  });
+
+  it("does not lose the half cent to floating point", () => {
+    // 1.15 × 50 is 57.49999999999999 in floating point; the bill is 57.5¢ → 58¢.
+    expect(bill(1.15, [[0, 50]]).allocatedCents).toBe(58);
+    // 150.3 − 100.1 is 50.20000000000002 in floating point.
+    expect(bill(100, [[100.1, 150.3]]).perPad[0]).toMatchObject({ basisAmount: 50.2, allocatedCents: 5_020 });
+  });
+
+  it("a whole-cent rate bills what it always did", () => {
+    for (const rate of [0, 1, 5, 137, 500]) {
+      for (const used of [0, 1, 37, 1_000, 98_765]) expect(bill(rate, [[10, 10 + used]]).allocatedCents).toBe(rate * used);
+    }
+  });
+
+  it("prints the rate, so the resident can check the amount", () => {
+    const r = bill(12.5, [[100, 1100]]);
+    expect(renderUtilityBillbackStatement(r, CTX)).toContain("Rate: $0.125 per meter unit");
+    expect(renderPadStatement(r, "u0", CTX)).toMatch(/Amount: \$125\.00\nMetered use: 1000\nRate: \$0\.125 per meter unit/);
+    expect(renderPadStatement(bill(500, [[0, 1]]), "u0", CTX)).toContain("Rate: $5.00 per meter unit");
+    expect(renderPadStatement(bill(0.0001, [[0, 1]]), "u0", CTX)).toContain("Rate: $0.000001 per meter unit");
+  });
+
+  it("reads four decimals of a cent and no more", () => {
+    for (const ok of [0, 5, 12.5, 0.4275, 0.0001, 999_999.9999]) expect(isRateReadable(ok), String(ok)).toBe(true);
+    for (const no of [0.00001, 12.34567, 1e-7, Number.NaN, Infinity]) expect(isRateReadable(no), String(no)).toBe(false);
   });
 });

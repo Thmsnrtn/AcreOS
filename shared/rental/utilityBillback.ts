@@ -148,7 +148,10 @@ export function pairPeriodReads(
 
 export interface SubmeterBillbackArgs {
   method: "submeter";
-  /** Cents charged per unit of consumption (the operator's rate). */
+  /**
+   * Cents charged per unit of consumption (the operator's rate). Utilities
+   * price below a cent, so part of a cent is allowed: 12.5 is $0.125 a unit.
+   */
   ratePerUnitCents: number | null;
   pads: SubmeterPadInput[];
 }
@@ -221,6 +224,8 @@ export interface UtilityBillbackResult {
   perPad: PadBillbackLine[];
   /** Sum of the per-pad allocations actually proposed, in cents. */
   allocatedCents: number;
+  /** The submeter rate, as given (null for the other methods). */
+  ratePerUnitCents: number | null;
   /** The master bill, echoed for the frozen record (null for submeter). */
   masterBillCents: number | null;
   /** True only when every pad was billable (no pad refused). */
@@ -250,6 +255,7 @@ function refuseWhole(
     basis,
     perPad: [],
     allocatedCents: 0,
+    ratePerUnitCents: null,
     masterBillCents,
     coverageComplete: false,
     operatorAbsorbedCents: null,
@@ -267,6 +273,43 @@ function vacantLine(pad: { unitId: string; label?: string }): PadBillbackLine {
 const isVacant = (p: { occupied?: boolean }) => p.occupied === false;
 const nameOf = (p: { unitId: string; label?: string }) => p.label ?? p.unitId;
 
+/**
+ * A decimal number as whole units of 10^-scale, read off its own digits, so
+ * 150.3 − 100.1 is 50.2 and 0.125 × 1,000 is 125 with nothing lost on the way.
+ */
+interface Decimal {
+  units: bigint;
+  scale: number;
+}
+const tenTo = (n: number): bigint => BigInt("1".padEnd(n + 1, "0"));
+function decimalOf(n: number): Decimal {
+  const [mantissa, exponent = "0"] = String(n).split("e");
+  const [whole, frac = ""] = mantissa.split(".");
+  const scale = frac.length - Number(exponent);
+  const units = BigInt(whole + frac);
+  return scale < 0 ? { units: units * tenTo(-scale), scale: 0 } : { units, scale };
+}
+function minus(a: Decimal, b: Decimal): Decimal {
+  const scale = Math.max(a.scale, b.scale);
+  return { units: a.units * tenTo(scale - a.scale) - b.units * tenTo(scale - b.scale), scale };
+}
+/** Its digits again, with at least `atLeast` decimals and no other trailing zeros. */
+function decimalText({ units, scale }: Decimal, atLeast = 0): string {
+  const digits = units.toString().padStart(scale + 1, "0");
+  const cut = digits.length - scale;
+  const frac = digits.slice(cut).replace(/0+$/, "").padEnd(atLeast, "0");
+  return frac ? `${digits.slice(0, cut)}.${frac}` : digits.slice(0, cut);
+}
+
+/** A submeter rate may carry four decimals of a cent: down to $0.000001 a unit. */
+export const isRateReadable = (cents: number): boolean => Number.isFinite(cents) && decimalOf(cents).scale <= 4;
+
+/** Cents per unit as the dollars the operator typed: 12.5 → "$0.125". */
+function formatRatePerUnit(cents: number): string {
+  const { units, scale } = decimalOf(cents);
+  return `$${decimalText({ units, scale: scale + 2 }, 2)}`;
+}
+
 /** SUBMETER: perPad = (current − prior) × rate; refuse missing/non-monotonic pairs. */
 function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
   if (args.ratePerUnitCents == null || !Number.isFinite(args.ratePerUnitCents) || args.ratePerUnitCents < 0) {
@@ -277,6 +320,7 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
   }
 
   const perPad: PadBillbackLine[] = [];
+  const rate = decimalOf(args.ratePerUnitCents);
   let allocatedCents = 0;
   let coverageComplete = true;
 
@@ -321,8 +365,12 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
       });
       continue;
     }
-    const consumption = pad.currentReading - pad.priorReading;
-    const cents = Math.round(consumption * args.ratePerUnitCents);
+    // Exact until the one rounding, to the nearest cent with a half going up.
+    // The total is the sum of these, so the statement always adds up.
+    const used = minus(decimalOf(pad.currentReading), decimalOf(pad.priorReading));
+    const one = tenTo(used.scale + rate.scale);
+    const cents = Number((BigInt(2) * used.units * rate.units + one) / (BigInt(2) * one));
+    const consumption = Number(decimalText(used));
     allocatedCents += cents;
     perPad.push({
       unitId: pad.unitId,
@@ -338,6 +386,7 @@ function computeSubmeter(args: SubmeterBillbackArgs): UtilityBillbackResult {
     basis: null,
     perPad,
     allocatedCents,
+    ratePerUnitCents: args.ratePerUnitCents,
     masterBillCents: null,
     coverageComplete,
     operatorAbsorbedCents: null,
@@ -438,6 +487,7 @@ function computeRubs(args: RubsBillbackArgs): UtilityBillbackResult {
     basis: args.basis,
     perPad,
     allocatedCents,
+    ratePerUnitCents: null,
     masterBillCents: args.masterBillCents,
     coverageComplete: uncovered.length === 0,
     // The master bill is split across the OCCUPIED pads only, so nothing is
@@ -520,6 +570,7 @@ function computeFixedShare(args: FixedShareBillbackArgs): UtilityBillbackResult 
     basis: null,
     perPad,
     allocatedCents,
+    ratePerUnitCents: null,
     masterBillCents: master,
     coverageComplete: true,
     operatorAbsorbedCents,
@@ -595,6 +646,9 @@ export function renderUtilityBillbackStatement(
   if (result.masterBillCents != null) {
     lines.push(`- Master bill: ${formatCents(result.masterBillCents)}`);
   }
+  if (result.ratePerUnitCents != null) {
+    lines.push(`- Rate: ${formatRatePerUnit(result.ratePerUnitCents)} per meter unit; each pad's amount is rounded to the cent once`);
+  }
   lines.push(`- Allocated to pads: ${formatCents(result.allocatedCents)}`);
   if (result.operatorAbsorbedCents != null && result.operatorAbsorbedCents > 0) {
     lines.push(`- Absorbed by the operator: ${formatCents(result.operatorAbsorbedCents)}`);
@@ -646,6 +700,7 @@ export function renderPadStatement(
     lines.push(`Amount: ${formatCents(pad.allocatedCents ?? 0)}`);
     if (result.method === "submeter" && pad.basisAmount != null) {
       lines.push(`Metered use: ${pad.basisAmount}`);
+      if (result.ratePerUnitCents != null) lines.push(`Rate: ${formatRatePerUnit(result.ratePerUnitCents)} per meter unit`);
     }
     if (result.method === "fixed_share" && pad.shareBps != null) {
       lines.push(`Fixed share: ${(pad.shareBps / 100).toFixed(2)}% of ${formatCents(result.masterBillCents ?? 0)}`);

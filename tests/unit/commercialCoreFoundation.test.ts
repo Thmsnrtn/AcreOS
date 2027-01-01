@@ -41,6 +41,7 @@ const ledger = read("server/routes-rent-ledger.ts");
 // Code only: a deletion leaves a comment recording what went, and a predicate
 // about what the code DOES must not read that record as the code.
 const ledgerCode = stripComments(ledger);
+const salesReportsService = stripComments(read("server/services/rental/salesReports.ts"));
 const schema = read("shared/schema/rental.ts");
 
 describe("commercial is REGISTRY-ONLY (FD1) — every roadmap-for-core capability delivered, kept for existing books", () => {
@@ -74,7 +75,7 @@ describe("every new table has a real reader AND a real writer (no orphan tables)
   // reachability's tables-no-reader/no-writer families stay flat only if each
   // table is both read and written somewhere under server/shared/scripts. These
   // land as operator CRUD in the mounted rent-ledger routes.
-  const cases: Array<{ varName: string; reader: RegExp; writer: RegExp }> = [
+  const cases: Array<{ varName: string; reader: RegExp; writer: RegExp; writtenIn?: string }> = [
     {
       varName: "camExpensePools",
       reader: /\.from\(camExpensePools\)/,
@@ -89,6 +90,7 @@ describe("every new table has a real reader AND a real writer (no orphan tables)
       varName: "commercialSalesReports",
       reader: /\.from\(commercialSalesReports\)/,
       writer: /\.insert\(commercialSalesReports\)/,
+      writtenIn: salesReportsService,
     },
     {
       varName: "leaseRentSchedule",
@@ -98,8 +100,13 @@ describe("every new table has a real reader AND a real writer (no orphan tables)
   ];
   for (const c of cases) {
     it(`${c.varName} has a reader`, () => expect(ledger).toMatch(c.reader));
-    it(`${c.varName} has a writer`, () => expect(ledger).toMatch(c.writer));
+    it(`${c.varName} has a writer`, () => expect(c.writtenIn ?? ledger).toMatch(c.writer));
   }
+  // 2026-12-31: sales reports are written by one function, so the route and Pax
+  // refuse the same overlaps. The route has to call it.
+  it("the sales-report route writes through the shared function", () => {
+    expect(ledgerCode).toContain("recordSalesReport({");
+  });
 });
 
 describe("the CRUD is operator data-entry behind existing mounted routes (no new nav/route surface)", () => {
