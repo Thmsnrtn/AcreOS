@@ -27,12 +27,19 @@ import {
   type ConnectedProcessor,
 } from "../customerMoneyRouting";
 import { loadOpenRentCharges, postRentCheckoutPayment, totalOutstandingCents } from "./rentCollection";
+import { loadTenantShare } from "./tenantShare";
 
 /** A card page that was not made, and the sentence that says why. */
 export class RentCheckoutRefused extends Error {
   constructor(
     readonly status: 400 | 409,
-    readonly reason: "nothing_owed" | "amount_exceeds_outstanding" | "payment_just_received" | "busy",
+    readonly reason:
+      | "nothing_owed"
+      | "amount_exceeds_outstanding"
+      | "tenant_share_paid"
+      | "tenant_share_unknown"
+      | "payment_just_received"
+      | "busy",
     message: string,
     readonly outstandingCents?: number,
   ) {
@@ -77,7 +84,14 @@ async function closePage(stripe: Client, sessionId: string, processor: Connected
   }
 }
 
-/** What the lease owes and what a card page would ask for. Throws `RentCheckoutRefused` when it can ask for nothing. */
+/**
+ * What the lease owes and what a card page would ask for. Throws
+ * `RentCheckoutRefused` when it can ask for nothing.
+ *
+ * With no amount named, a page asks for the tenant's own part of the balance
+ * and never the housing authority's (tenantShare.ts). The landlord may name any
+ * amount up to the balance.
+ */
 export async function rentToCollect(
   organizationId: number,
   leaseId: string,
@@ -87,11 +101,30 @@ export async function rentToCollect(
   if (outstandingCents <= 0) {
     throw new RentCheckoutRefused(400, "nothing_owed", "Nothing is owed on this lease — there is no rent to collect.");
   }
-  const amountCents = askedCents ?? outstandingCents;
-  if (amountCents > outstandingCents) {
-    throw new RentCheckoutRefused(400, "amount_exceeds_outstanding", "That amount is more than the lease currently owes.", outstandingCents);
+  if (askedCents !== undefined) {
+    if (askedCents > outstandingCents) {
+      throw new RentCheckoutRefused(400, "amount_exceeds_outstanding", "That amount is more than the lease currently owes.", outstandingCents);
+    }
+    return { amountCents: askedCents, outstandingCents };
   }
-  return { amountCents, outstandingCents };
+  const share = await loadTenantShare(organizationId, leaseId);
+  if (share.tenantCents <= 0) {
+    if (share.unassignedCents > 0) {
+      throw new RentCheckoutRefused(
+        400,
+        "tenant_share_unknown",
+        "Part of this rent is paid by a housing authority, but the tenant's share of what is owed isn't recorded. Enter the amount to ask the tenant for.",
+        outstandingCents,
+      );
+    }
+    throw new RentCheckoutRefused(
+      400,
+      "tenant_share_paid",
+      `The tenant's own share is paid. The ${formatCents(outstandingCents)} still owed is the housing authority's. To ask the tenant for some of it anyway, enter the amount.`,
+      outstandingCents,
+    );
+  }
+  return { amountCents: Math.min(share.tenantCents, outstandingCents), outstandingCents };
 }
 
 const TRIES = 4;

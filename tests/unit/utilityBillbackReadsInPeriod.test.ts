@@ -176,6 +176,13 @@ const METER_READ_READERS: Record<string, { count: number; purpose: string }> = {
       "GET /api/rentals/units/:id/meter-reads lists a pad's reads for display; the billback " +
       "generate route reads the period's reads and pairs them with pairPeriodReads.",
   },
+  // 2027-01-01: a reading typed wrong can be removed.
+  "server/services/rental/recordRemoval.ts": {
+    count: 2,
+    purpose:
+      "Finds the reading to remove, and the pad's readings beside it, to refuse one a saved statement " +
+      "was billed from. Not billing.",
+  },
   "server/storage/sampleSeedRepo.ts": {
     count: 1,
     purpose: "Finds which sample pads already have reads, so the sample seed is idempotent. Not billing.",

@@ -56,7 +56,10 @@ export interface CamPoolInput {
   totalRentableSqft: number | null;
   /** An administrative fee on the recovered total, in basis points (1500 = 15%). */
   adminFeeBps: number | null;
-  /** Gross-up percentage applied to the pool actual for a partially-occupied building. */
+  /**
+   * Percent ADDED to the pool actual (5 = the costs plus 5%). Not an occupancy:
+   * a lease "grossed up to 95%" of a building that was 80% full adds 18.75.
+   */
   grossUpPct: number | null;
   /** The reconciliation window (inclusive), YYYY-MM-DD. */
   periodStart: string;
@@ -130,6 +133,40 @@ export function monthsInPeriod(periodStart: string, periodEnd: string): number {
   return e - s + 1;
 }
 
+/** What a pool starts from: the recorded operating costs in the categories it recovers. */
+export function camPoolActual(rows: readonly MeasurableExpenseRow[], categories: readonly PropertyExpenseCategory[]) {
+  const recoverable = new Set(categories);
+  const byCategoryCents: Partial<Record<PropertyExpenseCategory, number>> = {};
+  const months = new Set<string>();
+  let poolActualCents = 0;
+  for (const r of rows) {
+    if (!r.isOperating) continue;
+    if (!recoverable.has(r.category)) continue;
+    const cents = Math.round(Number(r.amountCents));
+    poolActualCents += cents;
+    byCategoryCents[r.category] = (byCategoryCents[r.category] ?? 0) + cents;
+    if (typeof r.incurredOn === "string" && r.incurredOn.length >= 7) {
+      months.add(r.incurredOn.slice(0, 7));
+    }
+  }
+  return { poolActualCents, byCategoryCents, months };
+}
+
+/** The costs with the gross-up added on top: 5 adds 5%. */
+export function grossUpCents(poolActualCents: number, grossUpPct: number | null): number {
+  return grossUpPct != null && grossUpPct > 0 ? Math.round(poolActualCents * (1 + grossUpPct / 100)) : poolActualCents;
+}
+
+/**
+ * A lease says "grossed up to 95% occupancy"; the gross-up here is what to ADD.
+ * Adding 70% or more would mean a building little more than half full, so a
+ * figure that high is asked about before it is saved. It can still be meant.
+ */
+export const looksLikeOccupancy = (grossUpPct: number): boolean => grossUpPct >= 70;
+export const occupancyQuestion = (grossUpPct: number): string =>
+  `A gross-up of ${grossUpPct}% adds ${grossUpPct}% on top of the costs, so $1,000 becomes $${(grossUpCents(100_000, grossUpPct) / 100).toLocaleString("en-US")}. ` +
+  `If your lease says "grossed up to ${grossUpPct}% occupancy", that is a different figure: it adds only what is needed to get from the real occupancy to ${grossUpPct}%.`;
+
 /**
  * Compute a commercial CAM reconciliation for one lease against one pool.
  *
@@ -154,20 +191,7 @@ export function computeCamReconciliation(args: {
   // 1. Pool actual — ONLY operating rows in the recoverable set. A non-operating
   //    line (mortgage_interest, depreciation) is excluded even if it was mis-added
   //    to recoverableCategories: a financing cost is never a recoverable CAM cost.
-  const recoverable = new Set(pool.recoverableCategories);
-  const byCategoryCents: Partial<Record<PropertyExpenseCategory, number>> = {};
-  const months = new Set<string>();
-  let poolActualCents = 0;
-  for (const r of rows) {
-    if (!r.isOperating) continue;
-    if (!recoverable.has(r.category)) continue;
-    const cents = Math.round(Number(r.amountCents));
-    poolActualCents += cents;
-    byCategoryCents[r.category] = (byCategoryCents[r.category] ?? 0) + cents;
-    if (typeof r.incurredOn === "string" && r.incurredOn.length >= 7) {
-      months.add(r.incurredOn.slice(0, 7));
-    }
-  }
+  const { poolActualCents, byCategoryCents, months } = camPoolActual(rows, pool.recoverableCategories);
 
   const periodMonths = monthsInPeriod(pool.periodStart, pool.periodEnd);
   const coverageMonths = months.size;
@@ -176,10 +200,7 @@ export function computeCamReconciliation(args: {
   const coverageComplete = periodMonths > 0 && coverageMonths >= periodMonths;
 
   // 2. Gross-up (operator's asserted percentage applied to the pool actual).
-  const grossedUpPoolCents =
-    pool.grossUpPct != null && pool.grossUpPct > 0
-      ? Math.round(poolActualCents * (1 + pool.grossUpPct / 100))
-      : poolActualCents;
+  const grossedUpPoolCents = grossUpCents(poolActualCents, pool.grossUpPct);
 
   // Every refusal still reports the pool actual honestly; it refuses only what
   // depends on the missing input — the share, the delta, and so the bill.
@@ -377,8 +398,8 @@ export function findCamDoubleRecovery(
       return (
         `This lease is already reconciled in the ${other.poolKind} pool for ${other.periodStart} to ` +
         `${other.periodEnd}, which also recovers "${shared}" over overlapping months. Reconciling it ` +
-        "here too would bill the same expense twice — remove the category from one pool's definition " +
-        "or reconcile the lease in one pool only."
+        "here too would bill the same expense twice. To use this pool instead, delete this lease's " +
+        "statement in the other pool first."
       );
     }
   }

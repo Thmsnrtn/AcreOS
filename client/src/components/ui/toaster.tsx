@@ -1,4 +1,5 @@
 import { useToast } from "@/hooks/use-toast"
+import { popUpText } from "@/lib/error-utils"
 import {
   Toast,
   ToastClose,
@@ -7,6 +8,8 @@ import {
   ToastTitle,
   ToastViewport,
 } from "@/components/ui/toast"
+
+const tidy = (words: React.ReactNode) => (typeof words === "string" ? popUpText(words) : words)
 
 export function Toaster() {
   const { toasts } = useToast()
@@ -17,9 +20,9 @@ export function Toaster() {
         return (
           <Toast key={id} {...props}>
             <div className="grid gap-1">
-              {title && <ToastTitle>{title}</ToastTitle>}
+              {title && <ToastTitle>{tidy(title)}</ToastTitle>}
               {description && (
-                <ToastDescription>{description}</ToastDescription>
+                <ToastDescription>{tidy(description)}</ToastDescription>
               )}
             </div>
             {action}

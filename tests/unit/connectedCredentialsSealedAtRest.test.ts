@@ -35,6 +35,8 @@ vi.mock("../../server/services/byok/key-vault", () => ({
   getByokCredential: vi.fn(async ({ organizationId, channel }: any) =>
     VAULT.store.get(`${organizationId}:${channel}`) ?? null,
   ),
+  // 2026-12-31: a save asks which numbers were connected before. None were, here.
+  connectedTwilioNumbers: vi.fn(async () => []),
   revokeByokCredential: vi.fn(async () => true),
   listByokCredentials: vi.fn(async () => []),
 }));

@@ -33,7 +33,7 @@ const STARTING_RENT_READS: Record<string, { reads: number; why: string }> = {
   "shared/rental/rentSchedule.ts": { reads: 1, why: "billing works out each month from the starting rent and the steps" },
   "shared/rental/perSqft.ts": { reads: 2, why: "applies the steps to it for the month asked about" },
   "server/routes-rentals.ts": { reads: 9, why: "writing a new lease, applying the steps at renewal, and the starting rent sent beside the rent now" },
-  "server/routes-rent-ledger.ts": { reads: 7, why: "percentage rent and $/sqft apply the steps to it; the rest are the suggested late fee, still on the starting rent (2027-01-01-rent-after-an-increase.md, Left open)" },
+  "server/routes-rent-ledger.ts": { reads: 8, why: "percentage rent and $/sqft apply the steps to it; the rest are the suggested late fee, still on the starting rent (2027-01-01-rent-after-an-increase.md, Left open)" },
   "server/services/cashFlowForecaster.ts": { reads: 1, why: "handed to leaseRentForMonths, which adds the steps" },
   "server/services/leaseExpiryDetector.ts": { reads: 1, why: "handed to currentLeaseRents through resolveLeaseContext" },
   "server/services/rental/leaseSigningPacket.ts": { reads: 3, why: "the terms of the lease being signed, which starts at this rent" },

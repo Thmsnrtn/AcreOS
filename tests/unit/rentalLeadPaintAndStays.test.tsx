@@ -71,6 +71,7 @@ function installFetch() {
       answer = answers.property ?? { status: 200, body: {} };
       if (answer.status === 200) property = { ...property, ...body };
     } else if (url === "/api/parcels/42/rent-roll/import") answer = answers.import;
+    else if (url === "/api/parcels/42/rent-roll/preview") answer = answers.preview ?? { status: 200, body: { rowsLeftOut: [] } };
     else if (method === "POST" && url === "/api/leases") answer = answers.create ?? { status: 201, body: { lease } };
     else if (url.endsWith("/activate") || url.endsWith("/renew")) {
       // The gate: pre-1978 and not confirmed.
@@ -365,6 +366,46 @@ describe("the rent-roll import's result", () => {
       "1 of the leases: already ended, so the tenant is a past tenant and pays no rent.",
       "1 of the leases: starting or ending partway through this month, so this month was not charged.",
     ]);
+  });
+
+  it("names the rows that will be left out before the import, and the ones that were after it", async () => {
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    const why = "the unit already has a lease, so this row is left alone.";
+    const out = (n: number) => ({ status: 200, body: { rowsLeftOut: Array.from({ length: n }, (_, i) => ({ row: i + 2, unit: `${i + 2}B`, reason: "unit_has_lease", message: why })) } });
+    answers.preview = out(1);
+    answers.import = { status: 201, body: { createdUnits: 0, createdLeases: 1, createdTenants: 1, createdCharges: 0, skippedRows: [], rowsLeftOut: out(12).body.rowsLeftOut } };
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType: "buy_and_hold" }));
+    await click(byId("button-import-rent-roll"));
+    const paste = async (text: string) => {
+      const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, text);
+        rows.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 500)); }); await flush(); };
+    const previews = () => calls.filter((c) => c.url.endsWith("/rent-roll/preview"));
+    await paste("1A, Ann, Ito, 14");
+    await paste("1A, Ann, Ito, 1400\n2B, Lee, Fox, 1350");
+    await pause();
+    expect(previews(), "one check, for the rows as they ended up").toHaveLength(1);
+    expect(previews()[0].body.units.map((u: { unit: string }) => u.unit)).toEqual(["1A", "2B"]);
+    expect(byId("import-preview-left-out")!.textContent).toBe(`These rows won't come in whole:Row 2, 2B: ${why}`);
+    expect(calls.some((c) => c.url.endsWith("/rent-roll/import"))).toBe(false);
+
+    await click(byId("radio-import-month-owed"));
+    await click(byId("button-import-rent-roll-submit"));
+    await pause();
+    expect(byId("import-preview-left-out"), "the result says it now").toBeNull();
+    const shown = byId("import-result-left-out")!;
+    expect([...shown.querySelectorAll("li")].map((l) => l.textContent)).toEqual(Array.from({ length: 10 }, (_, i) => `Row ${i + 2}, ${i + 2}B: ${why}`));
+    expect(shown.textContent).toContain("And 2 more rows.");
+    expect(previews()).toHaveLength(1);
+
+    answers.preview = { status: 500, body: { message: "boom" } };
+    await paste("3C, Kim, Roe, 900");
+    await pause();
+    expect(byId("import-preview-failed")!.textContent).toContain("Couldn't check which of these rows will be left out.");
   });
 
   it("asks for the state when the property has none", async () => {

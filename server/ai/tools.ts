@@ -3770,6 +3770,7 @@ export async function executeTool(
           }
         }
         if (!result.success) {
+          if (result.refusal) return result.refusal;
           logger.warn("[generate_offer] offer engine failed", { metadata: { err: result.error } });
           return toolFailure("No offer was worked out");
         }
