@@ -493,11 +493,13 @@ function LotPricingEditor({ parcelId }: { parcelId: number }) {
                   />
                 </div>
                 <div className="col-span-2 flex justify-end sm:col-span-1">
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
-                    setRules(rules.filter((_, i) => i !== idx));
-                  }} aria-label={`Remove rule ${r.label || idx + 1}`}>
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </Button>
+                  {!readOnly && (
+                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
+                      setRules(rules.filter((_, i) => i !== idx));
+                    }} aria-label={`Remove rule ${r.label || idx + 1}`}>
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </Button>
+                  )}
                 </div>
                 {RECORDED_BY_HAND.has(r.attribute) && lots.length > 0 && lots.every((l) => l.attributes[r.attribute] === undefined) && (
                   <p className="col-span-2 text-xs text-acr-warning sm:col-span-12" data-testid={`lot-rule-${idx}-unused`}>
@@ -506,9 +508,11 @@ function LotPricingEditor({ parcelId }: { parcelId: number }) {
                 )}
               </div>
             ))}
-            <Button variant="ghost" size="sm" onClick={() => setRules([...rules, { attribute: "acres", operator: ">", threshold: "", premium: "", label: "" }])}>
-              <Plus className="w-4 h-4 mr-1" aria-hidden="true" /> Add rule
-            </Button>
+            {!readOnly && (
+              <Button variant="ghost" size="sm" onClick={() => setRules([...rules, { attribute: "acres", operator: ">", threshold: "", premium: "", label: "" }])}>
+                <Plus className="w-4 h-4 mr-1" aria-hidden="true" /> Add rule
+              </Button>
+            )}
           </div>
 
           <div className="space-y-2 pt-2" data-testid="lot-lock-review">

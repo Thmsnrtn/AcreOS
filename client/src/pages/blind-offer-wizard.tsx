@@ -1336,6 +1336,8 @@ export default function BlindOfferWizardPage() {
   const [outcome, setOutcome] = useState<OfferOutcome | null>(null);
   /** The tier the customer picked; null: they haven't, so the recommended one. */
   const [pickedTier, setPickedTier] = useState<OfferTierKey | null>(null);
+  /** The land last priced: a choice made for it isn't one for the next. */
+  const pricedLand = useRef("");
   // Only an "ok" outcome is an offer. A refusal never reaches the exit or
   // letter steps as a report (DEFECT-0107).
   const tier = pickedTier ?? (outcome?.status === "ok" ? outcome.recommendedTier : "standard");
@@ -1348,6 +1350,9 @@ export default function BlindOfferWizardPage() {
   const stepIndex = STEPS.findIndex(s => s.id === currentStep);
 
   async function calculateOffer() {
+    const land = [state, county, acres].join("|");
+    if (land !== pricedLand.current) setPickedTier(null);
+    pricedLand.current = land;
     setIsCalculating(true);
     setCalcError(null);
     try {

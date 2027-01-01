@@ -413,7 +413,7 @@ export class PropertyEnrichmentService {
         case "environmental":
           result.environment = result.environment || {};
           // No list is no answer, not zero.
-          result.environment.epaFacilitiesNearby = Array.isArray(data.superfundSites) ? data.superfundSites.length : undefined;
+          result.environment.epaFacilitiesNearby = data.facilityCount ?? (Array.isArray(data.superfundSites) ? data.superfundSites.length : undefined);
           result.environment.epaRiskLevel = data.riskLevel;
           break;
           
