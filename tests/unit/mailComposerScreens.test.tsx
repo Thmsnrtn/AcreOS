@@ -177,6 +177,17 @@ describe("compose", () => {
     await until(() => $("confirm-dialog-title") === null);
   });
 
+  it("a template with no words of its own leaves the typed message alone and asks nothing", async () => {
+    templates = [{ id: 5, name: "Blank", copy: "", campaigns: 1, sends: 10 }];
+    await show(<ComposeTab />);
+    await until(() => text().includes("Blank"));
+    await type("textarea-copy", "My own words");
+    await click($("template-use-5"));
+    expect($("confirm-dialog-title")).toBeNull();
+    expect($("template-use-5")?.textContent).toBe("Selected");
+    expect(message().value).toBe("My own words");
+  });
+
   it("with no templates, promises no save", async () => {
     await show(<ComposeTab />);
     await until(() => text().includes("No templates yet"));

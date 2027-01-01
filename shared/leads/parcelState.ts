@@ -28,7 +28,11 @@ const CODE_BY_TEXT = new Map(
 /** How the importer's notes line begins. */
 export const PROPERTY_STATE_NOTE_LABEL = "Property State:";
 const NOT_ON_LIST = "not on the list";
-const ROAD = /\b(road|rd|street|st|avenue|ave|lane|ln|drive|dr|highway|hwy|route|rte|trail|trl|way|court|ct)\b/i;
+/** "Old Mill Road", "Pine Loop N": the word that makes it a road comes last, so "St Louis" is still a town. */
+const ROAD_NAME = /\b(road|rd|street|st|avenue|ave|lane|ln|drive|dr|highway|hwy|route|rte|trail|trl|way|court|ct|loop|boulevard|blvd|circle|cir|parkway|pkwy|pike|turnpike|tpke|terrace|ter|place|pl|alley|aly|crossing|xing|cove|cv)\.?( (north|south|east|west|[nsew]{1,2})\.?)?$/i;
+/** "Hwy A", "Lot B", "Block C": a road or a piece of land named by what comes after the word. */
+const LAND_OR_ROAD = /^(highway|hwy|route|rte|county road|county rd|state road|lot|block|blk|tract|parcel|section|sec|unit|suite|ste|apt|phase|off)\b/i;
+const isTown = (part: string) => !/\d/.test(part) && !ROAD_NAME.test(part) && !LAND_OR_ROAD.test(part);
 
 /** "tn" / "Tennessee" → "TN"; null when it is not a US state. */
 export function stateCodeOf(text: string | null | undefined): string | null {
@@ -51,8 +55,7 @@ export function stateAtEndOfAddress(address: string | null | undefined): string 
 /**
  * The state spelled out at the end of an address ("Smithville, Texas"), else null.
  * Many counties and towns share a state's name, so "CR 210, Delaware" is not
- * read: there must be a ZIP, a town before it ("CR 210, Dover, Delaware"), or
- * nothing but a place name in front.
+ * read: there must be a ZIP, or a town right before it ("CR 210, Dover, Delaware").
  */
 function stateNamedAtEndOfAddress(address: string | null | undefined): string | null {
   const parts = (address ?? "").split(",").map((p) => p.trim()).filter(Boolean);
@@ -60,10 +63,9 @@ function stateNamedAtEndOfAddress(address: string | null | undefined): string | 
   const zipAlone = /^\d{5}(-\d{4})?$/.test(last);
   const end = zipAlone ? parts.pop() ?? "" : last;
   const name = end.replace(/ \d{5}(-\d{4})?$/, "").trim();
-  const front = parts.join(", ");
-  if (name.length < 3 || !front) return null;
-  const sure = zipAlone || name !== end || parts.length > 1 || (!/\d/.test(front) && !ROAD.test(front));
-  return sure ? stateCodeOf(name) : null;
+  const before = parts.at(-1);
+  if (name.length < 3 || !before) return null;
+  return zipAlone || name !== end || isTown(before) ? stateCodeOf(name) : null;
 }
 
 /** The importer's notes line. A list that does not name the parcel's state says so. */

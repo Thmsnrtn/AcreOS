@@ -20,12 +20,19 @@ describe("a state spelled out at the end of the property address", () => {
     ["12 Oak St, Smithville, Texas 78957", "TX"],
     ["12 Oak St, Smithville, Texas, 78957-1234", "TX"],
     ["12 Oak St, Texas 78957", "TX"],
+    ["12 Oak St, St Louis, Missouri", "MO"],
+    ["St. Paul, Minnesota", "MN"],
   ])("%s is in %s, wherever the owner lives", (address, code) => {
     expect(landOf(address)).toBe(code);
   });
 
   // Many counties and towns are named after a state.
-  it.each(["CR 210, Delaware", "12 Oak St, Washington", "Old Mill Road, Nevada", "Off Hwy 9, Wyoming"])(
+  it.each([
+    "CR 210, Delaware", "12 Oak St, Washington", "Old Mill Road, Nevada", "Off Hwy 9, Wyoming",
+    // Two parts in front, and neither is a town: an owner in Missouri with land in Texas County, Missouri.
+    "Lot 7, CR 210, Texas", "Sec 4, T2N R3E, Washington", "Tract 2, Highway A, Texas", "Lot A, Block B, Ohio",
+    "Pine Loop, Texas", "Lakeview Blvd, Nevada", "Oak Circle N, Iowa", "Old Mill Rd., Wyoming",
+  ])(
     "%s could be a county or a town, so it is not read as the state",
     (address) => expect(landOf(address)).toBe("CA"),
   );
