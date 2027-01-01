@@ -149,7 +149,7 @@ describe("DataSourceBroker built-in federal fetch (empty data_sources table)", (
     const { setSimulatedClockOffset } = await import("../../server/utils/clock");
     let femaUp = false;
     fetchSpy.mockImplementation(async (url: unknown) =>
-      String(url).includes("hazards.fema.gov")
+      new URL(String(url)).hostname === "hazards.fema.gov"
         ? femaUp
           ? { ok: true, status: 200, json: async () => ({ features: [{ attributes: { FLD_ZONE: "AE", ZONE_SUBTY: "" } }] }) }
           : { ok: false, status: 503, json: async () => ({}) }
