@@ -142,6 +142,36 @@ describe.runIf(realDbAvailable)("rehab budget, days held, contractor years and b
     expect(await startOf(straight)).toBeNull();
   });
 
+  it("a project put on hold from planning starts when it comes off hold, not before", async () => {
+    const id = await project({ status: "planning" });
+    await request(app).patch(`/api/rehabs/${id}`).send({ status: "on_hold" }).expect(200);
+    expect(await startOf(id)).toBeNull();
+    vi.setSystemTime(new Date("2027-01-10T20:00:00Z"));
+    await request(app).patch(`/api/rehabs/${id}`).send({ status: "demo" }).expect(200);
+    expect(await startOf(id)).toBe("2027-01-10");
+
+    // Work had begun before the hold, or nobody recorded the moves: today isn't its start.
+    const worked = await project({ status: "on_hold" });
+    await moved(worked, "planning", "on_hold", "2026-05-01T00:00:00Z");
+    await moved(worked, "on_hold", "demo", "2026-05-09T00:00:00Z");
+    await moved(worked, "demo", "on_hold", "2026-06-01T00:00:00Z");
+    const unrecorded = await project({ status: "on_hold" });
+    for (const other of [worked, unrecorded]) {
+      await request(app).patch(`/api/rehabs/${other}`).send({ status: "framing" }).expect(200);
+      expect(await startOf(other)).toBeNull();
+    }
+  });
+
+  it("the workflow for a status change carries the priced lines' budget, not the typed total", async () => {
+    const events = await import("../../server/services/rehabEvents");
+    const sent = vi.spyOn(events, "emitRehabStatusChange").mockImplementation(() => {});
+    const id = await project({ status: "demo", budget_total_cents: 4_500_000 });
+    await line(id, "kitchen", 3_500_000);
+    await request(app).patch(`/api/rehabs/${id}`).send({ status: "framing" }).expect(200);
+    expect(sent.mock.calls).toEqual([["demo", expect.objectContaining({ id, budgetTotalCents: 3_500_000 }), "2026-12-31"]]);
+    sent.mockRestore();
+  });
+
   it("the count stops at the recorded closing, or at the move to closed, or says the end isn't known", async () => {
     const held = { status: "closed", started_at: "2026-03-01", holding_cost_monthly_cents: 300_000 };
     const sold = await project({ ...held, realized_closing_date: "2026-03-31", realized_recorded_at: "2026-04-02T00:00:00Z" });
@@ -171,7 +201,8 @@ describe.runIf(realDbAvailable)("rehab budget, days held, contractor years and b
 
   it("the Today card counts and adds every active project and lists the latest few", async () => {
     for (let i = 0; i < 8; i++) await project({ name: `P${i}`, arv_cents: 25_000_000, budget_total_cents: 1_000_000, spent_total_cents: 250_000 });
-    await project({ name: "no figures" });
+    // It has no budget to be measured against, so its spending isn't measured against the others'.
+    await project({ name: "no figures", spent_total_cents: 900_000 });
     await project({ name: "done", status: "closed", arv_cents: 99_000_000 });
     const card = await get("/api/flipper/dashboard");
     expect(card.activeRehabs).toHaveLength(5);
@@ -231,6 +262,93 @@ describe.runIf(realDbAvailable)("rehab budget, days held, contractor years and b
       await request(app).delete(`/api/bids/${bid.id}`).expect(200);
       await request(app).delete(`/api/bids/${theirs.id}`).expect(404);
       expect(await left()).toEqual([theirs.id]);
+    });
+
+    it("an accepted bid's amount can't be changed from under the line it is committed on", async () => {
+      const bid = await bidOf(100_000, { is_accepted: true });
+      await line(rehab, "kitchen", 80_000, 100_000);
+      for (const categoryBreakdown of [{ kitchen: 100_100 }, { roof: 100_000 }]) {
+        const r = await request(app).patch(`/api/bids/${bid.id}`).send({ totalCents: 100_100, categoryBreakdown });
+        expect(r.status).toBe(409);
+        expect(r.body.message).toContain("kitchen $1,000.00");
+        expect(r.body.message).toContain("then correct the bid");
+      }
+      const now = async () => (await q("SELECT total_cents::int AS total, category_breakdown AS split, notes FROM bid_estimates WHERE id = $1", bid.id))[0];
+      expect(await now()).toEqual({ total: 100_000, split: { kitchen: 100_000 }, notes: null });
+      // Everything else about it can change, and a category no line was committed from.
+      await request(app).patch(`/api/bids/${bid.id}`).send({ notes: "Call first", totalCents: 105_000, categoryBreakdown: { kitchen: 100_000, roof: 5_000 } }).expect(200);
+      expect(await now()).toEqual({ total: 105_000, split: { kitchen: 100_000, roof: 5_000 }, notes: "Call first" });
+      // The line first, then the bid.
+      await q("UPDATE rehab_line_items SET committed_cents = 120000 WHERE rehab_id = $1", rehab);
+      await request(app).patch(`/api/bids/${bid.id}`).send({ totalCents: 120_000, categoryBreakdown: { kitchen: 120_000 } }).expect(200);
+      await request(app).delete(`/api/bids/${bid.id}`).expect(409);
+    });
+
+    it("a bid nobody accepted changes freely, whatever the lines say", async () => {
+      const bid = await bidOf(100_000);
+      await line(rehab, "kitchen", 80_000, 100_000);
+      await request(app).patch(`/api/bids/${bid.id}`).send({ categoryBreakdown: { kitchen: 90_000 } }).expect(200);
+    });
+
+    /** Hold the project's row, send both, and let go once both are waiting on it. */
+    async function atOnce(first: () => request.Test, second: () => request.Test) {
+      const { pool } = await import("../../server/db");
+      const holder = await pool.connect();
+      try {
+        const [{ pid }] = (await holder.query("SELECT pg_backend_pid() AS pid")).rows;
+        await holder.query("BEGIN");
+        await holder.query("SELECT 1 FROM rehabs WHERE id = $1 FOR UPDATE", [rehab]);
+        const waiting = async (n: number) => {
+          for (let i = 0; i < 400; i++) {
+            const [{ c }] = await q<{ c: number }>("SELECT count(*)::int AS c FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) OR pid IN (SELECT a.pid FROM pg_stat_activity a JOIN pg_stat_activity b ON b.pid = ANY(pg_blocking_pids(a.pid)) WHERE $1 = ANY(pg_blocking_pids(b.pid)))", pid);
+            if (c >= n) return;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          throw new Error(`only some of the ${n} requests came to wait for the project`);
+        };
+        const one = first().then((r) => r);
+        await waiting(1);
+        const two = second().then((r) => r);
+        await waiting(2);
+        await holder.query("COMMIT");
+        return (await Promise.all([one, two])).map((r) => r.status);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        holder.release();
+      }
+    }
+    const committed = async () => (await q<{ c: number }>("SELECT committed_cents::int AS c FROM rehab_line_items WHERE rehab_id = $1", rehab))[0].c;
+    const apply = (id: string) => () => request(app).post(`/api/bids/${id}/apply-to-lines`).send({ categories: ["kitchen"] });
+    const remove = (id: string) => () => request(app).delete(`/api/bids/${id}`);
+    const accept = (id: string) => () => request(app).post(`/api/bids/${id}/accept`).send({});
+    const edit = (id: string) => () => request(app).patch(`/api/bids/${id}`).send({ categoryBreakdown: { kitchen: 70_000 } });
+
+    it("applying and removing a bid at the same moment never leaves an amount with no bid behind it", async () => {
+      const bid = await bidOf(100_000, { is_accepted: true });
+      await line(rehab, "kitchen", 80_000);
+      expect(await atOnce(apply(bid.id), remove(bid.id))).toEqual([200, 409]);
+      expect([await committed(), await left()]).toEqual([100_000, [bid.id]]);
+      await q("UPDATE rehab_line_items SET committed_cents = 0 WHERE rehab_id = $1", rehab);
+      expect(await atOnce(remove(bid.id), apply(bid.id))).toEqual([200, 404]);
+      expect([await committed(), await left()]).toEqual([0, []]);
+    });
+
+    it("applying and changing a bid at the same moment commits the amount the bid ends up with", async () => {
+      const bid = await bidOf(100_000, { is_accepted: true });
+      await line(rehab, "kitchen", 80_000);
+      expect(await atOnce(edit(bid.id), apply(bid.id))).toEqual([200, 200]);
+      expect(await committed()).toBe(70_000);
+    });
+
+    it("accepting and removing a bid at the same moment never leaves the others rejected with nothing accepted", async () => {
+      const state = () => q("SELECT id, is_accepted AS yes, rejected_at IS NOT NULL AS no FROM bid_estimates WHERE rehab_id = $1", rehab);
+      const other = await bidOf(90_000);
+      for (const order of [0, 1]) {
+        const bid = await bidOf(100_000);
+        const both = [accept(bid.id), remove(bid.id)];
+        expect(await atOnce(both[order], both[1 - order])).toEqual(order === 0 ? [200, 200] : [200, 404]);
+        expect(await state()).toEqual([{ id: other.id, yes: false, no: false }]);
+      }
     });
 
     it("an accepted bid stays while its amounts are committed on the lines, then goes and the others open up again", async () => {
