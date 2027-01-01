@@ -44,7 +44,10 @@ import {
   resolveDocumentParent,
   storeObjectDocument,
   type DocumentObjectKindDef,
+  type DocumentParent,
 } from "./services/objectDocuments";
+import { mayOpenRecord } from "./services/recordsForViewer";
+import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { listLeadDocuments, readLeadDocument } from "./services/importedDocuments";
 
 const pdfUpload = createUploadMiddleware({ maxSizeMB: 25, allowedTypes: ["pdf"] });
@@ -140,6 +143,20 @@ function sendDocument(res: Response, doc: { fileName: string; contentType: strin
   return res.send(doc.bytes);
 }
 
+/**
+ * The deal, property or note these files hang off, if this person may open it.
+ * The same answer whether it is missing, another organization's, or linked to a
+ * lead that is not theirs: generated documents have worked this way since
+ * 2026-12-21.
+ */
+async function parentFor(req: AuthenticatedRequest, def: DocumentObjectKindDef, rawObjectId: string): Promise<DocumentParent | null> {
+  const orgId = getOrganizationId(req);
+  const parent = await resolveDocumentParent(orgId, def.kind, rawObjectId);
+  if (!parent) return null;
+  const records = { dealId: parent.dealId, propertyId: parent.propertyId, noteId: parent.acquiredNoteId };
+  return (await mayOpenRecord(orgId, await leadViewerForRequest(req), records)) ? parent : null;
+}
+
 function registerForKind(app: Express, def: DocumentObjectKindDef): void {
   const base = `/api/${def.segment}/:objectId/documents`;
 
@@ -176,7 +193,7 @@ function registerForKind(app: Express, def: DocumentObjectKindDef): void {
         // The ONLY place an object id from the caller is trusted. Same answer
         // for "does not exist" and "belongs to another org", so the endpoint
         // never confirms that another org's id exists.
-        const parent = await resolveDocumentParent(orgId, def.kind, rawObjectId);
+        const parent = await parentFor(req, def, rawObjectId);
         if (!parent) return Errors.notFound(res, def.entityLabel);
 
         const document = await storeObjectDocument({
@@ -219,7 +236,7 @@ function registerForKind(app: Express, def: DocumentObjectKindDef): void {
         return Errors.badRequest(res, `Invalid ${def.kind} id`);
       }
 
-      const parent = await resolveDocumentParent(orgId, def.kind, rawObjectId);
+      const parent = await parentFor(req, def, rawObjectId);
       if (!parent) return Errors.notFound(res, def.entityLabel);
 
       const documents = await listObjectDocuments(orgId, def.kind, parent);
@@ -262,7 +279,7 @@ function registerForKind(app: Express, def: DocumentObjectKindDef): void {
           return Errors.badRequest(res, `Invalid ${def.kind} id`);
         }
 
-        const parent = await resolveDocumentParent(orgId, def.kind, rawObjectId);
+        const parent = await parentFor(req, def, rawObjectId);
         if (!parent) return Errors.notFound(res, def.entityLabel);
 
         // Org AND parent. Checked before any S3 call, so a cross-org request

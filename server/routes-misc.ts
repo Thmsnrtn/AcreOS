@@ -13,6 +13,7 @@ import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendErrorWithFields } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
 import { answerWriteFailure } from "./utils/writeFailure";
 import {
   verifyTwilioSignature,
@@ -222,13 +223,15 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         return Errors.badRequest(res, "Account SID, Auth Token, and Phone Number are required");
       }
 
-      const result = await smsServiceModule.saveTwilioCredentials(
+      const { PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+      const result = await refusedOr(PhoneNumberRefused, smsServiceModule.saveTwilioCredentials(
         org.id,
         accountSid,
         authToken,
         fromPhoneNumber
-      );
+      ));
       
+      if (result instanceof PhoneNumberRefused) return Errors.badRequest(res, result.message);
       if (!result.success) {
         return Errors.badRequest(res, String(result.error ?? "Bad request"));
       }

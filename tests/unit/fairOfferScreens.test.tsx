@@ -88,6 +88,67 @@ describe("Settings > Underwriting: target profit", () => {
   });
 });
 
+/** The blind-offer wizard links here since 2026-12-30, so the page has to work. */
+describe("Settings > Underwriting: owner-finance terms", () => {
+  const terms = { apr: 9.9, termMonths: 120, downPaymentPct: 20, balloon: false };
+  const serve = (isCustomised: boolean) =>
+    h.api.mockImplementation(async () => new Response(JSON.stringify({ ownerFinance: terms, isCustomised, suggested: terms, targetProfit: { pct: 25, source: "platform_default" } })));
+  const type = (id: string, value: string) => act(async () => {
+    const input = byId<HTMLInputElement>(id)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = () => byId<HTMLButtonElement>("underwriting-save")!;
+
+  it("suggested terms say they aren't in use, and can be saved as they are", async () => {
+    serve(false);
+    await mount(<UnderwritingSettingsPage />);
+    expect(byId("underwriting-defaults-card")!.textContent).toContain("Nothing saved yet, so the blind-offer wizard uses 9% interest over 84 months");
+    expect(save().disabled).toBe(false);
+    await act(async () => save().click());
+    await settle();
+    expect(sent("PATCH")).toEqual([["/api/me/underwriting-defaults", { ownerFinance: terms }]]);
+  });
+
+  it("a cleared rate is not 0%, and 0% can still be typed", async () => {
+    serve(true);
+    await mount(<UnderwritingSettingsPage />);
+    expect(save().disabled).toBe(true);
+    for (const [id, bad] of [["underwriting-apr", ""], ["underwriting-term", "6"], ["underwriting-term", "120.5"], ["underwriting-down", "101"]]) {
+      await type(id, bad);
+      expect(save().disabled, `${id} ${bad}`).toBe(true);
+      expect(byId("underwriting-invalid"), `${id} ${bad}`).not.toBeNull();
+      await act(async () => byId("underwriting-reset")!.click());
+      expect(byId("underwriting-invalid")).toBeNull();
+    }
+    await type("underwriting-apr", "0");
+    await act(async () => save().click());
+    await settle();
+    expect(sent("PATCH")).toEqual([["/api/me/underwriting-defaults", { ownerFinance: { ...terms, apr: 0 } }]]);
+  });
+
+  it("names every box, says a balloon is interest only, and says when it can't load or save", async () => {
+    serve(true);
+    await mount(<UnderwritingSettingsPage />);
+    const ids = [...container.querySelectorAll('[data-testid="underwriting-defaults-card"] input, [role="switch"]')].map((el) => el.id);
+    expect(ids).toEqual(["uw-apr", "uw-term", "uw-down", "uw-balloon"]);
+    for (const id of ids) expect(container.querySelector(`label[for="${id}"]`), id).not.toBeNull();
+    await act(async () => byId("underwriting-balloon")!.click());
+    expect(container.textContent).toContain("each payment covers interest only, and the whole loan comes due");
+    expect(container.textContent).toContain("Interest only, balloon at term end");
+    h.api.mockImplementation(async (method: string) => { if (method === "PATCH") throw new Error("offline"); return new Response("{}"); });
+    await act(async () => save().click());
+    await settle();
+    expect(JSON.stringify(h.toast.mock.calls)).toContain("Couldn't save defaults");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    h.api.mockImplementation(async () => { throw new Error("offline"); });
+    await mount(<UnderwritingSettingsPage />);
+    expect(byId("underwriting-save")).toBeNull();
+    expect(container.textContent).toMatch(/your underwriting defaults/);
+  });
+});
+
 describe("the negotiation script on a deal", () => {
   const deal = { id: 41, organizationId: 1, type: "acquisition", status: "negotiating", propertyId: 7, offerAmount: "5000", property: { assessedValue: "9000" }, createdAt: "2026-12-01T00:00:00Z" };
   const ask = async () => {

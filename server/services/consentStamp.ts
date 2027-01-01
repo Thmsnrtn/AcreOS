@@ -16,12 +16,16 @@
  *     audit SND-3, below);
  *   - re-asserting consent on a lead that already has it keeps the original
  *     date and source (an edit is not a new grant);
- *   - a write that does not give consent carries no consent source.
+ *   - a write that does not give consent carries no consent source;
+ *   - consent belongs to the number it was given for: a write that changes the
+ *     lead's phone takes the consent, its date and its source off the row
+ *     unless the same write gives consent anew (2026-12-31).
  */
 import { sql, type SQL } from "drizzle-orm";
 import { leads } from "@shared/schema";
 import type { ConsentSource } from "./consentEvents";
 import { clock } from "../utils/clock";
+import { phoneLast10 } from "@shared/phone/sameNumber";
 
 /**
  * The grant sources a CALLER may name: only the operator's attestation.
@@ -73,6 +77,7 @@ function normalizeConsentSource(raw: unknown, fallback: ConsentSource): ConsentS
 }
 
 type ConsentFields = {
+  phone?: unknown;
   tcpaConsent?: unknown;
   consentDate?: unknown;
   consentSource?: unknown;
@@ -112,23 +117,39 @@ export function stripConsentForImport<T extends ConsentFields>(
  * For an UPDATE: the stamp is SQL evaluated against the row being updated, so
  * an already-consented lead keeps its original date and source, and a lead
  * moving to consented gets the server's clock.
+ *
+ * A changed phone number is judged the same way, against the row: whoever
+ * writes it (the lead form, the public API, a skip trace filling a blank, a
+ * workflow, a merge), the consent on file was not given for the new number.
+ * Kept, it made a number nobody had agreed to be reached on read as written
+ * consent, with the old number's date as the evidence.
  */
 export function stampConsentForUpdate<T extends ConsentFields>(
   updates: T,
   fallback: ConsentSource,
-): Omit<T, "consentDate" | "consentSource"> & { consentDate?: SQL; consentSource?: SQL } {
-  const { consentDate: _clientDate, consentSource: rawSource, ...rest } = updates;
-  if (rest.tcpaConsent === true) {
-    if (namesListLevelSource(rawSource)) {
-      const { tcpaConsent: _refused, ...noGrant } = rest;
-      return noGrant as typeof rest;
-    }
+): Omit<T, "tcpaConsent" | "consentDate" | "consentSource"> & { tcpaConsent?: boolean | null | SQL; consentDate?: SQL; consentSource?: SQL } {
+  const { tcpaConsent, consentDate: _clientDate, consentSource: rawSource, ...rest } = updates;
+  const sameNumber = rest.phone === undefined
+    ? sql`TRUE`
+    : sql`right(${leads.phoneNormalized}, 10) = ${phoneLast10(rest.phone as string | null)}`;
+  if (tcpaConsent === true && !namesListLevelSource(rawSource)) {
     const source = normalizeConsentSource(rawSource, fallback);
     return {
       ...rest,
-      consentDate: sql`CASE WHEN ${leads.tcpaConsent} IS TRUE AND ${leads.consentDate} IS NOT NULL THEN ${leads.consentDate} ELSE now() END`,
-      consentSource: sql`CASE WHEN ${leads.tcpaConsent} IS TRUE AND ${leads.consentSource} IS NOT NULL THEN ${leads.consentSource} ELSE ${source} END`,
+      tcpaConsent: true,
+      consentDate: sql`CASE WHEN ${sameNumber} AND ${leads.tcpaConsent} IS TRUE AND ${leads.consentDate} IS NOT NULL THEN ${leads.consentDate} ELSE now() END`,
+      consentSource: sql`CASE WHEN ${sameNumber} AND ${leads.tcpaConsent} IS TRUE AND ${leads.consentSource} IS NOT NULL THEN ${leads.consentSource} ELSE ${source} END`,
     };
   }
-  return rest;
+  // Consent refused above (a list never gives it) is as if it was not sent.
+  const said = tcpaConsent === true || tcpaConsent === undefined ? {} : { tcpaConsent: tcpaConsent as boolean | null };
+  if (rest.phone === undefined) return { ...rest, ...said };
+  return {
+    ...rest,
+    tcpaConsent: sql`CASE WHEN ${sameNumber} THEN ${leads.tcpaConsent} ELSE FALSE END`,
+    // A source left behind would be read back as consent by a later START.
+    consentDate: sql`CASE WHEN ${sameNumber} THEN ${leads.consentDate} END`,
+    consentSource: sql`CASE WHEN ${sameNumber} THEN ${leads.consentSource} END`,
+    ...said,
+  };
 }

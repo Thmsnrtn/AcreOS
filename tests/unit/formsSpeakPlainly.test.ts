@@ -45,6 +45,17 @@ const CLIENT = join(ROOT, "client/src");
 const DEFAULT_ZOD_TEXT = /Invalid input|Invalid (?:option|type|string|number|date|value)|expected .* received|^Required$|Too (?:small|big): expected/i;
 
 interface Member { file: string; schema: string }
+
+/**
+ * Forms whose fields are drawn by a shared component (2026-12-31): the page
+ * and the edit dialog of a listing both draw `listing-form.tsx`. The fields and
+ * starting values are read from that file, and the site must really draw it.
+ */
+const LISTING = { file: "components/listings/listing-form.tsx", tag: "ListingForm", onlyWith: { propertyId: "forNew" } };
+const DRAWN_BY: Record<string, { file: string; tag: string; defaults: string; onlyWith: Record<string, string> }> = {
+  "pages/listings.tsx": { ...LISTING, defaults: "EMPTY_LISTING" },
+  "components/listings/edit-listing-dialog.tsx": { ...LISTING, defaults: "listingAsForm" },
+};
 /** Every zodResolver call site in client/src. Keep sorted by file. */
 const EXPECTED_FORMS: Member[] = [
   { file: "components/campaigns-content.tsx", schema: "campaignFormSchema" },
@@ -54,6 +65,7 @@ const EXPECTED_FORMS: Member[] = [
   { file: "components/document-generator.tsx", schema: "settlementStatementDocFormSchema" },
   { file: "components/document-generator.tsx", schema: "offerLetterDocFormSchema" },
   { file: "components/document-generator.tsx", schema: "propertyFlyerDocFormSchema" },
+  { file: "components/listings/edit-listing-dialog.tsx", schema: "listingFormSchema" },
   { file: "components/mail-settings-content.tsx", schema: "mailIdentityFormSchema" },
   { file: "components/properties/property-edit-dialog.tsx", schema: "propertyEditFormSchema" },
   { file: "components/template-editor.tsx", schema: "templateEditorFormSchema" },
@@ -128,11 +140,23 @@ function importedFrom(site: Site): string | null {
 
 /** Keys at depth one of the `defaultValues: { … }` block of the useForm call that owns this resolver. */
 function defaultedKeys(site: Site): Set<string> {
-  const keys = new Set<string>();
   const tail = site.src.slice(site.resolverAt, site.resolverAt + 6000);
-  const at = tail.search(/defaultValues\s*:\s*\{/);
+  const shared = DRAWN_BY[site.file];
+  if (shared && new RegExp(`defaultValues\\s*:\\s*${shared.defaults}\\b`).test(tail)) {
+    const src = sharedSource(shared.file);
+    const from = src.slice(src.indexOf(`export const ${shared.defaults} =`));
+    return objectKeys(from, from.search(/(?:=|=>\s*\()\s*\{/));
+  }
+  return objectKeys(tail, tail.search(/defaultValues\s*:\s*\{/));
+}
+
+const sharedSource = (file: string): string => stripComments(readFileSync(join(CLIENT, file), "utf8"));
+
+/** Keys at depth one of the first `{ … }` at or after `at`. */
+function objectKeys(tail: string, at: number): Set<string> {
+  const keys = new Set<string>();
   if (at === -1) return keys;
-  let i = tail.indexOf("{", at);
+  const i = tail.indexOf("{", at);
   let depth = 0;
   let key = "";
   for (let j = i; j < tail.length; j++) {
@@ -161,6 +185,14 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 
 /** Field names rendered by an input bound to THIS form's control (FormField / Controller) or register(). */
 function renderedKeys(site: Site): Set<string> {
+  const shared = DRAWN_BY[site.file];
+  if (shared && site.formVar) {
+    const drawn = site.src.match(new RegExp(`<${shared.tag}\\b[\\s\\S]{0,300}?/>`))?.[0] ?? "";
+    if (!drawn.includes(`form={${site.formVar}}`)) return new Set();
+    const names = renderedKeys({ ...site, file: shared.file, src: sharedSource(shared.file), formVar: "form" });
+    for (const [field, prop] of Object.entries(shared.onlyWith)) if (!new RegExp(`\\b${prop}\\b`).test(drawn)) names.delete(field);
+    return names;
+  }
   const v = site.formVar;
   const names = new Set<string>();
   if (!v) return names;
