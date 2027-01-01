@@ -76,7 +76,6 @@ const KNOWN_UNARBITRATED: Record<string, number> = {
   "server/services/buyerMatchingAI.ts onConflictDoUpdate pax_memory(organization_id,key,user_id)": 1,
   "server/services/voiceCallAI.ts onConflictDoUpdate pax_memory(organization_id,key,user_id)": 1,
   "server/services/paxRelationshipArc.ts raw-sql pax_memory(organization_id,key)": 1,
-  "server/services/customerNarrative.ts onConflictDoUpdate customer_letters(organization_id,month_key)": 1,
   "server/services/data-source-broker.ts onConflictDoUpdate data_source_cache(lookup_key,data_source_id)": 1,
   "server/services/intelligence/coordinator.ts raw-sql intelligence_job_runs(name)": 2,
 };
@@ -99,7 +98,9 @@ const KNOWN_UNARBITRATED: Record<string, number> = {
 // 9 → 8 on 2026-12-12 (DEFECT-0202): dueDiligence.ts's parcel_snapshots
 // upsert was a second snapshot writer whose every insert failed; it is gone,
 // and lookupParcelByAPN's cache write through upsertParcelSnapshot is the one.
-const KNOWN_UNARBITRATED_BASELINE = 8;
+// 8 → 7 on 2027-01-01: migration 0339 adds customer_letters_org_month_uk. Every
+// save of a monthly letter had failed, so no customer ever got one.
+const KNOWN_UNARBITRATED_BASELINE = 7;
 
 /**
  * Population floors (measured 2026-10-06). A parser that stops matching a shape

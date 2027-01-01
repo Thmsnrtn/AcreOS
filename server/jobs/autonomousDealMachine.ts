@@ -52,9 +52,19 @@ import {
   properties,
   teamMembers,
 } from "@shared/schema";
-import { eq, and, desc, gte, lte, lt, sql, or, isNull, not } from "drizzle-orm";
-import { subDays, addDays, format, differenceInDays } from "date-fns";
+import { eq, and, desc, gte, inArray, lte, lt, notInArray, sql, or, isNull, not } from "drizzle-orm";
+import { subDays, addDays, differenceInDays } from "date-fns";
+import { users } from "@shared/models/auth";
 import { emailService } from "../services/emailService";
+import { outwardActionOnRecord } from "../services/actions/outwardAction";
+import { leadNotOptedOutSql } from "../services/leadContactability";
+import { notificationPrefsService } from "../services/notificationPreferences";
+import { realDeal, realLead } from "../services/onboarding/sampleFilters";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
+import { ACTIVE_DEAL_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { addDaysIso } from "@shared/dates/calendar";
+import { dayIn, recordedDay } from "@shared/dates/periods";
+import { escapeHtmlText } from "@shared/outreach/plainTextHtml";
 import { getRelevantMemories, formatMemoriesForContext } from "../services/atlasMemory";
 import { logger } from "../utils/logger";
 import { orgMayActFilter } from "../services/orgOperating";
@@ -413,20 +423,31 @@ interface EnhancedBriefingData {
   // Top leads to contact today
   topLeadsToContact: Array<{
     name: string;
-    county: string;
     state: string;
     score: number;
     grade: string;
     reason: string;
-    touchNumber: number;
   }>;
 
-  // Atlas memory
-  atlasHighlights: string;
+  // What Pax has saved about this business
+  paxHighlights: string;
+}
+
+/** The account owner: who the morning email goes to, and whose switch decides. */
+async function briefingRecipient(orgId: number): Promise<{ userId: string; email: string; name: string } | null> {
+  const [owner] = await db
+    .select({ userId: teamMembers.userId, email: sql<string | null>`coalesce(${teamMembers.email}, ${users.email})`, name: teamMembers.displayName })
+    .from(teamMembers)
+    .leftJoin(users, eq(users.id, teamMembers.userId))
+    .where(and(eq(teamMembers.organizationId, orgId), eq(teamMembers.role, "owner"), eq(teamMembers.isActive, true)))
+    .limit(1);
+  if (!owner?.email) return null;
+  return { userId: owner.userId, email: owner.email, name: owner.name || owner.email.split("@")[0] };
 }
 
 async function collectEnhancedBriefingData(
   orgId: number,
+  recipient: { email: string; name: string },
   overnightActivity: {
     newDealsFound: number;
     hotDealsFound: number;
@@ -442,81 +463,65 @@ async function collectEnhancedBriefingData(
 
   if (!org) return null;
 
-  const [owner] = await db
-    .select()
-    .from(teamMembers)
-    .where(and(eq(teamMembers.organizationId, orgId), eq(teamMembers.role, "owner")))
-    .limit(1);
-
-  const recipientEmail = owner?.email || (org as any).contactEmail;
-  if (!recipientEmail) return null;
-
   const now = clock.now();
-  const nextWeek = addDays(now, 7);
-  const todayMinus25 = subDays(now, 25);
+  // Days are the account's own, wherever the server runs.
+  const timeZone = await resolveOrgTimeZone(orgId);
+  const today = dayIn(now, timeZone);
 
-  // Active deals
-  const allDeals = await db
+  // Sample data is for looking around: it is nobody's pipeline and nobody to call.
+  const activeDeals = await db
     .select()
     .from(deals)
-    .where(eq(deals.organizationId, orgId));
-
-  const activeDeals = allDeals.filter(
-    (d) => !["closed", "dead", "cancelled"].includes(d.status || "")
-  );
-  const closingThisWeek = activeDeals.filter(
-    (d) =>
-      d.closingDate &&
-      new Date(d.closingDate) <= nextWeek &&
-      new Date(d.closingDate) >= now
-  );
+    .where(and(eq(deals.organizationId, orgId), inArray(deals.status, ACTIVE_DEAL_STATUSES), realDeal()));
+  const nextWeek = addDaysIso(today, 7);
+  const closingThisWeek = activeDeals.filter((d) => {
+    if (!d.closingDate) return false;
+    const day = recordedDay(d.closingDate, timeZone);
+    return day >= today && day <= nextWeek;
+  });
 
   const totalPipelineValue = activeDeals.reduce(
     (sum, d) => sum + parseFloat(d.acceptedAmount || d.offerAmount || "0"),
     0
   );
 
-  // Leads
-  const allActiveLeads = await db
-    .select()
+  // Leads to contact. Someone who said stop is not one, however they score.
+  const contactable = and(
+    eq(leads.organizationId, orgId),
+    isNull(leads.deletedAt),
+    notInArray(leads.status, [...TERMINAL_LEAD_STATUSES]),
+    leadNotOptedOutSql(),
+    realLead(),
+  );
+  const lastTouch = sql`coalesce(${leads.lastContactedAt}, ${leads.createdAt})`;
+  const [counts] = await db
+    .select({
+      hot: sql<number>`count(*) filter (where ${leads.score} >= 75)::int`,
+      // Warm, and not contacted in 25+ days
+      goingCold: sql<number>`count(*) filter (where ${leads.score} >= 55 and ${leads.score} < 75 and ${lastTouch} < ${subDays(now, 25)})::int`,
+    })
     .from(leads)
-    .where(and(eq(leads.organizationId, orgId), sql`${leads.status} NOT IN ('closed', 'dead')`, isNull(leads.deletedAt)))
-    .orderBy(desc(leads.score as any))
-    .limit(500);
-
-  const hotLeads = allActiveLeads.filter((l) => (l.score || 0) >= 75);
-
-  // Leads going cold (score >= 55, not contacted in 25+ days)
-  const leadsGoingCold = allActiveLeads.filter((l) => {
-    const score = l.score || 0;
-    const lastContact = (l as any).lastContactedAt
-      ? new Date((l as any).lastContactedAt)
-      : l.createdAt
-      ? new Date(l.createdAt)
-      : subDays(now, 60);
-    return score >= 55 && lastContact < todayMinus25 && score < 75;
-  });
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), contactable));
+  const hotLeads = counts?.hot ?? 0;
+  const leadsGoingCold = counts?.goingCold ?? 0;
 
   // Top leads to contact today
-  const topLeadsToContact = allActiveLeads
-    .filter((l) => (l.score || 0) >= 60)
-    .slice(0, 5)
-    .map((l) => ({
+  const topLeads = await db
+    .select({ firstName: leads.firstName, lastName: leads.lastName, state: leads.state, score: leads.score, taxDelinquent: leads.taxDelinquent })
+    .from(leads)
+    .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), contactable, gte(leads.score, 60)))
+    .orderBy(desc(leads.score), desc(leads.id))
+    .limit(5);
+  const topLeadsToContact = topLeads.map((l) => {
+    const score = l.score ?? 0;
+    return {
       name: `${l.firstName || ""} ${l.lastName || ""}`.trim() || "Unknown Owner",
-      // leads has no county column.
-      county: "",
       state: l.state || "",
-      score: l.score || 0,
-      grade: (l.score || 0) >= 80 ? "A" : (l.score || 0) >= 65 ? "B+" : "B",
-      reason:
-        (l as any).motivationTopReason ||
-        ((l as any).taxDelinquent
-          ? "Tax delinquent"
-          : (l as any).isOutOfState
-          ? "Out-of-state owner"
-          : "High motivation score"),
-      touchNumber: (l as any).touchCount || 0,
-    }));
+      score,
+      grade: score >= 80 ? "A" : score >= 65 ? "B+" : "B",
+      reason: l.taxDelinquent ? "Tax delinquent" : "High score",
+    };
+  });
 
   // Offers awaiting response (deals in "offer_sent" stage with no response in 5+ days)
   const offersAwaitingResponse = activeDeals.filter(
@@ -552,10 +557,10 @@ async function collectEnhancedBriefingData(
     });
   }
 
-  if (leadsGoingCold.length > 0) {
+  if (leadsGoingCold > 0) {
     topActions.push({
       priority: 3,
-      action: `Re-engage ${leadsGoingCold.length} warm lead(s) before they go cold`,
+      action: `Re-engage ${leadsGoingCold} warm lead(s) before they go cold`,
       reason: "These leads haven't been contacted in 25+ days — reach out today, before they forget you",
       urgency: "high",
       link: "/leads",
@@ -572,10 +577,10 @@ async function collectEnhancedBriefingData(
     });
   }
 
-  if (hotLeads.length > 0 && topActions.length < 3) {
+  if (hotLeads > 0 && topActions.length < 3) {
     topActions.push({
       priority: 5,
-      action: `Call your top ${Math.min(3, hotLeads.length)} hot lead(s) this morning`,
+      action: `Call your top ${Math.min(3, hotLeads)} hot lead(s) this morning`,
       reason: "Call your hottest leads first, while they are expecting to hear from you",
       urgency: "medium",
       link: "/leads",
@@ -609,29 +614,29 @@ async function collectEnhancedBriefingData(
     );
   }
 
-  // Atlas memory highlights
+  // What Pax has saved ("atlas" is the stored name of its memories)
   const memories = await getRelevantMemories(orgId, "atlas", 5);
-  const atlasHighlights = formatMemoriesForContext(memories).trim();
+  const paxHighlights = formatMemoriesForContext(memories).trim();
 
   return {
     orgId,
     orgName: org.name || "Your Organization",
-    recipientEmail,
-    recipientName: owner?.displayName || owner?.email?.split("@")[0] || "Investor",
-    date: format(now, "EEEE, MMMM d, yyyy"),
+    recipientEmail: recipient.email,
+    recipientName: recipient.name,
+    date: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone }),
     overnightActivity,
     pipeline: {
       activeDeals: activeDeals.length,
       dealsClosingThisWeek: closingThisWeek.length,
-      hotLeads: hotLeads.length,
-      leadsGoingColdToday: leadsGoingCold.length,
+      hotLeads,
+      leadsGoingColdToday: leadsGoingCold,
       offersAwaitingResponse,
       totalPipelineValue,
     },
     topActions: topActions.slice(0, 5),
     marketPulse: [], // Populated separately from countyMarkets table
     topLeadsToContact,
-    atlasHighlights,
+    paxHighlights,
   };
 }
 
@@ -663,8 +668,8 @@ function generateEnhancedBriefingEmail(data: EnhancedBriefingData): string {
       (l) => `
     <div style="display:flex; justify-content:space-between; align-items:center; padding: 10px 0; border-bottom: 1px solid #f3f4f6;">
       <div>
-        <div style="font-weight: 600; font-size: 14px;">${l.name}</div>
-        <div style="font-size: 12px; color: #6b7280;">${l.county}, ${l.state} · Touch #${l.touchNumber + 1} · ${l.reason}</div>
+        <div style="font-weight: 600; font-size: 14px;">${escapeHtmlText(l.name)}</div>
+        <div style="font-size: 12px; color: #6b7280;">${l.state ? `${escapeHtmlText(l.state)} · ` : ""}${l.reason}</div>
       </div>
       <div style="text-align:right;">
         <span style="background: ${l.score >= 80 ? "#fef2f2" : "#fffbeb"}; color: ${l.score >= 80 ? "#dc2626" : "#d97706"}; padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 12px;">${l.grade} · ${l.score}</span>
@@ -714,8 +719,8 @@ ${overnightTiles
   <div style="background: linear-gradient(135deg, #0f2a4a 0%, #1a4a3a 100%); padding: 28px; border-radius: 12px; margin-bottom: 20px;">
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <div>
-        <h1 style="color: white; margin: 0; font-size: 22px;">☀️ Good Morning, ${data.recipientName}</h1>
-        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · RangeMeridian Autonomous Briefing</p>
+        <h1 style="color: white; margin: 0; font-size: 22px;">☀️ Good Morning, ${escapeHtmlText(data.recipientName)}</h1>
+        <p style="color: rgba(255,255,255,0.75); margin: 6px 0 0; font-size: 13px;">${data.date} · Your RangeMeridian morning briefing</p>
       </div>
       <div style="text-align: right;">
         <div style="color: white; font-size: 28px; font-weight: 800;">${data.pipeline.totalPipelineValue > 0 ? "$" + (data.pipeline.totalPipelineValue / 1000).toFixed(0) + "K" : "—"}</div>
@@ -761,10 +766,10 @@ ${overnightTiles
     <a href="${appUrl}/leads" style="display: block; text-align: center; margin-top: 12px; font-size: 13px; color: #3b82f6; text-decoration: none;">View All Leads →</a>
   </div>` : ""}
 
-  ${data.atlasHighlights ? `
+  ${data.paxHighlights ? `
   <div style="background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
-    <h2 style="margin: 0 0 8px; font-size: 15px; color: #7c3aed;">🧠 Atlas Remembers</h2>
-    <div style="font-size: 13px; color: #6b21a8; white-space: pre-wrap;">${data.atlasHighlights}</div>
+    <h2 style="margin: 0 0 8px; font-size: 15px; color: #7c3aed;">🧠 What Pax Remembers</h2>
+    <div style="font-size: 13px; color: #6b21a8; white-space: pre-wrap;">${escapeHtmlText(data.paxHighlights)}</div>
   </div>` : ""}
 
   <!-- Expert Tip of the Day (rotating wisdom) -->
@@ -778,8 +783,8 @@ ${overnightTiles
   </div>
 
   <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 16px;">
-    RangeMeridian Autonomous Briefing for ${data.orgName}<br>
-    <a href="${appUrl}/settings?tab=notifications" style="color: #9ca3af;">Manage preferences</a> · <a href="${appUrl}/today" style="color: #9ca3af;">View full briefing online</a>
+    RangeMeridian morning briefing for ${escapeHtmlText(data.orgName)}<br>
+    <a href="${appUrl}/settings?tab=notifications" style="color: #9ca3af;">Choose which emails you get</a>
   </p>
 </body>
 </html>`;
@@ -931,6 +936,13 @@ export async function runAutonomousDealMachineOnce(trigger: { source: string }):
 // Enhanced morning briefing sender
 // ---------------------------------------------------------------------------
 
+/**
+ * One morning email to each account owner who has it switched on.
+ *
+ * Safe to call again the same day: a send that already happened, or may have,
+ * is passed over, and one that failed is tried again. The scheduler calls it on
+ * every tick of the morning, so a restart neither sends twice nor skips a day.
+ */
 export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; failed: number }> {
   let sent = 0;
   let failed = 0;
@@ -951,11 +963,18 @@ export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; fa
     .from(organizations)
     .where(orgMayActFilter());
 
+  const utcDay = clock.now().toISOString().slice(0, 10);
   for (const { id } of allOrgs) {
     try {
+      const recipient = await briefingRecipient(id);
+      if (!recipient) continue;
+      if (!(await notificationPrefsService.shouldNotify(recipient.userId, id, "summary.daily_briefing", "email"))) continue;
+      const idempotencyKey = `daily-briefing:${id}:${utcDay}`;
+      if (await outwardActionOnRecord(id, "email.system", idempotencyKey)) continue;
+
       const overnightActivity = overnightActivityForOrg(lastMachineRun?.result, id);
-      const data = await collectEnhancedBriefingData(id, overnightActivity);
-      if (!data || !data.recipientEmail) continue;
+      const data = await collectEnhancedBriefingData(id, recipient, overnightActivity);
+      if (!data) continue;
 
       const html = generateEnhancedBriefingEmail(data);
       const hotCount = data.overnightActivity.hotDealsFound;
@@ -964,14 +983,22 @@ export async function sendEnhancedMorningBriefings(): Promise<{ sent: number; fa
           ? `☀️ ${hotCount} hot deal(s) overnight + your morning briefing`
           : `☀️ Your RangeMeridian morning briefing — ${data.date}`;
 
-      await emailService.sendEmail({
+      const result = await emailService.sendEmail({
         to: data.recipientEmail,
         subject,
         html,
         text: `Good morning, ${data.recipientName}! RangeMeridian found ${hotCount} hot deals overnight. Pipeline: ${data.pipeline.activeDeals} active deals, ${data.pipeline.hotLeads} hot leads. Top action: ${data.topActions[0]?.action || "Review your pipeline"}`,
+        organizationId: id,
+        idempotencyKey,
+        ownSwitch: { eventId: "summary.daily_briefing", label: "Your daily email" },
       });
 
-      sent++;
+      if (result.success) {
+        sent++;
+      } else {
+        failed++;
+        logger.warn(`[EnhancedBriefing] Not sent for org ${id}`, { metadata: { error: result.error } });
+      }
     } catch (err: any) {
       logger.error(`[EnhancedBriefing] Failed for org ${id}`, err);
       failed++;
