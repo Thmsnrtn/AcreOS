@@ -75,6 +75,7 @@ import { removeCommissionsForDeals } from "../commissionService";
 import { logger } from "../../utils/logger";
 import { addMonths } from "../../utils/dateUtils";
 import { clock } from "../../utils/clock";
+import { zoneToday } from "../../utils/orgToday";
 import { buildSampleTaxFixtures, type SampleTaxFixtures } from "./sampleTaxFixtures";
 import { isOperatingCategory, type PropertyExpenseCategory } from "@shared/rental/propertyExpense";
 import { ALLOCATION_ORDER_RULE } from "@shared/rental/paymentAllocation";
@@ -1249,45 +1250,20 @@ function toNumericOrgId(orgId: string | number): number {
   return id;
 }
 
-/** YYYY-MM-DD on day 10 of the month `monthsAgo` months before now (day 10
- * keeps the month bucket stable across timezone edges). */
-function isoDateMonthsAgo(monthsAgo: number): string {
-  const now = clock.now();
-  const d = new Date(now.getFullYear(), now.getMonth() - monthsAgo, 10);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
-}
-
-/** YYYY-MM-DD on the 1st of the month `monthsFromNow` months from now (negative = past). */
-function isoFirstOfMonth(monthsFromNow: number): string {
-  const now = clock.now();
-  const d = new Date(now.getFullYear(), now.getMonth() + monthsFromNow, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-}
-
-/** YYYY-MM-DD on the last day of the current month. */
-function isoLastOfCurrentMonth(): string {
-  const now = clock.now();
-  const d = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 /**
- * YYYY-MM-DD on `day` of the UTC month `monthsAgo` months before now (negative =
- * ahead). UTC on purpose: the T-12 window and the rent-ledger reads bucket by
- * the UTC calendar, so a ledger dated in server-local time could land a
- * boundary payment one month off.
+ * The days below are counted from `today`: the customer's own date, as the UTC
+ * midnight `zoneToday` gives. They used to be counted from the server's date,
+ * which in the US evening is already tomorrow. Sample data added on the last
+ * evening of a month then had rent and expenses in a month the customer's
+ * reports had not reached, so the figures came up short.
  */
-function utcDateMonthsAgo(monthsAgo: number, day: number): string {
-  const now = clock.now();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, day)).toISOString().slice(0, 10);
+function monthDay(today: Date, months: number, day: number): string {
+  return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + months, day)).toISOString().slice(0, 10);
 }
 
-/** YYYY-MM-DD `days` days from now (negative = in the past). */
-function isoDateInDays(days: number): string {
-  const d = new Date(clock.now().getTime() + days * 24 * 60 * 60 * 1000);
-  return d.toISOString().slice(0, 10);
+/** YYYY-MM-DD `days` days from today (negative = in the past). */
+function isoDateInDays(today: Date, days: number): string {
+  return new Date(today.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 /**
@@ -1472,6 +1448,7 @@ async function findSampleRows(id: number): Promise<{
  */
 async function seedRentLedger(
   orgId: number,
+  today: Date,
   leaseId: string,
   tenantId: string,
   rentCents: number,
@@ -1479,7 +1456,7 @@ async function seedRentLedger(
 ): Promise<void> {
   for (let monthsAgo = history.firstMonthsAgo; monthsAgo >= history.lastMonthsAgo; monthsAgo--) {
     const open = history.openMonthsAgo.includes(monthsAgo);
-    const dueDate = utcDateMonthsAgo(monthsAgo, 1);
+    const dueDate = monthDay(today, -monthsAgo, 1);
     const charge = await storage.createRentCharge({
       organizationId: orgId,
       leaseId,
@@ -1501,7 +1478,7 @@ async function seedRentLedger(
       payorType: "tenant",
       payorTenantId: tenantId,
       amountCents: rentCents,
-      receivedAt: utcDateMonthsAgo(monthsAgo, history.receivedOnDay),
+      receivedAt: monthDay(today, -monthsAgo, history.receivedOnDay),
       method: history.paymentMethod,
       isPartial: false,
       allocatedCents: rentCents,
@@ -1528,7 +1505,7 @@ async function seedRentLedger(
     leaseId,
     tenantId,
     heldCents: history.securityDepositCents,
-    receivedAt: utcDateMonthsAgo(history.firstMonthsAgo, 1),
+    receivedAt: monthDay(today, -history.firstMonthsAgo, 1),
   });
 }
 
@@ -1597,6 +1574,7 @@ export async function seedSampleDataForOrg(
   }
 
   const fixtures = buildSampleFixtures(id, businessType);
+  const today = zoneToday(org.timezone);
   const [presentLeads, presentProperties] = await Promise.all([
     sampleLeadsInBook(id, SAMPLE_LEAD_SOURCE),
     samplePropertiesInBook(id, SAMPLE_APN_PREFIX),
@@ -1794,8 +1772,8 @@ export async function seedSampleDataForOrg(
             unitLabel: unit.label === BH_UNIT_LABEL ? null : unit.label,
             status: "active",
             liabilityModel: unit.rentHistory ? "joint_and_several" : "per_unit",
-            startDate: unit.rentHistory ? utcDateMonthsAgo(unit.rentHistory.firstMonthsAgo, 1) : isoDateMonthsAgo(11),
-            endDate: unit.rentHistory ? utcDateMonthsAgo(-13, 1) : isoDateMonthsAgo(-13),
+            startDate: unit.rentHistory ? monthDay(today, -unit.rentHistory.firstMonthsAgo, 1) : monthDay(today, -11, 10),
+            endDate: unit.rentHistory ? monthDay(today, 13, 1) : monthDay(today, 13, 10),
             monthlyRentCents: unit.leaseMonthlyRentCents,
             rentDueDayOfMonth: 1,
             securityDepositCents: unit.rentHistory?.securityDepositCents ?? unit.leaseMonthlyRentCents,
@@ -1845,7 +1823,7 @@ export async function seedSampleDataForOrg(
         // sample lease: clear it and write it whole, rather than skipping it
         // (a partial ledger would read as a different rent history).
         await storage.deleteRentLedgerForLeases(id, [String(lease.id)]);
-        await seedRentLedger(id, String(lease.id), String(tenantId), unit.leaseMonthlyRentCents!, unit.rentHistory!);
+        await seedRentLedger(id, today, String(lease.id), String(tenantId), unit.leaseMonthlyRentCents!, unit.rentHistory!);
       }
     }
   }
@@ -1893,8 +1871,8 @@ export async function seedSampleDataForOrg(
           unitLabel: fx.suite,
           status: "active",
           liabilityModel: "per_unit",
-          startDate: isoDateMonthsAgo(14),
-          endDate: isoDateMonthsAgo(-46),
+          startDate: monthDay(today, -14, 10),
+          endDate: monthDay(today, 46, 10),
           monthlyRentCents: fx.monthlyRentCents,
           rentDueDayOfMonth: 1,
           securityDepositCents: fx.monthlyRentCents * 2,
@@ -1920,7 +1898,7 @@ export async function seedSampleDataForOrg(
           await storage.createLeaseRentScheduleStep({
             organizationId: id,
             leaseId: lease.id,
-            effectiveMonth: isoFirstOfMonth(stepFx.monthsFromNow),
+            effectiveMonth: monthDay(today, stepFx.monthsFromNow, 1),
             stepType: stepFx.stepType,
             ...(stepFx.stepType === "fixed_pct"
               ? { pctBps: stepFx.pctBps }
@@ -1942,8 +1920,8 @@ export async function seedSampleDataForOrg(
         poolKind: pool.poolKind,
         // The trailing-12-month window the sample expenses cover (day 10 of
         // each of the last 12 months).
-        periodStart: isoFirstOfMonth(-11),
-        periodEnd: isoLastOfCurrentMonth(),
+        periodStart: monthDay(today, -11, 1),
+        periodEnd: monthDay(today, 1, 0),
         recoverableCategories: pool.recoverableCategories,
         totalRentableSqft: pool.totalRentableSqft,
         adminFeeBps: pool.adminFeeBps,
@@ -1973,7 +1951,7 @@ export async function seedSampleDataForOrg(
           propertyId,
           category,
           amountCents: expense.amountCents,
-          incurredOn: isoDateMonthsAgo(expense.monthsAgo),
+          incurredOn: monthDay(today, -expense.monthsAgo, 10),
           // Derived from the category at write time, exactly as the
           // product's expense route derives it — never taken from input.
           isOperating: isOperatingCategory(category),
@@ -2006,8 +1984,8 @@ export async function seedSampleDataForOrg(
           unitId: unit?.id ?? null,
           guestName: stay.guestName,
           channel: stay.channel,
-          checkIn: isoDateInDays(stay.checkInOffsetDays),
-          checkOut: isoDateInDays(stay.checkInOffsetDays + stay.nights),
+          checkIn: isoDateInDays(today, stay.checkInOffsetDays),
+          checkOut: isoDateInDays(today, stay.checkInOffsetDays + stay.nights),
           nights: stay.nights,
           ...money,
           status: stay.status,
@@ -2043,7 +2021,7 @@ export async function seedSampleDataForOrg(
         propertyId,
         name: rehabSpec.name,
         status: rehabSpec.status as RehabStatus,
-        startedAt: isoDateInDays(-21),
+        startedAt: isoDateInDays(today, -21),
         purchasePriceCents: rehabSpec.purchasePriceCents,
         budgetTotalCents: rehabSpec.budgetTotalCents,
         arvCents: rehabSpec.arvCents,
@@ -2062,7 +2040,7 @@ export async function seedSampleDataForOrg(
           budgetCents: line.budgetCents,
           committedCents: line.committedCents,
           spentCents: line.spentCents,
-          startedAt: line.inProgress ? isoDateInDays(-14) : null,
+          startedAt: line.inProgress ? isoDateInDays(today, -14) : null,
           notes: line.inProgress ? "Sample line — in progress." : "Sample line — not started.",
         });
       }
@@ -2095,9 +2073,9 @@ export async function seedSampleDataForOrg(
           gateKey: gate.gateKey,
           label: gate.label,
           status: gate.status as PermitGateStatus,
-          submittedAt: gate.submittedDaysAgo != null ? isoDateInDays(-gate.submittedDaysAgo) : null,
-          expectedReturnAt: gate.expectedReturnInDays != null ? isoDateInDays(gate.expectedReturnInDays) : null,
-          completedAt: gate.completedDaysAgo != null ? isoDateInDays(-gate.completedDaysAgo) : null,
+          submittedAt: gate.submittedDaysAgo != null ? isoDateInDays(today, -gate.submittedDaysAgo) : null,
+          expectedReturnAt: gate.expectedReturnInDays != null ? isoDateInDays(today, gate.expectedReturnInDays) : null,
+          completedAt: gate.completedDaysAgo != null ? isoDateInDays(today, -gate.completedDaysAgo) : null,
           feeCents: gate.feeCents ?? null,
           notes: "Sample gate — seeded with the sample tract.",
         });

@@ -130,7 +130,6 @@ const UTC_DAY_IS_RIGHT: Record<string, { count: number; why: string }> = {
   "server/services/intelligence/budget.ts": { count: 1, why: PLATFORM },
   "server/services/landData/countyPipeline.ts": { count: 1, why: "the retrieval date of a public county file RangeMeridian downloads" },
   "server/services/leaseExpiryDetector.ts": { count: 3, why: `${NIGHTLY}: it reads a day wide of UTC, then holds each ended lease to its own organization's date` },
-  "server/services/onboarding/sampleSeeder.ts": { count: 1, why: "sample records, dated around whenever they are made" },
   "server/services/onboarding/sampleTaxFixtures.ts": { count: 1, why: "sample records, dated around whenever they are made" },
   "server/services/pillarReviewer.ts": { count: 1, why: PLATFORM },
   "server/services/propertyVisionReimaging.ts": { count: 1, why: `${BUCKET}: how often a property's picture is taken again` },
