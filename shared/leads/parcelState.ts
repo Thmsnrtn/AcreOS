@@ -24,7 +24,8 @@ const CODE_BY_TEXT = new Map(
   ]),
 );
 
-const NOTE_LABEL = "Property State:";
+/** How the importer's notes line begins. */
+export const PROPERTY_STATE_NOTE_LABEL = "Property State:";
 const NOT_ON_LIST = "not on the list";
 
 /** "tn" / "Tennessee" → "TN"; null when it is not a US state. */
@@ -42,7 +43,7 @@ export function stateAtEndOfAddress(address: string | null | undefined): string 
 
 /** The importer's notes line. A list that does not name the parcel's state says so. */
 export function propertyStateNote(code: string | null): string {
-  return `${NOTE_LABEL} ${code ?? NOT_ON_LIST}`;
+  return `${PROPERTY_STATE_NOTE_LABEL} ${code ?? NOT_ON_LIST}`;
 }
 
 /** The parcel's state; null when the list it came from did not say. */
@@ -53,10 +54,10 @@ export function parcelStateOfLead(lead: {
 }): string | null {
   const fromAddress = stateAtEndOfAddress(lead.propertyAddress);
   if (fromAddress) return fromAddress;
-  const line = (lead.notes ?? "").split("\n").find((l) => l.startsWith(NOTE_LABEL));
+  const line = (lead.notes ?? "").split("\n").find((l) => l.startsWith(PROPERTY_STATE_NOTE_LABEL));
   if (line) {
     // Edited to something that is not a state: read as not known, never guessed.
-    return stateCodeOf(line.slice(NOTE_LABEL.length));
+    return stateCodeOf(line.slice(PROPERTY_STATE_NOTE_LABEL.length));
   }
   return lead.state?.trim() || null;
 }

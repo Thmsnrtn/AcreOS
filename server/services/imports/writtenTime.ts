@@ -14,6 +14,8 @@ const FULL_MONTHS = ["january", "february", "march", "april", "may", "june", "ju
 /** Hours from UTC. */
 const ZONES: Record<string, number> = { z: 0, utc: 0, gmt: 0, est: -5, edt: -4, cst: -6, cdt: -5, mst: -7, mdt: -6, pst: -8, pdt: -7 };
 
+const WEEKDAY = /^(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,? /i;
+
 interface Day { year: number; month: number; day: number }
 
 function monthNamed(name: string): number {
@@ -63,15 +65,29 @@ function readClock(rest: string): { ms: number; offsetMs: number | null } | null
   return { ms, offsetMs: minutes * 60_000 };
 }
 
+/**
+ * What a note in brackets after the time says about its zone: "(UTC)" and
+ * "(Eastern Daylight Time)" are zones, "(Fri)" says nothing about one, and
+ * "(Pacific Time)" is a zone whose offset the note doesn't give.
+ */
+function readBracket(note: string): number | "nothing" | "unclear" {
+  const words = note.toLowerCase().trim();
+  const long = /^(eastern|central|mountain|pacific) (standard|daylight) time$/.exec(words);
+  const hours = ZONES[long ? `${long[1][0]}${long[2][0]}t` : words === "coordinated universal time" ? "utc" : words];
+  if (hours !== undefined) return hours * 3_600_000;
+  return !words || WEEKDAY.test(`${words} `) ? "nothing" : "unclear";
+}
+
 /** A time written without a zone is the time on the customer's own clock. */
 export function readWrittenTime(raw: string, timeZone: string): Date | null {
   // Phone backups write milliseconds or seconds since 1970. No other bare number is a date: 45000 is a spreadsheet's.
   if (/^\d{13}$/.test(raw)) return new Date(Number(raw));
   if (/^\d{10}$/.test(raw)) return new Date(Number(raw) * 1000);
 
-  // "Fri Mar 14 2025 16:05:00 GMT-0400 (Eastern Daylight Time)": the weekday and the zone's long name add nothing.
-  const text = raw.slice(0, 100).replace(/\s+/g, " ").trim().replace(/ ?\([a-z +:0-9-]*\)$/i, "")
-    .replace(/^(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,? /i, "");
+  // "Fri Mar 14 2025 16:05:00 GMT-0400 (Eastern Daylight Time)": the weekday adds nothing, nor the zone's name after its offset.
+  const whole = raw.slice(0, 100).replace(/\s+/g, " ").trim();
+  const note = / ?\(([a-z +:0-9-]*)\)$/i.exec(whole);
+  const text = (note ? whole.slice(0, note.index) : whole).replace(WEEKDAY, "");
   const found = readDay(text);
   if (!found) return null;
   const { on: { year, month, day }, rest } = found;
@@ -81,7 +97,12 @@ export function readWrittenTime(raw: string, timeZone: string): Date | null {
 
   const time = readClock(rest);
   if (!time) return null;
-  if (time.offsetMs !== null) return new Date(Date.UTC(year, month - 1, day) + time.ms - time.offsetMs);
+  // With no zone before it, the one in brackets is the only word on whose clock
+  // this was. Dropped, "16:05 (UTC)" was read hours off, so an unclear one refuses.
+  const bracket = note && time.offsetMs === null ? readBracket(note[1]) : "nothing";
+  if (bracket === "unclear") return null;
+  const offsetMs = bracket === "nothing" ? time.offsetMs : bracket;
+  if (offsetMs !== null) return new Date(Date.UTC(year, month - 1, day) + time.ms - offsetMs);
   const at = midnight() + time.ms;
   // The two days a year the clocks change.
   const off = ((Math.floor(time.ms / 3_600_000) - hourIn(timeZone, new Date(at)) + 36) % 24) - 12;

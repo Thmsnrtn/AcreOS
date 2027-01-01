@@ -63,6 +63,15 @@ describe("deriveNumericTrend — velocity / acceleration", () => {
     expect(trend!.accelerationPerYear2).toBeNull();
   });
 
+  it("gives no yearly rate for readings days apart, and still says what changed", () => {
+    const days = (year: number, n: number) => new Date(at(year).getTime() + n * 86_400_000);
+    const trend = deriveNumericTrend([pt(1000, at(0)), pt(1100, days(0, 4)), pt(1300, days(0, 8))])!;
+    expect(trend).toMatchObject({ velocityPerYear: null, accelerationPerYear2: null, delta: 300, direction: "rising" });
+    // One long wait and one short one is still no speeding up or slowing down.
+    expect(deriveNumericTrend([pt(1000, at(0)), pt(1100, at(2)), pt(1300, days(2, 4))])!.accelerationPerYear2).toBeNull();
+    expect(deriveNumericTrend([pt(1000, at(0)), pt(1100, days(0, 4)), pt(1300, at(2))])!.accelerationPerYear2).toBeNull();
+  });
+
   it("computes positive acceleration when the climb speeds up", () => {
     // y0=1000, y2=1100 (+50/yr), y4=1400 (+150/yr) -> velocity increasing
     const trend = deriveNumericTrend([pt(1000, at(0)), pt(1100, at(2)), pt(1400, at(4))]);
@@ -118,6 +127,10 @@ describe("deriveOwnerTenure — tenure clock + deed cadence", () => {
 
   it("returns null cadence with a single owner (no fabricated cadence)", () => {
     const tenure = deriveOwnerTenure([pt("Solo", at(0)), pt("Solo", at(2))], at(5));
+    // Nobody saw Solo arrive: the clock starts at our first look.
+    expect(tenure!.tenureIsAtLeast).toBe(true);
+    expect(deriveOwnerTenure([pt("Solo", at(2))], at(5), [at(0)])!.tenureIsAtLeast).toBe(false);
+    expect(deriveOwnerTenure([pt("Ann", at(0)), pt("Solo", at(2))], at(5))!.tenureIsAtLeast).toBe(false);
     expect(tenure!.changeCount).toBe(0);
     expect(tenure!.medianYearsBetweenChanges).toBeNull();
   });

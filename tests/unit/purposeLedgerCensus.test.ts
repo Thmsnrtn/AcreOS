@@ -603,6 +603,8 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-ai-draft.ts route:POST /draft-reply": "review",
   // server/routes-ai-operations.ts
   "server/routes-ai-operations.ts route:POST /buyer-matching/match": "review",
+  // 2026-12-31: the press that writes a dossier. It replaces POST /api/due-diligence/:id/run, which no screen called; the same reads.
+  "server/routes-ai-operations.ts route:POST /due-diligence/request": "review",
   "server/routes-ai-operations.ts route:POST /intent/predict": "review",
   "server/routes-ai-operations.ts route:POST /patterns/analyze": "review",
   // server/routes-ai.ts
@@ -674,7 +676,6 @@ const DEBT: Record<string, ProposedSurface> = {
   "server/routes-documents.ts route:POST /api/documents/offer-letter": "review",
   // server/routes-due-diligence.ts
   "server/routes-due-diligence.ts route:GET /:propertyId/owner": "owner_mailing_read",
-  "server/routes-due-diligence.ts route:POST /:id/run": "review",
   // server/routes-enhancements.ts
   "server/routes-enhancements.ts route:GET /api/enhancements/aging-leads": "review",
   "server/routes-enhancements.ts route:GET /api/enhancements/lead-duplicates": "lead_contact_read",
