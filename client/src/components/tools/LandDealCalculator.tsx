@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { usd, percent } from "@/lib/format";
 import { trackCanonicalEvent } from "@/lib/analytics";
 import {
+  changeInput,
   computeLandDeal,
   dollarsToCentsInput,
   encodeInputsToQuery,
@@ -106,7 +107,7 @@ export function LandDealCalculator({ embed = false }: Props) {
     (key: keyof CalculatorInputsDollars, raw: string) => {
       const n = raw === "" ? 0 : Number(raw);
       if (!Number.isFinite(n) || n < 0) return; // ≥0 validation; ignore garbage
-      setInputs((prev) => ({ ...prev, [key]: n }));
+      setInputs((prev) => changeInput(prev, key, n));
     },
     [],
   );

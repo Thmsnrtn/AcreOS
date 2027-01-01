@@ -309,6 +309,20 @@ export const DEFAULT_INPUTS_DOLLARS: CalculatorInputsDollars = {
   closingAtSale: 450, // 3% of sale
 };
 
+const shareOf = (dollars: number, share: number): number => Math.round(dollars * share * 100) / 100;
+
+/**
+ * Change one input. Closing costs start at 1% of the purchase and 3% of the
+ * sale, as their hints say, and keep to that while the price changes. Once the
+ * visitor types another figure it is theirs, and stays.
+ */
+export function changeInput(prev: CalculatorInputsDollars, key: keyof CalculatorInputsDollars, value: number): CalculatorInputsDollars {
+  const next = { ...prev, [key]: value };
+  if (key === "purchase" && prev.closingAtBuy === shareOf(prev.purchase, 0.01)) next.closingAtBuy = shareOf(value, 0.01);
+  if (key === "salePrice" && prev.closingAtSale === shareOf(prev.salePrice, 0.03)) next.closingAtSale = shareOf(value, 0.03);
+  return next;
+}
+
 /** Convert the dollar-denominated input object to the cents-denominated math input. */
 export function dollarsToCentsInput(
   d: CalculatorInputsDollars,
