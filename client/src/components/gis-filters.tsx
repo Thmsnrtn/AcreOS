@@ -2,28 +2,22 @@ import { useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ChevronDown, ChevronUp, MapPin, Droplets, AlertTriangle, Building2, TrendingUp, Info, X, Share2, Check } from "lucide-react";
+import type { EnrichmentData } from "@/components/property-enrichment-widget";
+import { ChevronDown, ChevronUp, MapPin, Droplets, AlertTriangle, Info, X, Share2, Check } from "lucide-react";
 
 export interface GisFilterState {
   excludeFloodZones: boolean;
-  nearInfrastructure: boolean;
-  infrastructureDistanceMiles: number;
   lowHazardRiskOnly: boolean;
-  minimumInvestmentScore: number;
 }
 
 export const defaultGisFilters: GisFilterState = {
   excludeFloodZones: false,
-  nearInfrastructure: false,
-  infrastructureDistanceMiles: 10,
   lowHazardRiskOnly: false,
-  minimumInvestmentScore: 0,
 };
 
 interface GisFiltersProps {
@@ -68,11 +62,7 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
     }
   };
 
-  const hasActiveFilters = 
-    filters.excludeFloodZones || 
-    filters.nearInfrastructure || 
-    filters.lowHazardRiskOnly || 
-    filters.minimumInvestmentScore > 0;
+  const hasActiveFilters = filters.excludeFloodZones || filters.lowHazardRiskOnly;
 
   return (
     <>
@@ -195,7 +185,7 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
                     </TooltipTrigger>
                     <TooltipContent side="top" className="max-w-[250px]">
                       <p data-testid="tooltip-flood-zones">
-                        Filters out properties located in high-risk flood zones (FEMA zones A, AE, AO, AH, V, VE). Properties in moderate or minimal flood risk areas will still be shown.
+                        Filters out properties located in high-risk flood zones (FEMA zones A, AE, AO, AH, V, VE). Properties in moderate or minimal flood risk areas, and ones nobody has looked up yet, are still shown.
                       </p>
                     </TooltipContent>
                   </Tooltip>
@@ -220,7 +210,7 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
               <div className="flex-1 space-y-1">
                 <div className="flex items-center gap-2">
                   <Label htmlFor="low-hazard-risk" className="text-sm font-medium cursor-pointer">
-                    Low Hazard Risk Only
+                    Hide High Hazard Risk
                   </Label>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -228,105 +218,16 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
                     </TooltipTrigger>
                     <TooltipContent side="top" className="max-w-[250px]">
                       <p data-testid="tooltip-hazard-risk">
-                        Excludes properties with high earthquake, wildfire, or tornado risk ratings. Only shows properties with low or medium risk across all natural hazard categories.
+                        Hides properties rated high for earthquake or wildfire, or high overall. Ones nobody has looked up yet are still shown.
                       </p>
                     </TooltipContent>
                   </Tooltip>
                 </div>
                 <p className="text-xs text-muted-foreground flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3" />
-                  Exclude high earthquake/wildfire/tornado risk
+                  Hide high earthquake or wildfire risk
                 </p>
               </div>
-            </div>
-
-            <div className="flex items-start gap-3 p-3 bg-background rounded-md border min-h-[60px]">
-              <Checkbox
-                id="near-infrastructure"
-                checked={filters.nearInfrastructure}
-                onCheckedChange={(checked) => 
-                  handleFilterChange("nearInfrastructure", checked === true)
-                }
-                className="h-5 w-5 sm:h-4 sm:w-4 mt-0.5"
-                data-testid="checkbox-near-infrastructure"
-              />
-              <div className="flex-1 space-y-1">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="near-infrastructure" className="text-sm font-medium cursor-pointer">
-                    Near Infrastructure
-                  </Label>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Info className="w-3 h-3 text-muted-foreground cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-[250px]">
-                      <p data-testid="tooltip-infrastructure">
-                        Shows only properties within the specified distance of essential infrastructure like hospitals and schools. Useful for finding accessible land with development potential.
-                      </p>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <div className="flex items-center gap-2 mt-2 flex-wrap">
-                  <Building2 className="w-3 h-3 text-muted-foreground" />
-                  <span className="text-xs text-muted-foreground">Within</span>
-                  <Input
-                    aria-label="Infrastructure distance in miles"
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={filters.infrastructureDistanceMiles}
-                    onChange={(e) => 
-                      handleFilterChange("infrastructureDistanceMiles", Number(e.target.value) || 10)
-                    }
-                    disabled={!filters.nearInfrastructure}
-                    className="w-20 h-10 sm:w-16 sm:h-7 text-sm sm:text-xs"
-                    data-testid="input-infrastructure-distance"
-                  />
-                  <span className="text-xs text-muted-foreground">mi</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3 bg-background rounded-md border space-y-3">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-primary" />
-                <Label className="text-sm font-medium">
-                  Minimum Investment Score
-                </Label>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Info className="w-3 h-3 text-muted-foreground cursor-help" />
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-[250px]">
-                    <p data-testid="tooltip-investment-score">
-                      Filter by the property's investment score (0-100), which is calculated based on GIS enrichment data including hazard risk, infrastructure access, demographics, and development potential.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <div className="flex items-center gap-4">
-                <Slider
-                  value={[filters.minimumInvestmentScore]}
-                  onValueChange={(value) => handleFilterChange("minimumInvestmentScore", value[0])}
-                  min={0}
-                  max={100}
-                  step={5}
-                  className="flex-1"
-                  data-testid="slider-investment-score"
-                />
-                <Badge 
-                  variant={filters.minimumInvestmentScore > 0 ? "default" : "secondary"}
-                  className="min-w-[50px] justify-center"
-                  data-testid="badge-investment-score-value"
-                >
-                  {filters.minimumInvestmentScore}+
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {filters.minimumInvestmentScore === 0 
-                  ? "Showing all properties regardless of investment score"
-                  : `Only showing properties with score ≥ ${filters.minimumInvestmentScore}`}
-              </p>
             </div>
           </div>
         </div>
@@ -339,9 +240,7 @@ export function GisFilters({ filters, onChange, activeFilterCount = 0, onShare, 
 export function countActiveGisFilters(filters: GisFilterState): number {
   let count = 0;
   if (filters.excludeFloodZones) count++;
-  if (filters.nearInfrastructure) count++;
   if (filters.lowHazardRiskOnly) count++;
-  if (filters.minimumInvestmentScore > 0) count++;
   return count;
 }
 
@@ -349,7 +248,8 @@ export function applyGisFiltersToLead<T extends {
   scoreFactors?: Record<string, any> | null;
 }>(lead: T, filters: GisFilterState): boolean {
   const factors = lead.scoreFactors || {};
-  const gisData = factors.gisEnrichment || factors;
+  // A saved lookup keeps its readings under `hazards`; an older one was flat.
+  const gisData = factors.gisEnrichment?.hazards || factors.gisEnrichment || factors;
 
   if (filters.excludeFloodZones) {
     const floodZone = gisData.floodZone?.value || gisData.floodZone;
@@ -363,26 +263,7 @@ export function applyGisFiltersToLead<T extends {
   if (filters.lowHazardRiskOnly) {
     const earthquakeRisk = gisData.earthquakeRisk;
     const wildfireRisk = gisData.wildfireRisk;
-    const tornadoRisk = gisData.tornadoRisk;
-    if (earthquakeRisk === "high" || wildfireRisk === "high" || tornadoRisk === "high") {
-      return false;
-    }
-  }
-
-  if (filters.nearInfrastructure) {
-    const hospitalDist = gisData.nearestHospitalMiles ?? gisData.infrastructure?.nearestHospitalMiles;
-    const schoolDist = gisData.nearestSchoolMiles ?? gisData.infrastructure?.nearestSchoolMiles;
-    const maxDist = filters.infrastructureDistanceMiles;
-    const hasNearbyHospital = hospitalDist !== undefined && hospitalDist <= maxDist;
-    const hasNearbySchool = schoolDist !== undefined && schoolDist <= maxDist;
-    if (!hasNearbyHospital && !hasNearbySchool) {
-      return false;
-    }
-  }
-
-  if (filters.minimumInvestmentScore > 0) {
-    const investmentScore = gisData.investmentScore ?? gisData.scores?.investmentScore ?? 0;
-    if (investmentScore < filters.minimumInvestmentScore) {
+    if (earthquakeRisk === "high" || wildfireRisk === "high" || gisData.tornadoRisk === "high" || gisData.overallRiskLevel === "high") {
       return false;
     }
   }
@@ -390,14 +271,10 @@ export function applyGisFiltersToLead<T extends {
   return true;
 }
 
-export function applyGisFiltersToProperty<T extends {
-  dueDiligenceData?: unknown;
-  enrichmentData?: unknown;
-}>(property: T, enrichmentData: Record<string, any> | null | undefined, filters: GisFilterState): boolean {
-  const data = enrichmentData || (property.enrichmentData as Record<string, any> | null) || (property.dueDiligenceData as Record<string, any> | null) || {};
-  const hazards = data.hazards || {};
-  const infrastructure = data.infrastructure || {};
-  const scores = data.scores || {};
+export function applyGisFiltersToProperty<T extends { enrichmentData?: unknown }>(property: T, filters: GisFilterState): boolean {
+  // The readings live in enrichmentData. This looked in the diligence record
+  // first, so a property with any diligence notes was never filtered.
+  const hazards = (property.enrichmentData as EnrichmentData | null | undefined)?.hazards ?? {};
 
   if (filters.excludeFloodZones) {
     const floodRisk = hazards.floodRisk;
@@ -412,24 +289,6 @@ export function applyGisFiltersToProperty<T extends {
     if (hazards.earthquakeRisk === "high" || 
         hazards.wildfireRisk === "high" || 
         hazards.overallRiskLevel === "high") {
-      return false;
-    }
-  }
-
-  if (filters.nearInfrastructure) {
-    const hospitalDist = infrastructure.nearestHospitalMiles;
-    const schoolDist = infrastructure.nearestSchoolMiles;
-    const maxDist = filters.infrastructureDistanceMiles;
-    const hasNearbyHospital = hospitalDist !== undefined && hospitalDist <= maxDist;
-    const hasNearbySchool = schoolDist !== undefined && schoolDist <= maxDist;
-    if (!hasNearbyHospital && !hasNearbySchool) {
-      return false;
-    }
-  }
-
-  if (filters.minimumInvestmentScore > 0) {
-    const investmentScore = scores.investmentScore ?? scores.overallScore ?? 0;
-    if (investmentScore < filters.minimumInvestmentScore) {
       return false;
     }
   }

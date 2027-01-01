@@ -91,7 +91,6 @@ const ENRICHMENT = {
   hazards: {
     floodZone: "Zone AE",
     wetlandsPresent: true,
-    wetlandsPercentage: 12,
   },
   environment: { soilType: "Clay loam", soilSuitability: "limited" },
   provenance: {
@@ -161,14 +160,14 @@ describe("wetlandsFromEvidence", () => {
     expectMeasured(r.provenance);
   });
 
-  it("falls back to wetlandsPercentage when the boolean is missing", () => {
-    const some = wetlandsFromEvidence({ hazards: { wetlandsPercentage: 30 } } as any);
-    expect(some.score).toBe(40);
-    expectMeasured(some.provenance);
-
-    const none = wetlandsFromEvidence({ hazards: { wetlandsPercentage: 0 } } as any);
-    expect(none.score).toBe(85);
-    expectMeasured(none.provenance);
+  // 2026-12-31: a percentage saved on an old row is not evidence. The lookup only
+  // ever asked about the pin; this used to accept it as a measurement.
+  it("a percentage with no yes or no is assumed, never measured", () => {
+    for (const wetlandsPercentage of [30, 0]) {
+      const r = wetlandsFromEvidence({ hazards: { wetlandsPercentage } } as any);
+      expect(r.score).toBe(85);
+      expect(r.provenance).toEqual(wetlandsFromEvidence(null).provenance);
+    }
   });
 
   it("keeps the default VALUE (85) but marks it assumed when no lookup is stored", () => {

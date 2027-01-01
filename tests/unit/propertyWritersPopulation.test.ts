@@ -52,7 +52,8 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/ai/tools.ts": { kind: "via-repository", note: "create_property / update_property / batch create" },
   "server/storage/paxNotes.ts": { kind: "direct", note: "appends one dated note to dueDiligenceData.researchNotes, and saves the Research Notes box over the same key; org-scoped, never names a parent" },
   "server/services/importExport.ts": { kind: "via-repository", note: "CSV import builds an explicit field list" },
-  "server/services/propertyEnrichment.ts": { kind: "via-repository", note: "enrichment fields only" },
+  // 2026-12-31: moved out of propertyEnrichment.ts, which wrote through the repository without checking the pin.
+  "server/services/property/savePropertyReadings.ts": { kind: "direct", note: "enrichment data, status and date only, org-scoped, under a row lock while the pin is still where the run looked; never names a parent" },
   "server/services/parcelBoundaryBackfill.ts": { kind: "via-repository", note: "bulk parcel lookup (fetch-all-parcels): boundary, centroid, parcel data and lat/lng only; moved out of routes-properties (DEFECT-0171 slice 16)" },
   "server/services/workflow-engine.ts": { kind: "via-repository", note: "update_record writes configured fields through the repository" },
   "server/services/onboarding/demoDataSeeder.ts": { kind: "via-repository", note: "static fixtures" },

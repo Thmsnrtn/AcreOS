@@ -45,13 +45,12 @@ function fullEnrichment(): EnrichmentResult {
     enrichedAt: new Date(),
     lookupTimeMs: 120,
     parcel: { owner: "Jane Doe", acreage: 10.5, legalDescription: "LOT 3 BLK A" },
-    hazards: { floodZone: "Zone X", wetlandsPercentage: 0 },
+    hazards: { floodZone: "Zone X", wetlandsPresent: false },
     environment: { soilType: "Houston Black", soilSuitability: "II" },
     landCover: { className: "Pasture/Hay", isAgricultural: true, isWetland: false },
     agriculturalValues: { countyAvgPerAcre: 4200 },
     plss: { section: "14", township: "T2N", range: "R3W" },
-    transportation: { nearestHighwayMiles: 0.4 },
-    water: { nearestStreamMiles: 0.1 },
+    transportation: { highwaysWithin5Miles: ["I-35"] },
     provenance: {
       parcel_data: prov("County GIS", "2024"),
       flood_zone: prov("FEMA NFHL", "2024-08-01"),
@@ -85,9 +84,10 @@ describe("assembleLandProfile — assembly", () => {
     expect(profile.acreage?.source).toBe("County GIS");
     expect(profile.acreage?.classification).toBe("authoritative");
 
-    // Wetlands 0% is a REAL value (looked up), must be present — not dropped.
-    expect(profile.wetlandsPercentage?.value).toBe(0);
-    expect(profile.wetlandsPercentage?.source).toBe("USFWS NWI");
+    // "None at the pin" is a REAL answer (looked up), must be present — not dropped.
+    // 2026-12-31: it was a percentage of the parcel, which the lookup never measured.
+    expect(profile.wetlandsAtPin?.value).toBe(false);
+    expect(profile.wetlandsAtPin?.source).toBe("USFWS NWI");
 
     // Owner, soil, land cover, ag value, PLSS all populated.
     expect(profile.owner?.value).toBe("Jane Doe");
@@ -96,13 +96,14 @@ describe("assembleLandProfile — assembly", () => {
     expect(profile.agValuePerAcre?.value).toBe(4200);
     expect(profile.plss?.value).toContain("SEC 14");
 
-    // Road access is NOT a proximity verdict (P1-C 2026-10): a highway 0.4 mi
-    // away is a measurement, not legal access. This line used to pin
-    // `roadAccess === true` from `nearestHighwayMiles <= 1`; the invariant now
-    // is that proximity alone leaves access undetermined (a gap).
+    // Road access is NOT a proximity verdict (P1-C 2026-10): a highway nearby is
+    // not legal access, so it stays undetermined (a gap).
     expect(profile.roadAccess).toBeUndefined();
     expect(profile.gaps.find((g) => g.field === "roadAccess")?.reason).toBe("not_looked_up");
-    expect(profile.waterAccess?.value).toBe(true); // stream 0.1mi <= 0.25
+    // 2026-12-31: nor is water access: no source we ask answers it. This used to
+    // expect a "true" worked out from a stream distance no lookup returned.
+    expect(profile.waterAccess).toBeUndefined();
+    expect(profile.gaps.find((g) => g.field === "waterAccess")?.reason).toBe("not_looked_up");
   });
 
   it("flags modeled values (buildable %) as modeled, never authoritative", () => {
@@ -145,7 +146,7 @@ describe("assembleLandProfile — honest gaps", () => {
       longitude: -97.5678,
       enrichedAt: new Date(),
       lookupTimeMs: 80,
-      hazards: { floodZone: "Zone AE", wetlandsPercentage: 100 },
+      hazards: { floodZone: "Zone AE", wetlandsPresent: true },
       provenance: { flood_zone: prov("FEMA NFHL"), wetlands: prov("USFWS NWI") },
       errors: { soil: "USDA SDA timeout", land_cover: "NLCD 503" },
     };

@@ -1672,6 +1672,7 @@ export class DataSourceBroker {
       });
       if (blmResponse.ok) {
         const blmData = await blmResponse.json();
+        if (!Array.isArray(blmData.features)) throw new Error("no answer"); // an error body arrives as a 200
         const feature = blmData.features?.[0]?.attributes;
         results.blmLand = feature ? {
           adminUnit: feature.ADMIN_UNIT_NAME,
@@ -1681,7 +1682,7 @@ export class DataSourceBroker {
         } : null;
       }
     } catch (error) {
-      results.blmLand = null;
+      // Left unset. Null means "not on this land", which nobody has said.
     }
 
     try {
@@ -1692,6 +1693,7 @@ export class DataSourceBroker {
       });
       if (npsResponse.ok) {
         const npsData = await npsResponse.json();
+        if (!Array.isArray(npsData.features)) throw new Error("no answer"); // an error body arrives as a 200
         const feature = npsData.features?.[0]?.attributes;
         results.npsLand = feature ? {
           unitName: feature.UNIT_NAME,
@@ -1701,7 +1703,7 @@ export class DataSourceBroker {
         } : null;
       }
     } catch (error) {
-      results.npsLand = null;
+      // Left unset, as above.
     }
 
     try {
@@ -1712,6 +1714,7 @@ export class DataSourceBroker {
       });
       if (usfsResponse.ok) {
         const usfsData = await usfsResponse.json();
+        if (!Array.isArray(usfsData.features)) throw new Error("no answer"); // an error body arrives as a 200
         const feature = usfsData.features?.[0]?.attributes;
         results.usfsLand = feature ? {
           forestName: feature.FORESTNAME,
@@ -1721,10 +1724,13 @@ export class DataSourceBroker {
         } : null;
       }
     } catch (error) {
-      results.usfsLand = null;
+      // Left unset, as above.
     }
 
-    const isOnPublicLand = !!(results.blmLand || results.npsLand || results.usfsLand);
+    const answers = [results.blmLand, results.npsLand, results.usfsLand];
+    if (answers.every((a) => a === undefined)) throw new Error("None of the public land sources answered");
+    // Yes when any says so; no only when all three do.
+    const isOnPublicLand = answers.some(Boolean) ? true : answers.includes(undefined) ? null : false;
     const managingAgency = results.blmLand ? "BLM" : results.npsLand ? "NPS" : results.usfsLand ? "USFS" : null;
 
     return {
@@ -1754,7 +1760,8 @@ export class DataSourceBroker {
       });
       if (highwayResponse.ok) {
         const highwayData = await highwayResponse.json();
-        results.highways = (highwayData.features || []).slice(0, 10).map((f: ArcGisFeature) => ({
+        if (!Array.isArray(highwayData.features)) throw new Error("no answer"); // an error body arrives as a 200
+        results.highways = highwayData.features.slice(0, 10).map((f: ArcGisFeature) => ({
           routeId: f.attributes.ROUTE_ID,
           routeNumber: f.attributes.ROUTE_NUMB,
           routeName: f.attributes.ROUTE_NAME,
@@ -1762,7 +1769,7 @@ export class DataSourceBroker {
         }));
       }
     } catch (error) {
-      results.highways = [];
+      // Left unset: an empty list means "none within five miles".
     }
 
     try {
@@ -1829,7 +1836,7 @@ export class DataSourceBroker {
     }
 
     return {
-      highways: results.highways || [],
+      highways: results.highways ?? null,
       bridges: results.bridges || [],
       railroads: results.railroads || [],
       tigerRoads: results.tigerRoads || [],
@@ -1837,7 +1844,7 @@ export class DataSourceBroker {
       hasDirtRoad: results.hasDirtRoad ?? null,
       localRoadCount: results.localRoadCount ?? 0,
       summary: {
-        nearbyHighways: (results.highways || []).length,
+        nearbyHighways: results.highways?.length ?? null,
         nearbyBridges: (results.bridges || []).length,
         nearbyRailroads: (results.railroads || []).length,
         nearbyLocalRoads: results.localRoadCount ?? 0,
@@ -2264,7 +2271,7 @@ export class DataSourceBroker {
       }> = [];
 
       const items = data?.Results?.FRSFacility || [];
-      for (const f of items.slice(0, 20)) {
+      for (const f of items) {
         facilities.push({
           name: f.FACILITY_NAME || "Unknown",
           id: f.REGISTRY_ID || "",
@@ -2288,11 +2295,12 @@ export class DataSourceBroker {
         (airCount + waterCount + hazWasteCount) > 3 ? "medium" : "low";
 
       return {
-        facilities,
+        facilities: facilities.slice(0, 20),
         totalCount: facilities.length,
         superfundCount,
-        airViolationCount: airCount,
-        waterViolationCount: waterCount,
+        // Registered under an air or water programme. Not a violation of one.
+        airPermitCount: airCount,
+        waterPermitCount: waterCount,
         hazWasteCount,
         riskLevel,
         searchRadiusMiles: radiusMiles,

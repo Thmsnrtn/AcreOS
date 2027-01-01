@@ -263,6 +263,8 @@ describe("population: writers that bypass the repository cannot store an arbitra
     "server/storage/saleAtClose.ts": "names-no-land-status",
     // Pax notes: appends to dueDiligenceData.researchNotes only.
     "server/storage/paxNotes.ts": "names-no-land-status",
+    // A lookup run (2026-12-31): its readings, their status and date, under a row lock; no other column.
+    "server/services/property/savePropertyReadings.ts": "names-no-land-status",
     // server/services/import.ts was deleted as unreferenced (#328).
   };
 
