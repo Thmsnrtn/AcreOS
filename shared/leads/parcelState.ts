@@ -5,8 +5,9 @@
  * goes, and for an absentee owner that is a different state from the land. No
  * column holds the parcel's own state, so it is read from where an import
  * keeps it: the end of `propertyAddress` ("Lot 7 CR 210, TN"), else the
- * tax-delinquent importer's own "Property State:" line in the notes. A lead
- * with neither (typed in by hand, or imported before the two were kept apart)
+ * tax-delinquent importer's own "Property State:" line in the notes, else a
+ * state spelled out at the end of the address ("Smithville, Texas"). A lead
+ * with none of them (typed in by hand, or imported before the two were kept apart)
  * has only `state`, which is then the parcel's too.
  */
 
@@ -27,10 +28,16 @@ const CODE_BY_TEXT = new Map(
 /** How the importer's notes line begins. */
 export const PROPERTY_STATE_NOTE_LABEL = "Property State:";
 const NOT_ON_LIST = "not on the list";
+const ROAD = /\b(road|rd|street|st|avenue|ave|lane|ln|drive|dr|highway|hwy|route|rte|trail|trl|way|court|ct)\b/i;
 
 /** "tn" / "Tennessee" → "TN"; null when it is not a US state. */
 export function stateCodeOf(text: string | null | undefined): string | null {
   return CODE_BY_TEXT.get((text ?? "").trim().toUpperCase()) ?? null;
+}
+
+/** How an address may write a state: "TX" → ["TX", "TEXAS"]. */
+export function spellingsOfState(code: string): string[] {
+  return [...CODE_BY_TEXT].filter(([, c]) => c === code).map(([text]) => text);
 }
 
 /** The state a one-line address ends with ("…, TN" / "… TN 38101"), else null. */
@@ -39,6 +46,24 @@ export function stateAtEndOfAddress(address: string | null | undefined): string 
   // Without a ZIP behind it only ", TN" is a state: "Off Hwy 9 CO" may be a county road.
   const m = text.match(/,\s*([A-Za-z]{2})$/) ?? text.match(/[\s,]([A-Za-z]{2})[\s,]+\d{5}(?:-\d{4})?$/);
   return stateCodeOf(m?.[1]);
+}
+
+/**
+ * The state spelled out at the end of an address ("Smithville, Texas"), else null.
+ * Many counties and towns share a state's name, so "CR 210, Delaware" is not
+ * read: there must be a ZIP, a town before it ("CR 210, Dover, Delaware"), or
+ * nothing but a place name in front.
+ */
+function stateNamedAtEndOfAddress(address: string | null | undefined): string | null {
+  const parts = (address ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  const last = parts.pop() ?? "";
+  const zipAlone = /^\d{5}(-\d{4})?$/.test(last);
+  const end = zipAlone ? parts.pop() ?? "" : last;
+  const name = end.replace(/ \d{5}(-\d{4})?$/, "").trim();
+  const front = parts.join(", ");
+  if (name.length < 3 || !front) return null;
+  const sure = zipAlone || name !== end || parts.length > 1 || (!/\d/.test(front) && !ROAD.test(front));
+  return sure ? stateCodeOf(name) : null;
 }
 
 /** The importer's notes line. A list that does not name the parcel's state says so. */
@@ -54,10 +79,11 @@ export function parcelStateOfLead(lead: {
 }): string | null {
   const fromAddress = stateAtEndOfAddress(lead.propertyAddress);
   if (fromAddress) return fromAddress;
+  const named = stateNamedAtEndOfAddress(lead.propertyAddress);
   const line = (lead.notes ?? "").split("\n").find((l) => l.startsWith(PROPERTY_STATE_NOTE_LABEL));
   if (line) {
     // Edited to something that is not a state: read as not known, never guessed.
-    return stateCodeOf(line.slice(PROPERTY_STATE_NOTE_LABEL.length));
+    return stateCodeOf(line.slice(PROPERTY_STATE_NOTE_LABEL.length)) ?? named;
   }
-  return lead.state?.trim() || null;
+  return named ?? (lead.state?.trim() || null);
 }
