@@ -270,6 +270,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         description: "When something waiting for your tap expired — ask Pax to draft it again",
         defaultChannels: { email: false, sms: false, push: false, inApp: true },
       },
+      {
+        id: "pax.prompt_stopped",
+        label: "A scheduled prompt stopped running",
+        description: "When a plan limit stops your scheduled prompts, or one is turned off because the person who set it up left your team",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
     ],
   },
   {

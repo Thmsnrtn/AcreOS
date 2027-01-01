@@ -31,11 +31,14 @@ interface PaxTurnMark {
 
 const store = new AsyncLocalStorage<PaxTurnMark>();
 
+/** Run `fn` in a Pax-turn scope of its own: a turn with no request, such as a scheduled prompt. */
+export function inPaxTurnScope<T>(fn: () => T): T {
+  return store.run({ orgId: null, creditFunded: false, delivered: false }, fn);
+}
+
 /** Route middleware: one Pax-turn scope for this request. */
 export function paxTurnScope() {
-  return (_req: unknown, _res: unknown, next: () => void): void => {
-    store.run({ orgId: null, creditFunded: false, delivered: false }, next);
-  };
+  return (_req: unknown, _res: unknown, next: () => void): void => inPaxTurnScope(next);
 }
 
 /** Mark this request's scope as a Pax turn for `orgId`. No scope → no-op. */
