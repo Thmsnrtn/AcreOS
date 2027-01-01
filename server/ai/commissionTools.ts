@@ -72,7 +72,7 @@ export async function paxGetCommissionSummary(orgId: number, args: { year?: unkn
       ? undefined
       : ratesSaved
         ? `No commission is recorded for ${year}. A commission is recorded when a client-book deal with an assigned agent closes.`
-        : "No commission rates are saved in this account and no commission is recorded, so there are no commission figures to report. Rates are set under Finance → Commissions.";
+        : "No commission rates are saved in this account and no commission is recorded, so there are no commission figures to report. RangeMeridian has no screen for setting commission rates yet.";
 
   return {
     ok: true,
