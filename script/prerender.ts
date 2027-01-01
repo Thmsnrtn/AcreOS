@@ -48,6 +48,7 @@ import {
   SITE_BASE_URL,
   type PublicRoute,
 } from "../shared/seo/public-routes.js";
+import { LAND_SCORE_SUMMARY } from "../shared/land-score/parts.js";
 
 const DIST_DIR = path.resolve("dist/public");
 const INDEX_HTML = path.join(DIST_DIR, "index.html");
@@ -81,8 +82,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
   },
   "/land-credit-score": {
     title: "The Land Credit Score — RangeMeridian",
-    description:
-      "The Land Credit Score is a 300–850 read on a parcel as an investment, graded A+ through F across six weighted dimensions. It scores land, not people — it is not a FICO score, a consumer credit report, or a regulated credit product, and it pulls no personal credit.",
+    description: LAND_SCORE_SUMMARY,
     ogType: "website",
     jsonLd: [
       {
@@ -91,8 +91,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
           "@context": "https://schema.org",
           "@type": "DefinedTerm",
           name: "Land Credit Score",
-          description:
-            "A 300–850 score, graded A+ through F, of how a parcel of land stacks up as an investment, computed from a weighted blend of six dimensions (Location, Financial, Physical, Legal, Environmental, Market). It scores parcels, not people, and is not a consumer credit report.",
+          description: LAND_SCORE_SUMMARY,
           inDefinedTermSet: `${SITE_BASE_URL}/glossary`,
           url: `${SITE_BASE_URL}/land-credit-score`,
         },
@@ -103,8 +102,7 @@ const META_BY_PATH: Record<string, RouteMeta> = {
           "@context": "https://schema.org",
           "@type": "SoftwareApplication",
           name: "RangeMeridian Land Credit Score",
-          description:
-            "Scores any U.S. parcel 300–850 (A+ through F) across six weighted dimensions, from the same government and market data behind every RangeMeridian parcel check. Scores land, not people — not a consumer credit report.",
+          description: LAND_SCORE_SUMMARY,
           applicationCategory: "BusinessApplication",
           operatingSystem: "Any (web)",
           url: `${SITE_BASE_URL}/land-credit-score`,

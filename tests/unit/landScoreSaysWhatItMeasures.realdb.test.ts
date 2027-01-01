@@ -13,6 +13,7 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 
 const tag = `ls-${Math.random().toString(36).slice(2, 10)}`;
 let org = 0;
+const others: number[] = [];
 type Landcredit = typeof import("../../server/services/landCredit")["landCredit"];
 let landCredit: Landcredit;
 let lcsCreditScale: typeof import("../../server/services/landCredit")["lcsCreditScale"];
@@ -42,8 +43,8 @@ describe.runIf(realDbAvailable)("the land score and what we say about it", () =>
   afterAll(async () => {
     const { deleteOrgRows } = await import("../helpers/deleteOrgRows");
     const { db } = await import("../../server/db");
-    await q("DELETE FROM land_credit_scores WHERE property_id IN (SELECT id FROM properties WHERE organization_id = $1)", org);
-    await deleteOrgRows(db, [org]);
+    await q("DELETE FROM land_credit_scores WHERE property_id IN (SELECT id FROM properties WHERE organization_id = ANY($1))", [org, ...others]);
+    await deleteOrgRows(db, [org, ...others]);
   });
 
   it("measures exactly the parts we name, and assumes the rest", async () => {
@@ -91,6 +92,29 @@ describe.runIf(realDbAvailable)("the land score and what we say about it", () =>
     expect(known.recommendations).toEqual(["Invest in road improvements or establish legal access", "Investigate flood mitigation strategies or elevation certificates"]);
   });
 
+  // Audit of a83236d7f: a real code such as "R-1" scored a flat 50 and was
+  // called measured, a concern, and a reason to seek a zoning change.
+  it.each([["R-1", "asphalt"], ["AG", "unknown"], ["Unknown", "Private easement"]])("zoning %s and road %s, which no rule reads, are assumed and bring no advice", async (zoning, road_access) => {
+    const s = await landCredit.calculateCreditScore(String(org), String(await property({ zoning, road_access })));
+    const blank = await landCredit.calculateCreditScore(String(org), String(await property()));
+    expect([s.factorProvenance.legal.zoning, s.factorProvenance.physical.roadAccess]).toEqual([
+      { status: "assumed", basis: expect.stringContaining(`"${zoning}"`) },
+      { status: "assumed", basis: expect.stringContaining(`"${road_access}"`) },
+    ]);
+    expect([s.strengths, s.weaknesses, s.recommendations]).toEqual([[], [], []]);
+    expect(s.overallScore).toBe(blank.overallScore);
+  });
+
+  it("advises subdividing only a parcel large enough for its size to be the reason", async () => {
+    const advice = async (size_acres: string, purchase_price: string) =>
+      (await landCredit.calculateCreditScore(String(org), String(await property({ size_acres, purchase_price })))).recommendations;
+    const subdivide = ["Consider subdivision to create smaller, more liquid parcels"];
+    expect(await advice("0.2", "20000")).toEqual([]);
+    expect(await advice("3", "90000")).toEqual([]);
+    expect(await advice("160", "300000")).toEqual(subdivide);
+    expect(await advice("60", "3600000")).toEqual(subdivide);
+  });
+
   it("the portfolio counts each property once, at its latest score, with the risk its own page shows", async () => {
     await q("DELETE FROM land_credit_scores WHERE property_id IN (SELECT id FROM properties WHERE organization_id = $1)", org);
     const a = await property();
@@ -100,6 +124,9 @@ describe.runIf(realDbAvailable)("the land score and what we say about it", () =>
     await saved(a, 60, "B", 1);
     await saved(b, 70, "B+", 2);
     await saved(gone, 10, "F", 1);
+    const [{ id: other }] = await q<{ id: number }>("INSERT INTO organizations (name, slug, owner_id) VALUES ($1, $1, $1) RETURNING id", `${tag}-other`);
+    others.push(other);
+    await saved(await property({ organization_id: other }), 20, "F", 1);
     expect(await landCredit.getPortfolioScoreDistribution(String(org))).toEqual({
       avgScore: 65,
       gradeDistribution: expect.arrayContaining([{ grade: "B", count: 1 }, { grade: "B+", count: 1 }]),

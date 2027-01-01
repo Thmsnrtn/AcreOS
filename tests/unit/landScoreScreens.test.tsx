@@ -86,6 +86,14 @@ describe("the score on a property card", () => {
 
     act(() => root.unmount());
     root = createRoot(container);
+    // A row that holds no figure is no score, not a 300.
+    history = [row({ overallScore: null })];
+    show(<LandCreditBadge propertyId={7} />);
+    await settle(); await settle();
+    expect(container.textContent).toBe("");
+
+    act(() => root.unmount());
+    root = createRoot(container);
     history = [row({ scoreBreakdown: null })];
     show(<LandCreditBadge propertyId={7} />);
     await until(() => $("land-credit-badge-7"));

@@ -18,6 +18,10 @@ export const LAND_SCORE_DIMENSIONS = [
 /** The lowest and highest score the published weights can give today. */
 export const LAND_SCORE_RANGE_TODAY = { low: 608, high: 685 } as const;
 
+/** The score in one sentence or two: the page, its built copy for search engines and its link preview all say this. */
+export const LAND_SCORE_SUMMARY =
+  "The Land Credit Score is one figure for a parcel as an investment, across six weighted dimensions, with the measured parts named. It scores land, not people, and is not a consumer credit report.";
+
 /** "Measured: soil quality, road access. Assumed: topography, water access, utilities." */
 export function partsLine(d: { measured: readonly string[]; assumed: readonly string[] }): string {
   const measured = d.measured.length > 0 ? `Measured: ${d.measured.join(", ")}. ` : "";

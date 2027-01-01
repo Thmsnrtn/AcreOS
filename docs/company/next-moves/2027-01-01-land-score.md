@@ -12,13 +12,16 @@
 - The card shows the saved score. The card and the page say how many parts were measured for that property, and "Why this score?" names them with their sources.
 - The strategy choice and its route are gone.
 - The public page, the weights tab and the printed report share one list of measured and assumed parts (`shared/land-score/parts.ts`). The public page states the range scores fall in today.
-- Strengths, concerns and advice come from measured parts only.
+- Strengths, concerns and advice come from measured parts only. A zoning or road the score has no rule for ("R-1", "asphalt", "Unknown") counts as assumed, as a blank one does. The advice to subdivide is given from 40 acres up.
+- The built page that search engines and link previews read describes the score in the same words as the page (`LAND_SCORE_SUMMARY`).
 - The portfolio counts each property once, at its latest score, with the risk label its own page shows.
 - Once a month, a property that has a score is scored again. One nobody scored, or that was sold or deleted, is left alone.
 
-**Proof.** `landScoreSaysWhatItMeasures.realdb.test.ts` runs the real scorer over every mix of inputs and holds the public list and range to what it does. `landScoreScreens.test.tsx` draws the card and the page. It replaces `landCreditBadge.test.ts`, which tested copies of the rules written inside the test. 17 deliberate breaks were each caught by a test. The tests around it: 1543 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `landScoreSaysWhatItMeasures.realdb.test.ts` runs the real scorer over every mix of inputs and holds the public list and range to what it does. `landScoreScreens.test.tsx` draws the card and the page. `landScoreBuiltPage.test.ts` runs the build step that writes the page for search engines and reads what it wrote. It replaces `landCreditBadge.test.ts`, which tested copies of the rules written inside the test. 23 deliberate breaks were each caught by a test. The tests around it: 1543 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
+- County zoning codes such as "R-1" aren't understood yet, so most real zoning stays assumed.
+- The stated range is for the published weights. An account whose weights have been learned from its own deals can score a little outside it.
 - How a score is worked out did not change, so scores stay close together until more parts are measured. Leaving assumed parts out would change published scores, which is the founder's decision.
 - A property with a price and no tax record gets full marks for property tax.
 - The drill-down and backtest routes have no screen.

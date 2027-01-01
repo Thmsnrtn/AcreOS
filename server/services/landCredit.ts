@@ -173,6 +173,20 @@ function assumed(basis: string): FactorProvenance {
   return { status: "assumed", basis };
 }
 
+/** A record the scorer has no rule for ("R-1", "Unknown") keeps the default value, so it is assumed like a blank one. */
+const notUnderstood = (what: string, recorded: string) =>
+  assumed(`${what} is recorded as "${recorded}", which the score has no rule for — default value`);
+
+const ROAD_ACCESS_SCORES: ReadonlyMap<string, number> = new Map([["paved", 90], ["gravel", 70], ["dirt", 50], ["none", 20]]);
+
+/** The first word the zoning holds decides. */
+const ZONING_SCORES: ReadonlyArray<readonly [word: string, score: number]> = [
+  ["commercial", 95], ["residential", 90], ["industrial", 85], ["agricultural", 70], ["conservation", 40],
+];
+
+/** Past this size the liquidity rule favors no price, so smaller parcels would sell faster. */
+const SUBDIVISION_ADVICE_ACRES = 40;
+
 /** Owner/county-entered property-record fields (zoning, road access, …). */
 const PROPERTY_RECORD_SOURCE = "Property record";
 
@@ -457,7 +471,7 @@ class LandCreditScoring {
       };
 
       const { strengths, weaknesses } = this.identifyStrengthsWeaknesses(factors, factorProvenance);
-      const recommendations = this.generateRecommendations(factors, factorProvenance);
+      const recommendations = this.generateRecommendations(factors, factorProvenance, numericOrZero(property.sizeAcres));
 
       // Compute confidence based on how many dimensions have real data vs defaults
       const confidence = this.computeConfidence(factors, creditScore);
@@ -660,12 +674,13 @@ class LandCreditScoring {
     // published scores, so it is a methodology decision, not part of typing.
 
     // Road access
-    const roadAccess = property.roadAccess?.toLowerCase();
-    if (roadAccess === 'paved') factors.roadAccess = 90;
-    else if (roadAccess === 'gravel') factors.roadAccess = 70;
-    else if (roadAccess === 'dirt') factors.roadAccess = 50;
-    else if (roadAccess === 'none') factors.roadAccess = 20;
-    if (roadAccess) provenance.roadAccess = measured(PROPERTY_RECORD_SOURCE);
+    const roadScore = ROAD_ACCESS_SCORES.get(property.roadAccess?.toLowerCase() ?? "");
+    if (roadScore !== undefined) {
+      factors.roadAccess = roadScore;
+      provenance.roadAccess = measured(PROPERTY_RECORD_SOURCE);
+    } else if (property.roadAccess) {
+      provenance.roadAccess = notUnderstood("Road access", property.roadAccess);
+    }
 
     const score = Math.round(
       (factors.topography * 0.20 +
@@ -700,13 +715,14 @@ class LandCreditScoring {
     };
 
     // Zoning
-    const zoning = property.zoning?.toLowerCase();
-    if (zoning?.includes('commercial')) factors.zoning = 95;
-    else if (zoning?.includes('residential')) factors.zoning = 90;
-    else if (zoning?.includes('industrial')) factors.zoning = 85;
-    else if (zoning?.includes('agricultural')) factors.zoning = 70;
-    else if (zoning?.includes('conservation')) factors.zoning = 40;
-    if (zoning) provenance.zoning = measured(PROPERTY_RECORD_SOURCE);
+    const zoning = property.zoning?.toLowerCase() ?? "";
+    const zoningRule = ZONING_SCORES.find(([word]) => zoning.includes(word));
+    if (zoningRule) {
+      factors.zoning = zoningRule[1];
+      provenance.zoning = measured(PROPERTY_RECORD_SOURCE);
+    } else if (property.zoning) {
+      provenance.zoning = notUnderstood("Zoning", property.zoning);
+    }
 
     // Water rights, mineral rights and HOA restrictions stay at their
     // defaults, marked assumed. Their branches read `waterRights`,
@@ -927,7 +943,8 @@ class LandCreditScoring {
    */
   private generateRecommendations(
     factors: ScoringFactors,
-    provenance: ScoreProvenance
+    provenance: ScoreProvenance,
+    acres: number
   ): string[] {
     const low = (score: number, source: FactorProvenance | undefined) => source?.status === 'measured' && score < 60;
     const recommendations: string[] = [];
@@ -937,7 +954,7 @@ class LandCreditScoring {
     if (low(factors.legal.factors.zoning, provenance.legal.zoning)) {
       recommendations.push('Explore zoning change or variance for higher-value use');
     }
-    if (low(factors.financial.factors.liquidity, provenance.financial.liquidity)) {
+    if (acres >= SUBDIVISION_ADVICE_ACRES && low(factors.financial.factors.liquidity, provenance.financial.liquidity)) {
       recommendations.push('Consider subdivision to create smaller, more liquid parcels');
     }
     if (low(factors.environmental.factors.floodRisk, provenance.environmental.floodRisk)) {
