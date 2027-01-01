@@ -58,6 +58,7 @@ import { db } from "./db";
 import { properties } from "../shared/schema";
 import { countedPayment } from "./storage/countedPayments";
 import { eq, and } from "drizzle-orm";
+import { OFFER_TIER_PCT, pickPulledComps } from "@shared/blindOfferComps";
 import { assertFeeSimpleOrThrow, handleLandStatusError } from "./utils/landStatus";
 import { Errors, sendErrorWithFields } from "./utils/errors";
 import type { AuthenticatedRequest } from "./types/request";
@@ -214,13 +215,10 @@ router.get("/county-comps", async (req: Request, res: Response) => {
     const outcome = await fetchCountyLandSalesForOrg(org.id, { state, county, acreageMin, acreageMax, monthsBack }, { confirmCharge });
     const comps = outcome.status === "ok" ? outcome.sales : [];
 
-    // Strip down to the wizard's Comp shape. Cap at 25 so the UI stays
-    // browseable on mobile. Sort by price-per-acre asc so the "lowest
-    // comp" anchor surfaces at the top — same convention the wizard uses.
-    const trimmed = comps
+    // Strip down to the wizard's Comp shape, then keep what fits on a phone
+    // (which ones, and why the lowest is always there: pickPulledComps).
+    const priced = comps
       .filter(c => c.pricePerAcre > 0)
-      .sort((a, b) => a.pricePerAcre - b.pricePerAcre)
-      .slice(0, 25)
       .map(c => ({
         pricePerAcre: Math.round(c.pricePerAcre),
         acres: Number(c.acreage.toFixed(2)),
@@ -231,6 +229,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
         saleDate: c.saleDate || undefined,
         notes: c.saleDate ? `Sold ${c.saleDate}${c.address ? ` — ${c.address}` : ""}` : (c.address || undefined),
       }));
+    const trimmed = pickPulledComps(priced, acres > 0 ? acres : null, clock.now());
 
     res.json({
       state,
@@ -238,6 +237,8 @@ router.get("/county-comps", async (req: Request, res: Response) => {
       acreageBand: { min: acreageMin, max: acreageMax },
       monthsBack,
       compCount: trimmed.length,
+      /** Before the cut, so the screen can say "25 of 60". */
+      salesFound: priced.length,
       comps: trimmed,
       source: outcome.status === "unavailable" ? "unavailable" : "attom",
       fallback: outcome.status === "ok" ? null : outcome.message,
@@ -255,7 +256,7 @@ router.get("/county-comps", async (req: Request, res: Response) => {
 router.post("/blind-offer", async (req: Request, res: Response) => {
   try {
     const { calculateBlindOffer } = await import("./services/blindOfferCalculator");
-    const { state, county, targetAcres, comps, marketCondition, ownerFinanceGoal, propertyId } = req.body;
+    const { state, county, targetAcres, comps, marketCondition, propertyId } = req.body;
 
     if (!state || !county || !targetAcres) {
       return Errors.badRequest(res, "state, county, and targetAcres are required");
@@ -303,7 +304,6 @@ router.post("/blind-offer", async (req: Request, res: Response) => {
       targetAcres: parseFloat(targetAcres),
       comps: comps || [],
       marketCondition,
-      ownerFinanceGoal: ownerFinanceGoal || false,
       ownerFinanceDefaults,
       landDealDefaults,
     });
@@ -450,7 +450,7 @@ router.post("/blind-offer/commit", async (req: Request, res: Response) => {
         kind: "offer",
         choice: `Offer ${usd(input.offerAmount)} on ${where || `property ${parcel.id}`}`,
         rationale:
-          `Committed from the blind-offer wizard at the ${input.tier} tier, ` +
+          `Committed from the blind-offer wizard at ${OFFER_TIER_PCT[input.tier]}% of the lowest comparable sale, ` +
           `underwritten to a ${usd(input.salePrice)} exit under the org's land rules ` +
           `(${resolved.isCustomised ? "customised" : "platform defaults"}).`,
         actorType: "user",

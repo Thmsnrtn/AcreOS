@@ -26,6 +26,7 @@ import { useState, useMemo, useEffect, useRef, useId, useDeferredValue, type Rea
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { leadFormSchema } from "@shared/forms/entity-forms";
+import { isSameNumber } from "@shared/phone/sameNumber";
 import type { Lead } from "@shared/schema";
 import { z } from "zod";
 import { useLocation, useSearch } from "wouter";
@@ -1193,10 +1194,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
     }
 
     // Apply GIS-based filters
-    const hasActiveGisFilters = gisFilters.excludeFloodZones ||
-      gisFilters.nearInfrastructure ||
-      gisFilters.lowHazardRiskOnly ||
-      gisFilters.minimumInvestmentScore > 0;
+    const hasActiveGisFilters = countActiveGisFilters(gisFilters) > 0;
 
     if (hasActiveGisFilters) {
       result = result.filter(lead => applyGisFiltersToLead(lead, gisFilters));
@@ -2475,6 +2473,11 @@ function LeadForm({ lead, onSuccess }: { lead?: Lead; onSuccess: () => void }) {
                   data-testid="input-phone"
                 />
               </FormControl>
+              {lead?.tcpaConsent === true && !isSameNumber(lead.phone, field.value) && (
+                <p className="text-xs text-muted-foreground" data-testid="text-new-number-needs-consent">
+                  Consent to call or text was given for the old number. Saving this one removes it until you record consent for the new number.
+                </p>
+              )}
               <FormMessage />
             </FormItem>
           )}

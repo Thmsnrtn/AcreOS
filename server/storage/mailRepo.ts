@@ -20,6 +20,7 @@ import {
   type InsertInboxMessage,
   type MailSenderIdentity,
   type InsertMailSenderIdentity,
+  type EditMailSenderIdentity,
   type MailingOrder,
   type InsertMailingOrder,
   type MailingOrderPiece,
@@ -29,6 +30,8 @@ import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
 import { fromLeadInScope, type AssignedLeadScope } from "./leadScope";
+import { returnAddressDiffersSql } from "../services/mail/returnAddress";
+import type { ReturnAddress } from "@shared/outreach/returnAddress";
 
 /**
  * The inbox list filter. Every filter is applied in SQL, before any limit:
@@ -264,11 +267,26 @@ export const mailRepo = {
     return identity;
   },
 
-  async updateMailSenderIdentity(this: DatabaseStorage, id: number, data: Partial<MailSenderIdentity>, organizationId?: number): Promise<MailSenderIdentity> {
+  /**
+   * A customer's edit. Changing anything printed on the piece takes "verified"
+   * away with the check's details, in the same statement, whoever calls it. The
+   * check's own columns are never written from here: they belong to
+   * `recordReturnAddressCheck` (services/mail/returnAddress.ts).
+   */
+  async updateMailSenderIdentity(this: DatabaseStorage, id: number, data: EditMailSenderIdentity, organizationId?: number): Promise<MailSenderIdentity> {
     const conditions = [eq(mailSenderIdentities.id, id)];
     if (organizationId) conditions.push(eq(mailSenderIdentities.organizationId, organizationId));
+    const { status: _s, verifiedAt: _v, verificationDetails: _d, lobAddressId: _l, ...edit } = omitProtectedFields<MailSenderIdentity>(data);
+    const changed = returnAddressDiffersSql(edit as Partial<ReturnAddress>);
     const [updated] = await db.update(mailSenderIdentities)
-      .set({ ...omitProtectedFields(data), updatedAt: clock.now() })
+      .set({
+        ...omitProtectedFields(edit),
+        status: sql`CASE WHEN ${changed} THEN 'draft' ELSE ${mailSenderIdentities.status} END`,
+        verifiedAt: sql`CASE WHEN ${changed} THEN NULL ELSE ${mailSenderIdentities.verifiedAt} END`,
+        verificationDetails: sql`CASE WHEN ${changed} THEN NULL ELSE ${mailSenderIdentities.verificationDetails} END`,
+        lobAddressId: sql`CASE WHEN ${changed} THEN NULL ELSE ${mailSenderIdentities.lobAddressId} END`,
+        updatedAt: clock.now(),
+      })
       .where(and(...conditions))
       .returning();
     return updated;

@@ -45,11 +45,14 @@ const CREDENTIAL_WRITERS: Record<string, string> = {
   updateMailSenderIdentity: "server/storage/mailRepo.ts",
   setDefaultMailSenderIdentity: "server/storage/mailRepo.ts",
   deleteMailSenderIdentity: "server/storage/mailRepo.ts",
+  recordReturnAddressCheck: "server/services/mail/returnAddress.ts",
   upsertPaxConnector: "server/storage/paxRepo.ts",
   deletePaxConnector: "server/storage/paxRepo.ts",
   setByokCredential: "server/services/byok/key-vault.ts",
   revokeByokCredential: "server/services/byok/key-vault.ts",
   saveTwilioCredentials: "server/services/smsService.ts",
+  sendFromNumber: "server/services/sms/orgPhoneNumbers.ts",
+  saveTwilioConnection: "server/services/sms/orgPhoneNumbers.ts",
 };
 
 /** Files that call a writer and register no route: each is read, and why it is not a request path. */
@@ -57,9 +60,11 @@ const NON_ROUTE_CALLERS: Record<string, string> = {
   "server/storage/integrationsRepo.ts": "defines the integration writers",
   "server/storage/mailRepo.ts": "defines the identity writers",
   "server/storage/paxRepo.ts": "defines the connector writers",
+  "server/services/mail/returnAddress.ts": "defines recordReturnAddressCheck, the one writer of what an address check found; its one route caller is gated",
   "server/storage.ts": "the storage interface and its delegations",
   "server/services/byok/key-vault.ts": "defines the BYOK writers",
   "server/services/smsService.ts": "defines saveTwilioCredentials, which writes through setByokCredential; its one route caller is gated",
+  "server/services/sms/orgPhoneNumbers.ts": "defines sendFromNumber and saveTwilioConnection, which write the Twilio login through setByokCredential; every route caller is gated (2026-12-31)",
   "server/services/stripeConnect.ts": "records the Stripe Connect account; reached from /api/stripe/connect/* (requirePermission canManageBilling) and the signed Connect webhook",
   "server/services/connectOnboardingStalls.ts": "a background job updating Connect onboarding status, no request input",
   "server/services/providers/lobBackfill.ts": "one-time migration of stored integration rows into BYOK, no request input",

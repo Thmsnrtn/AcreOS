@@ -17,18 +17,22 @@ export function useRequestAIDossier() {
   });
 }
 
-export function useAIDossier(dossierId: number | null, options?: { enabled?: boolean; refetchInterval?: number | false }) {
-  return useQuery<DueDiligenceDossier>({
-    queryKey: ["/api/ai/due-diligence", dossierId],
+export function isDossierUnfinished(dossier: Pick<DueDiligenceDossier, "status"> | null | undefined): boolean {
+  return dossier?.status === "queued" || dossier?.status === "running";
+}
+
+/** The property's newest dossier, or null. Looks again every 3 seconds while one is being written. */
+export function useLatestAIDossier(propertyId: number) {
+  return useQuery<DueDiligenceDossier | null>({
+    queryKey: ["/api/ai/due-diligence", "property", propertyId],
     queryFn: async () => {
-      const res = await fetch(`/api/ai/due-diligence/${dossierId}`, {
-        credentials: "include",
-      });
+      const res = await fetch(`/api/due-diligence/property/${propertyId}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch dossier");
-      return res.json();
+      const body: { dossiers: DueDiligenceDossier[] } = await res.json();
+      return body.dossiers[0] ?? null;
     },
-    enabled: !!dossierId && (options?.enabled !== false),
-    refetchInterval: options?.refetchInterval,
+    enabled: !!propertyId,
+    refetchInterval: (query) => (isDossierUnfinished(query.state.data) ? 3000 : false),
   });
 }
 

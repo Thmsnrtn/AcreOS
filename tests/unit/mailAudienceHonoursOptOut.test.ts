@@ -55,6 +55,8 @@ function chain(rows: unknown[]): any {
 vi.mock("../../server/db", () => ({
   db: {
     select: () => chain([]),
+    // 2026-12-31: the quote also asks who was mailed recently.
+    selectDistinct: () => chain([]),
     insert: () => ({ values: () => ({ returning: async () => [] }) }),
     update: () => ({ set: () => ({ where: async () => [] }) }),
   },

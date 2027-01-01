@@ -124,9 +124,10 @@ describe.runIf(realDbAvailable)("a request to stop calls, texts or letters (real
       await db.insert(s.offerLetters).values({ organizationId: orgId, leadId: lead.id, offerAmount: "1000", deliveryMethod: "direct_mail", status: "queued", letterContent: "x", createdAt: new Date(Date.UTC(1990, 0, 1)) } as never);
       return drainQueuedOfferLetters(1);
     };
+    // 2026-12-31: with a message; one without is refused rather than printed.
     // Held letters go out at their hour. Dated 1990 so no other queued row is touched.
     const held = async () => {
-      const [ship] = await db.insert(s.mailShipments).values({ organizationId: orgId, pieceType: "letter_10", speed: "standard", status: "queued", pieceCount: 1, perPieceCents: 0, totalCents: 0, leavesAt: new Date(Date.UTC(1990, 0, 1)) } as never).returning();
+      const [ship] = await db.insert(s.mailShipments).values({ organizationId: orgId, pieceType: "letter_10", speed: "standard", status: "queued", pieceCount: 1, perPieceCents: 0, totalCents: 0, copySnapshot: "Hi", leavesAt: new Date(Date.UTC(1990, 0, 1)) } as never).returning();
       await db.insert(s.mailShipmentPieces).values({ organizationId: orgId, shipmentId: ship.id, leadId: lead.id, recipientName: "Pat", addressLine1: "12 Oak St", city: "Llano", state: "TX", zip: "78643", status: "pending" } as never);
       await flushDueMailShipments(new Date(Date.UTC(1990, 0, 2)), 1);
       const [piece] = await db.select().from(s.mailShipmentPieces).where(orm.eq(s.mailShipmentPieces.shipmentId, ship.id));

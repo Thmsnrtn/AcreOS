@@ -1,3 +1,4 @@
+import { refreshWords } from "@/lib/property-lookups";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { api, buildUrl, type InsertProperty } from "@shared/routes";
@@ -264,13 +265,10 @@ export function useEnrichProperty() {
       }
       return res.json();
     },
-    onSuccess: (_, variables) => {
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: [api.properties.list.path] });
       queryClient.invalidateQueries({ queryKey: ['/api/properties', variables.propertyId] });
-      toast({
-        title: "Success",
-        description: "Property enriched successfully.",
-      });
+      toast(refreshWords(result));
     },
     onError: (error) => {
       const title = getErrorTitle(error);

@@ -82,6 +82,7 @@ import {
 } from "@/lib/motion-tokens";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { clientLogger } from "@/lib/clientLogger";
+import { deviceTimeZone } from "@/lib/device-time-zone";
 import type { Persona } from "@shared/models/auth";
 import { derivePersona, type BusinessType, type NoteRole } from "@shared/models/persona-mapping";
 import {
@@ -280,7 +281,7 @@ export default function OnboardingV2() {
   // ── /AI-disclosure gate ───────────────────────────────────────────────────
 
   // Pre-fill workspace name from org data if available
-  const { data: orgData } = useQuery<{ name?: string }>({
+  const { data: orgData } = useQuery<{ name?: string; timezone?: string | null }>({
     queryKey: ["/api/organization"],
     queryFn: async () => {
       const resp = await apiRequest("GET", "/api/organization");
@@ -336,6 +337,11 @@ export default function OnboardingV2() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/organization"] });
     },
+  });
+
+  const timeZoneMutation = useMutation({
+    mutationFn: async (timezone: string) => apiRequest("PATCH", "/api/organization", { timezone }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/organization"] }),
   });
 
   // allow-no-invalidation: provisions templates before any app queries exist in the cache — /today fetches fresh after navigate
@@ -589,6 +595,15 @@ export default function OnboardingV2() {
     try {
       if (workspaceName && workspaceName !== orgData?.name) {
         await updateOrgMutation.mutateAsync(workspaceName);
+      }
+      // A new account starts on Eastern Time; take this device's zone instead.
+      // Only the first time through (no type saved yet), so running setup again
+      // never undoes a zone chosen in Settings. Not worth stopping sign-up for.
+      const zone = deviceTimeZone();
+      if (zone && zone !== orgData?.timezone && !onboardingStatus?.data?.businessType) {
+        await timeZoneMutation
+          .mutateAsync(zone)
+          .catch((error: unknown) => clientLogger.error("Couldn't save the time zone", error));
       }
       // Provision, persona and the step save. The step used to advance
       // whatever they returned (allSettled never throws), so a failed save

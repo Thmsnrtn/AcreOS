@@ -116,16 +116,40 @@ it("a list box keeps what is typed and reports the list it reads as", async () =
 });
 
 describe("Tenants", () => {
+  // 2026-12-31: this expected the consent tick to be sent with a new number.
+  // It was given for the old one, so the tick comes off (consentStaysWithItsNumber).
   it("edits the tenant from what is stored", async () => {
     await show(<TenantsPage />);
     await click(at("button-edit-tenant-t-1"));
     expect(document.body.textContent).toContain("Edit Ana Reyes");
     const phone = [...document.querySelectorAll("input")].find((i) => i.value === TENANT.phone)!;
     expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["Ana", "Reyes", "ana@example.test"]));
+    // Written another way it is the same number, so the consent stays ticked.
+    const consent = document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[1];
+    await type(phone, "(512) 555-0100");
+    expect([consent.checked, at("text-new-number-needs-consent")]).toEqual([true, null]);
     await type(phone, "5125550199");
+    expect(consent.checked).toBe(false);
+    expect(at("text-new-number-needs-consent")?.textContent).toContain("agreed to texts on the old number");
     await click(at("button-save-tenant"));
-    expect(sent).toEqual([{ method: "PATCH", url: "/api/tenants/t-1", body: { isEntity: false, firstName: "Ana", lastName: "Reyes", email: "ana@example.test", phone: "5125550199", smsConsent: true } }]);
+    expect(sent).toEqual([{ method: "PATCH", url: "/api/tenants/t-1", body: { isEntity: false, firstName: "Ana", lastName: "Reyes", email: "ana@example.test", phone: "5125550199", smsConsent: false } }]);
     expect(at("button-save-tenant")).toBeNull();
+  });
+
+  it("keeps a tick made for the new number, and gives the old one back with the old number", async () => {
+    await show(<TenantsPage />);
+    await click(at("button-edit-tenant-t-1"));
+    const phone = [...document.querySelectorAll("input")].find((i) => i.value === TENANT.phone)!;
+    const consent = document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[1];
+    await type(phone, "5125550199");
+    await type(phone, TENANT.phone);
+    expect(consent.checked).toBe(true);
+    await type(phone, "5125550199");
+    await click(consent);
+    await type(phone, "5125550198");
+    expect(consent.checked).toBe(true);
+    await click(at("button-save-tenant"));
+    expect(sent.at(-1)).toMatchObject({ body: { phone: "5125550198", smsConsent: true } });
   });
 
   it("opens Add tenant blank after an edit was looked at", async () => {

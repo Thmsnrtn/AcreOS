@@ -147,7 +147,6 @@ export const organizations = pgTable("organizations", {
     // $1/paying member/month goes to the food bank mapped to it. Absent =
     // counted as "no county on file", never guessed.
     givingArea?: { state: string; county: string };
-    timezone?: string;
     currency?: string;
     defaultInterestRate?: number;
     defaultTermMonths?: number;
@@ -947,7 +946,6 @@ export const deals = pgTable("deals", {
       floodZone?: string;
       floodRisk?: "low" | "medium" | "high";
       wetlandsPresent?: boolean;
-      wetlandsPercentage?: number;
       earthquakeRisk?: "low" | "medium" | "high";
       wildfireRisk?: "low" | "medium" | "high";
       overallRiskScore?: number;
@@ -959,22 +957,13 @@ export const deals = pgTable("deals", {
       epaFacilitiesNearby?: number;
       epaRiskLevel?: "low" | "medium" | "high";
     };
-    infrastructure?: {
-      nearestHospitalMiles?: number;
-      nearestFireStationMiles?: number;
-      nearestSchoolMiles?: number;
-      accessScore?: number;
-    };
     demographics?: {
       population?: number;
       medianIncome?: number;
       medianHomeValue?: number;
     };
     scores?: {
-      investmentScore?: number;
-      developmentScore?: number;
       riskScore?: number;
-      overallScore?: number;
     };
     errors?: Record<string, string>;
   }>(),
@@ -3144,8 +3133,8 @@ export const dueDiligenceDossiers = pgTable("due_diligence_dossiers", {
     environmental?: { clean: boolean; unverified?: boolean; concerns?: string[]; wetlands?: boolean; floodZone?: string };
     zoning?: { current: string; unverified?: boolean; allowedUses?: string[]; restrictions?: string[]; overlays?: string[] };
     access?: { type: string; legal: boolean; unverified?: boolean; easements?: string[]; roadMaintenance?: string };
-    comps?: { medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
-    owner?: { name: string | null; type: string; contactInfo?: string; motivationSignals?: string[] };
+    comps?: { unverified?: boolean; medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
+    owner?: { name: string | null; type: string; motivationSignals?: string[] };
   }>(),
   
   // Scores and recommendations

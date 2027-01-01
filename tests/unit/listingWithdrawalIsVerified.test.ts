@@ -208,6 +208,46 @@ describe("DEFECT-0182 — publish never replaces a live posting's record", () =>
   );
 });
 
+describe("a publish that is not repeated says why, and what to do (2026-12-31)", () => {
+  it.each([
+    ["the ad is up", { status: "active", listingId: "ext-1" }, /already up on/],
+    ["an earlier ad was never said to be down", { status: "manual_action_required" }, /still marked as up.*say it has been taken down, then publish again/],
+    ["it was done a moment ago", { status: "manual_posting", postedAt: "now" }, /less than a minute ago.*publish again/],
+  ])("%s", async (_name, saved, words) => {
+    h.property = { id: 3, status: "owned" };
+    const postedAt = "postedAt" in saved ? new Date().toISOString() : undefined;
+    h.listing = { id: 5, propertyId: 3, status: "listed", syndicationTargets: [{ platform: "craigslist", ...saved, postedAt }] };
+    const app = express();
+    app.use(express.json());
+    const { registerTeamMessagingRoutes } = await import("../../server/routes-team-messaging");
+    registerTeamMessagingRoutes(app);
+    const res = await request(app).post("/api/listings/5/publish").send({ platforms: ["craigslist"] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.platforms).toEqual([expect.objectContaining({ platform: "craigslist", status: "idempotent_skip", error: expect.stringMatching(words) })]);
+  });
+});
+
+describe("a listing's prices are numbers above zero (2026-12-31)", () => {
+  it.each([
+    ["changing", "put", "/api/listings/5", { askingPrice: "-5" }, /asking price/],
+    ["changing", "put", "/api/listings/5", { askingPrice: "25000", minimumPrice: "-1" }, /lowest price/],
+    ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "0" }, /asking price/],
+    ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "call me" }, /asking price/],
+    ["creating", "post", "/api/listings", { propertyId: 3, title: "Five acres", askingPrice: "Infinity" }, /asking price/],
+  ] as const)("%s refuses %s %s %j", async (_what, method, url, body, words) => {
+    h.property = { id: 3, status: "owned" };
+    h.listing = { id: 5, propertyId: 3, status: "listed", syndicationTargets: [] };
+    const app = express();
+    app.use(express.json());
+    const { registerTeamMessagingRoutes } = await import("../../server/routes-team-messaging");
+    registerTeamMessagingRoutes(app);
+    const res = await request(app)[method](url).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(words);
+    expect(h.updates).toHaveLength(0);
+  });
+});
+
 describe("DEFECT-0182 audit — a manual channel has a way out", () => {
   const appWith2 = async () => {
     const app = express();

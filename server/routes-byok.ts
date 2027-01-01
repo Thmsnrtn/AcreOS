@@ -38,6 +38,8 @@ import type { AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getOrganization } from "./types/request";
 import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
+import { refusedOr } from "./utils/refusedOr";
+import { PhoneNumberRefused, saveTwilioConnection } from "./services/sms/orgPhoneNumbers";
 import { effectiveTierFor } from "./services/effectiveTier";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { tierForSubscriptionTier } from "@shared/billing/tier-pricing";
@@ -272,6 +274,14 @@ router.post("/", requirePermission("canAccessSettings"), async (req: Authenticat
       if (!v.ok) {
         return Errors.badRequest(res, v.reason ?? "Provider rejected the credential");
       }
+    }
+
+    if (channel === "twilio") {
+      // credentialShapeProblem has already checked "<accountSid>:<authToken>:<phoneNumber>".
+      const [accountSid, authToken, phoneNumber] = plaintext.split(":");
+      const saved = await refusedOr(PhoneNumberRefused, saveTwilioConnection(organizationId, { accountSid, authToken, phoneNumber }));
+      if (saved instanceof PhoneNumberRefused) return Errors.badRequest(res, saved.message);
+      return res.json({ ok: true, credential: saved });
     }
 
     const meta = await setByokCredential({

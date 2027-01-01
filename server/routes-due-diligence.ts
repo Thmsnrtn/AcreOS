@@ -1,10 +1,8 @@
 /**
  * T148 — Due Diligence Pods Routes
  *
- * POST /api/due-diligence/request/:propertyId      — request full dossier
  * GET  /api/due-diligence/dossier/:id              — get dossier by ID
  * GET  /api/due-diligence/property/:propertyId     — all dossiers for a property
- * POST /api/due-diligence/:id/run                  — run/refresh dossier
  * GET  /api/due-diligence/:propertyId/title        — title research only
  * GET  /api/due-diligence/:propertyId/tax          — tax research only
  * GET  /api/due-diligence/:propertyId/environmental — environmental research
@@ -14,68 +12,23 @@
  * GET  /api/due-diligence/:propertyId/owner        — owner research
  * GET  /api/due-diligence/dossier/:id/summary      — executive summary
  * GET  /api/due-diligence/dossier/:id/recommendation — go/no-go recommendation
+ *
+ * A dossier is asked for in one place: POST /api/ai/due-diligence/request.
  */
 
 import { Router, type Request, type Response } from "express";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { dueDiligencePodService } from "./services/dueDiligencePods";
-import { DueDiligenceNotInOrgError } from "./services/dueDiligenceRefusals";
 import { Errors, sendError } from "./utils/errors";
 import { getOrganizationId } from "./types/request";
 import { BoundedMap } from "./utils/boundedMap";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
-import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 
-/** The values `due_diligence_dossiers.priority` takes. */
-const DOSSIER_PRIORITIES = new Set(["urgent", "high", "normal", "low"]);
-
 const router = Router();
-
-/**
- * A dossier or property id that is not this org's answers 404, not 403.
- *
- * Four handlers below carried `isAuthenticated` and NOTHING ELSE — no
- * `getOrCreateOrg` — while seven others in this same file had it and passed
- * `org.id`. The split ran along the URL parameter: handlers keyed by
- * `:propertyId` were gated, handlers keyed by a dossier `:id` were not.
- */
-function refuse(res: Response, err: unknown): void {
-  if (err instanceof DueDiligenceNotInOrgError) {
-    // Name the record that was refused: a property outside the org reads
-    // "Property", a dossier "Dossier".
-    Errors.notFound(res, err.what);
-    return;
-  }
-  // Anything else is a fault and answers 500. This took a `fallback` that
-  // both callers made `Errors.badRequest(res, err.message)` — a 400 quoting
-  // the fault, through a callback parameter the census could not see.
-  Errors.internal(res, err);
-}
-
-// Request a full due diligence dossier
-router.post("/request/:propertyId", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
-  try {
-    const org = req.organization;
-    const propertyId = parseInt(routeParam(req.params.propertyId));
-    if (isNaN(propertyId)) return Errors.badRequest(res, "Invalid property ID");
-    if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { propertyId }))) return Errors.notFound(res, "Property");
-    // The service's third argument is the priority string, not the body.
-    const requested = req.body?.priority;
-    const priority = typeof requested === "string" && DOSSIER_PRIORITIES.has(requested) ? requested : undefined;
-    // V-Tax-1 T4b: no due-diligence spend on a parcel still held by a tax position.
-    if (!(await refuseRedeemableDeedSpend(res, org.id, propertyId, "A due-diligence dossier"))) return;
-    const dossier = await dueDiligencePodService.requestDossier(org.id, propertyId, priority);
-    res.status(201).json({ dossier });
-  } catch (err) {
-    // requestDossier throws DueDiligenceNotInOrgError for a property outside
-    // the org (404); anything else is a fault (500).
-    refuse(res, err);
-  }
-});
 
 // Get dossier by ID
 router.get("/dossier/:id", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
@@ -104,28 +57,6 @@ router.get("/property/:propertyId", isAuthenticated, getOrCreateOrg, async (req:
     res.json({ dossiers });
   } catch (err) {
     Errors.internal(res, err);
-  }
-});
-
-// Run/refresh a dossier
-router.post("/:id/run", isAuthenticated, getOrCreateOrg, async (req: Request, res: Response) => {
-  try {
-    const id = parseInt(routeParam(req.params.id));
-    if (isNaN(id)) return Errors.badRequest(res, "Invalid dossier ID");
-    const existing = await dueDiligencePodService.getDossier(id, getOrganizationId(req));
-    if (existing && !(await mayOpenRecord(getOrganizationId(req), await leadViewerForRequest(req), { propertyId: existing.propertyId }))) {
-      return Errors.notFound(res, "Dossier");
-    }
-    if (existing && !(await refuseRedeemableDeedSpend(res, getOrganizationId(req), existing.propertyId, "Running a due-diligence dossier"))) return;
-    const dossier = await dueDiligencePodService.runDossierPod(id, getOrganizationId(req));
-    res.json({ dossier });
-  } catch (err) {
-    // runDossierPod is the only method here that THROWS on a foreign id — the
-    // research methods return their "Property not found" default, which is the
-    // same answer a genuinely missing property gets, and the reads return null
-    // into an existing 404. A pod failure (a provider or database fault) is a
-    // 500, never a 400 in its own words.
-    refuse(res, err);
   }
 });
 

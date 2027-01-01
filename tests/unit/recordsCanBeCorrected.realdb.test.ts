@@ -118,9 +118,11 @@ describe.runIf(realDbAvailable)("records can be corrected", () => {
       await as("patch", `/api/tenants/${id}`).send({ smsConsent: true });
       const given = (await tenantRow(id)).smsConsentAt;
       expect(given).toBeInstanceOf(Date);
-      await as("patch", `/api/tenants/${id}`).send({ smsConsent: true, phone: "5125550111" });
+      // 2026-12-31: these two edits used a new phone number and expected the day
+      // to stay; consent belongs to the number (consentStaysWithItsNumber).
+      await as("patch", `/api/tenants/${id}`).send({ smsConsent: true, email: "ana2@example.test" });
       expect((await tenantRow(id)).smsConsentAt).toEqual(given);
-      await as("patch", `/api/tenants/${id}`).send({ phone: "5125550112" });
+      await as("patch", `/api/tenants/${id}`).send({ lastName: "Reyes-Cole" });
       expect((await tenantRow(id)).smsConsentAt).toEqual(given);
       await as("patch", `/api/tenants/${id}`).send({ smsConsent: false });
       expect(await tenantRow(id)).toMatchObject({ smsConsent: false, smsConsentAt: null });

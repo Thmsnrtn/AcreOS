@@ -5,23 +5,22 @@
  *
  * A house is not a parcel: the residential and rental personas (rental owner,
  * flipper, residential wholesaler) have no use for boundary polygons, GIS hazard
- * filters or a price per acre. The distress score is a motivated-seller signal,
- * so the personas who buy from sellers (flipper, wholesaler) keep it; a rental
- * owner's list is what they own.
+ * filters or a price per acre.
+ *
+ * The list also had a "Distress" filter and badge until 2026-12-31. They showed
+ * the land's own score, worked out from distances no source returned, so a flood
+ * plain far from a hospital read as a motivated seller. They are gone.
  */
 import type { Persona } from "@shared/models/auth";
 
 export interface PropertyListTools {
-  /** GIS hazard / infrastructure filters. */
+  /** GIS flood and hazard filters. */
   gisFilters: boolean;
-  /** The distress filter and the distress badge on a card. */
-  distress: boolean;
   /** "$/acre" and the acreage headline fact. */
   perAcre: boolean;
 }
 
 const HOUSE_PERSONAS: ReadonlySet<Persona> = new Set<Persona>(["landlord", "fix_flipper", "wholesaler"]);
-const KEEPS_DISTRESS: ReadonlySet<Persona> = new Set<Persona>(["fix_flipper", "wholesaler"]);
 
 export function isHousePersona(persona: Persona | null | undefined): boolean {
   return persona != null && HOUSE_PERSONAS.has(persona);
@@ -38,8 +37,8 @@ export function propertyListNoun(persona: Persona | null | undefined): "property
 }
 
 export function propertyListTools(persona: Persona | null | undefined): PropertyListTools {
-  if (!isHousePersona(persona)) return { gisFilters: true, distress: true, perAcre: true };
-  return { gisFilters: false, distress: KEEPS_DISTRESS.has(persona as Persona), perAcre: false };
+  if (!isHousePersona(persona)) return { gisFilters: true, perAcre: true };
+  return { gisFilters: false, perAcre: false };
 }
 
 /**
@@ -52,8 +51,6 @@ export function applyPropertyListFilters<P>(
   tools: PropertyListTools,
   f: {
     status: string;
-    distress: string;
-    distressScoreOf: (p: P) => number | null;
     statusOf: (p: P) => string | null | undefined;
     gisActive: boolean;
     gisPasses: (p: P) => boolean;
@@ -61,16 +58,6 @@ export function applyPropertyListFilters<P>(
 ): P[] {
   let result = [...properties];
   if (f.status !== "all") result = result.filter((p) => f.statusOf(p) === f.status);
-  if (tools.distress && f.distress !== "any") {
-    result = result.filter((p) => {
-      const score = f.distressScoreOf(p);
-      if (score == null) return f.distress === "none";
-      if (f.distress === "high") return score >= 70;
-      if (f.distress === "medium") return score >= 40 && score < 70;
-      if (f.distress === "low") return score < 40;
-      return false; // "none" (No Score) excludes every scored row
-    });
-  }
   if (tools.gisFilters && f.gisActive) result = result.filter(f.gisPasses);
   return result;
 }

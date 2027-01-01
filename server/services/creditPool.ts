@@ -224,7 +224,7 @@ const POOL_REFUND_FEATURE = "refund";
 /** A refund of a debit paid from purchased credits — returned to the balance, not netted from the pool. */
 const PURCHASED_REFUND_FEATURE = "refund_purchased_credits";
 /** A pool refund of a debit from a closed month — kept out of the monthly pool sum (DEFECT-0227). */
-const PRIOR_PERIOD_POOL_REFUND_FEATURE = "refund_prior_period";
+export const PRIOR_PERIOD_POOL_REFUND_FEATURE = "refund_prior_period";
 
 async function poolUsageThisMonth(organizationId: number, tx: PrimaryDb = db): Promise<number> {
   const now = clock.now();

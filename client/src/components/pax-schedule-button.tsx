@@ -11,7 +11,10 @@ import {
 } from "@/components/ui/select";
 import { Clock, Loader2 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useToast } from "@/hooks/use-toast";
+import { refusalMessage } from "@/lib/error-utils";
 import { Verbs } from "@/lib/labels";
+import { apiRequest } from "@/lib/queryClient";
 
 const SCHEDULE_PRESETS = [
   { value: "daily_8am", label: "Every day at 8 AM" },
@@ -20,6 +23,9 @@ const SCHEDULE_PRESETS = [
   { value: "weekly_friday_5pm", label: "Every Friday at 5 PM" },
   { value: "hourly", label: "Every hour" },
 ];
+
+/** "Los Angeles time", for the zone this device is in. */
+const zoneName = (zone: string) => `${(zone.split("/").pop() ?? zone).replace(/_/g, " ")} time`;
 
 interface PaxScheduleButtonProps {
   currentPrompt: string;
@@ -30,26 +36,23 @@ export function PaxScheduleButton({ currentPrompt, disabled }: PaxScheduleButton
   const [open, setOpen] = useState(false);
   const [taskName, setTaskName] = useState("");
   const [schedule, setSchedule] = useState("daily_8am");
-  const [timezone, setTimezone] = useState(
-    Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York"
-  );
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
+  const { toast } = useToast();
   const qc = useQueryClient();
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const r = await fetch("/api/ai/scheduled-tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ name: taskName, prompt: currentPrompt, schedule, timezone }),
-      });
-      if (!r.ok) throw new Error("Failed to create task");
+      const r = await apiRequest("POST", "/api/ai/scheduled-tasks", { name: taskName, prompt: currentPrompt, schedule, timezone });
       return r.json();
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/ai/scheduled-tasks"] });
       setOpen(false);
       setTaskName("");
+      toast({ title: "Prompt scheduled", description: `Times are ${zoneName(timezone)}.` });
+    },
+    onError: (error) => {
+      toast({ title: "Nothing was scheduled", description: refusalMessage(error), variant: "destructive" });
     },
   });
 
@@ -117,6 +120,7 @@ export function PaxScheduleButton({ currentPrompt, disabled }: PaxScheduleButton
                   ))}
                 </SelectContent>
               </Select>
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="text-schedule-zone">Times are {zoneName(timezone)}.</p>
             </div>
 
             <div>

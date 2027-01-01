@@ -408,6 +408,8 @@ export const CORE_ENGINES: readonly EngineSpec[] = [
         marketingCents: requireCents(inputs, "marketingCents"),
         salePriceCents: requireCents(inputs, "salePriceCents"),
         closingAtSaleCents: requireCents(inputs, "closingAtSaleCents"),
+        // Absent on every scenario stored before 2026-12-30, which recompute as they did.
+        ...(inputs.saleCostsPct !== undefined && { saleCostsPct: requireNumber(inputs, "saleCostsPct") }),
       };
       if (calcInputs.holdMonths < 1) {
         throw new ScenarioEngineError("holdMonths must be at least 1");
@@ -422,7 +424,7 @@ export const CORE_ENGINES: readonly EngineSpec[] = [
           metric("roi", out.roi),
           metric("annualized_return", out.annualizedReturn),
           metric("irr", out.irr),
-          metric("breakeven_sale", out.breakevenSaleCents),
+          metric("breakeven_sale", Number.isFinite(out.breakevenSaleCents) ? out.breakevenSaleCents : null),
           metric("hold_months", calcInputs.holdMonths),
         ],
       };

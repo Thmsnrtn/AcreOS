@@ -43,23 +43,27 @@ import { getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
-import { readLotEconomics } from "./services/subdivision/lotSales";
+import { lotSale, readLotEconomics } from "./services/subdivision/lotSales";
 import {
-  costColumns, costTable, lotsBeingSold, readParcelCosts, recordedCents, splitFromRows, storedSaleCost,
+  costColumns, costTable, lotName, lotsBeingSold, readParcelCosts, recordedCents, splitFromRows, storedSaleCost,
   type AllocationRow, type SplitLotRow,
 } from "./services/subdivision/lotCosts";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 
+/** A figure someone typed. A blank is not a figure, and never a 0. */
+const typedFigure = <T extends z.ZodTypeAny>(figure: T) =>
+  z.preprocess((v) => (v === null || (typeof v === "string" && v.trim() === "") ? undefined : v), figure.optional());
+
 const allocateSchema = z.object({
   method: z.enum(BASIS_ALLOCATION_METHODS),
   // For 'override' method: explicit per-child shares, must sum to ~1.0.
-  overrides: z.record(z.string(), z.coerce.number().min(0).max(1)).optional(),
+  overrides: z.record(z.string(), typedFigure(z.coerce.number().min(0).max(1))).optional(),
   // For 'frontage' method: explicit frontage feet per child (operator-typed).
-  frontages: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
+  frontages: z.record(z.string(), typedFigure(z.coerce.number().nonnegative())).optional(),
   // For 'appraisal' method: explicit appraisal value per child.
-  appraisals: z.record(z.string(), z.coerce.number().nonnegative()).optional(),
+  appraisals: z.record(z.string(), typedFigure(z.coerce.number().nonnegative())).optional(),
 });
 
 const realizeCogsSchema = z.object({
@@ -142,6 +146,8 @@ export function registerLotBasisRoutes(app: Express): void {
           const splitting = lots.filter((l) => !keptIds.has(l.id));
           const measureOf = (l: SplitLotRow): number => method === "acreage" ? Number(l.sizeAcres) || 0 : (typed[String(l.id)] ?? 0);
           const open = splitting.filter((l) => recordedCents(l.purchasePrice) === null);
+          const blank = method === "acreage" ? [] : open.filter((l) => typed[String(l.id)] === undefined);
+          if (blank.length > 0) return { refused: `Enter a figure for ${blank.map(lotName).join(", ")}. Nothing was changed.` };
           const total = open.reduce((s, l) => s + measureOf(l), 0);
           if (method === "override" && open.length > 0 && Math.abs(total - 1) > OVERRIDE_SUM_TOLERANCE) {
             return { refused: `Override shares must sum to 1.0; got ${total.toFixed(4)}. Refusing to allocate on shares that don't total the whole.` };
@@ -339,7 +345,6 @@ export function registerLotBasisRoutes(app: Express): void {
         const { lots, split } = costs;
         const parentPurchasePriceCents = recordedCents(parent.purchasePrice);
         const lotCount = lots.length;
-        const liveLotIds = new Set(lots.map((l) => l.id));
 
         // The LOCKED pricing grid — org+parent scoped. Null until the operator locks.
         const [pricingRow] = await db
@@ -349,15 +354,23 @@ export function registerLotBasisRoutes(app: Express): void {
             eq(lotPricingRules.organizationId, orgId),
             eq(lotPricingRules.parentParcelId, parentId),
           ));
-        // A lot deleted after the grid was locked brings in no proceeds.
-        const lockedGrid: ProFormaLockedGridRow[] | null = pricingRow?.lockedGrid
-          ? pricingRow.lockedGrid
-              .filter((r) => liveLotIds.has(r.childParcelId))
-              .map((r) => ({
-                childParcelId: r.childParcelId,
-                askingPriceCents: r.askingPriceCents,
-              }))
-          : null;
+        // A lot deleted after the grid was locked brings in no proceeds. A lot the
+        // lock left alone (sold, under contract, no acres) is still in the project
+        // and in COGS, so it counts at the price it sold for or is listed at.
+        const unpricedLots: string[] = [];
+        let lockedGrid: ProFormaLockedGridRow[] | null = null;
+        if (pricingRow?.lockedGrid) {
+          const lockedPrice = new Map(pricingRow.lockedGrid.map((r) => [r.childParcelId, r.askingPriceCents]));
+          const row = new Map(costs.rows.map((r) => [r.childParcelId, r]));
+          lockedGrid = lots.flatMap((l) => {
+            const askingPriceCents = lockedPrice.get(l.id)
+              ?? (l.status === "sold" ? lotSale(l, row.get(l.id), null)?.priceCents : recordedCents(l.listPrice))
+              ?? null;
+            if (askingPriceCents !== null) return [{ childParcelId: l.id, askingPriceCents }];
+            unpricedLots.push(lotName(l));
+            return [];
+          });
+        }
 
         // County subdivision timeline — reference data keyed by (state, county),
         // not org-scoped (same as the carry-cost route).
@@ -392,6 +405,7 @@ export function registerLotBasisRoutes(app: Express): void {
           lotsCostMissing: parentPurchasePriceCents === null ? null : split.notes.at(-1) ?? "There are no lots yet, so there is no cost to carry as COGS.",
           lotCount,
           lockedGrid,
+          unpricedLots,
           carry,
         });
 

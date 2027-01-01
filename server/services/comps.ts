@@ -157,6 +157,8 @@ export interface CompsSearchResult {
   limitedData?: boolean;
   message?: string;
   credentialSource?: 'organization' | 'platform';
+  /** True when this came from our own one-hour copy: no lookup was bought, so none is charged. */
+  cached?: boolean;
   /**
    * True when this result came from the RESIDENTIAL seam (ATTOM house
    * comps) rather than the land-parcel path. Consumers must not run land
@@ -179,13 +181,14 @@ export interface CompsSearchResult {
  *   - it ran on the PLATFORM's Regrid key, not the org's own (BYOK).
  *   - it was not the residential seam, which the provider registry meters as
  *     `comps_lookup` itself.
+ *   - it was a new lookup, not the same search answered from our own copy.
  *
  * Both comps routes in routes-properties.ts decide through this one function.
  */
 export function compsQueryIsBillable(
-  result: Pick<CompsSearchResult, "success" | "credentialSource" | "residential">,
+  result: Pick<CompsSearchResult, "success" | "credentialSource" | "residential" | "cached">,
 ): boolean {
-  return result.success === true && result.credentialSource !== "organization" && !result.residential;
+  return result.success === true && result.credentialSource !== "organization" && !result.residential && !result.cached;
 }
 
 interface RegridCredentials {
@@ -195,6 +198,9 @@ interface RegridCredentials {
 
 const compsCache = new BoundedMap<string, { data: CompsSearchResult; timestamp: number }>(2_000);
 const CACHE_TTL = 1000 * 60 * 60;
+
+/** Regrid searches no further than this (8,046 m); a wider request is answered, and labelled, as this. */
+export const COMPS_MAX_RADIUS_MILES = 5;
 
 async function getRegridCredentials(orgId?: number, apiKeyOverride?: string): Promise<RegridCredentials | null> {
   if (apiKeyOverride) return { apiKey: apiKeyOverride, source: 'organization' };
@@ -426,8 +432,13 @@ export async function getComparableProperties(
   const cacheKey = `${cacheScope ?? "uncached"}:${source}:${getCacheKey(lat, lng, radiusMiles, filters)}`;
   const cached = cacheScope ? compsCache.get(cacheKey) : undefined;
   if (cached && clock.nowMs() - cached.timestamp < CACHE_TTL) {
-    return { ...cached.data, credentialSource: source };
+    return { ...cached.data, credentialSource: source, cached: true };
   }
+  // An honest "nothing here" is an answer too, and is not bought twice.
+  const keep = (result: CompsSearchResult): CompsSearchResult => {
+    if (cacheScope) compsCache.set(cacheKey, { data: result, timestamp: clock.nowMs() });
+    return result;
+  };
 
   try {
     const radiusMeters = radiusMiles * 1609.34;
@@ -443,13 +454,13 @@ export async function getComparableProperties(
     
     if (!response.ok) {
       if (response.status === 404) {
-        return {
+        return keep({
           success: true,
           comps: [],
           limitedData: true,
           message: "No comparable properties found in this area.",
           credentialSource: source,
-        };
+        });
       }
       if (response.status === 403 || response.status === 402) {
         return {
@@ -468,13 +479,13 @@ export async function getComparableProperties(
     logRegridApiUsage(orgId, 'parcel_lookup', { resultCount: data.results?.length || 0 });
     
     if (!data.results || data.results.length === 0) {
-      return {
+      return keep({
         success: true,
         comps: [],
         limitedData: true,
         message: "No comparable properties found within the search radius.",
         credentialSource: source,
-      };
+      });
     }
 
     let comps: ComparableProperty[] = data.results.map((parcel) => {
@@ -573,9 +584,7 @@ export async function getComparableProperties(
         : "Limited sales data available. Market analysis may be less accurate.";
     }
 
-    if (cacheScope) compsCache.set(cacheKey, { data: result, timestamp: clock.nowMs() });
-
-    return result;
+    return keep(result);
   } catch (error) {
     logger.error("Comps search error", error);
     return {

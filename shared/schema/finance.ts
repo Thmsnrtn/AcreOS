@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { organizations } from "../schema";
+import type { ReturnAddress } from "../outreach/returnAddress";
 
 // ===========================
 // FINANCIAL LEDGER (Pillar 1)
@@ -377,8 +378,15 @@ export const mailShipments = pgTable("mail_shipments", {
     savedViewIds?: number[];
     states?: string[];
     counties?: string[];
+    ownerStates?: string[];
+    includeBuyers?: boolean;
+    skipRecentlyMailed?: boolean;
     acreageMin?: number;
     acreageMax?: number;
+    // Not a filter: the return address this mailing was queued under, kept in
+    // this snapshot. The flusher refuses to send under a different one that is
+    // not verified (server/services/mail/returnAddress.ts).
+    returnAddress?: ReturnAddress;
   }>(),
   // The 30-minute hold window. Worker only fires when leavesAt <= now and
   // status === 'queued'.

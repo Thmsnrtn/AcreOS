@@ -101,6 +101,32 @@ describe("the customer's listing content reaches the channel", () => {
   });
 });
 
+describe("a buyer can reach the seller", () => {
+  const craigslist = async (settings?: Record<string, unknown>) => {
+    const n = await buildNormalizedListing(property, { ...org, settings } as typeof org, listingContentForChannels(listingRow({})));
+    return (await syndicateListing(n, ["craigslist"]))[0];
+  };
+
+  it("the text carries the phone and email saved for the company", async () => {
+    const r = await craigslist({ companyPhone: " (555) 010-0100 ", companyEmail: "sales@seller.test" });
+    expect(r.preformattedText).toContain("Phone: (555) 010-0100");
+    expect(r.preformattedText).toContain("Email: sales@seller.test");
+    expect(r.manualInstructions).not.toMatch(/No phone or email/);
+  });
+
+  it("with neither saved, the customer is told and the buyer's text says nothing of it", async () => {
+    for (const settings of [undefined, {}, { companyPhone: "  " }]) {
+      const r = await craigslist(settings);
+      expect(r.manualInstructions).toMatch(/No phone or email is saved for your company.*Company contact details/);
+      expect(r.preformattedText).not.toMatch(/Phone:|Email:|No phone or email/);
+    }
+  });
+
+  it("one of the two is enough", async () => {
+    expect((await craigslist({ companyEmail: "sales@seller.test" })).manualInstructions).not.toMatch(/No phone or email/);
+  });
+});
+
 describe("seller financing is claimed only when the seller offers it", () => {
   it("a listing without the flag set publishes no financing claim", async () => {
     for (const flag of [false, null, undefined] as const) {
