@@ -619,12 +619,12 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getGeneratedDocuments(orgId: number, filters?: { dealId?: number; propertyId?: number; status?: string }): Promise<GeneratedDocument[]>;
   getGeneratedDocument(orgId: number, id: number): Promise<GeneratedDocument | undefined>;
   createGeneratedDocument(doc: InsertGeneratedDocument): Promise<GeneratedDocument>;
-  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string): Promise<GeneratedDocument>;
+  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string, tx?: PrimaryDb): Promise<GeneratedDocument>;
 
   // Native E-Signatures
-  getSignatures(orgId: number, documentId?: number): Promise<Signature[]>;
+  getSignatures(orgId: number, documentId?: number, tx?: Pick<PrimaryDb, "select">): Promise<Signature[]>;
   getSignature(orgId: number, id: number): Promise<Signature | undefined>;
-  createSignature(signature: InsertSignature): Promise<Signature>;
+  createSignature(signature: InsertSignature, tx?: Pick<PrimaryDb, "insert">): Promise<Signature>;
   getDocumentSignatures(orgId: number, documentId: number): Promise<Signature[]>;
 
   // Document Version History
