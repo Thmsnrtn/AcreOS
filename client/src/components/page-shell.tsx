@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Sidebar, useSidebarCollapsed } from "@/components/layout-sidebar";
 import { PageTopbar } from "@/components/page-topbar";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { PageHeaderSkeleton } from "@/components/list-skeleton";
 import { usePaxRail } from "@/contexts/pax-rail-context";
+import { useDocumentTitle, usePageName } from "@/hooks/use-document-title";
 import { UsageLimitBanner } from "@/components/usage-limit-banner";
 import { NotificationStack } from "@/components/notification-stack";
 import { LegalHoldBanner } from "@/components/legal-hold-banner";
@@ -15,28 +16,6 @@ import { LegalHoldBanner } from "@/components/legal-hold-banner";
  * founder bundle.
  */
 const FOUNDER_BUILD = import.meta.env.VITE_ACREOS_BUILD === "founder";
-
-/**
- * Read document.title and strip the " · RangeMeridian" suffix that useDocumentTitle
- * appends. Falls back to "Main content" when nothing useful is set yet.
- * Re-runs on each render — the consumer's useDocumentTitle effect runs in the
- * same commit, so the value is current by the second render in practice.
- */
-function useDocumentTitleFallback(explicit: string | undefined): string {
-  const [value, setValue] = useState<string>(() => deriveTitle(explicit));
-  useEffect(() => {
-    setValue(deriveTitle(explicit));
-  }, [explicit]);
-  return value;
-}
-
-function deriveTitle(explicit: string | undefined): string {
-  if (explicit) return explicit;
-  if (typeof document === "undefined") return "Main content";
-  const t = document.title || "";
-  const stripped = t.replace(/\s·\sRangeMeridian$/, "").trim();
-  return stripped || "Main content";
-}
 
 interface PageShellProps {
   children: React.ReactNode;
@@ -125,7 +104,11 @@ export function PageShell({ children, isLoading, loadingFallback, maxWidth = "7x
       root.style.removeProperty("--shell-rail-right");
     };
   }, [isCollapsed, railOpen, embedded]);
-  const resolvedLabel = useDocumentTitleFallback(label);
+  // The label names the browser tab too. A page that sets its own title wins:
+  // its effect runs after this one.
+  useDocumentTitle(embedded ? null : label);
+  const pageName = usePageName();
+  const resolvedLabel = label ?? (pageName || "Main content");
   // Embedded mode: the parent PageShell already provides sidebar, topbar,
   // skip link, main landmark, banners, and outer padding — render only the
   // page content (still inside its own ErrorBoundary so a crash in an
@@ -163,7 +146,7 @@ export function PageShell({ children, isLoading, loadingFallback, maxWidth = "7x
           isCollapsed ? "md:ml-[76px]" : "md:ml-[17rem]"
         } ${railOpen ? "md:mr-[360px]" : "md:mr-12"}`}
       >
-        <PageTopbar title={resolvedLabel === "Main content" ? undefined : resolvedLabel} />
+        <PageTopbar title={label} />
         <main
           id="main-content"
           aria-label={resolvedLabel}

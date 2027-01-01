@@ -181,7 +181,7 @@ export default function LeadAssignmentSettingsPage() {
                 When someone adds a lead from the Leads list, the first matching rule decides which teammate gets it.
               </CardDescription>
             </div>
-            <Button onClick={() => setDraft(blankRule())} size="sm">
+            <Button onClick={() => setDraft(blankRule())} size="sm" className="shrink-0" data-testid="button-new-rule">
               <Plus className="h-4 w-4 mr-1" /> New rule
             </Button>
           </CardHeader>
