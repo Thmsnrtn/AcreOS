@@ -311,16 +311,36 @@ export const DEFAULT_INPUTS_DOLLARS: CalculatorInputsDollars = {
 
 const shareOf = (dollars: number, share: number): number => Math.round(dollars * share * 100) / 100;
 
+/** Which closing costs are the visitor's own figure, not the share their hint names. */
+export interface OwnClosingCosts {
+  closingAtBuy: boolean;
+  closingAtSale: boolean;
+}
+
+/** For figures that arrive whole (the defaults, a shared link): one that isn't the hint's share was typed by someone. */
+export function ownClosingCosts(d: CalculatorInputsDollars): OwnClosingCosts {
+  return {
+    closingAtBuy: d.closingAtBuy !== shareOf(d.purchase, 0.01),
+    closingAtSale: d.closingAtSale !== shareOf(d.salePrice, 0.03),
+  };
+}
+
 /**
- * Change one input. Closing costs start at 1% of the purchase and 3% of the
- * sale, as their hints say, and keep to that while the price changes. Once the
- * visitor types another figure it is theirs, and stays.
+ * Change one input. Closing costs are 1% of the purchase and 3% of the sale,
+ * as their hints say, and follow the price. Once the visitor types a figure it
+ * is theirs and stays, even while a price being typed happens to make it that
+ * share: that is why it is remembered and not worked out from the amounts.
  */
-export function changeInput(prev: CalculatorInputsDollars, key: keyof CalculatorInputsDollars, value: number): CalculatorInputsDollars {
-  const next = { ...prev, [key]: value };
-  if (key === "purchase" && prev.closingAtBuy === shareOf(prev.purchase, 0.01)) next.closingAtBuy = shareOf(value, 0.01);
-  if (key === "salePrice" && prev.closingAtSale === shareOf(prev.salePrice, 0.03)) next.closingAtSale = shareOf(value, 0.03);
-  return next;
+export function changeInput(
+  prev: { inputs: CalculatorInputsDollars; own: OwnClosingCosts },
+  key: keyof CalculatorInputsDollars,
+  value: number,
+): { inputs: CalculatorInputsDollars; own: OwnClosingCosts } {
+  const inputs = { ...prev.inputs, [key]: value };
+  if (key === "closingAtBuy" || key === "closingAtSale") return { inputs, own: { ...prev.own, [key]: true } };
+  if (key === "purchase" && !prev.own.closingAtBuy) inputs.closingAtBuy = shareOf(value, 0.01);
+  if (key === "salePrice" && !prev.own.closingAtSale) inputs.closingAtSale = shareOf(value, 0.03);
+  return { inputs, own: prev.own };
 }
 
 /** Convert the dollar-denominated input object to the cents-denominated math input. */

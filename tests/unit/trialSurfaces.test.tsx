@@ -198,7 +198,10 @@ describe("what a trial includes, where the customer reads it", () => {
     expect(trial).not.toContain("The free plan includes 5 letters");
     await act(async () => { root?.unmount(); });
     document.body.innerHTML = "";
-    expect(await show("free")).toContain("The free plan includes 5 letters");
+    const free = await show("free");
+    expect(free).toContain("The free plan includes 5 letters");
+    // Connecting a printer account needs Pro.
+    expect(free).not.toMatch(/Lob|PostGrid/);
   });
 });
 

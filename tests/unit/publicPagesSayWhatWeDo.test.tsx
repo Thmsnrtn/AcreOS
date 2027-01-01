@@ -61,6 +61,9 @@ describe("mail on your own printer account", () => {
     for (const t of PRICING_TIER_COPY.filter((x) => x.id === "free" || x.id === "starter")) {
       expect(t.features.join(" | "), t.id).not.toMatch(/Lob|PostGrid/);
     }
+    // Shown with yearly prices, where it used to promise a saving nothing measures.
+    expect(container.textContent).toMatch(/year/i);
+    expect(container.textContent).not.toMatch(/processing fee|\bACH\b/);
   });
 });
 
@@ -89,6 +92,32 @@ describe("the deal calculator's closing costs", () => {
     type("purchase", "50000");
     type("salePrice", "90000");
     expect([$("calc-input-closingAtBuy")!.value, $("calc-input-closingAtSale")!.value]).toEqual(["800", "1000"]);
+  });
+
+  // Audit of 4aa0fe090: one key at a time, 10,000 on the way to 100,000 makes
+  // $300 exactly 3%, and the visitor's figure was then replaced.
+  it.each([
+    ["closingAtSale", "300", "salePrice", "100000"],
+    ["closingAtSale", "0", "salePrice", "90000"],
+    ["closingAtBuy", "500", "purchase", "500000"],
+    ["closingAtBuy", "0", "purchase", "50000"],
+  ])("%s typed as %s stays while %s is typed one key at a time to %s", (cost, own, price, to) => {
+    mount(<LandDealCalculator />);
+    type(cost, own);
+    type(price, "");
+    for (let i = 1; i <= to.length; i++) type(price, to.slice(0, i));
+    expect([$(`calc-input-${cost}`)!.value, $(`calc-input-${price}`)!.value]).toEqual([own, to]);
+  });
+
+  it("follow the price again after Reset, and a shared link's own figure stays", () => {
+    window.history.replaceState(null, "", "/tools/calculator?p=10000&cb=800&sp=20000&cs=600");
+    mount(<LandDealCalculator />);
+    type("purchase", "50000");
+    type("salePrice", "90000");
+    expect([$("calc-input-closingAtBuy")!.value, $("calc-input-closingAtSale")!.value]).toEqual(["800", "2700"]);
+    act(() => $("calc-reset")!.click());
+    type("purchase", "50000");
+    expect($("calc-input-closingAtBuy")!.value).toBe("500");
   });
 
   it("another input never changes them", () => {

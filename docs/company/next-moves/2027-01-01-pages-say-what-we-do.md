@@ -9,13 +9,14 @@
 
 **What changed.**
 - Free says "with purchased mail credits". The comparison table has a row for mail on your own Lob or PostGrid account, read from the rule that decides who may connect one.
-- Closing costs follow the prices until the visitor types their own, which then stay.
+- Closing costs follow the prices until the visitor types their own. A typed figure is remembered as theirs, so it stays even when a price being typed passes through an amount that makes it exactly 1% or 3%.
 - Both trial emails say what Pax and campaigns become on Free, from the same table that enforces it.
 - The county address says there is no guide yet.
 - The fee line and the five business terms are gone.
 
-**Proof.** `publicPagesSayWhatWeDo.test.tsx` renders the pages and types into the calculator. `trialIsFullPro.realdb.test.ts` reads both emails as sent. 11 deliberate breaks were each caught by a test. The tests around it: 1795 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `publicPagesSayWhatWeDo.test.tsx` renders the pages and types into the calculator, one key at a time for the figures the audit found replaced. `trialIsFullPro.realdb.test.ts` reads both emails as sent. 17 deliberate breaks were each caught by a test. The tests around it: 1795 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
+- A shared calculator link doesn't say which figures were typed. One that is exactly 1% or 3% follows the price again when the link is opened.
 - The comparison table says Free has no sequences and Starter has 2. Nothing enforces either.
 - No price, limit or plan rule changed.
