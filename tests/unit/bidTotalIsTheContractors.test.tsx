@@ -48,7 +48,7 @@ let bids: ReturnType<typeof bid>[];
 let bidsStatus: number;
 let extracted: Record<string, unknown>;
 let refuse: { status: number; body: unknown } | null;
-let writes: Array<{ url: string; body: Record<string, unknown> | null }>;
+let writes: Array<{ method?: string; url: string; body: Record<string, unknown> | null }>;
 let container: HTMLDivElement;
 let root: Root;
 
@@ -101,7 +101,7 @@ beforeEach(() => {
       return json({ extracted, sourceText: "S".repeat(500), sourceCharCount: 9000, filename: "gc-one.pdf" });
     }
     if (url.endsWith("/extract")) return json({ extracted });
-    writes.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+    writes.push({ method: init?.method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
     return refuse ? json(refuse.body, refuse.status) : json({ bid: {} }, 201);
   }));
   container = document.createElement("div");
@@ -196,6 +196,52 @@ describe("saving an extracted bid", () => {
     await flush();
     expect(byId("bid-pdf-preview")?.textContent).toMatch(/^Read gc-one\.pdf\. It starts: “S+…”$/);
     expect(el("#bid-extract-text").value).toBe("");
+  });
+});
+
+describe("changing and removing a saved bid", () => {
+  const named = (label: string) => document.body.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+
+  it("opens the bid as saved and sends the change to that bid", async () => {
+    bids = [bid("a", "GC One", 5_842_000, { kitchen: 4_000_000, flooring: 1_350_000 }, { contractorId: "c1" })];
+    await mount();
+    await click(named("Edit GC One's bid"));
+    expect(byId("bid-editing")?.textContent).toContain("Change GC One's bid");
+    expect(container.querySelector("#bid-extract-text")).toBeNull();
+    expect(el("#bid-stated-total").value).toBe("58,420");
+    expect(el('input[aria-label="kitchen amount"]').value).toBe("40,000");
+    await type(el("#bid-stated-total"), "57,000");
+    await click(byId("button-save-bid"));
+    expect(writes).toEqual([{ method: "PATCH", url: "/api/bids/a", body: { contractorId: "c1", totalCents: 5_700_000, categoryBreakdown: { kitchen: 4_000_000, flooring: 1_350_000 } } }]);
+    // The next bid starts empty and is a new one.
+    await click(button("Add bid"));
+    expect(byId("bid-editing")).toBeNull();
+    expect(el('input[aria-label="kitchen amount"]').value).toBe("");
+  });
+
+  it("a bid whose total is its categories follows them, and an accepted one says what stays", async () => {
+    bids = [bid("a", "GC One", 4_000_000, { kitchen: 4_000_000 }, { contractorId: "c1", isAccepted: true })];
+    await mount();
+    await click(named("Edit GC One's bid"));
+    expect(byId("bid-editing")?.textContent).toContain("Committed amounts already on your lines stay as they are");
+    await type(el('input[aria-label="kitchen amount"]'), "41,000");
+    await click(byId("button-save-bid"));
+    expect(writes[0].body?.totalCents).toBe(4_100_000);
+  });
+
+  it("removes only after a yes, and shows why when it is refused", async () => {
+    bids = [bid("a", "GC One", 4_000_000, { kitchen: 4_000_000 }, { isAccepted: true })];
+    await mount();
+    const confirm = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    await click(named("Remove GC One's bid"));
+    expect(confirm("confirm-dialog-description")?.textContent).toContain("This is the bid you accepted, at $40,000.");
+    await click(confirm("button-confirm-cancel"));
+    expect(writes).toEqual([]);
+    refuse = { status: 409, body: { error: "conflict", message: "Change those committed amounts first, then remove the bid." } };
+    await click(named("Remove GC One's bid"));
+    await click(confirm("button-confirm-action"));
+    expect(writes).toEqual([{ method: "DELETE", url: "/api/bids/a", body: null }]);
+    expect(toasts.at(-1)).toMatchObject({ title: "The bid was not removed", description: "Change those committed amounts first, then remove the bid." });
   });
 });
 

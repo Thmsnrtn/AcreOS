@@ -81,6 +81,10 @@ export default function ClosingCostsPage() {
   const [result, setResult] = useState<ClosingCostsResult | null>(null);
   const [feeInfo, setFeeInfo] = useState<RecordingFeeInfo | null>(null);
   const [loading, setLoading] = useState(false);
+  /** What the shown result was worked out from, to say so once an entry changes. */
+  const [resultFor, setResultFor] = useState<{ key: string; state: string; county: string; price: string } | null>(null);
+  const key = JSON.stringify([state, county.trim(), price, propertyClass]);
+  const outOfDate = resultFor !== null && resultFor.key !== key;
   const stateId = useId();
   const countyId = useId();
   const priceId = useId();
@@ -101,6 +105,7 @@ export default function ClosingCostsPage() {
         }),
       ]);
       setResult(closingRes);
+      setResultFor({ key, state, county: county.trim(), price });
       setFeeInfo(feeRes);
     } catch {
       toast({
@@ -209,7 +214,13 @@ export default function ClosingCostsPage() {
 
       {result && feeInfo && (
         <>
-          <dl className="grid grid-cols-3 gap-3">
+          {outOfDate && resultFor && (
+            <p role="status" className="rounded bg-acr-warn-soft p-3 text-sm text-acr-warn-soft-ink" data-testid="closing-out-of-date">
+              These figures are out of date. They are for {resultFor.county}, {resultFor.state} at {usd(Number(resultFor.price))},
+              and you've changed an entry since. Calculate again to update them.
+            </p>
+          )}
+          <dl className={`grid grid-cols-3 gap-3 ${outOfDate ? "opacity-60" : ""}`}>
             <Card>
               <CardContent className="p-4">
                 <dt className="flex items-center gap-2 text-muted-foreground mb-1">

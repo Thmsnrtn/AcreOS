@@ -41,9 +41,9 @@ import { queryClient } from "../../client/src/lib/queryClient";
 const base = {
   id: "c1", name: "Marcus", businessName: "Marcus LLC", legalEntityName: null, email: null, phone: null,
   address: { line1: "9 Oak St" }, taxIdMasked: "XX-XXX6789", taxIdType: "ein",
-  ytdPaidCents: 900_050, ytdCountedCents: 800_000, lifetimePaidCents: 1_000_000,
+  ytdPaidCents: 900_050, ytdCountedCents: 800_000, lifetimePaidCents: 1_000_000, paidByYear: { 2024: 20_000, 2026: 900_050 },
 };
-const under = { ...base, id: "c2", name: "Dana", taxIdMasked: "—", ytdPaidCents: 59_960, ytdCountedCents: 59_960, lifetimePaidCents: 59_960 };
+const under = { ...base, id: "c2", name: "Dana", taxIdMasked: "—", ytdPaidCents: 59_960, ytdCountedCents: 59_960, lifetimePaidCents: 59_960, paidByYear: { 2024: 7_000_000, 2026: 59_960 } };
 const payment = {
   id: "p1", amountCents: 100_050, paidAt: "2026-06-10", method: "card", memo: "Dumpster", rehabName: "1 Elm", excludedFrom1099: true,
 };
@@ -118,6 +118,23 @@ describe("Contractors page", () => {
     expect(text()).toContain("1099-NEC (1)");
     expect(text()).toContain("A contractor under it may still need one.");
     expect(text()).not.toMatch(/(don't|do not) need to (file|send)|no (form|1099)[^.]* (needed|required)/i);
+  });
+
+  it("a past year shows its recorded totals, and no verdict about a form", async () => {
+    await mount();
+    expect([...document.querySelectorAll("[data-option^='20']")].map((o) => o.textContent)).toEqual(["2026", "2024"]);
+    await choose("2024");
+    expect(text()).toContain("Paid in 2024");
+    // Dana was paid more that year, so Dana comes first.
+    const rows = [...document.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
+    expect(rows[0]).toMatch(/Dana.*\$70,000\.00/);
+    expect(rows[1]).toMatch(/Marcus.*\$200\.00/);
+    expect(rows[1]).not.toContain("$9,000.50");
+    expect(text()).toContain("The totals you recorded for 2024");
+    expect(text()).not.toContain("1099 status");
+    expect(text()).not.toMatch(/toward 1099-NEC|below current threshold|need W-9/);
+    await choose("2026");
+    expect(text()).toContain("1099 status");
   });
 
   it("the badge reads the counted money, not everything paid", async () => {

@@ -146,7 +146,7 @@ interface SubjectResponse {
   } | null;
   rehabEstimate: {
     cents: number;
-    source: "rehab_budget" | "property_field";
+    source: "rehab_lines" | "rehab_budget" | "property_field";
     rehabId: string | number | null;
   } | null;
   monthlyHoldingCostCents: number | null;
@@ -822,8 +822,10 @@ export default function FlipAnalyzerPage() {
                   }
                   note={
                     subject.rehabEstimate
-                      ? subject.rehabEstimate.source === "rehab_budget"
-                        ? "Your estimate, from this property's rehab budget."
+                      ? subject.rehabEstimate.source === "rehab_lines"
+                        ? "Your estimate, from the priced line items on this property's rehab."
+                        : subject.rehabEstimate.source === "rehab_budget"
+                        ? "Your estimate, the budget you typed on this property's rehab. None of its line items is priced."
                         : "Your estimate, from the property's repair-cost field."
                       : "Type your own below."
                   }

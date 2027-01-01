@@ -26,6 +26,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { TableScroll } from "@/components/ui/table";
+import { REHAB_BUDGET_SOURCE_LABEL, type RehabBudget } from "@shared/rehab/budget";
 
 interface RehabRow {
   id: string;
@@ -35,7 +36,8 @@ interface RehabRow {
   startedAt: string | null;
   plannedListingDate: string | null;
   purchasePriceCents: number | null;
-  budgetTotalCents: number | null;
+  /** What the project is budgeted at, and which figure that is (shared/rehab/budget.ts). */
+  budget: RehabBudget;
   spentTotalCents: number | null;
   arvCents: number | null;
   updatedAt: string;
@@ -44,6 +46,16 @@ interface RehabRow {
 function fmtUsdCents(c: number | null): string {
   if (c === null || c === undefined) return "—";
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
+}
+
+/** Spent less budget. With no budget there is nothing to be over. */
+function overBudgetCents(r: RehabRow): number | null {
+  return r.budget.cents === null ? null : (r.spentTotalCents ?? 0) - r.budget.cents;
+}
+
+function varianceTone(variance: number | null): string {
+  if (variance === null || variance === 0) return "";
+  return variance > 0 ? "text-acr-warning" : "text-acr-pos";
 }
 
 function statusTone(s: string): "default" | "secondary" | "outline" | "destructive" {
@@ -158,7 +170,7 @@ export default function RehabsPage() {
           <CardHeader>
             <CardTitle className="text-base">New rehab project</CardTitle>
             <CardDescription>
-              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; RangeMeridian does not verify them.
+              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; RangeMeridian does not verify them. Once you price line items, they become the budget.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -199,7 +211,9 @@ export default function RehabsPage() {
         </Card>
       )}
 
-      {view === "board" ? (
+      {view === "board" && list.isError ? (
+        <Card><CardContent className="p-0"><QueryErrorFor q={list} what="rehabs" /></CardContent></Card>
+      ) : view === "board" ? (
         <BoardView rehabs={list.data?.rehabs ?? []} loading={list.isLoading} />
       ) : (
       <Card>
@@ -225,15 +239,20 @@ export default function RehabsPage() {
               </thead>
               <tbody>
                 {list.data.rehabs.map((r) => {
-                  const variance = (r.spentTotalCents ?? 0) - (r.budgetTotalCents ?? 0);
+                  const variance = overBudgetCents(r);
                   return (
                     <tr key={r.id} className="border-b border-border/40">
                       <td className="px-3 py-2 font-medium">{r.name}</td>
                       <td className="px-3 py-2"><Badge variant={statusTone(r.status)} className="text-xs">{r.status.replace(/_/g, " ")}</Badge></td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.purchasePriceCents)}</td>
-                      <td className="px-3 py-2 text-right">{fmtUsdCents(r.budgetTotalCents)}</td>
+                      <td className="px-3 py-2 text-right" data-testid={`rehab-budget-${r.id}`}>
+                        {fmtUsdCents(r.budget.cents)}
+                        {r.budget.source ? (
+                          <span className="block text-xs text-muted-foreground">{REHAB_BUDGET_SOURCE_LABEL[r.budget.source]}</span>
+                        ) : null}
+                      </td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.spentTotalCents)}</td>
-                      <td className={`px-3 py-2 text-right ${variance > 0 ? "text-acr-warning" : variance < 0 ? "text-acr-pos" : ""}`}>
+                      <td className={`px-3 py-2 text-right ${varianceTone(variance)}`} data-testid={`rehab-variance-${r.id}`}>
                         {fmtUsdCents(variance)}
                       </td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.arvCents)}</td>
@@ -282,15 +301,19 @@ function BoardView({ rehabs, loading }: { rehabs: RehabRow[]; loading: boolean }
           </div>
           <div className="p-2 space-y-2 min-h-[100px]">
             {b.items.map((r) => {
-              const variance = (r.spentTotalCents ?? 0) - (r.budgetTotalCents ?? 0);
+              const variance = overBudgetCents(r);
               return (
                 <Link key={r.id} href={`/rehabs/${r.id}`}>
                   <div className="border bg-background rounded p-2 text-xs cursor-pointer hover:border-primary transition-colors">
                     <p className="font-medium truncate">{r.name}</p>
                     <div className="flex items-center justify-between mt-1 text-muted-foreground">
-                      <span>{fmtUsdCents(r.budgetTotalCents)} budget (your estimate)</span>
-                      <span className={variance > 0 ? "text-acr-warning" : variance < 0 ? "text-acr-pos" : ""}>
-                        {variance !== 0 ? fmtUsdCents(variance) : ""}
+                      <span>
+                        {r.budget.source
+                          ? `${fmtUsdCents(r.budget.cents)} budget (your estimate, ${REHAB_BUDGET_SOURCE_LABEL[r.budget.source]})`
+                          : "No budget yet"}
+                      </span>
+                      <span className={varianceTone(variance)}>
+                        {variance ? fmtUsdCents(variance) : ""}
                       </span>
                     </div>
                   </div>

@@ -30,9 +30,12 @@ import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { BidsSection } from "@/components/rehabs/bids-section";
 import { DrawsSection } from "@/components/rehabs/draws-section";
+import { BudgetAndDates } from "@/components/rehabs/budget-and-dates";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { RehabPhotoGallery } from "@/components/rehabs/rehab-photo-gallery";
-import { todayForInput } from "@/lib/calendar-date";
+import { formatCalendarDate, todayForInput } from "@/lib/calendar-date";
+import { rehabBudget, REHAB_BUDGET_SOURCE_LABEL } from "@shared/rehab/budget";
+import type { HoldingClock } from "@shared/rehab/holdingClock";
 import { TableScroll } from "@/components/ui/table";
 
 const CATEGORIES = [
@@ -248,6 +251,9 @@ interface RehabDetail {
     byCategory: Record<string, { budget: number; committed: number; spent: number; variance: number }>;
     daysOnSite: number | null;
     accruedHoldingCents: number | null;
+    /** The day the count stopped, and why there is no count. Optional: an older payload has neither. */
+    holdingEndedOn?: HoldingClock["endedOn"];
+    holdingNotCounted?: HoldingClock["notCounted"];
   };
   /** Plan vs recorded: append-only baselines, the status log, holding entries. */
   timeline: RehabTimeline;
@@ -440,10 +446,11 @@ export default function RehabDetailPage() {
     },
   });
 
-  /** This page's queries, and the two Finance cards that count what is recorded here. */
+  /** This page's queries, and everything else that shows what is recorded here: the list, the Today card, the flip analyzer and two Finance cards. */
   const readsThisRehab = {
     predicate: ({ queryKey: [path, key] }: { queryKey: readonly unknown[] }) =>
-      (path === "/api/rehabs" && key === id) || path === "/api/finance/portfolio-summary" || path === "/api/finance/outcome",
+      (path === "/api/rehabs" && (key === undefined || key === id)) ||
+      path === "/api/flipper/dashboard" || path === "/api/flip-analyzer/subject" || path === "/api/finance/portfolio-summary" || path === "/api/finance/outcome",
   };
 
   const updateRehab = useMutation({
@@ -769,10 +776,19 @@ export default function RehabDetailPage() {
   const realFormValid = Number.isFinite(parseFloat(realSale)) && Number.isFinite(parseFloat(realCosts)) && realClosing !== "";
   const entryAmountParsed = parseFloat(entryAmount);
   const entryAmountValid = Number.isFinite(entryAmountParsed) && Math.round(entryAmountParsed * 100) !== 0;
-  const spentPct = totals.budgetCents > 0 ? Math.min(100, Math.round((totals.spentCents / totals.budgetCents) * 100)) : 0;
-  const arvMargin = rehab.arvCents !== null && rehab.purchasePriceCents !== null && rehab.budgetTotalCents !== null
-    ? rehab.arvCents - rehab.purchasePriceCents - rehab.budgetTotalCents
+  const budget = rehabBudget(totals.budgetCents, rehab.budgetTotalCents);
+  const spentPct = budget.cents ? Math.round((totals.spentCents / budget.cents) * 100) : null;
+  const overBudgetCents = budget.cents === null ? null : totals.spentCents - budget.cents;
+  const arvMargin = rehab.arvCents !== null && rehab.purchasePriceCents !== null && budget.cents !== null
+    ? rehab.arvCents - rehab.purchasePriceCents - budget.cents
     : null;
+  const notCounted = totals.holdingNotCounted ?? null;
+  const holdingNote =
+    notCounted === "no_start" ? "add a start date below"
+    : notCounted === "no_end" ? "closed, but no closing date is recorded, so the end isn't known"
+    : notCounted === "start_after_end" ? "the start date is after the closing date"
+    : rehab.holdingCostMonthlyCents === null ? "add a monthly holding cost below"
+    : `${fmtUsdCents(Math.round(rehab.holdingCostMonthlyCents / 30))}/day${totals.holdingEndedOn ? `, stopped ${formatCalendarDate(totals.holdingEndedOn)}` : ""}`;
 
   return (
     <PageShell label={rehab.name}>
@@ -806,23 +822,26 @@ export default function RehabDetailPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <Card className="p-3">
           <div className="text-xs text-muted-foreground">Budget</div>
-          <div className="text-xl font-semibold">{fmtUsdCents(totals.budgetCents)}</div>
-          <Progress value={spentPct} className="mt-2 h-2" />
-          <div className="text-xs text-muted-foreground mt-1">{spentPct}% spent</div>
+          <div className="text-xl font-semibold" data-testid="rehab-budget-tile">{fmtUsdCents(budget.cents)}</div>
+          {budget.source ? (
+            <div className="text-xs text-muted-foreground">{REHAB_BUDGET_SOURCE_LABEL[budget.source]}</div>
+          ) : null}
+          <Progress value={Math.min(100, spentPct ?? 0)} className="mt-2 h-2" />
+          <div className="text-xs text-muted-foreground mt-1">{spentPct === null ? "No budget to measure against yet" : `${spentPct}% spent`}</div>
         </Card>
         <Card className="p-3">
           <div className="text-xs text-muted-foreground">Spent</div>
           <div className="text-xl font-semibold">{fmtUsdCents(totals.spentCents)}</div>
-          <div className={`text-xs mt-1 ${totals.varianceCents > 0 ? "text-acr-warning" : "text-acr-pos"}`}>
-            Variance: {fmtUsdCents(totals.varianceCents)}
-          </div>
+          {overBudgetCents !== null ? (
+            <div className={`text-xs mt-1 ${overBudgetCents > 0 ? "text-acr-warning" : "text-acr-pos"}`}>
+              Variance: {fmtUsdCents(overBudgetCents)}
+            </div>
+          ) : null}
         </Card>
         <Card className="p-3">
           <div className="text-xs text-muted-foreground">Holding accrued</div>
           <div className="text-xl font-semibold">{fmtUsdCents(totals.accruedHoldingCents)}</div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {rehab.holdingCostMonthlyCents ? `${fmtUsdCents(Math.round(rehab.holdingCostMonthlyCents / 30))}/day` : "set holding cost"}
-          </div>
+          <div className="text-xs text-muted-foreground mt-1" data-testid="rehab-holding-note">{holdingNote}</div>
         </Card>
         <Card className="p-3">
           <div className="text-xs text-muted-foreground">ARV margin</div>
@@ -836,6 +855,14 @@ export default function RehabDetailPage() {
       <PurchaseCosts
         key={`${rehab.purchasePriceCents}/${rehab.purchaseClosingCents}`}
         rehab={rehab}
+        saving={updateRehab.isPending}
+        onSave={(updates) => updateRehab.mutate(updates)}
+      />
+
+      <BudgetAndDates
+        key={`${rehab.budgetTotalCents}/${rehab.holdingCostMonthlyCents}/${rehab.startedAt}`}
+        rehab={rehab}
+        budget={budget}
         saving={updateRehab.isPending}
         onSave={(updates) => updateRehab.mutate(updates)}
       />
@@ -1397,7 +1424,9 @@ export default function RehabDetailPage() {
                     <div className="mt-1 text-xs text-muted-foreground">
                       {grading.holdDays !== null
                         ? `actual hold: ${grading.holdDays} days (derived from the recorded start and closing dates)`
-                        : "hold days not derivable — no start date recorded"}
+                        : rehab.startedAt
+                          ? "hold days not counted: the start date is after the closing date. Correct it under Budget and holding cost"
+                          : "hold days not derivable — no start date recorded"}
                     </div>
                   ) : null}
                 </div>
