@@ -978,7 +978,7 @@ function PropertyCard({ property, onDelete, monthlyRentCents, rentUnreadable }: 
           </div>
         )}
         <div className="absolute top-2 right-2 flex gap-1 z-docked items-center">
-          <LandCreditBadge propertyId={property.id} size="sm" />
+          <LandCreditBadge propertyId={property.id} />
           <Badge variant={property.status === 'owned' || property.status === 'listed' ? 'default' : 'secondary'} className="capitalize shadow-sm text-xs">
             {property.status.replace(/_/g, ' ')}
           </Badge>

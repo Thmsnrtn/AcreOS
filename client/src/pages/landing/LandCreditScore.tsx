@@ -30,6 +30,7 @@
 
 import { useEffect, useState } from "react";
 import { APP_ORIGIN } from "@shared/brand";
+import { LAND_SCORE_SUMMARY } from "@shared/land-score/parts";
 import { Link } from "wouter";
 import { usePageDescription, usePageMeta } from "@/hooks/use-document-title";
 import { SkipToContent } from "@/components/skip-to-content";
@@ -228,7 +229,7 @@ export default function LandCreditScorePage() {
   const c = data?.landCreditScore;
   usePageMeta(
     "The Land Credit Score",
-    "The Land Credit Score is a 300–850 read on a parcel as an investment — graded A+ through F across six weighted dimensions. It scores land, not people, and is not a consumer credit report.",
+    LAND_SCORE_SUMMARY,
   );
   useEffect(() => {
     emitMarketingTouch({ surface: "landing:land-credit-score", eventType: "page_view" });
@@ -279,7 +280,7 @@ export function LandCreditScoreEmbedPage() {
   const { data, error } = useLandingCopy();
   const c = data?.landCreditScore;
   usePageDescription(
-    "The Land Credit Score is a 300–850 read on a parcel as an investment — graded A+ through F. It scores land, not people, and is not a consumer credit report.",
+    "The Land Credit Score is one figure for a parcel as an investment, with the measured parts named. It scores land, not people, and is not a consumer credit report.",
   );
   return (
     <main className="min-h-screen bg-background text-foreground">
