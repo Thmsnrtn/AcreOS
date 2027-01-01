@@ -39,6 +39,7 @@ import { readNightlySelfTest } from "./founder/nightlySelfTest";
 import { nightlySelfTestLines, type NightlySelfTestReading } from "@shared/evidence/nightlySelfTest";
 import { awayStatus, heldForFounder } from "./founderAway";
 import { heldForYouLines, type AwayStatus, type HeldForFounder } from "@shared/decisions/awayPosture";
+import { datedTablesParagraph } from "./audit/detectors/datedTablesDetector";
 const FOUNDER_EMAILS: string[] = [
   ...(process.env.FOUNDER_EMAIL ? [process.env.FOUNDER_EMAIL.trim()] : []),
   ...(process.env.FOUNDER_EMAILS
@@ -310,6 +311,11 @@ export async function sendDailyBriefing(): Promise<void> {
     }),
   ]);
 
+  // A failure costs this line, never the email.
+  const ratesLine = await datedTablesParagraph().catch((err: unknown) => {
+    logger.warn("[FounderBriefing] dated rates unreadable", { metadata: { detail: err instanceof Error ? err.message : String(err) } });
+    return "Rates to renew: not measured — the check failed this morning.";
+  });
   const jobHealth = jobSupervisor.getSummary();
   const heldLine = held
     ? heldParagraph(held)
@@ -322,6 +328,7 @@ export async function sendDailyBriefing(): Promise<void> {
     selfTestParagraph(selfTest),
     heldLine,
     systemHealthParagraph(stats, jobHealth),
+    ...(ratesLine ? [ratesLine] : []),
   ];
 
   const emailStats = briefingTiles(stats, week);
