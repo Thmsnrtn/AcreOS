@@ -91,6 +91,7 @@ import { clock } from "./utils/clock";
 import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
+import { currentLeaseRents } from "./services/rental/leaseRent";
 import { leaseMoveOuts, startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
 import { leaseDeposits, leaseLabels, leaseTenantNames, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
@@ -671,6 +672,12 @@ const unitBulkCreateSchema = z.object({
 // Routes
 // ----------------------------------------------------------------------------
 
+/** The rent now on rows a hand-written query read: active leases, by id. */
+function activeLeaseRents(orgId: number, rows: ReadonlyArray<Record<string, unknown>>, today: string) {
+  const leases = rows.map((r) => ({ id: String(r.id), monthlyRentCents: Number(r.monthly_rent_cents) || 0, status: "active", endDate: null }));
+  return currentLeaseRents(orgId, leases, today);
+}
+
 export function registerRentalRoutes(app: Express): void {
   // ===== Tenants =====
 
@@ -1129,17 +1136,20 @@ export function registerRentalRoutes(app: Express): void {
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
       const ids = rows.map((l) => l.id);
       const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
-      const [labels, people, pastEnd, sold, deposits, moveOuts] = await Promise.all([
+      const [labels, people, pastEnd, sold, deposits, moveOuts, rents] = await Promise.all([
         leaseLabels(orgId, ids),
         leaseTenantNames(orgId, ids),
         day.then((today) => leasesPastEnd(orgId, today)),
         day.then((today) => leasesOnSoldProperty(orgId, today)),
         leaseDeposits(orgId, rows),
         leaseMoveOuts(orgId, rows),
+        day.then((today) => currentLeaseRents(orgId, rows, today)),
       ]);
       return res.json({
         leases: rows.map((l) => ({
           ...l,
+          // `monthlyRentCents` is the rent the lease started at; this is the rent now.
+          currentRentCents: rents.get(l.id),
           label: labels.get(l.id),
           tenants: people.get(l.id) ?? [],
           pastEnd: pastEnd.get(l.id) ?? null,
@@ -2060,6 +2070,7 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY end_date ASC
       `);
 
+      const rents = await activeLeaseRents(orgId, rows.rows ?? [], todayStr);
       const leases = (rows.rows ?? []).map((r: any) => {
         const endIso: string | null = r.end_date ? String(r.end_date).slice(0, 10) : null;
         const window = computeNoticeWindow(endIso, r.state ?? null, today);
@@ -2070,6 +2081,7 @@ export function registerRentalRoutes(app: Express): void {
           state: r.state ?? null,
           endDate: endIso,
           monthlyRentCents: Number(r.monthly_rent_cents) || 0,
+          currentRentCents: rents.get(r.id),
           daysToExpiry: Number(r.days_to_expiry) || 0,
           noticeDays: window.noticeDays,
           noticeWindowOpensAt: window.noticeWindowOpensAt,
@@ -2126,12 +2138,14 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY next_recert_date ASC
       `);
 
+      const rents = await activeLeaseRents(orgId, rows.rows ?? [], today);
       const leases = (rows.rows ?? []).map((r: any) => ({
         id: r.id,
         propertyId: Number(r.property_id),
         unitLabel: r.unit_label ?? null,
         hapPortionCents: Number(r.hap_portion_cents) || 0,
         monthlyRentCents: Number(r.monthly_rent_cents) || 0,
+        currentRentCents: rents.get(r.id),
         nextRecertDate: r.next_recert_date ? String(r.next_recert_date).slice(0, 10) : null,
         daysUntilRecert: Number(r.days_until_recert) || 0,
       }));

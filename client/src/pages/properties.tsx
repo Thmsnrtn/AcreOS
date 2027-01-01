@@ -127,7 +127,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const tools = propertyListTools(persona);
   // Monthly rent per property, from the same /api/leases list the rent roll reads
   // (cache shared). Only the rental owner's list shows rent, so only they ask.
-  const leasesQuery = useQuery<{ leases: Array<{ propertyId: number; status: string; monthlyRentCents: number }> }>({
+  const leasesQuery = useQuery<{ leases: Array<{ propertyId: number; status: string; currentRentCents: number }> }>({
     queryKey: ["/api/leases"],
     enabled: persona === "landlord",
     queryFn: async () => {
@@ -139,7 +139,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const rentByProperty = useMemo(() => {
     const m = new Map<number, number>();
     for (const l of leasesQuery.data?.leases ?? []) {
-      if (l.status === "active") m.set(l.propertyId, (m.get(l.propertyId) ?? 0) + l.monthlyRentCents);
+      if (l.status === "active") m.set(l.propertyId, (m.get(l.propertyId) ?? 0) + l.currentRentCents);
     }
     return m;
   }, [leasesQuery.data]);

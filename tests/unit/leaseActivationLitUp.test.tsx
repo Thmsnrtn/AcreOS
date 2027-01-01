@@ -71,7 +71,7 @@ const DRAFT_LEASE = {
   status: "draft",
   startDate: "2026-09-01",
   endDate: "2027-08-31",
-  monthlyRentCents: 140_000,
+  monthlyRentCents: 140_000, currentRentCents: 140_000,
   isSection8: false,
   state: "TX",
   versionNumber: 1,

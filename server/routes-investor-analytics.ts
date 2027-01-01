@@ -41,6 +41,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { orgToday } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
+import { currentLeaseRents } from "./services/rental/leaseRent";
 
 interface PropertyAnalytics {
   propertyId: number;
@@ -162,7 +163,9 @@ async function snapshotForProperty(orgId: number, propId: number, opExBps?: numb
   const rentableUnits = unitRows.filter((u) => u.status === "active").length;
   const modelled = unitRows.length > 0;
 
-  const monthlyRentCollected = active.reduce((s, l) => s + l.monthlyRentCents, 0);
+  // This month's rent, scheduled increases included, not the rent each lease started at.
+  const rents = await currentLeaseRents(orgId, active);
+  const monthlyRentCollected = [...rents.values()].reduce((s, cents) => s + cents, 0);
   const occupiedUnits = active.length;
   // Fall back to the old lease-derived reading ONLY where units are not
   // modelled, so a pre-0219 org sees exactly what it saw before rather than a

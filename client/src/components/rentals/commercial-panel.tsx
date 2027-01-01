@@ -285,6 +285,7 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [key] });
       queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leases"] }); // the rent every other screen shows
     },
   });
   const [removing, setRemoving] = useState<ScheduleStepRow | null>(null);
@@ -293,6 +294,7 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [key] });
       queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
     },
   });
   // The rent each step produces, by the same engine the rent-charge generator bills with.
