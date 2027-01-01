@@ -19,6 +19,8 @@ import {
 } from "@shared/workflow-live-triggers";
 import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
+import { SCHEDULED_WORK_HOLD_MESSAGE, type ScheduledWorkHold } from "./orgOperating";
+import { SERVICING_WORKFLOW_EVENTS } from "@shared/workflows/servicingEvents";
 import type { PaxStance } from "@shared/pax-controls";
 import { isGapStepStatus, WORKFLOW_TURNED_OFF } from "@shared/workflows/runGaps";
 import { fillTemplate, templateValues } from "@shared/workflows/workflowFields";
@@ -138,6 +140,9 @@ const PAUSED_RESUME_FALLBACK_MS = 15 * 60 * 1000;
 
 /** `resumeState.reason` for a run parked by the org's Pax pause. */
 const RESUME_REASON_PAUSED = "paused" as const;
+
+/** The same, for a run parked because the account is read-only. */
+const RESUME_REASON_ACCOUNT_HELD = "account_held" as const;
 
 // ---------------------------------------------------------------------------
 // Agent-skill id reconciliation (Wave B).
@@ -2243,7 +2248,8 @@ class WorkflowEngine {
     // The delay step itself is only now genuinely over. A run parked by the
     // Pax pause has no delay step (delayActionIndex -1): its next action is
     // simply the one it was about to run.
-    const pausedPark = (resumeState as { reason?: unknown }).reason === RESUME_REASON_PAUSED;
+    const parkedFor = (resumeState as { reason?: unknown }).reason;
+    const pausedPark = parkedFor === RESUME_REASON_PAUSED || parkedFor === RESUME_REASON_ACCOUNT_HELD;
     const delayEntry = resumeState.delayActionIndex >= 0 ? executionLog[resumeState.delayActionIndex] : undefined;
     if (delayEntry && !pausedPark) {
       delayEntry.status = "completed";
@@ -2265,7 +2271,7 @@ class WorkflowEngine {
 
     logger.info(
       pausedPark
-        ? `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after the org's Pax pause (re-checking)`
+        ? `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after the org's pause (re-checking)`
         : `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after a ${resumeState.delayMinutes}m wait`,
     );
 
@@ -2358,6 +2364,11 @@ class WorkflowEngine {
         const controls = await getPaxControls(context.organizationId);
         if (controls.paused) {
           return this.parkRunPaused(run, workflow.actions, executionLog, context, startIndex, controls);
+        }
+        // A read-only account's outreach waits the same way. What a loan or
+        // rent payment started is servicing and goes on (founder ruling).
+        if (controls.accountHold && !SERVICING_WORKFLOW_EVENTS.includes(context.triggerData.event)) {
+          return this.parkRunHeld(run, workflow.actions, executionLog, context, startIndex, controls.accountHold);
         }
         context.stance = controls.checkFailed ? null : controls.stance;
       }
@@ -2526,6 +2537,40 @@ class WorkflowEngine {
       },
     );
     return parked;
+  }
+
+  /**
+   * Park a run because the account is read-only. It keeps its place exactly as
+   * a Pax pause does. `resumeAt` is only a floor: the sweep's query leaves a
+   * read-only account's runs out, so the run is picked up on the first sweep
+   * after the account is back.
+   */
+  private async parkRunHeld(
+    run: WorkflowRun,
+    actions: WorkflowAction[],
+    executionLog: WorkflowExecutionLogEntry[],
+    context: WorkflowExecutionContext,
+    nextActionIndex: number,
+    hold: ScheduledWorkHold,
+  ): Promise<WorkflowRun> {
+    const entry = executionLog[nextActionIndex] as { status: string; result?: unknown };
+    entry.status = "waiting";
+    entry.result = { accountHeld: hold, reason: SCHEDULED_WORK_HOLD_MESSAGE[hold] };
+    logger.info(`[WorkflowEngine] Run ${run.id} held: account ${context.organizationId} is read-only (${hold})`);
+    return storage.updateWorkflowRun(run.id, {
+      status: "waiting",
+      executionLog,
+      resumeAt: new Date(clock.nowMs() + PAUSED_RESUME_FALLBACK_MS),
+      resumeState: {
+        delayActionIndex: -1,
+        nextActionIndex,
+        variables: { ...context.variables },
+        actions,
+        startedWhileOff: context.startedWhileOff,
+        delayMinutes: 0,
+        reason: RESUME_REASON_ACCOUNT_HELD,
+      } as WorkflowRunResumeState,
+    });
   }
 
   /**

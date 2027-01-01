@@ -23,6 +23,7 @@ import { DUNNING_STAGES } from "@shared/schema";
 import { Errors } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { pathIsExempt } from "./gateExemptions";
+import { requestOnlyStopsOutreach } from "./stopsOutreach";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -36,6 +37,7 @@ export const DUNNING_GATE_EXEMPT_PREFIXES = [
   "/api/stripe/",       // Stripe surfaces
   "/api/founder/",      // founder surfaces never gated
   "/api/audit/export",  // right-to-access data export
+  "/api/export/",       // "Export everything": a copy of their own records, changes nothing
   "/api/support/",      // contact / ticket
   "/api/health",        // liveness
 ];
@@ -63,6 +65,8 @@ export function dunningAccessGate(
   const stage = (org.dunningStage ?? "none") as keyof typeof DUNNING_STAGES;
   const stageConfig = DUNNING_STAGES[stage];
   if (!stageConfig || stage !== "restricted" || stageConfig.accessLevel === "full") return next();
+  // Stopping a send is always allowed; starting or editing one is not.
+  if (requestOnlyStopsOutreach(req)) return next();
 
   logger.info(
     `[dunning-gate] org=${org.id} blocked ${req.method} ${path} (stage=${stage}, accessLevel=${stageConfig.accessLevel})`,

@@ -4,7 +4,8 @@ import type { ScheduledTask, InsertScheduledTask } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
-import { plainRefusal, toolFailure } from "@shared/refusal/plainRefusal";
+import type { ScheduledWorkHold } from "./orgOperating";
+import { plainRefusal, toolFailure, toolRefusal } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
 import { computeNextPromptRun, PROMPT_DEFAULT_TIMEZONE } from "./promptSchedule";
 import { PAX_LABELS, PAX_PAUSE_COPY } from "@shared/pax-glossary";
@@ -188,6 +189,7 @@ class TaskRunnerService {
       });
       return { success: false, skippedPaused: true, error: paxControlsRefusalMessage(controls) };
     }
+    if (controls.accountHold) return this.heldTask(task, controls.accountHold);
 
     log(`Running task`, { taskId, name: task.name, type: task.type });
 
@@ -298,6 +300,7 @@ class TaskRunnerService {
       }).catch(() => {});
       return { success: false, skippedPaused: true, error: paxControlsRefusalMessage(controls) };
     }
+    if (controls.accountHold) return this.heldTask(task, controls.accountHold);
 
     if (runningPromptOrgs.has(org.id)) {
       log(`Prompt task skipped — org already has a prompt running`, { taskId: task.id, organizationId: org.id });
@@ -394,6 +397,22 @@ class TaskRunnerService {
     } finally {
       runningPromptOrgs.delete(org.id);
     }
+  }
+
+  /**
+   * The account is read-only. The task is left as it is, still due and with no
+   * failure counted, and it runs once when the account is back.
+   */
+  private heldTask(task: ScheduledTask, hold: ScheduledWorkHold) {
+    log(`Task held: the account is read-only`, { taskId: task.id, organizationId: task.organizationId, reason: hold });
+    return {
+      ...toolRefusal({
+        what: "This task is on hold",
+        why: hold === "subscription_paused" ? "Your subscription is paused" : "A payment is past due",
+        unlock: "It runs once your account is back",
+      }),
+      skippedPaused: true,
+    };
   }
 
   private async executeTask(task: ScheduledTask): Promise<void> {

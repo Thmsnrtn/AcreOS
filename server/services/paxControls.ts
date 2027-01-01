@@ -38,6 +38,7 @@ import { db } from "../db";
 import { organizations } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { getPaxPauseState } from "./paxPause";
+import { scheduledWorkHold, type ScheduledWorkHold } from "./orgOperating";
 import {
   OFFERED_STANCES,
   PAX_CONTROLS_DEFAULTS,
@@ -77,6 +78,14 @@ export interface PaxControlsState extends PaxControls {
   checkFailed: boolean;
   /** The org's IANA zone — what pause times are printed in server-side. */
   timezone: string;
+  /**
+   * Set while the ACCOUNT is read-only (subscription paused, or a payment far
+   * enough past due). Separate from `paused`, which is the customer's own
+   * Pause button: borrower servicing stops for that one and never for this one
+   * (founder ruling), so the two must not be folded together. The engines that
+   * send the customer's own outreach read both.
+   */
+  accountHold?: ScheduledWorkHold;
 }
 
 /** The stricter of the two offered stances — where every failure lands. */
@@ -282,10 +291,18 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
   let controls: PaxControls;
   let checkFailed = pause.checkFailed;
   let timezone = FALLBACK_TIMEZONE;
+  let accountHold: ScheduledWorkHold | null = null;
 
   try {
     const [row] = await db
-      .select({ paxControls: organizations.paxControls, timezone: organizations.timezone })
+      .select({
+        paxControls: organizations.paxControls,
+        timezone: organizations.timezone,
+        subscriptionStatus: organizations.subscriptionStatus,
+        subscriptionPaused: organizations.subscriptionPaused,
+        subscriptionPauseEndsAt: organizations.subscriptionPauseEndsAt,
+        dunningStage: organizations.dunningStage,
+      })
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
@@ -296,6 +313,7 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
       checkFailed = true;
     } else {
       if (row.timezone) timezone = row.timezone;
+      accountHold = scheduledWorkHold(row);
       if (row.paxControls == null) {
         controls = { ...PAX_CONTROLS_DEFAULTS, rails: defaultPaxRails(), limits: defaultPaxLimits(), members: {}, mySites: [] };
       } else {
@@ -352,6 +370,7 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
     pausedBy,
     checkFailed,
     timezone,
+    ...(accountHold ? { accountHold } : {}),
   };
 }
 
