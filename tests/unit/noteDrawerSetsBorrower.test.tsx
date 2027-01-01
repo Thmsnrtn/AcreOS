@@ -16,7 +16,13 @@ const h = vi.hoisted(() => ({
   routes: {} as Record<string, unknown>,
   puts: [] as Array<[string, unknown]>,
   answer: null as { status: number; body: unknown } | null,
+  deletes: [] as string[],
+  toasts: [] as Array<{ title?: string; description?: string }>,
 }));
+vi.mock("@/hooks/use-toast", () => {
+  const toast = (t: { title?: string; description?: string }) => h.toasts.push(t);
+  return { toast, useToast: () => ({ toast, toasts: [], dismiss: () => undefined }) };
+});
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const respond = (url: string) => (url in h.routes ? json(h.routes[url]) : json({ error: "x", message: "x" }, 500));
 
@@ -78,12 +84,18 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", Observer);
   vi.stubGlobal("IntersectionObserver", Observer);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      h.deletes.push(String(input));
+      return h.answer ? json(h.answer.body, h.answer.status) : new Response(null, { status: 204 });
+    }
     if (init?.method !== "PUT") return respond(String(input));
     h.puts.push([String(input), JSON.parse(String(init.body))]);
     return h.answer ? json(h.answer.body, h.answer.status) : json({});
   });
   h.client.clear();
   h.puts = [];
+  h.deletes = [];
+  h.toasts = [];
   h.answer = null;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -159,4 +171,19 @@ it("is not offered to someone who may only look", async () => {
   await open(NOTE, false);
   expect(document.body.textContent).toContain("Grace period:");
   expect($("button-edit-note-borrower")).toBeNull();
+});
+
+it("the delete dialog says what really happens, and a refusal shows the server's reason", async () => {
+  await open({ ...NOTE, borrower: { firstName: "Bo", lastName: "Rrower" } } as typeof NOTE);
+  await click("button-delete-note");
+  const words = $("confirm-dialog-description")!.textContent!;
+  expect(words).toBe("The note for Bo Rrower comes off your Finance page, autopay on it stops, and the borrower can't open it in their portal. Payments already recorded are kept. You can't undo this yourself.");
+
+  const message = "An autopay debit on this note is still clearing, so the note can't be deleted yet.";
+  h.answer = { status: 409, body: { error: "CONFLICT", message, statusCode: 409 } };
+  await click("button-confirm-action");
+  await settle();
+  expect(h.deletes).toEqual(["/api/notes/7"]);
+  expect(h.toasts).toMatchObject([{ title: "The note wasn't deleted", description: message }]);
+  expect($("button-delete-note"), "the note is still there").not.toBeNull();
 });

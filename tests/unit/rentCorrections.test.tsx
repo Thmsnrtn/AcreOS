@@ -36,7 +36,7 @@ const NONE = "cccccccc-0000-4000-8000-000000000003";
 const RUN_NAME = "12 Oak St, Austin · whole property · Sam Ortiz";
 const none = { returned: null, statement: null, kept: [] };
 const base = {
-  propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, rentDueDayOfMonth: 1,
+  propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, currentRentCents: 140_000, rentDueDayOfMonth: 1,
   securityDepositCents: 0, isSection8: false, state: "TX", versionNumber: 1, pastEnd: null, soldProperty: null,
 };
 const charge = (over: Record<string, unknown>) => ({

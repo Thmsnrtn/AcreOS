@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DealDetailContent } from "@/components/deal-detail-content";
 import { OfferApprovalsLink } from "@/components/offer-approvals-link";
 import { useDeal, useDeleteDeal } from "@/hooks/use-deals";
+import { DELETE_ALSO } from "@/lib/deal-endings";
 import { useProperty } from "@/hooks/use-properties";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useTerm } from "@/hooks/use-persona";
@@ -157,8 +158,8 @@ export default function DealDetailPage() {
         title="Delete deal?"
         description={
           dealWithProperty.property
-            ? `Delete the ${dealWithProperty.type === "acquisition" ? "acquisition" : "disposition"} for ${dealWithProperty.property.county}, ${dealWithProperty.property.state}? This can't be undone.`
-            : `Delete deal #${dealWithProperty.id}? This can't be undone.`
+            ? `Delete the ${dealWithProperty.type === "acquisition" ? "acquisition" : "disposition"} for ${dealWithProperty.property.county}, ${dealWithProperty.property.state}? This can't be undone. ${DELETE_ALSO}`
+            : `Delete deal #${dealWithProperty.id}? This can't be undone. ${DELETE_ALSO}`
         }
         confirmLabel="Delete"
         cancelLabel="Cancel"

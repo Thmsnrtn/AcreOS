@@ -11,6 +11,7 @@ import { db } from "../db";
 import {
   campaignSequences,
   leads,
+  organizations,
   type Lead,
   sequenceSteps,
   sequenceEnrollments,
@@ -29,6 +30,7 @@ import {
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { clock } from "../utils/clock";
+import { scheduledWorkMayRunFilter } from "../services/orgOperating";
 import { removeStep, reorderSteps } from "./sequenceEdits";
 
 // sequence_steps, sequence_enrollments and ab_test_variants carry no
@@ -182,6 +184,10 @@ export const sequencesRepo = {
     return results.map(r => ({ ...r.enrollment, sequence: r.sequence, lead: r.lead }));
   },
 
+  /**
+   * Steps due now. An account that is read-only is left out (its steps stay
+   * due, untouched) and is back in the list the moment it may act again.
+   */
   async getEnrollmentsDueForProcessing(this: DatabaseStorage): Promise<(SequenceEnrollment & { sequence: CampaignSequence; lead: Lead })[]> {
     const now = clock.now();
     const results = await db.select({
@@ -192,7 +198,9 @@ export const sequencesRepo = {
       .from(sequenceEnrollments)
       .innerJoin(campaignSequences, eq(sequenceEnrollments.sequenceId, campaignSequences.id))
       .innerJoin(leads, and(eq(sequenceEnrollments.leadId, leads.id), isNull(leads.deletedAt)))
+      .innerJoin(organizations, eq(campaignSequences.organizationId, organizations.id))
       .where(and(
+        scheduledWorkMayRunFilter(),
         eq(sequenceEnrollments.status, "active"),
         eq(campaignSequences.isActive, true),
         lte(sequenceEnrollments.nextStepScheduledAt, now)

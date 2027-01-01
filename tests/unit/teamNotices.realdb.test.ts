@@ -50,6 +50,33 @@ vi.mock("../../server/services/teamNotices", async (importActual) => {
   return Object.fromEntries(Object.keys(actual).map((name) => [name, remembered(name)]));
 });
 
+// The daily rent job reads every organization, and other files run it too. The
+// rent tests below live in 2098, a day no other file reaches, and this narrows
+// the job's own sweep to this file's organization so it reaches nobody else.
+const only = vi.hoisted(() => ({ orgId: 0 }));
+vi.mock("../../server/utils/orgScopedDb", async (importActual) => {
+  const actual = await importActual<typeof import("../../server/utils/orgScopedDb")>();
+  const { rentCharges, rentalLeases } = await import("../../shared/schema");
+  const { and, eq } = await import("drizzle-orm");
+  type Fn = (...args: unknown[]) => unknown;
+  const narrow = (builder: object, table?: unknown): object =>
+    new Proxy(builder, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (typeof value !== "function" || !["select", "selectDistinct", "from", "innerJoin", "where"].includes(String(key))) {
+          return typeof value === "function" ? (value as Fn).bind(target) : value;
+        }
+        return (...args: unknown[]) => {
+          const on = key === "from" ? args[0] : table;
+          const mine = on === rentCharges ? rentCharges : on === rentalLeases ? rentalLeases : null;
+          const passed = key === "where" && mine ? [and(args[0] as never, eq(mine.organizationId, only.orgId))] : args;
+          return narrow((value as Fn).apply(target, passed) as object, on);
+        };
+      },
+    });
+  return { ...actual, unscopedForPlatformOps: (reason: string) => narrow(actual.unscopedForPlatformOps(reason)) };
+});
+
 const tag = `teamnotice${randomUUID().slice(0, 8)}`;
 const OWNER = `${tag}-owner`;
 const ANA = `${tag}-ana`; // va: sees only the leads assigned to her
@@ -85,6 +112,7 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
     clock = await import("../../server/utils/clock");
     const [org] = await db.insert(s.organizations).values({ name: tag, slug: tag, ownerId: OWNER }).returning();
     orgId = org.id;
+    only.orgId = orgId;
     await db.insert(users).values(PEOPLE.map((id) => ({ id, email: mailTo(id) })));
     for (const [userId, role] of [[OWNER, "owner"], [ANA, "va"], [BEN, "va"], [LEFT, "member"]]) {
       const [m] = await db
@@ -298,6 +326,34 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
       expect(await mailed()).toEqual([]);
     });
 
+    it("an autopay debit is clearing: nobody is told about that note and no workflow starts; if it comes back, both happen, once", async () => {
+      const { achMandates, achDebitAttempts } = await import("../../shared/schema/ach-autopay");
+      const note = await newNote(anaLead.id);
+      const [mandate] = await db.insert(achMandates).values({
+        organizationId: orgId, noteId: note.id, borrowerLeadId: anaLead.id, status: "active", processorAccountId: "acct_x", processorCustomerId: "cus_x",
+        processorPaymentMethodId: "pm_x", processorMandateId: "mandate_x", accountLast4: "6789", authorizationText: "I authorize", authorizationTextVersion: "v1",
+        agreedAt: new Date(), agreedByEmail: "a@example.test", maxAmountCents: 9_000, scheduleDescription: "monthly",
+      }).returning();
+      const [attempt] = await db.insert(achDebitAttempts).values({
+        organizationId: orgId, noteId: note.id, mandateId: mandate.id, idempotencyKey: `${tag}-clearing`, amountCents: 9_000,
+        periodKey: note.nextPaymentDate!.toISOString().slice(0, 10), dueDate: note.nextPaymentDate!, status: "processing",
+      }).returning();
+      const staged = orm.sql`${s.outbox.payload}->>'dedupeKey' like ${`note-payment:${note.id}:%`}`;
+      const workflow = async () => (await db.select().from(s.outbox).where(staged)).length;
+      // Another note, just as late, with no debit on it.
+      await newNote(benLead.id);
+      const titles = async () => (await bell()).filter((r) => r.userId === OWNER).map((r) => r.title);
+      await scan();
+      expect([await titles(), await told(), await workflow()]).toEqual([["Bsel Ler's payment is past due"], [BEN, OWNER].sort(), 0]);
+
+      await db.update(achDebitAttempts).set({ status: "returned" }).where(orm.eq(achDebitAttempts.id, attempt.id));
+      await scan();
+      await scan();
+      expect([await titles(), await workflow()]).toEqual([["Bsel Ler's payment is past due", "Asel Ler's payment is past due"], 1]);
+      await db.delete(achDebitAttempts).where(orm.eq(achDebitAttempts.noteId, note.id));
+      await db.delete(s.outbox).where(staged);
+    });
+
     it("says nothing about sample data", async () => {
       const [parcel] = await db.insert(s.properties).values({ organizationId: orgId, apn: `SAMPLE-${tag}`, county: "Mohave", state: "AZ", sizeAcres: "1" }).returning();
       await newNote(anaLead.id, { propertyId: parcel.id });
@@ -338,6 +394,102 @@ describe.runIf(realDbAvailable)("team notices (real DB)", () => {
       expect(rows.map((r) => r.userId).sort()).toEqual([ANA, OWNER].sort());
       expect(rows[0]).toMatchObject({ type: "finance.note_paid_off", title: "Asel Ler's note is paid off" });
       expect(await mailed()).toEqual([mailTo(ANA), mailTo(OWNER)].sort());
+    });
+  });
+
+  describe("rent is late", () => {
+    const TODAY = Date.parse("2098-06-15T15:00:00Z");
+    const iso = (ago: number) => new Date(TODAY - ago * DAY).toISOString().slice(0, 10);
+    beforeEach(() => clock.setSimulatedClockOffset(TODAY - Date.now()));
+    const say = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
+    const run = async () => (await import("../../server/services/rentCycle")).runRentCycle();
+    /** A lease that hasn't started, so the daily job posts nothing of its own on it. */
+    const newLease = async (sellerId: number, who: Partial<typeof s.tenants.$inferInsert>, over: Partial<typeof s.rentalLeases.$inferInsert> = {}) => {
+      const [home] = await db.insert(s.properties).values({ organizationId: orgId, apn: `${tag}-${randomUUID()}`, county: "Travis", state: "TX", sizeAcres: "0.2", status: "owned", address: "12 Oak St", city: "Austin", sellerId }).returning();
+      const [lease] = await db.insert(s.rentalLeases).values({ organizationId: orgId, propertyId: home.id, unitLabel: "3B", startDate: iso(-60), monthlyRentCents: 140_000, state: "TX", status: "active", lateFeeGraceDays: 2, ...over }).returning();
+      const [tenant] = await db.insert(s.tenants).values({ organizationId: orgId, ...who }).returning();
+      await db.insert(s.leaseTenants).values({ organizationId: orgId, leaseId: lease.id, tenantId: tenant.id, isPrimary: true });
+      return lease.id;
+    };
+    const owes = async (leaseId: string, dueAgo: number, over: Partial<typeof s.rentCharges.$inferInsert> = {}) =>
+      (await db.insert(s.rentCharges).values({ organizationId: orgId, leaseId, chargedForMonth: `${iso(dueAgo).slice(0, 7)}-01`, dueDate: iso(dueAgo), amountCents: 140_000, balanceCents: 140_000, ...over }).returning())[0];
+    const paid = (leaseId: string, payorType: string, cents: number) =>
+      db.insert(s.rentPayments).values({ organizationId: orgId, leaseId, payorType, amountCents: cents, allocatedCents: cents, receivedAt: iso(0) });
+    const toOwner = async () => (await bell()).filter((r) => r.userId === OWNER);
+    afterEach(async () => {
+      const mine = <T extends { organizationId: import("drizzle-orm").AnyColumn }>(t: T) => orm.eq(t.organizationId, orgId);
+      for (const t of [s.rentPayments, s.rentCharges, s.leaseTenants, s.rentalLeases, s.tenants, s.properties]) await db.delete(t).where(mine(t));
+    });
+
+    it("one notice per late charge, naming the tenant, the unit, the amount and the days; one email for the run; nothing on the next", async () => {
+      const a = await newLease(anaLead.id, { firstName: "Sam", lastName: "Ortiz" });
+      const b = await newLease(benLead.id, { companyName: "Lee Bakery LLC", isEntity: true });
+      await owes(a, 10, { paidCents: 20_000, balanceCents: 120_000 });
+      await owes(b, 1); // inside the lease's two days of grace
+      await run();
+      const [row, ...more] = await toOwner();
+      expect(more).toEqual([]);
+      expect(row).toMatchObject({
+        type: "finance.rent_late",
+        title: "Sam Ortiz's rent is past due",
+        message: `12 Oak St, Austin · unit 3B · Sam Ortiz. $1,200.00 was due ${say(iso(10))}, 10 days ago, and has not been paid.`,
+        metadata: { actionUrl: "/rent-roll" },
+      });
+      // Like a missed loan payment: a teammate limited to their own leads hears about theirs only.
+      expect((await bell()).map((r) => r.userId).sort()).toEqual([ANA, OWNER].sort());
+      expect(await mailed()).toEqual([mailTo(ANA), mailTo(OWNER)].sort());
+
+      await run();
+      expect((await bell()).length).toBe(2);
+      expect((await mailed()).length).toBe(2);
+
+      await db.update(s.rentCharges).set({ dueDate: iso(5) }).where(orm.eq(s.rentCharges.leaseId, b));
+      await owes(a, 40);
+      H.mail.length = 0;
+      await run();
+      expect((await toOwner()).map((r) => r.title).sort()).toEqual(["Lee Bakery LLC's rent is past due", "Sam Ortiz's rent is past due", "Sam Ortiz's rent is past due"]);
+      expect(H.mail.find((m) => m.to === mailTo(OWNER))?.subject).toBe("2 rent charges past due");
+    });
+
+    it("switched off: nobody is told", async () => {
+      await choose({ "finance.rent_late": { inApp: false, email: false } });
+      await owes(await newLease(anaLead.id, { firstName: "Sam", lastName: "Ortiz" }), 10);
+      await run();
+      expect([await told(), await mailed()]).toEqual([[], []]);
+    });
+
+    it("only the housing authority's part is unpaid: the tenant is not called late", async () => {
+      const lease = await newLease(anaLead.id, { firstName: "Sam", lastName: "Ortiz" }, { isSection8: true });
+      await owes(lease, 10, { hapPortionCents: 100_000, tenantPortionCents: 40_000, paidCents: 40_000, balanceCents: 100_000 });
+      await paid(lease, "tenant", 40_000);
+      // Not late yet, and the tenant owes their part of it. That says nothing about the older month.
+      await owes(lease, -20, { hapPortionCents: 100_000, tenantPortionCents: 40_000 });
+      await run();
+      const [row, ...more] = await toOwner();
+      expect(more).toEqual([]);
+      expect(row.title).toBe("A housing authority's rent payment is past due");
+      expect(row.message).toContain("$1,000.00 was due");
+      expect(row.message).toContain("That is the housing authority's part. The tenant has paid theirs.");
+    });
+
+    it("the tenant's part is unpaid: that part is the amount, not the whole rent", async () => {
+      const lease = await newLease(anaLead.id, { firstName: "Sam", lastName: "Ortiz" }, { isSection8: true });
+      await owes(lease, 10, { hapPortionCents: 100_000, tenantPortionCents: 40_000, paidCents: 100_000, balanceCents: 40_000 });
+      await paid(lease, "hap", 100_000);
+      await owes(lease, 45, { hapPortionCents: 100_000, tenantPortionCents: 40_000 });
+      await run();
+      const rows = await toOwner();
+      expect(rows.map((r) => r.title)).toEqual(["Sam Ortiz's rent is past due", "Sam Ortiz's rent is past due"]);
+      for (const r of rows) expect(r.message).toContain("$400.00 was due");
+    });
+
+    it("nobody recorded whose part is whose: it says that, and blames nobody", async () => {
+      const lease = await newLease(anaLead.id, { firstName: "Sam", lastName: "Ortiz" }, { isSection8: true });
+      await owes(lease, 10);
+      await run();
+      const [row] = await toOwner();
+      expect(row.title).toBe("Rent is past due");
+      expect(row.message).toContain("Your records don't say how much of it is the tenant's and how much is the housing authority's.");
     });
   });
 

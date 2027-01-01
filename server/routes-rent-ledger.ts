@@ -121,10 +121,12 @@ import {
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { currentLeaseRents } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
 import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
 import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
+import { chargeOwedOn } from "./services/rental/chargeOwedOn";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import {
   buildDispositionLetter,
@@ -1228,9 +1230,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/leases/:id/ledger", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [lease] = await db.select().from(rentalLeases)
+      const [row] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!lease) return Errors.notFound(res, "Lease");
+      if (!row) return Errors.notFound(res, "Lease");
+      // The row holds the rent the lease started at; this is the rent now.
+      const rents = await currentLeaseRents(orgId, [row], zoneTodayIso(req.organization?.timezone));
+      const lease = { ...row, currentRentCents: rents.get(row.id) };
 
       const charges = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.leaseId, lease.id), eq(rentCharges.organizationId, orgId)))
@@ -3288,19 +3293,24 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = z.object({ asOf: isoDate.optional() }).safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const [charge] = await db.select().from(rentCharges)
+      const [stored] = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
-      if (!charge) return Errors.notFound(res, "Rent charge");
-      if (refuseVoidedCharge(res, charge)) return;
+      if (!stored) return Errors.notFound(res, "Rent charge");
+      if (refuseVoidedCharge(res, stored)) return;
 
       const [lease] = await db.select().from(rentalLeases)
-        .where(and(eq(rentalLeases.id, charge.leaseId), eq(rentalLeases.organizationId, orgId)));
+        .where(and(eq(rentalLeases.id, stored.leaseId), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
 
       // W-14: the contractual lane refuses by the LEASE's kind, not the org's.
       if (refuseContractualLateFeeForResidentialLease(res, lease)) return;
 
-      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : zoneToday(req.organization?.timezone);
+      // What was owed on that day, not today. Once it was paid, the fee stops there.
+      const owed = await chargeOwedOn(stored, parsed.data.asOf ?? zoneTodayIso(req.organization?.timezone));
+      if (owed.balanceCents <= 0) return Errors.badRequest(res, "Nothing was owed on this charge, so there is no late fee to work out.");
+      if (owed.paidOn && owed.paidOn <= stored.dueDate) return Errors.badRequest(res, "This charge was paid by its due date, so there is no late fee.");
+      const charge = { ...stored, balanceCents: owed.balanceCents };
+      const asOf = new Date(owed.day);
       const daysLate = daysOverdue(charge.dueDate, asOf) ?? 0;
 
       const tenantPart = await tenantPartOf(orgId, lease, charge);
@@ -3328,6 +3338,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       // so a fee the operator chooses to charge is recorded on their own books.
       return res.json({
         proposal: result,
+        paidOn: owed.paidOn,
         charge: {
           id: charge.id,
           balanceCents: charge.balanceCents,

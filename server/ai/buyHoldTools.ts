@@ -43,6 +43,7 @@ import {
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { orgTodayIso } from "../utils/orgToday";
+import { currentLeaseRents } from "../services/rental/leaseRent";
 
 export type BuyHoldToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -88,7 +89,8 @@ async function loadLease(orgId: number, leaseId: unknown) {
   return row ?? null;
 }
 
-function shapeLease(row: typeof rentalLeases.$inferSelect) {
+/** `currentRentCents` is this month's rent, scheduled increases included (leaseRent.ts). */
+function shapeLease(row: typeof rentalLeases.$inferSelect, currentRentCents: number | null) {
   return {
     id: row.id,
     propertyId: row.propertyId,
@@ -97,7 +99,8 @@ function shapeLease(row: typeof rentalLeases.$inferSelect) {
     status: row.status,
     startDate: row.startDate,
     endDate: row.endDate ?? null,
-    monthlyRentCents: row.monthlyRentCents,
+    monthlyRentCents: currentRentCents,
+    startingMonthlyRentCents: row.monthlyRentCents,
     rentDueDayOfMonth: row.rentDueDayOfMonth,
     securityDepositCents: row.securityDepositCents,
     state: row.state,
@@ -144,6 +147,7 @@ export async function paxGetRentRoll(orgId: number): Promise<BuyHoldToolOutcome>
     }
   }
 
+  const rents = await currentLeaseRents(orgId, leases, today);
   const rentable = units.filter((u) => u.status === "active");
   const lines = units.slice(0, LIST_CAP).map((u) => {
     const lease = (u.id ? leaseByUnit.get(u.id) : undefined) ?? null;
@@ -157,7 +161,7 @@ export async function paxGetRentRoll(orgId: number): Promise<BuyHoldToolOutcome>
       marketRentCents: u.marketRentCents ?? null,
       occupied: lease !== null,
       leaseId: lease?.id ?? null,
-      monthlyRentCents: lease?.monthlyRentCents ?? null,
+      monthlyRentCents: lease ? (rents.get(lease.id) ?? null) : null,
       openBalanceCents: lease ? (balanceByLease.get(lease.id) ?? 0) : 0,
       overdueCents: lease ? (overdueByLease.get(lease.id) ?? 0) : 0,
     };
@@ -201,6 +205,8 @@ export async function paxGetRentalLeases(
     .orderBy(desc(rentalLeases.startDate))
     .limit(LIST_CAP + 1);
   const shown = rows.slice(0, LIST_CAP);
+  const today = await orgTodayIso(orgId);
+  const rents = await currentLeaseRents(orgId, shown, today);
   return {
     ok: true,
     data: {
@@ -208,8 +214,8 @@ export async function paxGetRentalLeases(
         `this answer lists THIS account's leases only (${shown.length} shown${status ? `, status ${status}` : ", every status"}). ` +
           "Tenant names are not on this list — ask for the tenants list, which is permission-scoped to tenant records.",
       ),
-      asOf: await orgTodayIso(orgId),
-      leases: shown.map(shapeLease),
+      asOf: today,
+      leases: shown.map((l) => shapeLease(l, rents.get(l.id) ?? null)),
       capped: rows.length > LIST_CAP,
     },
   };
@@ -290,7 +296,7 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
           "It shows what is recorded, not money that may have moved outside RangeMeridian and was never recorded.",
       ),
       asOf: today,
-      lease: shapeLease(lease),
+      lease: shapeLease(lease, (await currentLeaseRents(orgId, [lease], today)).get(lease.id) ?? null),
       totals: {
         chargedCents: charges.reduce((s, c) => s + c.amountCents + c.lateFeeCents, 0),
         paidCents: charges.reduce((s, c) => s + c.paidCents, 0),

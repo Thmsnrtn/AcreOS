@@ -74,10 +74,8 @@ function utcMidnight(dateStr: string): number {
   return new Date(`${String(dateStr).slice(0, 10)}T00:00:00.000Z`).getTime();
 }
 
-/** The scanned lease row (real columns only) — a superset of ExpiringLeaseRow. */
-export interface ScannedLeaseRow extends ExpiringLeaseRow {
-  status: string;
-}
+/** The scanned lease row (real columns only). */
+export type ScannedLeaseRow = ExpiringLeaseRow;
 
 export interface LeaseExpiryFinding {
   leaseId: string;
@@ -491,6 +489,9 @@ export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<Lease
 
   for (const f of selectNewFindings(findings, alreadyPublished)) {
     try {
+      // Read before publishing: if the tenant or the rent can't be read, nothing
+      // is marked as raised, and tomorrow's run tries again.
+      const ctx = await resolveLeaseContext(f.row);
       await eventMeshPublisher.publish(
         LEASE_EXPIRY_CHANNEL,
         "lease:expiring_soon",
@@ -514,7 +515,6 @@ export async function runLeaseExpiryScan(now: Date = clock.now()): Promise<Lease
       // news" on every later run, so emitting BOTH lease events here — after a
       // SUCCESSFUL publish — gives exactly one pair per (lease, end-date). A
       // publish failure skips the emit so the next run retries both together.
-      const ctx = await resolveLeaseContext(f.row);
       emitLeaseExpiryEvents(ctx);
       result.emitted += 1;
     } catch (err) {

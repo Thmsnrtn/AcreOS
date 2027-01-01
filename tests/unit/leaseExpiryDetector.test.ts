@@ -122,7 +122,7 @@ describe("a qualifying lease fires BOTH lease events", () => {
       propertyId: finding.propertyId,
       leaseId: finding.leaseId,
       endDate: finding.endDate,
-      monthlyRentCents: finding.row.monthlyRentCents,
+      currentRentCents: finding.row.monthlyRentCents,
       state: finding.row.state,
       tenant: { name: "Sam Ortiz", email: "sam@example.com" },
       propertyAddress: "5 Birch Ct",

@@ -42,7 +42,7 @@
  * `operating` column would create exactly the parallel truth this removes.
  */
 
-import { and, eq, isNull, lt, notInArray, or, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, notInArray, or, type SQL } from "drizzle-orm";
 import { organizations } from "@shared/schema";
 import { clock } from "../utils/clock";
 
@@ -107,6 +107,66 @@ export function orgActRefusal(
   }
   return null;
 }
+
+/**
+ * Why the customer's OWN scheduled work is held. `null` means it runs.
+ *
+ * ── A DIFFERENT QUESTION FROM `orgActRefusal` ───────────────────────────────
+ * `orgActRefusal` decides whether AcreOS starts something of its own (a nudge,
+ * a growth email, a briefing), and only an `active` subscription gets those.
+ * This one decides whether a sequence, workflow, scheduled task or queued
+ * mailing the CUSTOMER set up may go out. Everybody who may press Send in the
+ * app may also have it sent for them, and that is more accounts than `active`:
+ *   - a Stripe trial (`trialing`);
+ *   - a late payment in its first week (`past_due`, stage grace_period or
+ *     warning): the product promises full access until day 8;
+ *   - a plan that ended (`cancelled`, `expired`, …): the account is on Free,
+ *     and holding its work would hold it for ever, since nothing is due back;
+ *   - an unfinished first checkout (`incomplete`).
+ * An in-app trial and a never-paid Free account are both plain `active`.
+ *
+ * So only the read-only states hold: a pause in force, and the dunning stages
+ * AcreOS does not act in. Held work is left exactly where it is. It is never
+ * sent, used up or marked failed, and it carries on when the hold lifts.
+ *
+ * Borrower-facing loan servicing never asks this (founder ruling,
+ * services/borrower/servicingPhase.ts).
+ */
+export type ScheduledWorkHold = Exclude<OrgActRefusal, "subscription_inactive">;
+
+export function scheduledWorkHold(
+  facts: OrgOperatingFacts,
+  now: number = clock.nowMs(),
+): ScheduledWorkHold | null {
+  if (pauseInForce(facts, now)) return "subscription_paused";
+  // Paused at Stripe. An elected pause that has run out is over, even in the
+  // hour before the resume job puts the status back.
+  if (facts.subscriptionStatus === "paused" && facts.subscriptionPaused !== true) return "subscription_paused";
+  if (NON_ACTING_DUNNING_STAGES.includes((facts.dunningStage ?? "none") as never)) return "dunning_restricted";
+  return null;
+}
+
+/** `scheduledWorkHold(...) === null` as a predicate, for the queries that pick due work. */
+export function scheduledWorkMayRunFilter(): SQL {
+  const notPaused = or(isNull(organizations.subscriptionPaused), eq(organizations.subscriptionPaused, false));
+  return and(
+    or(
+      and(notPaused, ne(organizations.subscriptionStatus, "paused")),
+      // An elapsed pause is not a pause, whatever the status still says.
+      and(eq(organizations.subscriptionPaused, true), lt(organizations.subscriptionPauseEndsAt, clock.now())),
+    ),
+    or(
+      isNull(organizations.dunningStage),
+      notInArray(organizations.dunningStage, [...NON_ACTING_DUNNING_STAGES]),
+    ),
+  ) as SQL;
+}
+
+/** What the customer reads on work that is being held. */
+export const SCHEDULED_WORK_HOLD_MESSAGE: Record<ScheduledWorkHold, string> = {
+  subscription_paused: "Your subscription is paused, so this is being held. It carries on when you resume.",
+  dunning_restricted: "A payment is past due, so this is being held. It carries on once the payment goes through.",
+};
 
 // There is deliberately no `orgMayAct(): boolean` wrapper. One existed, had no
 // production consumer — every caller wants the REASON, to log it or to branch on

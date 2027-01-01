@@ -119,3 +119,7 @@ export function calendarDayIn(now: Date, timeZone: string | null | undefined): D
   const field = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   return new Date(Date.UTC(field("year"), field("month") - 1, field("day")));
 }
+
+/** "May 1, 2027" for a YYYY-MM-DD day. */
+export const longDate = (day: string): string =>
+  new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });

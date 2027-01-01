@@ -292,10 +292,13 @@ describe("lot pricing page — what the rules read", () => {
 
   it("a read-only member can look and change nothing", async () => {
     role = { canEditProperties: false };
+    // A saved rule draws its own remove button.
+    saved.rules.rules = [{ attribute: "acres", operator: ">", threshold: 4, premiumPct: 10, label: "Big lot" }];
     await render();
+    expect(host.querySelector("#lot-rule-0-label")).not.toBeNull();
     await answerNoDate();
     expect(host.textContent).toContain("Your role can look at lot pricing but not change it.");
-    const open = [...host.querySelectorAll("button")].filter((b) => /Save rules|Preview grid|Lock grid|^Edit/.test(b.textContent ?? "") && !b.disabled);
+    const open = [...host.querySelectorAll("button")].filter((b) => /Save rules|Preview grid|Lock grid|^Edit|Add rule|Remove/.test(`${b.textContent} ${b.getAttribute("aria-label") ?? ""}`) && !b.disabled);
     expect(open.map((b) => b.textContent)).toEqual([]);
   });
 });

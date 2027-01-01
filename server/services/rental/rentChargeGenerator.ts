@@ -25,7 +25,7 @@
 
 import { and, eq, inArray, isNotNull, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { organizations, properties, rentCharges, rentalLeases, leaseRentSchedule } from "@shared/schema";
+import { organizations, properties, rentCharges, rentalLeases } from "@shared/schema";
 import { realLease } from "../onboarding/sampleFilters";
 import {
   monthsBeforeLedger,
@@ -38,6 +38,7 @@ import {
 } from "@shared/rental/rentSchedule";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { logger } from "../../utils/logger";
+import { rentStepsByLease } from "./leaseRent";
 import { applyHeldRentCredit } from "./paymentPosting";
 
 /**
@@ -210,43 +211,9 @@ export async function previewScheduledCharges(args: {
     existingByLease.set(row.leaseId, list);
   }
 
-  // Batch-load commercial escalation steps (Wave 4). Most leases have none, in
-  // which case they stay out of this map entirely and planForLease bills the flat
-  // monthly rent, exactly as before. Batched to avoid an N+1 across leases.
-  const scheduleRows = await db
-    .select({
-      leaseId: leaseRentSchedule.leaseId,
-      effectiveMonth: leaseRentSchedule.effectiveMonth,
-      stepType: leaseRentSchedule.stepType,
-      amountCents: leaseRentSchedule.amountCents,
-      pctBps: leaseRentSchedule.pctBps,
-      cpiIndexBase: leaseRentSchedule.cpiIndexBase,
-      cpiIndexCurrent: leaseRentSchedule.cpiIndexCurrent,
-      floorPctBps: leaseRentSchedule.floorPctBps,
-      ceilingPctBps: leaseRentSchedule.ceilingPctBps,
-    })
-    .from(leaseRentSchedule)
-    .where(and(
-      eq(leaseRentSchedule.organizationId, args.organizationId),
-      inArray(leaseRentSchedule.leaseId, leaseIds),
-    ));
-
-  const stepsByLease = new Map<string, RentScheduleStepInput[]>();
-  for (const row of scheduleRows) {
-    const list = stepsByLease.get(row.leaseId) ?? [];
-    list.push({
-      effectiveMonth: String(row.effectiveMonth).slice(0, 10),
-      stepType: row.stepType,
-      amountCents: row.amountCents ?? null,
-      pctBps: row.pctBps ?? null,
-      // numeric columns arrive as strings — normalise to number for the engine.
-      cpiIndexBase: row.cpiIndexBase != null ? Number(row.cpiIndexBase) : null,
-      cpiIndexCurrent: row.cpiIndexCurrent != null ? Number(row.cpiIndexCurrent) : null,
-      floorPctBps: row.floorPctBps ?? null,
-      ceilingPctBps: row.ceilingPctBps ?? null,
-    });
-    stepsByLease.set(row.leaseId, list);
-  }
+  // Commercial escalation steps (Wave 4), one query for every lease. Most leases
+  // have none, and planForLease bills those the flat monthly rent, as before.
+  const stepsByLease = await rentStepsByLease(args.organizationId, leaseIds);
 
   const sales = await propertySales(args.organizationId, leases.map((l) => l.propertyId));
   const trackedFrom = args.fromTrackedMonth ? await trackedFromMonths(args.organizationId, leases) : null;

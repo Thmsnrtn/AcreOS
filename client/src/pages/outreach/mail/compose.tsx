@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
 import {
   Dialog,
@@ -122,6 +123,8 @@ export default function ComposeTab() {
   const [copyLanguage, setCopyLanguage] = useState<OutreachLanguage>("en");
   const [label, setLabel] = useState("");
   const [templateId, setTemplateId] = useState<number | null>(null);
+  // A template waiting for a yes, because its text would replace typed words.
+  const [replaceWith, setReplaceWith] = useState<{ id: number; name: string; copy: string } | null>(null);
 
   // UI state
   const [showPreview, setShowPreview] = useState(false);
@@ -537,8 +540,11 @@ export default function ComposeTab() {
                             variant={selected ? "default" : "outline"}
                             onClick={() => {
                               if (selected) return setTemplateId(null);
+                              if (!t.copy) return setTemplateId(t.id);
+                              const typed = copy.trim() !== "" && !templates.data!.some((o) => o.copy === copy);
+                              if (typed) return setReplaceWith({ id: t.id, name: t.name, copy: t.copy });
                               setTemplateId(t.id);
-                              if (t.copy) setCopy(t.copy);
+                              setCopy(t.copy);
                             }}
                             aria-label={selected ? "Deselect template" : "Use template"}
                             data-testid={`template-use-${t.id}`}
@@ -929,6 +935,22 @@ export default function ComposeTab() {
       </Dialog>
 
       {/* ── Dedupe warning modal ─────────────────────────────────────────── */}
+      <ConfirmDialog
+        open={replaceWith !== null}
+        onOpenChange={(open) => { if (!open) setReplaceWith(null); }}
+        title="Replace your message?"
+        description={`"${replaceWith?.name ?? ""}" will take the place of what you wrote. Your words are not kept.`}
+        confirmLabel="Replace it"
+        cancelLabel="Keep mine"
+        variant="default"
+        onConfirm={() => {
+          if (!replaceWith) return;
+          setTemplateId(replaceWith.id);
+          setCopy(replaceWith.copy);
+          setReplaceWith(null);
+        }}
+      />
+
       <Dialog open={showDedupeWarn} onOpenChange={setShowDedupeWarn}>
         <DialogContent>
           <DialogHeader>

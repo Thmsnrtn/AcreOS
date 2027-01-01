@@ -146,27 +146,28 @@ describe("every deal status write passes the repository, which records the evide
   });
 
   it("every repository method that writes the deals table records the transition's evidence", () => {
-    let sites = 0;
+    const writers = new Set<string>();
     const missing: string[] = [];
     for (const abs of serverFiles()) {
       if (!abs.includes(`${path.sep}server${path.sep}storage${path.sep}`)) continue;
       const src = stripComments(fs.readFileSync(abs, "utf8"));
-      const methodStarts = [...src.matchAll(/async\s+(\w+)\s*\(\s*this:\s*DatabaseStorage/g)].map((m) => ({ at: m.index ?? 0, name: m[1] }));
+      const methodStarts = [...src.matchAll(/async\s+(\w+)\s*\(\s*this:\s*DatabaseStorage|export\s+async\s+function\s+(\w+)\s*\(/g)].map((m) => ({ at: m.index ?? 0, name: m[1] ?? m[2] }));
       for (const at of dealsUpdates(src)) {
-        sites++;
         const method = methodStarts.filter((m) => m.at < at).at(-1);
         if (!method) {
           missing.push(`${path.relative(ROOT, abs)}: a deals write outside any repository method`);
           continue;
         }
+        writers.add(method.name);
         const next = methodStarts.find((m) => m.at > method.at)?.at ?? src.length;
         const body = src.slice(method.at, next);
         if (!/recordDealTransitionEvidence\(/.test(body)) missing.push(`${path.relative(ROOT, abs)}: ${method.name}`);
       }
     }
-    // Vacuity: updateDeal, bulkUpdateDeals, bulkDeleteDeals, deleteProperty,
-    // bulkDeleteProperties, purgeOldDeals (a hard delete — audit of 7cc7345).
-    expect(sites).toBeGreaterThanOrEqual(6);
+    // Vacuity, by name. 2027-01-01: bulkDeleteDeals, deleteProperty and
+    // bulkDeleteProperties delete through deleteDealsWhere. purgeOldDeals is a
+    // hard delete (audit of 7cc7345).
+    expect([...writers].sort()).toEqual(["bulkUpdateDeals", "deleteDealsWhere", "purgeOldDeals", "updateDeal"]);
     expect(missing, missing.join("\n")).toEqual([]);
   });
 });

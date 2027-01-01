@@ -6,7 +6,7 @@
  * row behind. The real service runs here over a real database; the outside
  * lookups and the model are replaced.
  */
-import { eq } from "drizzle-orm";
+import { Column, eq, getTableName, is } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
 import { deleteOrgRows } from "../helpers/deleteOrgRows";
@@ -95,8 +95,13 @@ describe.runIf(realDbAvailable)("a requested dossier", () => {
       organizationId: orgId, type: "seller", firstName: "Dana", lastName: "Reyes", phone: "5205550142", email: "dana@example.test", state: "OH", source: "tax_list",
     }).returning();
     await db.update(schema.properties).set({ sellerId: seller.id }).where(eq(schema.properties.id, propertyId));
+    const reads = vi.spyOn(db, "select");
     await pods.startDossier(orgId, propertyId);
     const done = await until("completed");
+    // Read from the lead: three fields and no more, so nothing else can end up in the report.
+    const fromLeads = reads.mock.calls.flatMap(([fields]) => (fields ? [fields as Record<string, unknown>] : [])).filter((f) => Object.values(f).some((c) => is(c, Column) && getTableName(c.table) === "leads"));
+    reads.mockRestore();
+    expect(fromLeads.map((f) => Object.keys(f).sort())).toEqual([["source", "state", "status"]]);
     expect(done.findings?.owner?.motivationSignals).toEqual(["Out-of-state owner", "Tax delinquent list source"]);
     expect(JSON.stringify(done)).not.toMatch(/5205550142|dana@example\.test/);
     expect(JSON.stringify(h.ai.mock.calls.map((c) => c[1]))).not.toMatch(/5205550142|dana@example\.test/);
