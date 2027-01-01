@@ -14,5 +14,5 @@
 
 **Left open.**
 
-- No rate was changed. The 2027 figures for Washington, Rhode Island and the Tax page still have to be read from the official pages and entered.
+- No rate was changed here. The 2027 figures for Washington, Rhode Island and the Tax page have been read from the official pages and come in a change of their own.
 - A rule whose text has no end date, but which a legislature changes, is not noticed by this.
