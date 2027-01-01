@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import type { LookupCategory } from "../data-source-broker";
 import { clock } from "../../utils/clock";
+import { NoRecordError, NotAvailableError } from "./lookupMiss";
 
 /**
  * Broker-backed categories: each registry DataCategory in this map is fulfilled
@@ -107,6 +108,12 @@ const SOURCE_BY_CATEGORY: Partial<Record<DataCategory, string>> = {
   broadband: "FCC Broadband Data Collection",
 };
 
+/** Categories whose last try got no answer: see the note in `lookup`. */
+const unanswered = new Set<LookupCategory>();
+
+/** The broker's own words for "there is no source to ask", as opposed to one that failed. */
+const NO_SOURCE = /No query implementation for category|No API URL (configured|available)|No GIS endpoint configured/;
+
 export const openDataProvider: DataProvider = {
   name: "open-data",
   displayName: "Open Data (FEMA, Census, USGS, USDA, EPA, BLM)",
@@ -117,6 +124,10 @@ export const openDataProvider: DataProvider = {
   // is stamped via LookupResult.source → data-licenses register at render time.
   license: "public-domain-usgov",
   redistributable: "yes",
+
+  // FEMA, USDA, USGS and the rest are separate services.
+  breakerPerCategory: true,
+  sourceName: (category) => SOURCE_BY_CATEGORY[category] ?? "Open Data",
 
   costPerLookupCents(_category: DataCategory): number {
     return 0;
@@ -131,27 +142,31 @@ export const openDataProvider: DataProvider = {
     const start = clock.nowMs();
 
     if (input.type !== "coordinates" && input.type !== "address") {
-      throw new Error(`open-data provider does not support input type: ${input.type}`);
+      throw new NotAvailableError(`open-data provider does not support input type: ${input.type}`);
     }
-
-    let data: unknown;
-    let confidence = 60; // Open data has moderate confidence
 
     const brokerCategory = BROKER_CATEGORY[category];
     if (!brokerCategory) {
-      throw new Error(`open-data does not support category: ${category}`);
+      throw new NotAvailableError(`open-data does not support category: ${category}`);
     }
 
     // Delegate to the broker, which owns the ~30 federal/open endpoint
     // integrations. The broker becomes the fetch IMPLEMENTATION; the
     // registry (our caller) owns the one cache + circuit breaker.
-    const { dataSourceBroker } = await import("../data-source-broker");
+    //
+    // The shared broker stops asking EVERY federal source after five failures
+    // in a row, until the process restarts. The registry's breaker already
+    // rests a failing source and tries it again, so once a category has gone
+    // unanswered it is retried on a broker of its own: the retries neither
+    // stop the other sources nor get stuck behind that count.
+    const brokers = await import("../data-source-broker");
+    const broker = unanswered.has(brokerCategory) ? new brokers.DataSourceBroker() : brokers.dataSourceBroker;
     const lat = input.type === "coordinates" ? input.latitude : 0;
     const lng = input.type === "coordinates" ? input.longitude : 0;
     const state = input.type === "coordinates" || input.type === "address" ? input.state : undefined;
     const county = input.type === "coordinates" ? input.county : undefined;
 
-    const result = await dataSourceBroker.lookup(brokerCategory, {
+    const result = await broker.lookup(brokerCategory, {
       latitude: lat,
       longitude: lng,
       state,
@@ -161,16 +176,21 @@ export const openDataProvider: DataProvider = {
       maxTier: "free",
     });
 
-    data = result.data;
-    // Preserve the historical confidence values for the two original
-    // delegated categories; use a uniform success/miss split for the rest.
-    if (category === "environmental") {
-      confidence = result.success ? 70 : 30;
-    } else if (category === "demographics") {
-      confidence = result.success ? 75 : 30;
-    } else {
-      confidence = result.success ? 70 : 30;
+    if (!result.success) {
+      const notSetUp = [brokers.FCC_BDC_UNKEYED_REASON, brokers.RETIRED_CATEGORIES[brokerCategory]?.reason ?? ""];
+      if (result.fallbacksUsed.every((why) => notSetUp.includes(why) || NO_SOURCE.test(why))) {
+        throw new NotAvailableError(result.fallbacksUsed[0] ?? `no open source is set up for ${category}`);
+      }
+      // Asked, and nothing came back. Handing this on as an answer is how an
+      // outage was kept for months as "no record here".
+      unanswered.add(brokerCategory);
+      throw new Error(`${SOURCE_BY_CATEGORY[category] ?? "Open Data"}: ${result.fallbacksUsed.join("; ")}`);
     }
+    unanswered.delete(brokerCategory);
+    const data: unknown = result.data;
+    if (data == null) throw new NoRecordError(`${SOURCE_BY_CATEGORY[category] ?? "Open Data"} has no record here`);
+    // Open data has moderate confidence; the Census figures slightly more.
+    const confidence = category === "demographics" ? 75 : 70;
 
     return {
       provider: "open-data",

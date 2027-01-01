@@ -178,6 +178,17 @@ describe("GET /api/public/parcel-report/:state/:county/:apn", () => {
     expect(typeof res.body.message).toBe("string");
   });
 
+  it("says the county did not answer, not that no free source covers it", async () => {
+    h.getOrCreateReport.mockResolvedValue({ ok: false, reason: "source_unreachable" });
+    const res = await request(makeApp()).get("/api/public/parcel-report/tx/travis/99999");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      found: false,
+      reason: "source_unreachable",
+      message: "We couldn't reach the county's parcel records just now. Try again later.",
+    });
+  });
+
   it("429s when the daily generation cap refuses new work", async () => {
     h.getOrCreateReport.mockResolvedValue({
       ok: false,

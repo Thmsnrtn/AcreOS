@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../utils/logger";
 import { providerRegistry } from "./providers/provider-registry";
+import type { LookupMiss } from "./providers/lookupMiss";
 import { attomProvider, type CountyLandSale } from "./providers/attom-provider";
 import { getConnectedDataProviders } from "./byok/dataByok";
 import { poolDebit, refundPoolDebit } from "./creditPool";
@@ -32,7 +33,7 @@ export interface CountyLandSalesQuery {
 
 export type CountyLandSalesOutcome =
   | { status: "ok"; sales: CountyLandSale[]; byok: boolean; costCents: number }
-  | { status: "unavailable"; reason: "attom_not_connected" | "insufficient_credits" | "needs_confirmation"; message: string }
+  | { status: "unavailable"; reason: "attom_not_connected" | "insufficient_credits" | "needs_confirmation" | "source_unreachable"; message: string }
   | { status: "no_data"; message: string };
 
 const ONLY_ATTOM = ["attom"] as const;
@@ -86,6 +87,7 @@ export async function fetchCountyLandSalesForOrg(
   }
 
   let result: Awaited<ReturnType<typeof providerRegistry.lookup>>;
+  const misses: LookupMiss[] = [];
   try {
     result = await providerRegistry.lookup(
       "comps",
@@ -95,7 +97,7 @@ export async function fetchCountyLandSalesForOrg(
       "pro",
       byok ? 0 : costCents,
       organizationId,
-      { allowProviders: ONLY_ATTOM, ...(byok ? {} : { poolPreDebited: true }) },
+      { allowProviders: ONLY_ATTOM, onMiss: (m) => misses.push(m), ...(byok ? {} : { poolPreDebited: true }) },
     );
   } catch (err) {
     // The lookup itself threw: nothing was served, so the pre-debit goes back
@@ -128,6 +130,13 @@ export async function fetchCountyLandSalesForOrg(
     );
   }
 
+  if (!result && misses.some((m) => m.kind !== "no_record")) {
+    return {
+      status: "unavailable",
+      reason: "source_unreachable",
+      message: "We couldn't get an answer from ATTOM just now, so we don't know whether it has sales for this search. Try again later, or paste comps manually.",
+    };
+  }
   if (!result) return { status: "no_data", message: "ATTOM returned no county land sales for this search — paste comps manually." };
   const sales = Array.isArray(result.data) ? (result.data as CountyLandSale[]) : [];
   return { status: "ok", sales, byok, costCents: byok ? 0 : result.costCents };

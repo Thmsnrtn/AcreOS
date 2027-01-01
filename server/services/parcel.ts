@@ -371,6 +371,10 @@ function formatOwnerAddress(props: RegridParcel["properties"]): string {
  */
 export interface CountyGisMissInfo {
   refusalReason?: CoverageRefusalReason;
+  /** A source that covers this place was asked and did not give an answer. */
+  unreachable?: boolean;
+  /** A source that covers this place answered, with no parcel. */
+  answered?: boolean;
 }
 
 export async function lookupFromCountyGIS(
@@ -445,13 +449,14 @@ export async function lookupFromCountyGIS(
     logger.info("[CountyGIS] Found endpoint", { metadata: { county, state, endpointType: matchingEndpoint.endpointType } });
     
     if (matchingEndpoint.endpointType === "arcgis_rest" || matchingEndpoint.endpointType === "arcgis_feature") {
-      return await queryArcGISEndpoint(apn, matchingEndpoint);
+      return await queryArcGISEndpoint(apn, matchingEndpoint, missInfo);
     }
     
     logger.warn("[CountyGIS] Unsupported endpoint type", { metadata: { endpointType: matchingEndpoint.endpointType } });
     return null;
   } catch (error) {
     logger.error("[CountyGIS] Lookup error", error);
+    if (missInfo) missInfo.unreachable = true;
     return null;
   }
 }
@@ -524,7 +529,8 @@ function arcgisFeatureToParcel(
  */
 async function queryArcGISEndpoint(
   apn: string,
-  endpoint: typeof countyGisEndpoints.$inferSelect
+  endpoint: typeof countyGisEndpoints.$inferSelect,
+  missInfo: CountyGisMissInfo = {}
 ): Promise<ParcelLookupResult | null> {
   try {
     const apnField = endpoint.apnField || "APN";
@@ -556,14 +562,20 @@ async function queryArcGISEndpoint(
         headers: { "Accept": "application/json" },
       });
 
-      if (!response.ok) continue;
+      if (!response.ok) {
+        missInfo.unreachable = true;
+        continue;
+      }
       
       const data = await response.json() as ArcGISResponse;
       
       if (data.error) {
         logger.warn("[CountyGIS] API error", { metadata: { message: data.error.message } });
+        missInfo.unreachable = true;
         continue;
       }
+      if (Array.isArray(data.features)) missInfo.answered = true;
+      else missInfo.unreachable = true;
       
       if (data.features && data.features.length > 0) {
         const geometry = arcgisFeatureToParcel(data.features[0], endpoint, apn);
@@ -594,6 +606,7 @@ async function queryArcGISEndpoint(
     return null;
   } catch (error) {
     logger.error("[CountyGIS] Query error", error instanceof Error ? error : undefined, { metadata: { county: endpoint.county } });
+    missInfo.unreachable = true;
     
     await db
       .update(countyGisEndpoints)
@@ -641,6 +654,7 @@ export async function lookupFromCountyGISByPoint(
       );
   } catch (error) {
     logger.error("[CountyGIS] Statewide endpoint query error", error);
+    if (missInfo) missInfo.unreachable = true;
     return null;
   }
 
@@ -677,14 +691,22 @@ export async function lookupFromCountyGISByPoint(
       });
 
       const response = await fetchGeo(url, { headers: { Accept: "application/json" } });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        if (missInfo) missInfo.unreachable = true;
+        continue;
+      }
 
       const data = await response.json() as ArcGISResponse;
       if (data.error) {
+        if (missInfo) missInfo.unreachable = true;
         logger.warn("[CountyGIS] Statewide point query API error", {
           metadata: { state: endpoint.state, message: data.error.message },
         });
         continue;
+      }
+      if (missInfo) {
+        if (Array.isArray(data.features)) missInfo.answered = true;
+        else missInfo.unreachable = true;
       }
       if (!data.features || data.features.length === 0) continue;
 
@@ -717,6 +739,7 @@ export async function lookupFromCountyGISByPoint(
         error instanceof Error ? error : undefined,
         { metadata: { state: endpoint.state } }
       );
+      if (missInfo) missInfo.unreachable = true;
       await db
         .update(countyGisEndpoints)
         .set({
