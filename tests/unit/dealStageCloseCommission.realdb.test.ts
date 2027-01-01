@@ -44,6 +44,8 @@ vi.mock("../../server/services/commissionService", async (importOriginal) => {
 
 const tag = `clcom${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const OWNER = `${tag}-owner`;
+/** Today, as the date picker stores it. */
+const clockToday = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
 
 describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commission", () => {
   vi.setConfig({ testTimeout: 60_000, hookTimeout: 90_000 });
@@ -55,6 +57,7 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
   let bare: typeof org;
   let agent = 0;
   let bareAgent = 0;
+  const extra: number[] = [];
 
   beforeAll(async () => {
     // The commission store is sealed at rest.
@@ -84,7 +87,7 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
     await new Promise((r) => setTimeout(r, 1500));
     // audit_log rows are hash-chained and stay, so an organization that wrote one
     // stays as an empty shell: its own delete, the last step in here, is refused.
-    for (const id of [org.id, bare.id]) await deleteOrgRows(db, [id]).catch(() => undefined);
+    for (const id of [org.id, bare.id, ...extra]) await deleteOrgRows(db, [id]).catch(() => undefined);
   });
 
   /** The walked deal: client book, assigned, accepted at $320,000, in escrow. */
@@ -194,6 +197,48 @@ describe.runIf(realDbAvailable)("AI-DEF-1 — every close path records the commi
     await others[who](ahead);
     const closedAt = H.recorded.find((a) => a[2] === ahead)![4] as Date;
     expect(Math.abs(closedAt.getTime() - before)).toBeLessThan(60_000);
+  });
+
+  /** An account of its own, where a second deal in the year pays 5% instead of 3%. */
+  const stepped = async (timezone: string) => {
+    const name = `${tag}-${extra.length}`;
+    const [o] = await db.insert(s.organizations).values({ name, slug: name, ownerId: `${name}-o`, timezone }).returning();
+    extra.push(o.id);
+    const [a] = await db.insert(s.teamMembers).values({ organizationId: o.id, userId: `${name}-a`, displayName: "Cy Agent", role: "member" }).returning();
+    await commissions.saveCommissionConfig(o.id, {
+      tiers: [{ label: "First", minDeals: 0, ratePercent: 3 }, { label: "After", minDeals: 1, ratePercent: 5 }],
+      baseFlatAmount: 0, trackingPeriod: "year",
+    } as never);
+    return { organizationId: o.id, assignedTo: a.id, acceptedAmount: "100000" };
+  };
+  const closeIn = async (organizationId: number, id: number) =>
+    void (await (await import("../../server/storage")).storage.updateDeal(id, { status: "closed" }, undefined, organizationId));
+  const paidOn = async (organizationId: number, year: number) =>
+    new Map((await commissions.getAgentCommissionSummaries(organizationId, year)).flatMap((a) => a.records).map((r) => [r.dealId, r.commissionAmountCents]));
+
+  // The first version counted only deals dated earlier, so the second of these paid 3%.
+  it.each<[string, Date | null, Date | null]>([
+    ["in date order", new Date("2026-03-01T00:00:00.000Z"), new Date("2026-04-01T00:00:00.000Z")],
+    ["newest first", new Date("2026-04-01T00:00:00.000Z"), new Date("2026-03-01T00:00:00.000Z")],
+    ["with no date, then today", null, clockToday()],
+    ["with a date still ahead, then today", new Date(Date.now() + 200 * 86_400_000), clockToday()],
+  ])("the second deal of the year gets the second deal's rate, closed %s", async (_order, first, second) => {
+    const book = await stepped("UTC");
+    const ids = [await deal({ ...book, closingDate: first }), await deal({ ...book, closingDate: second })];
+    for (const id of ids) await closeIn(book.organizationId, id);
+    const year = first && first.getTime() < Date.now() ? 2026 : new Date().getUTCFullYear();
+    const paid = await paidOn(book.organizationId, year);
+    expect(ids.map((id) => paid.get(id))).toEqual([300_000, 500_000]);
+  });
+
+  it("the year is the account's own: a picked day is that day, and a moment is the day it was there", async () => {
+    const book = await stepped("America/Los_Angeles");
+    // 1 January 2026 as picked, and 8:30 in the evening of 31 December 2025 in Los Angeles.
+    const picked = await deal({ ...book, closingDate: new Date("2026-01-01T00:00:00.000Z") });
+    const evening = await deal({ ...book, closingDate: new Date("2026-01-01T04:30:00.000Z") });
+    for (const id of [picked, evening]) await closeIn(book.organizationId, id);
+    expect([...(await paidOn(book.organizationId, 2025)).keys()]).toEqual([evening]);
+    expect([...(await paidOn(book.organizationId, 2026)).keys()]).toEqual([picked]);
   });
 
   it("a commission that cannot be saved never undoes the close", async () => {

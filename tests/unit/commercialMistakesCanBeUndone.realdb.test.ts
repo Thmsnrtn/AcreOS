@@ -265,7 +265,9 @@ describe.runIf(realDbAvailable)("commercial records that were entered wrongly", 
     it("a delete and a statement sent together never leave a statement with no pool, or an unexplained error", async () => {
       for (let i = 0; i < 5; i++) {
         const id = await makeLease();
-        const made = (await pool()).body.pool;
+        // Its own year each time (2027-01-01): when the statement wins, its pool
+        // rightly stays, and a second pool for the same dates is refused.
+        const made = (await pool({ periodStart: `${++year}-01-01`, periodEnd: `${year}-12-31` })).body.pool;
         const [gone, statement] = await Promise.all([
           as(request(app).delete(`/api/cam-pools/${made.id}`)),
           as(request(app).post(`/api/cam-pools/${made.id}/reconciliations/generate`)).send({ leaseId: id, estimatedBilledCents: 0 }),

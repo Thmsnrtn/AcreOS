@@ -20,6 +20,7 @@ import { savedData } from "./paxNotes";
 import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
 import { checklistProgress, reopenPointLookups, type DiligenceItem } from "@shared/diligence/checklistLookups";
 import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
+import { samePin } from "@shared/property/samePin";
 
 /** Search / lookup filters for the paginated property list (DEFECT-0168). */
 interface PropertyListFilters {
@@ -42,8 +43,6 @@ function withLeadPaintFlag(updates: Partial<InsertProperty>): Partial<InsertProp
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Numeric columns come back as text: "30.10" and "30.1" are one place. */
-const sameCoordinate = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Number(a) === Number(b));
-
 /** The flood, wetlands, soil and EPA checks were about the old point: they need a check again. */
 async function reopenChecklistForNewLocation(tx: Tx, organizationId: number, propertyId: number): Promise<void> {
   const checklists = await tx.select().from(dueDiligenceChecklists)
@@ -179,7 +178,7 @@ export const propertyRepo = {
           const [before] = await tx.select({ latitude: properties.latitude, longitude: properties.longitude })
             .from(properties).where(and(...conditions)).for("update");
           const after = await write(tx);
-          if (before && after && !(sameCoordinate(before.latitude, after.latitude) && sameCoordinate(before.longitude, after.longitude))) {
+          if (before && after && !samePin(before, after)) {
             await reopenChecklistForNewLocation(tx, after.organizationId, after.id);
             // So is everything looked up about the old point, unless this write brings its own.
             if (updates.enrichmentData === undefined && after.enrichmentData !== null) {
