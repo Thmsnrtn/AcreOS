@@ -227,7 +227,7 @@ export default function LandCreditScorePage() {
   const { data, error } = useLandingCopy();
   const c = data?.landCreditScore;
   usePageDescription(
-    "The Land Credit Score is a 300–850 read on a parcel as an investment — graded A+ through F across six weighted dimensions. It scores land, not people, and is not a consumer credit report.",
+    "The Land Credit Score is one figure for a parcel as an investment, across six weighted dimensions, with the measured parts named. It scores land, not people, and is not a consumer credit report.",
   );
   useEffect(() => {
     emitMarketingTouch({ surface: "landing:land-credit-score", eventType: "page_view" });
@@ -278,7 +278,7 @@ export function LandCreditScoreEmbedPage() {
   const { data, error } = useLandingCopy();
   const c = data?.landCreditScore;
   usePageDescription(
-    "The Land Credit Score is a 300–850 read on a parcel as an investment — graded A+ through F. It scores land, not people, and is not a consumer credit report.",
+    "The Land Credit Score is one figure for a parcel as an investment, with the measured parts named. It scores land, not people, and is not a consumer credit report.",
   );
   return (
     <main className="min-h-screen bg-background text-foreground">

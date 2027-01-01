@@ -59,6 +59,8 @@
  *     county list; the claim returns only when the list builder ships.
  */
 
+import { LAND_SCORE_DIMENSIONS, LAND_SCORE_RANGE_TODAY, partsLine } from "@shared/land-score/parts";
+
 export const LANDING_COPY = {
   hero: {
     eyebrow: "For property investors — deepest in land",
@@ -257,30 +259,23 @@ export const LANDING_COPY = {
     eyebrow: "The Land Credit Score",
     title: "A credit score for the parcel — not the person.",
     sub:
-      "Every parcel RangeMeridian touches gets a Land Credit Score: a single 300–850 read, graded A+ through F, of how a piece of land stacks up as an investment. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
-    scaleNote: "300–850 scale · A+ through F · recomputed as the underlying data changes.",
+      "The Land Credit Score is one figure for how a piece of land stacks up as an investment, and it shows which parts were measured for that parcel. It scores the dirt, not the buyer. It is not a consumer credit report and pulls no personal credit.",
+    scaleNote: `300–850 scale. Today scores fall between ${LAND_SCORE_RANGE_TODAY.low} and ${LAND_SCORE_RANGE_TODAY.high}, because most parts are still assumed.`,
     dimensionsTitle: "Six weighted dimensions",
     dimensionsSub:
-      "The score is a weighted blend of six dimensions, drawn from the same government and market data behind every parcel check.",
+      "The score is a weighted blend of six dimensions. Six parts of it are measured from the property's record. The rest hold a fixed assumption until we can measure them.",
     // Keep in sync with LCS_METHODOLOGY_VERSION in server/services/landCredit.ts
     // (the canonical constant stamped on every public report).
     methodologyNote:
       "Published methodology, version v1 — the weights below are the methodology. Any change to the weights, scale, or grade thresholds revs the version, and every free parcel report is stamped with the version that produced it.",
-    dimensions: [
-      { name: "Location", weight: 25, what: "Market strength, population growth, economic health, accessibility." },
-      { name: "Financial", weight: 20, what: "Cash flow, appreciation, liquidity, tax burden, carrying cost." },
-      { name: "Physical", weight: 20, what: "Topography, soil quality, water access, utilities, road access." },
-      { name: "Legal", weight: 15, what: "Zoning, restrictions, mineral rights, water rights, clear title." },
-      { name: "Environmental", weight: 10, what: "Flood risk, wildfire, contamination, wetlands, protected species." },
-      { name: "Market", weight: 10, what: "Demand, supply, price history, days on market, comparable sales." },
-    ],
+    dimensions: LAND_SCORE_DIMENSIONS.map((d): { name: string; weight: number; what: string } => ({ name: d.name, weight: d.weight, what: partsLine(d) })),
     sampleLabel: "Illustrative — example output, not a real parcel",
     honestTitle: "What it is — and what it isn't",
     honest: [
       "It scores parcels, not people. No personal or consumer credit is involved.",
       "It is not a FICO score, a consumer credit report, or a regulated credit product.",
       "It is a decision aid, not a guarantee — the operator still makes the call.",
-      "It updates as the underlying flood, soil, market, and ownership data changes.",
+      "A property you have scored is scored again every month, from the soil, flood, zoning and price on its record then.",
     ],
     cta1: "Run a free parcel check",
     cta2: "Start free trial",
