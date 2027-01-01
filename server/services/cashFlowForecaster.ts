@@ -18,6 +18,7 @@ import { addMonths } from "../utils/dateUtils";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
 import { clock } from "../utils/clock";
 import { orgToday } from "../utils/orgToday";
+import { leaseRentForMonths } from "./rental/leaseRent";
 import { propertySales } from "./rental/rentChargeGenerator";
 import { withheldBySale } from "@shared/rental/rentSchedule";
 
@@ -332,6 +333,8 @@ class CashFlowForecasterService {
           eq(rentalLeases.status, "active"),
         ),
       );
+    // Each month at that month's rent: a scheduled increase is in the contract too.
+    const rentFor = await leaseRentForMonths(organizationId, leases);
     // Rent the ledger will not be charged after a sale is not income to come.
     const sale = (await propertySales(organizationId, [property.id])).get(property.id);
     for (let i = 0; i < months; i++) {
@@ -345,7 +348,7 @@ class CashFlowForecasterService {
         if (start > monthEnd || (end && end < monthStart)) continue;
         projections.push({
           month,
-          expectedAmount: lease.monthlyRentCents / 100,
+          expectedAmount: rentFor(lease, month) / 100,
           probability: 1,
           source: "rent",
           notes: `Scheduled rent, lease ${lease.id}${end ? "" : " (month-to-month)"}`,

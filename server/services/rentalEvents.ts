@@ -56,6 +56,7 @@ import {
   rentPayments,
 } from "@shared/schema";
 import { emitRentalEvent, emitPaymentEvent } from "./workflow-engine";
+import { currentLeaseRents } from "./rental/leaseRent";
 import { previewScheduledCharges } from "./rental/rentChargeGenerator";
 import { tenantDisplayName } from "@shared/rental/tenantName";
 import { logger } from "../utils/logger";
@@ -358,7 +359,8 @@ export interface ResolvedLeaseContext {
   leaseId: string;
   /** rentalLeases.endDate — non-null for a qualifying lease (never m2m). */
   endDate: string | null;
-  monthlyRentCents: number;
+  /** This month's rent, scheduled increases included (rental/leaseRent.ts). */
+  currentRentCents: number | null;
   state: string;
   tenant: { name: string | null; email: string | null } | null;
   propertyAddress: string | null;
@@ -378,7 +380,7 @@ function buildLeasePayload(ctx: ResolvedLeaseContext): Record<string, any> {
     tenantName: ctx.tenant?.name ?? null,
     tenantEmail: ctx.tenant?.email ?? null,
     leaseEndDate: ctx.endDate,
-    currentRent: dollars(ctx.monthlyRentCents),
+    currentRent: dollars(ctx.currentRentCents),
     state: ctx.state,
     orgName: ctx.orgName,
   };
@@ -607,26 +609,30 @@ export interface ExpiringLeaseRow {
   organizationId: number;
   propertyId: number;
   endDate: string | null;
+  status: string;
+  /** The rent the lease started at. */
   monthlyRentCents: number;
   state: string;
 }
 
 /**
- * Resolve the full lease context (primary tenant, property address, org name)
- * for a scanned lease row. Used by the detector before emitLeaseExpiryEvents.
+ * Resolve the full lease context (primary tenant, property address, org name,
+ * the rent now) for a scanned lease row. Used by the detector before
+ * emitLeaseExpiryEvents.
  */
 export async function resolveLeaseContext(row: ExpiringLeaseRow): Promise<ResolvedLeaseContext> {
-  const [tenant, propertyAddress, orgName] = await Promise.all([
+  const [tenant, propertyAddress, orgName, rents] = await Promise.all([
     resolvePrimaryTenant(row.organizationId, row.id),
     resolvePropertyAddress(row.organizationId, row.propertyId),
     resolveOrgName(row.organizationId),
+    currentLeaseRents(row.organizationId, [row]),
   ]);
   return {
     organizationId: row.organizationId,
     propertyId: row.propertyId,
     leaseId: row.id,
     endDate: row.endDate,
-    monthlyRentCents: row.monthlyRentCents,
+    currentRentCents: rents.get(row.id) ?? null,
     state: row.state,
     tenant,
     propertyAddress,

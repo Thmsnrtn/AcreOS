@@ -48,7 +48,7 @@ for (const p of ["units-panel", "expenses-panel", "t12-workspace", "bookings-pan
   }));
 }
 
-import { getQueryFn } from "../../client/src/lib/queryClient";
+import { getQueryFn, queryClient } from "../../client/src/lib/queryClient";
 import { CommercialPanel } from "../../client/src/components/rentals/commercial-panel";
 
 const LEASE = {
@@ -166,6 +166,27 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     expect(q("commercial-per-sqft")!.textContent).toContain("$70.80");
     // The step row shows the rent the canonical escalation engine computes: $10,300.
     expect(q("commercial-steps")!.textContent).toContain("$10,300.00");
+  });
+
+  // 2027-01-01: the other screens show the rent now, which a new step can change.
+  it("the steps start from the starting rent, and a new one makes the lease list read again", async () => {
+    routes["GET /api/leases"] = { status: 200, body: { leases: [{ ...LEASE, currentRentCents: 1_030_000 }] } };
+    routes["POST /api/leases/lease-1/rent-schedule"] = { status: 200, body: {} };
+    // The app's own query client: the one every other screen reads from.
+    queryClient.clear();
+    await act(async () => { root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CommercialPanel))); });
+    await settle();
+    await pickLease();
+    expect(container.textContent).toContain("Starting rent $10,000.00/month");
+    setValue(container.querySelector("#rs-month") as HTMLInputElement, "2027-06");
+    setValue(container.querySelector("#rs-pct") as HTMLInputElement, "3");
+    const reads = () => calls.filter((c) => c.method === "GET" && c.url === "/api/leases").length;
+    const before = reads();
+    await act(async () => { q("commercial-step-add")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/rent-schedule"))?.body).toMatchObject({ effectiveMonth: "2027-06-01", pctBps: 300 });
+    expect(reads()).toBe(before + 1);
+    queryClient.clear();
   });
 
   it("Reconcile POSTs to the generate path with the stated total, and shows a refusal verbatim", async () => {

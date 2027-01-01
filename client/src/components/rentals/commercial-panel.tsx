@@ -283,6 +283,7 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [key] });
       queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leases"] }); // the rent every other screen shows
     },
   });
   // The rent each step produces, by the same engine the rent-charge generator bills with.

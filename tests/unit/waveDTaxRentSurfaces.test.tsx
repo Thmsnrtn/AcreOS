@@ -711,7 +711,7 @@ describe("rent roll — allocation, deposit clock and late-fee proposal", () => 
     status: "active",
     startDate: "2026-01-01",
     endDate: null,
-    monthlyRentCents: 140_000,
+    monthlyRentCents: 140_000, currentRentCents: 140_000,
     rentDueDayOfMonth: 1,
     securityDepositCents: 140_000,
     isSection8: false,

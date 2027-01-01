@@ -52,7 +52,7 @@ const REFUSAL = {
 const EARLIER = "RangeMeridian posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
 const LEASE = {
   id: "lease-1", propertyId: 42, unitLabel: "3B", status: "draft", startDate: "2026-10-01", endDate: "2027-09-30",
-  monthlyRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
+  monthlyRentCents: 140_000, currentRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
 };
 let property: Record<string, unknown>;
 let lease: typeof LEASE;

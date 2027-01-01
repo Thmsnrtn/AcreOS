@@ -116,6 +116,7 @@ import {
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { currentLeaseRents } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
 import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
@@ -1160,9 +1161,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/leases/:id/ledger", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [lease] = await db.select().from(rentalLeases)
+      const [row] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!lease) return Errors.notFound(res, "Lease");
+      if (!row) return Errors.notFound(res, "Lease");
+      // The row holds the rent the lease started at; this is the rent now.
+      const rents = await currentLeaseRents(orgId, [row], zoneTodayIso(req.organization?.timezone));
+      const lease = { ...row, currentRentCents: rents.get(row.id) };
 
       const charges = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.leaseId, lease.id), eq(rentCharges.organizationId, orgId)))
