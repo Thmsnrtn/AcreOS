@@ -99,7 +99,7 @@ export default function ResultsTab() {
       <EmptyState
         icon={BarChart3}
         headline="No campaigns to analyze yet"
-        subtitle="Once a shipment leaves the hold window, this tab unlocks per-campaign attribution — delivery, QR scans, inbound calls, and deal lift."
+        subtitle="Once a shipment leaves the hold window, this tab unlocks per-campaign results: delivery, QR scans and what it cost."
         // TODO(cta): results are populated automatically once a shipment leaves the hold window
         cta={{ label: "", _noOp: true }}
         testId="results-empty"
@@ -160,7 +160,7 @@ export default function ResultsTab() {
       </motion.div>
 
       <motion.div variants={staggerItem}>
-        <TimelineCard timeline={timeline} />
+        <TimelineCard timeline={timeline} measured={funnel.data?.measurement?.qrTrackingEnabled} />
       </motion.div>
 
       <motion.div variants={staggerItem}>
@@ -204,7 +204,7 @@ function FunnelCard({
     <Card>
       <CardHeader>
         <CardTitle>Funnel</CardTitle>
-        <CardDescription>From mailbox to closed deal — relative volumes.</CardDescription>
+        <CardDescription>How many were sent, delivered and scanned.</CardDescription>
       </CardHeader>
       <CardContent>
         {funnel.isLoading ? (
@@ -221,7 +221,7 @@ function FunnelCard({
           <EmptyState
             icon={BarChart3}
             headline="No funnel data yet"
-            subtitle="Once your campaign ships and recipients start engaging, the sent→delivered→QR→call→deal funnel populates here."
+            subtitle="Once your campaign ships and recipients start engaging, this shows how many were sent, delivered and scanned."
             // TODO(cta): funnel data is system-generated from recipient engagement signals
             cta={{ label: "", _noOp: true }}
             actionIcon={null}
@@ -270,7 +270,7 @@ function FunnelBars({ data }: { data: FunnelResponse }) {
       count: data.callsReceived,
       cssToken: "text-acr-pos",
       measured: m?.inboundCallTracking === true,
-      unmeasuredNote: "Inbound-call attribution for mail is not wired yet",
+      unmeasuredNote: "Calls to a mailing aren't counted yet",
     },
     {
       key: "dealsOpened",
@@ -279,7 +279,7 @@ function FunnelBars({ data }: { data: FunnelResponse }) {
       count: data.dealsOpened,
       cssToken: "text-acr-pos",
       measured: dealsMeasured,
-      unmeasuredNote: "Mail-piece → deal attribution is not wired yet",
+      unmeasuredNote: "Deals from a mailing aren't counted yet",
     },
     {
       key: "dealsClosed",
@@ -288,7 +288,7 @@ function FunnelBars({ data }: { data: FunnelResponse }) {
       count: data.dealsClosed,
       cssToken: "text-acr-pos",
       measured: dealsMeasured,
-      unmeasuredNote: "Mail-piece → deal attribution is not wired yet",
+      unmeasuredNote: "Deals from a mailing aren't counted yet",
     },
   ];
   // Unmeasured stages contribute nothing to the scale — a bar drawn from a
@@ -410,14 +410,17 @@ function CostPerStageRow({ funnel }: { funnel: ReturnType<typeof useResultsFunne
 
 function TimelineCard({
   timeline,
+  measured,
 }: {
   timeline: ReturnType<typeof useResponseTimeline>;
+  /** False when the mailing carried no code to scan; undefined until that is known. */
+  measured?: boolean;
 }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Response timeline</CardTitle>
-        <CardDescription>QR scans + inbound calls in the 30 days after send.</CardDescription>
+        <CardDescription>QR scans in the 30 days after it was sent.</CardDescription>
       </CardHeader>
       <CardContent>
         {timeline.isLoading ? (
@@ -428,10 +431,14 @@ function TimelineCard({
             onRetry={() => timeline.refetch()}
             compact
           />
-        ) : timeline.data && timeline.data.length > 0 ? (
+        ) : measured === false ? (
+          <p className="text-sm text-muted-foreground">
+            This mailing carried no code to scan, so responses weren't measured.
+          </p>
+        ) : timeline.data?.some((p) => p.qrScans > 0) ? (
           <TimelineChart points={timeline.data} />
         ) : (
-          <p className="text-sm text-muted-foreground">No response activity yet.</p>
+          <p className="text-sm text-muted-foreground">No scans yet.</p>
         )}
       </CardContent>
     </Card>
@@ -451,12 +458,19 @@ function TimelineChart({ points }: { points: ResponseTimelinePoint[] }) {
         xTickFormatter={(d) => String(d).slice(5)}
         series={[
           { key: "qrScans", label: "QR scans", kind: "line", color: "hsl(var(--primary))", strokeWidth: 2, dot: false },
-          { key: "calls", label: "Calls", kind: "line", color: "hsl(var(--chart-2, var(--primary)))", strokeWidth: 2, dot: false },
-          { key: "cumulativeQr", label: "Cum. QR", kind: "line", color: "hsl(var(--primary))", strokeDasharray: "4 2", strokeWidth: 1.5, dot: false },
-          { key: "cumulativeCalls", label: "Cum. calls", kind: "line", color: "hsl(var(--chart-2, var(--primary)))", strokeDasharray: "4 2", strokeWidth: 1.5, dot: false },
+          { key: "cumulativeQr", label: "QR scans so far", kind: "line", color: "hsl(var(--primary))", strokeDasharray: "4 2", strokeWidth: 1.5, dot: false },
         ]}
       />
     </div>
+  );
+}
+
+/** A figure, or "Not measured" in the same place when nothing counted it. */
+function MeasuredCell({ value }: { value: string | undefined }) {
+  return value === undefined ? (
+    <TableCell className="text-right text-xs text-muted-foreground">{NOT_MEASURED_LABEL}</TableCell>
+  ) : (
+    <TableCell className="text-right font-mono text-acr-pos">{value}</TableCell>
   );
 }
 
@@ -471,7 +485,7 @@ function TemplateTable({
     <Card>
       <CardHeader>
         <CardTitle>Template comparison</CardTitle>
-        <CardDescription>Response rate per template, last 90 days.</CardDescription>
+        <CardDescription>Response rate per template, last 90 days. Counts only mail that carried a code to scan.</CardDescription>
       </CardHeader>
       <CardContent>
         {templates.isLoading ? (
@@ -504,12 +518,8 @@ function TemplateTable({
                       <TableCell className="text-right font-mono">
                         {row.totalSent.toLocaleString()}
                       </TableCell>
-                      <TableCell className="text-right font-mono text-acr-pos">
-                        {row.totalResponses.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-acr-pos">
-                        {row.responseRatePct.toFixed(1)}%
-                      </TableCell>
+                      <MeasuredCell value={row.totalResponses?.toLocaleString()} />
+                      <MeasuredCell value={row.responseRatePct === null ? undefined : `${row.responseRatePct.toFixed(1)}%`} />
                     </TableRow>
                   ))}
                 </TableBody>
@@ -529,14 +539,16 @@ function TemplateTable({
                       {row.shipments} shipments · {row.totalSent.toLocaleString()} sent
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm font-mono text-acr-pos">
-                      {row.responseRatePct.toFixed(1)}%
-                    </p>
-                    <p className="text-xs text-muted-foreground font-mono">
-                      {row.totalResponses.toLocaleString()} resp
-                    </p>
-                  </div>
+                  {row.responseRatePct === null || row.totalResponses === null ? (
+                    <p className="text-xs text-muted-foreground">{NOT_MEASURED_LABEL}</p>
+                  ) : (
+                    <div className="text-right">
+                      <p className="text-sm font-mono text-acr-pos">{row.responseRatePct.toFixed(1)}%</p>
+                      <p className="text-xs text-muted-foreground font-mono">
+                        {row.totalResponses.toLocaleString()} responses
+                      </p>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -578,7 +590,6 @@ function CohortTable({ cohort }: { cohort: ReturnType<typeof useCohortByMonth> }
                     <TableHead className="text-right">Sent</TableHead>
                     <TableHead className="text-right">Delivered</TableHead>
                     <TableHead className="text-right">QR scans</TableHead>
-                    <TableHead className="text-right">Calls</TableHead>
                     <TableHead className="text-right">Spend</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -590,15 +601,8 @@ function CohortTable({ cohort }: { cohort: ReturnType<typeof useCohortByMonth> }
                       <TableCell className="text-right font-mono">
                         {m.sent.toLocaleString()}
                       </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {m.delivered.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-acr-pos">
-                        {m.qrScans.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-acr-pos">
-                        {m.calls.toLocaleString()}
-                      </TableCell>
+                      <MeasuredCell value={m.delivered?.toLocaleString()} />
+                      <MeasuredCell value={m.qrScans?.toLocaleString()} />
                       <TableCell className="text-right font-mono text-acr-warn">
                         {formatUsd(m.spendCents)}
                       </TableCell>
@@ -617,8 +621,7 @@ function CohortTable({ cohort }: { cohort: ReturnType<typeof useCohortByMonth> }
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {m.shipments} shipments · {m.sent.toLocaleString()} sent ·{" "}
-                    <span className="text-acr-pos">{m.qrScans.toLocaleString()} QR</span> ·{" "}
-                    <span className="text-acr-pos">{m.calls.toLocaleString()} calls</span>
+                    {m.qrScans === null ? "scans not measured" : <span className="text-acr-pos">{m.qrScans.toLocaleString()} scans</span>}
                   </p>
                 </li>
               ))}
