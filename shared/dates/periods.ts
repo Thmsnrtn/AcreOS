@@ -29,15 +29,20 @@ function zoneOffsetMs(at: number, timeZone: Zone): number {
   return Date.UTC(f("year"), f("month") - 1, f("day"), f("hour"), f("minute"), f("second")) - at;
 }
 
+/** The instant a clock in `timeZone` shows `hour` o'clock on a `YYYY-MM-DD` day. */
+export function hourOfDay(day: string, hour: number, timeZone: Zone): Date {
+  const shown = Date.parse(`${day}T${String(hour).padStart(2, "0")}:00:00.000Z`);
+  // Twice, because the offset at that hour in UTC can be the other side of a clock change.
+  const near = shown - zoneOffsetMs(shown, timeZone);
+  return new Date(shown - zoneOffsetMs(near, timeZone));
+}
+
 /**
  * The instant a `YYYY-MM-DD` day begins in `timeZone`. A period is
  * `>= dayStartsAt(first day)` and `< dayStartsAt(the day after its last)`.
  */
 export function dayStartsAt(day: string, timeZone: Zone): Date {
-  const midnight = Date.parse(`${day}T00:00:00.000Z`);
-  // Twice, because the offset at UTC midnight can be the other side of a clock change.
-  const near = midnight - zoneOffsetMs(midnight, timeZone);
-  return new Date(midnight - zoneOffsetMs(near, timeZone));
+  return hourOfDay(day, 0, timeZone);
 }
 
 /** The first and last instants of a calendar year where the lender is. */

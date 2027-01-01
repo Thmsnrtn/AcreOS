@@ -1025,7 +1025,7 @@ export function registerTeamMessagingRoutes(app: Express): void {
   const listingPriceProblem = (l: { askingPrice?: string; minimumPrice?: string | null }): string | null => {
     const isAPrice = (v: string) => /^\d+(\.\d+)?$/.test(v) && Number(v) > 0;
     if (l.askingPrice !== undefined && !isAPrice(l.askingPrice)) return "The asking price has to be a number above zero.";
-    if (l.minimumPrice && !isAPrice(l.minimumPrice)) return "The lowest price you'd take has to be a number above zero.";
+    if (l.minimumPrice != null && !isAPrice(l.minimumPrice)) return "The lowest price you'd take has to be a number above zero.";
     return null;
   };
 

@@ -242,6 +242,9 @@ describe("listings reads — coverage and channel honesty", () => {
     const r = await executeTool("get_land_listing", { listing_id: 9 }, org);
     expect(r.success).toBe(true);
     expect(r.data.coverage).toMatch(/operator's own word/);
+    // 2026-12-31: nothing counts these, and Pax read out "0 views, 0 inquiries" as if something did.
+    expect(JSON.stringify(r.data.listing)).not.toMatch(/viewCount|inquiryCount/);
+    expect(r.data.coverage).toMatch(/does not count views or inquiries/);
     H.rows.property_listings = [];
     const none = await executeTool("get_land_listing", { listing_id: 9 }, org);
     expect(none.success).toBe(false);

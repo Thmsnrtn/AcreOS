@@ -344,6 +344,21 @@ export default function OnboardingV2() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/organization"] }),
   });
 
+  // A new account starts on Eastern Time; take this device's zone instead,
+  // whether set-up is filled in or skipped. Only the first time through (no
+  // type saved and not skipped yet), so running set-up again never undoes a
+  // zone chosen in Settings. Not worth stopping sign-up for.
+  const saveDeviceZone = async () => {
+    const zone = deviceTimeZone();
+    // Can't tell whether this is the first time through: leave the zone alone.
+    if (!onboardingStatus) return;
+    const before = onboardingStatus.data;
+    if (!zone || zone === orgData?.timezone || before?.businessType || before?.skipped) return;
+    await timeZoneMutation
+      .mutateAsync(zone)
+      .catch((error: unknown) => clientLogger.error("Couldn't save the time zone", error));
+  };
+
   // allow-no-invalidation: provisions templates before any app queries exist in the cache — /today fetches fresh after navigate
   const provisionMutation = useMutation({
     mutationFn: async (bt: BusinessType) => {
@@ -478,6 +493,7 @@ export default function OnboardingV2() {
   // goes false and the OnboardingGate never re-gates a skipped user.
   const skipMutation = useMutation({
     mutationFn: async () => {
+      await saveDeviceZone();
       const res = await apiRequest("POST", "/api/onboarding/skip", {});
       if (!res.ok) throw new Error("Failed to skip onboarding");
       return res.json();
@@ -596,15 +612,7 @@ export default function OnboardingV2() {
       if (workspaceName && workspaceName !== orgData?.name) {
         await updateOrgMutation.mutateAsync(workspaceName);
       }
-      // A new account starts on Eastern Time; take this device's zone instead.
-      // Only the first time through (no type saved yet), so running setup again
-      // never undoes a zone chosen in Settings. Not worth stopping sign-up for.
-      const zone = deviceTimeZone();
-      if (zone && zone !== orgData?.timezone && !onboardingStatus?.data?.businessType) {
-        await timeZoneMutation
-          .mutateAsync(zone)
-          .catch((error: unknown) => clientLogger.error("Couldn't save the time zone", error));
-      }
+      await saveDeviceZone();
       // Provision, persona and the step save. The step used to advance
       // whatever they returned (allSettled never throws), so a failed save
       // moved the user on with a workspace that was never set up (quality
