@@ -12,6 +12,9 @@
  * thing under test): headline noun and eyebrow, locate-button wording, which
  * filter tools appear, and what the card says — purchase price and monthly rent
  * only when the data holds them, nothing invented otherwise.
+ *
+ * 2026-12-31: the "Distress" filter and badge are gone for everyone. They showed
+ * the land's own score, not anything about the owner (propertyListFit.ts).
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -103,23 +106,18 @@ describe("the bulk locate button", () => {
 describe("filter tools", () => {
   const props = {
     gisFilters: {} as any, onGisChange: () => {}, gisActiveCount: 0, onShare: () => "", onGisReset: () => {},
-    distressFilter: "any", onDistressChange: () => {},
   };
   it.each(PERSONAS)("%s", async (p) => {
     await render(p, <PropertyListFilterTools {...props} />);
     const hasGis = el.textContent!.includes("GIS Filters");
-    const hasDistress = !!el.querySelector('[data-testid="select-distress-filter"]');
     expect(hasGis).toBe(propertyListTools(p as any).gisFilters);
-    expect(hasDistress).toBe(propertyListTools(p as any).distress);
-    if (p === "landlord") expect([hasGis, hasDistress]).toEqual([false, false]);
-    if (p === "fix_flipper" || p === "wholesaler") expect([hasGis, hasDistress]).toEqual([false, true]);
-    if (LAND.includes(p)) expect([hasGis, hasDistress]).toEqual([true, true]);
+    expect(hasGis).toBe(LAND.includes(p));
+    expect(el.textContent).not.toMatch(/Distress/i);
   });
 });
 
 describe("card facts", () => {
-  // 2026-12-21: the fixture gained a hazard reading. A score saved with none was
-  // worked out from failed lookups and is no longer shown (shared/property/hazardRisk.ts).
+  // An old row still carries the score the badge showed.
   const house = { id: 7, sizeAcres: "0.17", marketValue: "145000", purchasePrice: "118000", enrichmentData: { hazards: { floodRisk: "low" }, scores: { overallScore: 55 } } };
 
   it("a rental owner's owned house: lot, value, paid, rent — no acres, no per-acre, no distress", async () => {
@@ -143,40 +141,35 @@ describe("card facts", () => {
     expect(text).not.toMatch(/Rent|\$0/);
   });
 
-  it("a flipper keeps the distress badge but not the acre figures", async () => {
+  it("a flipper sees no acre figures and no distress badge", async () => {
     const text = await render("fix_flipper", <PropertyCardFacts property={house} />);
-    expect(text).toContain("Distress Medium 55");
-    expect(text).not.toMatch(/Acres|\/acre/);
+    expect(text).toContain("$145,000"); // vacuity: it rendered
+    expect(text).not.toMatch(/Acres|\/acre|Distress/);
   });
 
-  it("land is unchanged: acres, $/acre and the distress badge", async () => {
+  it("land: acres and $/acre, and no distress badge", async () => {
     const text = await render("land_investor", <PropertyCardFacts property={house} />);
     expect(text).toContain("0.17 Acres");
     expect(text).toContain("$852,941/acre");
-    expect(text).toContain("Distress Medium 55");
-    expect(text).not.toMatch(/Paid|Rent/);
+    expect(text).not.toMatch(/Paid|Rent|Distress/);
   });
 });
 
 describe("filtering honours the tools shown", () => {
-  type P = { id: number; status: string; score: number | null; gisOk: boolean };
+  type P = { id: number; status: string; gisOk: boolean };
   const rows: P[] = [
-    { id: 1, status: "owned", score: 55, gisOk: false },
-    { id: 2, status: "owned", score: null, gisOk: true },
+    { id: 1, status: "owned", gisOk: false },
+    { id: 2, status: "owned", gisOk: true },
   ];
-  const run = (persona: any, distress: string, gisActive: boolean) =>
+  const run = (persona: any, gisActive: boolean) =>
     applyPropertyListFilters(rows, propertyListTools(persona), {
-      status: "all", distress, statusOf: (p) => p.status, distressScoreOf: (p) => p.score, gisActive, gisPasses: (p) => p.gisOk,
+      status: "all", statusOf: (p) => p.status, gisActive, gisPasses: (p) => p.gisOk,
     }).map((p) => p.id);
 
   it("a GIS filter persisted from another persona does not hide a rental owner's houses; land still filters", () => {
-    expect(run("landlord", "any", true)).toEqual([1, 2]);
-    expect(run("land_investor", "any", true)).toEqual([2]);
-  });
-  it("the distress filter narrows only where its control is shown", () => {
-    expect(run("landlord", "high", false)).toEqual([1, 2]);
-    expect(run("fix_flipper", "medium", false)).toEqual([1]);
-    expect(run("land_investor", "none", false)).toEqual([2]);
+    expect(run("landlord", true)).toEqual([1, 2]);
+    expect(run("land_investor", true)).toEqual([2]);
+    expect(run("land_investor", false)).toEqual([1, 2]);
   });
   it("membership", () => {
     expect(HOUSE.every((p) => isHousePersona(p as any))).toBe(true);

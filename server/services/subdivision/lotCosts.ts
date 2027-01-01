@@ -36,7 +36,7 @@ const recordedAcres = (value: string | null): number | null => {
   return Number.isFinite(acres) && acres > 0 ? acres : null;
 };
 
-const lotName = (lot: Pick<SplitLotRow, "apn" | "childLotNumber">): string =>
+export const lotName = (lot: Pick<SplitLotRow, "apn" | "childLotNumber">): string =>
   !lot.childLotNumber ? lot.apn : /^lot\b/i.test(lot.childLotNumber) ? lot.childLotNumber : `Lot ${lot.childLotNumber}`;
 
 /** The cost a sold lot's sale was shown with, if one was stored. A zero share was never a cost. */
@@ -90,6 +90,7 @@ export async function readParcelCosts(orgId: number, parcelId: number, on: Db = 
     .select({
       id: properties.id, apn: properties.apn, childLotNumber: properties.childLotNumber,
       sizeAcres: properties.sizeAcres, status: properties.status, purchasePrice: properties.purchasePrice,
+      listPrice: properties.listPrice, soldPrice: properties.soldPrice,
     })
     .from(properties)
     // A deleted lot is not part of the project: it takes no share of the cost.
@@ -118,6 +119,10 @@ export function costTable({ parcel, lots, rows, split }: NonNullable<Awaited<Ret
   const sold = new Set(lots.filter((l) => l.status === "sold").map((l) => l.id));
   return {
     method: split.method,
+    // What the person typed for this method, by lot, so splitting again starts from it.
+    figures: Object.fromEntries(split.method === null || split.method === "acreage" ? [] : rows
+      .filter((r) => r.method === split.method)
+      .map((r) => [r.childParcelId, Number(r.numerator)])),
     allocations: split.method === null ? [] : split.lots.filter((l) => l.costCents !== null).map((l) => ({
       ...(stored.get(l.id) ?? { id: `lot-${l.id}`, parentParcelId: parcel.id, childParcelId: l.id, method: split.method }),
       ...costColumns(split, l.id),

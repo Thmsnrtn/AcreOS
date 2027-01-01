@@ -112,6 +112,8 @@ vi.mock("../../server/db", () => {
   return {
     db: {
       select: (fields?: Record<string, unknown>) => ({ from: (table: unknown) => chainFor(table, fields, false) }),
+      // 2026-12-31: the quote also asks who was mailed recently, in both mail tables.
+      selectDistinct: (fields?: Record<string, unknown>) => ({ from: (table: unknown) => chainFor(table, fields, false) }),
       transaction: async (cb: any) =>
         cb({
           // The per-org advisory lock that serialises concurrent sends.
@@ -196,6 +198,8 @@ const QUEUE_BODY = {
   audienceFilter: { states: ["TX"] },
   pieceType: "letter_10",
   speed: "standard",
+  // 2026-12-31: a mailing needs a message.
+  copy: "Hi {firstName}, we buy land.",
 };
 
 function makeApp() {

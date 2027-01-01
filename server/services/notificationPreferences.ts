@@ -137,6 +137,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: true, sms: false, push: true, inApp: true },
       },
       {
+        id: "campaign.mail_failed",
+        label: "A mailing didn't go out",
+        description: "When letters or postcards you queued could not be mailed, or only some of them were",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+      {
         id: "campaign.low_performance",
         label: "A campaign is underperforming",
         description: "When far fewer people than usual are opening or replying",

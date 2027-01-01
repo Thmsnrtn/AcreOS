@@ -72,6 +72,17 @@ export interface DeriveBaseArgs {
   acres: number;
 }
 
+/** Which figure the base price per acre comes from. */
+export type BasePriceFrom = "fixed" | "market_value" | "purchase_price";
+
+/** Where the base comes from, or null when there is nothing to work it out from. */
+export function basePriceFrom(args: DeriveBaseArgs): BasePriceFrom | null {
+  if (args.source === "fixed_per_acre" && (args.fixedPerAcreCents ?? 0) > 0) return "fixed";
+  if (!(args.acres > 0)) return null;
+  if ((args.marketValueCents ?? 0) > 0) return "market_value";
+  return (args.purchasePriceCents ?? 0) > 0 ? "purchase_price" : null;
+}
+
 /**
  * Derive the base price per acre, in cents — or REFUSE (null).
  *
@@ -85,18 +96,10 @@ export interface DeriveBaseArgs {
  * refusal and price no grid, never substitute a guess.
  */
 export function deriveBasePerAcreCents(args: DeriveBaseArgs): number | null {
-  if (args.source === "fixed_per_acre" && args.fixedPerAcreCents != null && args.fixedPerAcreCents > 0) {
-    return args.fixedPerAcreCents;
-  }
-  if (!(args.acres > 0)) return null;
-  const valueCents =
-    args.marketValueCents != null && args.marketValueCents > 0
-      ? args.marketValueCents
-      : args.purchasePriceCents != null && args.purchasePriceCents > 0
-        ? args.purchasePriceCents
-        : 0;
-  if (!(valueCents > 0)) return null;
-  return Math.round(valueCents / args.acres);
+  const from = basePriceFrom(args);
+  if (from === null) return null;
+  if (from === "fixed") return args.fixedPerAcreCents;
+  return Math.round(((from === "market_value" ? args.marketValueCents : args.purchasePriceCents) ?? 0) / args.acres);
 }
 
 /**
@@ -153,10 +156,10 @@ export interface LotPricingGridRow {
  * Each lot's base is `basePerAcreCents × acres`; its premium is the signed sum
  * of the rules it matches; its asking price is `base × (1 + premium)`, rounded.
  * A negative net premium yields an asking price below base — intended, not an
- * error. This is a pure projection of the inputs; operator overrides are applied
- * by the caller at lock time, not here.
+ * error. This is a pure projection of the inputs; `planLotPrices` applies
+ * operator overrides, not this.
  */
-export function computeLotPricingGrid(
+function computeLotPricingGrid(
   basePerAcreCents: number,
   children: LotPricingChild[],
   rules: LotPricingRule[],
@@ -175,4 +178,80 @@ export function computeLotPricingGrid(
       matchedRules: matched,
     };
   });
+}
+
+/**
+ * What a person can record about a lot for the premium rules to match, saved in
+ * `properties.dueDiligenceData.pricingFacts`. Acres and zoning come from the lot itself.
+ */
+export const LOT_FACTS = [
+  { key: "corner", label: "Corner lot", yesNo: true },
+  { key: "frontage", label: "Road frontage (ft)", yesNo: false },
+  { key: "cul_de_sac", label: "Cul-de-sac", yesNo: true },
+  { key: "water_feature", label: "Water feature", yesNo: true },
+  { key: "view", label: "View", yesNo: true },
+  { key: "wooded", label: "Wooded", yesNo: true },
+] as const;
+
+/** A child lot with what decides whether its list price may be written. */
+export interface LotToPrice extends LotPricingChild {
+  /** What the customer calls it: "Lot 3", or its parcel number. */
+  name: string;
+  status: string | null;
+  /** A sale deal on the lot is accepted or in escrow, whatever the lot's own status says. */
+  saleAgreed: boolean;
+  listPriceCents: number | null;
+}
+
+export interface PlannedLotPrice extends LotPricingGridRow {
+  name: string;
+  /** The list price on the lot now; null when it has none. */
+  currentPriceCents: number | null;
+  /** The price the rules give, before any price typed for this lot. */
+  rulesPriceCents: number;
+  override: boolean;
+  /** Why the lot's list price is not written, in words; null when it is. */
+  leftAlone: string | null;
+}
+
+/** Only land that is held and not spoken for takes a new list price. */
+function whyLeftAlone(lot: LotToPrice, askingPriceCents: number, override: boolean): string | null {
+  if (lot.status === "sold") return "Sold";
+  if (lot.status === "under_contract" || lot.saleAgreed) return "Under contract";
+  if (lot.status !== "owned" && lot.status !== "listed") return "Not marked owned or listed";
+  if (!override && !(lot.sizeAcres > 0)) return "No acres recorded";
+  return askingPriceCents > 0 ? null : "The rules bring its price to $0 or less";
+}
+
+/**
+ * What locking would do to every lot. The preview, the confirm dialog and the
+ * lock all read this one answer.
+ */
+export function planLotPrices(
+  basePerAcreCents: number,
+  lots: LotToPrice[],
+  rules: LotPricingRule[],
+  overrides: Record<string, unknown> = {},
+): PlannedLotPrice[] {
+  const grid = computeLotPricingGrid(basePerAcreCents, lots, rules);
+  return lots.map((lot, i) => {
+    const row = grid[i];
+    const typed = overrides[String(lot.id)];
+    const override = typeof typed === "number" && Number.isFinite(typed);
+    const askingPriceCents = override ? Math.round(typed) : row.askingPriceCents;
+    return {
+      ...row,
+      name: lot.name,
+      askingPriceCents,
+      rulesPriceCents: row.askingPriceCents,
+      currentPriceCents: lot.listPriceCents,
+      override,
+      leftAlone: whyLeftAlone(lot, askingPriceCents, override),
+    };
+  });
+}
+
+/** The lots whose list price would really change. */
+export function lotPriceChanges(plan: PlannedLotPrice[]): PlannedLotPrice[] {
+  return plan.filter((l) => l.leftAlone === null && l.currentPriceCents !== l.askingPriceCents);
 }

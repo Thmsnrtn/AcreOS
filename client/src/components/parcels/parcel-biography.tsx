@@ -65,6 +65,7 @@ interface OwnerTenure {
   changeCount: number;
   currentOwnerSince: string | null;
   currentTenureYears: number | null;
+  tenureIsAtLeast: boolean;
   medianYearsBetweenChanges: number | null;
 }
 
@@ -274,9 +275,10 @@ function OwnerStrip({
       </span>
       {tenure ? (
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-micro text-muted-foreground mt-1">
-          {tenure.currentTenureYears != null ? (
+          {/* No sale seen: the clock is ours, not the owner's, and "Held 0 yrs" would be made up. */}
+          {tenure.currentTenureYears != null && !(tenure.tenureIsAtLeast && tenure.currentTenureYears === 0) ? (
             <span>
-              Held {tenure.currentTenureYears} yr{tenure.currentTenureYears === 1 ? "" : "s"}
+              Held {tenure.tenureIsAtLeast ? "at least " : ""}{tenure.currentTenureYears} yr{tenure.currentTenureYears === 1 ? "" : "s"}
             </span>
           ) : null}
           {tenure.changeCount > 0 ? (

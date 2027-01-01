@@ -11,24 +11,29 @@
  * Server provides:
  *   GET  /api/parcels/:id/pricing-rules         — load rules for a parent
  *   PUT  /api/parcels/:id/pricing-rules         — upsert rules (single set/parent)
- *   POST /api/parcels/:id/pricing-rules/preview — compute proposed grid
+ *   PUT  /api/parcels/:id/lots/:lotId/pricing-facts — record what a lot has
+ *   POST /api/parcels/:id/pricing-rules/preview — what locking would do to each lot
  *   POST /api/parcels/:id/pricing-rules/lock    — freeze grid + write listPrice
  *
- * Per-child attributes the rules can match against come from the
- * subdivision_plan geojson (when available) and a small `pricing_facts`
- * jsonb stored in property.dueDiligenceData (operator-supplied because
- * we don't yet have a structured place for cul-de-sac / corner / view).
+ * The rules match a lot's acres, its zoning, and what a person recorded about
+ * it (corner, frontage, view…) in `dueDiligenceData.pricingFacts`.
  */
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, asc } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
-import { lotPricingRules, properties } from "@shared/schema";
+import { deals, lotPricingRules, properties } from "@shared/schema";
 import {
-  deriveBasePerAcreCents as deriveBasePerAcreCentsPure,
-  computeLotPricingGrid,
+  basePriceFrom,
+  deriveBasePerAcreCents,
+  lotPriceChanges,
+  planLotPrices,
+  LOT_FACTS,
   LOT_PRICING_ENGINE_VERSION,
+  type DeriveBaseArgs,
+  type LotToPrice,
+  type PlannedLotPrice,
 } from "@shared/subdivision/lotPricing";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
@@ -41,6 +46,9 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { latestScenarioForSubject } from "./services/economics/scenarioStore";
 import { liveProperty } from "./storage/liveBook";
+import { savedData } from "./storage/paxNotes";
+import { lotName, recordedCents } from "./services/subdivision/lotCosts";
+import { refusedOr } from "./utils/refusedOr";
 
 /** The engine whose scenario the lock cites: the parent parcel's feasibility read. */
 const FEASIBILITY_ENGINE = "subdivision_feasibility";
@@ -54,6 +62,13 @@ const FEASIBILITY_ENGINE = "subdivision_feasibility";
  */
 const lockBodySchema = z.object({
   overrides: z.record(z.string(), z.unknown()).optional(),
+  // The changes the person was shown and agreed to. A price already on a lot is
+  // replaced only when its lot, old price and new price are all in here.
+  confirmed: z.array(z.object({
+    lotId: z.number().int(),
+    fromCents: z.number().int().nullable(),
+    toCents: z.number().int(),
+  })).optional(),
   reviewDueAt: z
     .string()
     .datetime()
@@ -81,30 +96,44 @@ const upsertSchema = z.object({
   basePriceSource: z.enum(["avm_per_acre", "fixed_per_acre"]).default("avm_per_acre"),
   fixedPerAcreCents: z.coerce.number().int().nonnegative().nullable().optional(),
   rules: z.array(ruleSchema).default([]),
+}).refine((d) => d.basePriceSource !== "fixed_per_acre" || (d.fixedPerAcreCents ?? 0) > 0, {
+  path: ["fixedPerAcreCents"],
+  message: "Enter the fixed price per acre.",
 });
 
-interface ChildFacts {
-  id: number;
-  childLotNumber: string | null;
-  sizeAcres: number;
-  attributes: Record<string, number | string | boolean>;
+/** What a person can record about a lot. A null clears it. */
+const factsSchema = z.object(Object.fromEntries(
+  LOT_FACTS.map((f) => [f.key, (f.yesNo ? z.boolean() : z.number().nonnegative().max(1_000_000)).nullable().optional()]),
+)).strict();
+
+/** A lock that is refused, in words for the person locking. `plan` is what locking would do now. */
+class LockRefused extends Error {
+  constructor(message: string, readonly kind: "missing" | "refused" | "changed", readonly plan?: PlannedLotPrice[]) {
+    super(message);
+  }
 }
 
+const NO_BASE =
+  "There is no price per acre to work from: this parcel has no market value or purchase price, or its acres aren't recorded. " +
+  "Add them to the parcel, or choose a fixed price per acre.";
+
+type Db = Pick<typeof db, "select">;
+
 /**
- * Pull child-lot rows + extract per-lot facts the rules engine evaluates.
- * Facts come from:
- *   - properties columns (sizeAcres → 'acres', zoning → 'zoning')
- *   - properties.dueDiligenceData.pricingFacts (operator-typed, jsonb):
- *       { corner?: bool, frontage?: number, water_feature?: bool,
- *         cul_de_sac?: bool, view?: string, wooded?: bool }
+ * The parcel's live lots: what the rules match, the price each has now, and
+ * whether it may take a new one. `hold` keeps them as read until the caller's
+ * transaction ends, so none is sold between reading its status and pricing it.
  */
-async function loadChildFacts(orgId: number, parentId: number): Promise<ChildFacts[]> {
-  const rows = await db
+async function loadLots(orgId: number, parentId: number, on: Db = db, hold = false): Promise<LotToPrice[]> {
+  const query = on
     .select({
       id: properties.id,
       childLotNumber: properties.childLotNumber,
+      apn: properties.apn,
       sizeAcres: properties.sizeAcres,
       zoning: properties.zoning,
+      status: properties.status,
+      listPrice: properties.listPrice,
       dd: properties.dueDiligenceData,
     })
     .from(properties)
@@ -114,43 +143,48 @@ async function loadChildFacts(orgId: number, parentId: number): Promise<ChildFac
       // A deleted lot is not priced, previewed or listed.
       liveProperty(),
     ))
-    .orderBy(asc(properties.childLotNumber));
+    .orderBy(asc(properties.childLotNumber), asc(properties.id));
+  const rows = hold ? await query.for("update") : await query;
+  if (rows.length === 0) return [];
+
+  // A sale can be agreed on the deal while the lot itself still says owned or listed.
+  const agreed = await on
+    .select({ propertyId: deals.propertyId })
+    .from(deals)
+    .where(and(
+      eq(deals.organizationId, orgId),
+      inArray(deals.propertyId, rows.map((r) => r.id)),
+      eq(deals.type, "disposition"),
+      inArray(deals.status, ["accepted", "in_escrow"]),
+    ));
+  const saleAgreed = new Set(agreed.map((d) => d.propertyId));
 
   return rows.map((r) => {
     const acres = parseFloat(r.sizeAcres ?? "0") || 0;
-    // pricingFacts is operator-typed jsonb, not part of the column's declared
-    // type (see the doc comment above), so it is read through this narrow shape.
+    // pricingFacts is not part of the column's declared type, so it is read
+    // through this narrow shape.
     const dd = (r.dd ?? {}) as { pricingFacts?: Record<string, number | string | boolean> };
-    const facts = dd.pricingFacts ?? {};
     return {
       id: r.id,
       childLotNumber: r.childLotNumber,
+      name: lotName(r),
       sizeAcres: acres,
-      attributes: {
-        acres,
-        zoning: r.zoning ?? "",
-        ...facts,
-      },
+      status: r.status,
+      listPriceCents: recordedCents(r.listPrice ?? null),
+      saleAgreed: saleAgreed.has(r.id),
+      attributes: { acres, zoning: r.zoning ?? "", ...(dd.pricingFacts ?? {}) },
     };
   });
 }
 
-// evaluateRules + the premium-grid math + the base-per-acre derivation now live
-// in the pure, behaviourally-tested engine (@shared/subdivision/lotPricing).
-// This route DELEGATES to it; the DB loads stay here.
-
-async function deriveBasePerAcreCents(
+/** What the base price per acre is worked out from: the parcel's own value and acres. Null when it isn't this organization's. */
+async function loadBaseArgs(
   orgId: number,
   parentId: number,
   rules: { basePriceSource: string; fixedPerAcreCents: number | null },
-): Promise<number | null> {
-  // Fixed-rate base needs no parent load — short-circuit before the DB hit.
-  if (rules.basePriceSource === "fixed_per_acre" && rules.fixedPerAcreCents) {
-    return rules.fixedPerAcreCents;
-  }
-  // Pull the parent and let the pure engine derive — or REFUSE — the base off the
-  // parent's OWN market value / purchase price ÷ acreage. Never a residential comp.
-  const [p] = await db
+  on: Db = db,
+): Promise<DeriveBaseArgs | null> {
+  const [p] = await on
     .select({
       marketValue: properties.marketValue,
       purchasePrice: properties.purchasePrice,
@@ -159,14 +193,41 @@ async function deriveBasePerAcreCents(
     .from(properties)
     .where(and(eq(properties.id, parentId), eq(properties.organizationId, orgId)));
   if (!p) return null;
-
-  return deriveBasePerAcreCentsPure({
+  return {
     source: rules.basePriceSource,
     fixedPerAcreCents: rules.fixedPerAcreCents,
-    marketValueCents: Math.round((parseFloat(p.marketValue ?? "0") || 0) * 100),
-    purchasePriceCents: Math.round((parseFloat(p.purchasePrice ?? "0") || 0) * 100),
+    marketValueCents: recordedCents(p.marketValue ?? null),
+    purchasePriceCents: recordedCents(p.purchasePrice ?? null),
     acres: parseFloat(p.sizeAcres ?? "0") || 0,
-  });
+  };
+}
+
+/** A parcel's saved rules, its base price and what locking would do to each lot. Preview and lock both ask here. */
+async function readPricing(orgId: number, parentId: number, overrides: Record<string, unknown> = {}, on: Db = db, hold = false) {
+  const saved = on
+    .select()
+    .from(lotPricingRules)
+    .where(and(
+      eq(lotPricingRules.organizationId, orgId),
+      eq(lotPricingRules.parentParcelId, parentId),
+    ));
+  const [rules] = hold ? await saved.for("update") : await saved;
+  if (!rules) throw new LockRefused("Pricing rules", "missing");
+  const base = await loadBaseArgs(orgId, parentId, rules, on);
+  const basePerAcre = base && deriveBasePerAcreCents(base);
+  if (!base || basePerAcre === null) throw new LockRefused(NO_BASE, "refused");
+  const lots = await loadLots(orgId, parentId, on, hold);
+  return { rules, basePerAcre, baseFrom: basePriceFrom(base), plan: planLotPrices(basePerAcre, lots, rules.rules ?? [], overrides) };
+}
+
+/** "Lot 3: Sold. Lot 5: No acres recorded." */
+const leftAloneText = (plan: PlannedLotPrice[]) =>
+  plan.filter((l) => l.leftAlone !== null).map((l) => `${l.name}: ${l.leftAlone}.`).join(" ");
+
+function answerRefusal(res: Response, refusal: LockRefused): void {
+  if (refusal.kind === "missing") return Errors.notFound(res, refusal.message);
+  if (refusal.kind === "changed") return Errors.conflict(res, refusal.message, { grid: refusal.plan });
+  return Errors.badRequest(res, refusal.message);
 }
 
 export function registerLotPricingRoutes(app: Express): void {
@@ -189,7 +250,20 @@ export function registerLotPricingRoutes(app: Express): void {
             eq(lotPricingRules.parentParcelId, parentId),
           ));
 
-        return res.json({ rules: r ?? null });
+        const lots = await loadLots(orgId, parentId);
+        const base = await loadBaseArgs(orgId, parentId, { basePriceSource: "avm_per_acre", fixedPerAcreCents: null });
+        const from = base && basePriceFrom(base);
+        return res.json({
+          rules: r ?? null,
+          // What the parcel's own value comes to per acre, and which figure that is.
+          parentValue: base && from ? { perAcreCents: deriveBasePerAcreCents(base), from } : null,
+          lots: lots.map((l) => ({
+            id: l.id,
+            name: l.name,
+            sizeAcres: l.sizeAcres,
+            attributes: l.attributes,
+          })),
+        });
       } catch (err) {
         return Errors.internal(res, err);
       }
@@ -211,6 +285,12 @@ export function registerLotPricingRoutes(app: Express): void {
         const parsed = upsertSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
+        const [parent] = await db
+          .select({ id: properties.id })
+          .from(properties)
+          .where(and(eq(properties.id, parentId), eq(properties.organizationId, orgId), liveProperty()));
+        if (!parent) return Errors.notFound(res, "Parcel");
+
         const [existing] = await db
           .select({ id: lotPricingRules.id })
           .from(lotPricingRules)
@@ -229,7 +309,7 @@ export function registerLotPricingRoutes(app: Express): void {
               rules: parsed.data.rules,
               updatedAt: clock.now(),
             })
-            .where(eq(lotPricingRules.id, existing.id))
+            .where(and(eq(lotPricingRules.id, existing.id), eq(lotPricingRules.organizationId, orgId)))
             .returning();
           return res.json({ rules: updated });
         }
@@ -254,7 +334,45 @@ export function registerLotPricingRoutes(app: Express): void {
     },
   );
 
-  // POST /preview — compute the proposed asking-price grid (no DB write).
+  // PUT — record what a lot has, for the premium rules to match.
+  app.put(
+    "/api/parcels/:id/lots/:lotId/pricing-facts",
+    isAuthenticated,
+    getOrCreateOrg,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const orgId = getOrganizationId(req);
+        const parentId = parseInt(routeParam(req.params.id), 10);
+        const lotId = parseInt(routeParam(req.params.lotId), 10);
+        if (!Number.isFinite(parentId) || !Number.isFinite(lotId)) return Errors.badRequest(res, "Invalid lot id");
+        const parsed = factsSchema.safeParse(req.body);
+        if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+        // One UPDATE worked out by the database from the row as it is then, so
+        // notes, the checklist or another lot fact saved meanwhile all stay.
+        const saved = sql`case when jsonb_typeof(${savedData} -> 'pricingFacts') = 'object' then ${savedData} -> 'pricingFacts' else '{}'::jsonb end`;
+        const [lot] = await db
+          .update(properties)
+          .set({
+            dueDiligenceData: sql`${savedData} || jsonb_build_object('pricingFacts', jsonb_strip_nulls((${saved}) || ${JSON.stringify(parsed.data)}::jsonb))`,
+            updatedAt: clock.now(),
+          })
+          .where(and(
+            eq(properties.id, lotId),
+            eq(properties.organizationId, orgId),
+            eq(properties.parentParcelId, parentId),
+            liveProperty(),
+          ))
+          .returning({ id: properties.id, dd: properties.dueDiligenceData });
+        if (!lot) return Errors.notFound(res, "Lot");
+        return res.json({ id: lot.id, pricingFacts: (lot.dd as { pricingFacts?: unknown } | null)?.pricingFacts ?? {} });
+      } catch (err) {
+        return Errors.internal(res, err);
+      }
+    },
+  );
+
+  // POST /preview — what locking would do to each lot (no DB write).
   app.post(
     "/api/parcels/:id/pricing-rules/preview",
     isAuthenticated,
@@ -265,30 +383,13 @@ export function registerLotPricingRoutes(app: Express): void {
         const parentId = parseInt(routeParam(req.params.id), 10);
         if (!Number.isFinite(parentId)) return Errors.badRequest(res, "Invalid parcel id");
 
-        const [rules] = await db
-          .select()
-          .from(lotPricingRules)
-          .where(and(
-            eq(lotPricingRules.organizationId, orgId),
-            eq(lotPricingRules.parentParcelId, parentId),
-          ));
-        if (!rules) return Errors.notFound(res, "Pricing rules (PUT first)");
-
-        const basePerAcre = await deriveBasePerAcreCents(orgId, parentId, rules);
-        if (basePerAcre === null) {
-          return Errors.badRequest(
-            res,
-            "Cannot derive base price: parent has no market value/purchase price/acreage. Set basePriceSource to fixed_per_acre + fixedPerAcreCents to override.",
-          );
-        }
-
-        const facts = await loadChildFacts(orgId, parentId);
-        const grid = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? []);
+        const pricing = await refusedOr(LockRefused, readPricing(orgId, parentId));
+        if (pricing instanceof LockRefused) return answerRefusal(res, pricing);
 
         return res.json({
-          basePerAcreCents: basePerAcre,
-          basePriceSource: rules.basePriceSource,
-          grid,
+          basePerAcreCents: pricing.basePerAcre,
+          basePriceFrom: pricing.baseFrom,
+          grid: pricing.plan,
         });
       } catch (err) {
         return Errors.internal(res, err);
@@ -315,40 +416,43 @@ export function registerLotPricingRoutes(app: Express): void {
         // The operator's answer, verbatim. Never defaulted.
         const reviewDueAt = parsedBody.data.reviewDueAt ? new Date(parsedBody.data.reviewDueAt) : null;
 
-        const [rules] = await db
-          .select()
-          .from(lotPricingRules)
-          .where(and(
-            eq(lotPricingRules.organizationId, orgId),
-            eq(lotPricingRules.parentParcelId, parentId),
-          ));
-        if (!rules) return Errors.notFound(res, "Pricing rules");
+        const agreed = new Map((parsedBody.data.confirmed ?? []).map((c) => [c.lotId, c]));
 
-        const basePerAcre = await deriveBasePerAcreCents(orgId, parentId, rules);
-        if (basePerAcre === null) return Errors.badRequest(res, "Cannot derive base price");
+        const locked = await refusedOr(LockRefused, db.transaction(async (tx) => {
+          // Read again here, with the rows held: what the page last saw may be old.
+          const pricing = await readPricing(orgId, parentId, overrides, tx, true);
+          const { rules, plan } = pricing;
+          const priced = plan.filter((l) => l.leftAlone === null);
+          if (priced.length === 0) {
+            throw new LockRefused(
+              plan.length === 0
+                ? "There are no lots to price yet. Add lots to this parcel first."
+                : `No lot can take a price, so nothing was changed. ${leftAloneText(plan)}`,
+              "refused",
+            );
+          }
+          const changes = lotPriceChanges(plan);
+          const notAgreed = changes.some((l) => {
+            const c = agreed.get(l.childParcelId);
+            return c ? c.fromCents !== l.currentPriceCents || c.toCents !== l.askingPriceCents : l.currentPriceCents !== null;
+          });
+          if (notAgreed) {
+            throw new LockRefused("Locking would replace prices you haven't confirmed. Nothing was changed. Check the prices and confirm.", "changed", plan);
+          }
 
-        const facts = await loadChildFacts(orgId, parentId);
-        const lockedGrid = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? []).map((row) => {
-          // The engine computes the rules-derived asking price; an operator override
-          // (if supplied for this lot) wins at lock time.
-          const override = overrides[String(row.childParcelId)];
-          return {
-            childParcelId: row.childParcelId,
-            basePriceCents: row.basePriceCents,
-            premiumPct: row.premiumPct,
-            askingPriceCents: typeof override === "number" ? override : row.askingPriceCents,
-            override: typeof override === "number",
-          };
-        });
-
-        await db.transaction(async (tx) => {
           await tx.update(lotPricingRules).set({
-            lockedGrid,
+            lockedGrid: priced.map((l) => ({
+              childParcelId: l.childParcelId,
+              basePriceCents: l.basePriceCents,
+              premiumPct: l.premiumPct,
+              askingPriceCents: l.askingPriceCents,
+              override: l.override,
+            })),
             lockedAt: clock.now(),
             updatedAt: clock.now(),
-          }).where(eq(lotPricingRules.id, rules.id));
+          }).where(and(eq(lotPricingRules.id, rules.id), eq(lotPricingRules.organizationId, orgId)));
 
-          for (const row of lockedGrid) {
+          for (const row of changes) {
             await tx.update(properties).set({
               listPrice: String(row.askingPriceCents / 100),
               updatedAt: clock.now(),
@@ -357,11 +461,15 @@ export function registerLotPricingRoutes(app: Express): void {
               eq(properties.organizationId, orgId),
             ));
           }
-        });
+          return { ...pricing, lockedGrid: priced, changes };
+        }));
+        if (locked instanceof LockRefused) return answerRefusal(res, locked);
+        const { rules, basePerAcre, baseFrom, plan, lockedGrid, changes } = locked;
+        const leftAlone = plan.filter((l) => l.leftAlone !== null);
 
         // ── Canonical loop: this lock is a DECISION, and it was unrecorded ──
         //
-        // The transaction above wrote every child lot's listPrice. That is the
+        // The transaction above wrote the listPrice of each lot it could. That is the
         // asking price the market sees — the moment these numbers stop being a
         // preview and become an act, which is the criterion for adoption.
         //
@@ -416,10 +524,11 @@ export function registerLotPricingRoutes(app: Express): void {
                     `Lock asking prices on ${lockedGrid.length} lot(s) — ` +
                     `${formatCents(totalAskingCents)} total`,
                   rationale:
-                    `Base ${formatCents(basePerAcre)}/acre from ${rules.basePriceSource}, ` +
+                    `Base ${formatCents(basePerAcre)}/acre from ${baseFrom}, ` +
                     `${(rules.rules ?? []).length} premium rule(s), ` +
                     `${overridden.length} operator override(s). ` +
-                    `Each lot's listPrice was set from this grid. ` +
+                    `Each of these lots' listPrice was set from this grid. ` +
+                    (leftAlone.length > 0 ? `Left alone: ${leftAloneText(plan)} ` : "") +
                     `Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.`,
                   actorType: "user",
                   actorRef: userId,
@@ -460,16 +569,10 @@ export function registerLotPricingRoutes(app: Express): void {
                   // An override IS the option not taken, and the rules-derived price
                   // is genuinely available — which makes these real alternatives
                   // rather than the empty list most decisions honestly carry.
-                  alternatives: overridden.map((r) => {
-                    const derived = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? [])
-                      .find((g) => g.childParcelId === r.childParcelId);
-                    return {
-                      choice:
-                        `Lot ${r.childParcelId} at the rules-derived ` +
-                        `${formatCents(derived?.askingPriceCents ?? r.basePriceCents)}`,
-                      reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
-                    };
-                  }),
+                  alternatives: overridden.map((r) => ({
+                    choice: `Lot ${r.childParcelId} at the rules-derived ${formatCents(r.rulesPriceCents)}`,
+                    reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
+                  })),
                   // The operator's own answer (see lockBodySchema) — never defaulted.
                   // A date is what makes the loop ASK for an outcome. The outcome
                   // vocabulary (acquired / sold / offer_accepted / offer_rejected /
@@ -488,10 +591,11 @@ export function registerLotPricingRoutes(app: Express): void {
                     `Lock asking prices on ${lockedGrid.length} lot(s) — ` +
                     `${formatCents(totalAskingCents)} total`,
                   rationale:
-                    `Base ${formatCents(basePerAcre)}/acre from ${rules.basePriceSource}, ` +
+                    `Base ${formatCents(basePerAcre)}/acre from ${baseFrom}, ` +
                     `${(rules.rules ?? []).length} premium rule(s), ` +
                     `${overridden.length} operator override(s). ` +
-                    `Each lot's listPrice was set from this grid. ` +
+                    `Each of these lots' listPrice was set from this grid. ` +
+                    (leftAlone.length > 0 ? `Left alone: ${leftAloneText(plan)} ` : "") +
                     `Graded on the parent position: sold / abandoned — lot-level sell-through is not captured by this vocabulary.`,
                   actorType: "user",
                   actorRef: userId,
@@ -533,16 +637,10 @@ export function registerLotPricingRoutes(app: Express): void {
                   // An override IS the option not taken, and the rules-derived price
                   // is genuinely available — which makes these real alternatives
                   // rather than the empty list most decisions honestly carry.
-                  alternatives: overridden.map((r) => {
-                    const derived = computeLotPricingGrid(basePerAcre, facts, rules.rules ?? [])
-                      .find((g) => g.childParcelId === r.childParcelId);
-                    return {
-                      choice:
-                        `Lot ${r.childParcelId} at the rules-derived ` +
-                        `${formatCents(derived?.askingPriceCents ?? r.basePriceCents)}`,
-                      reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
-                    };
-                  }),
+                  alternatives: overridden.map((r) => ({
+                    choice: `Lot ${r.childParcelId} at the rules-derived ${formatCents(r.rulesPriceCents)}`,
+                    reason: `Operator priced it at ${formatCents(r.askingPriceCents)} instead`,
+                  })),
                   // The operator's own answer (see lockBodySchema) — never defaulted.
                   // A date is what makes the loop ASK for an outcome. The outcome
                   // vocabulary (acquired / sold / offer_accepted / offer_rejected /
@@ -569,9 +667,12 @@ export function registerLotPricingRoutes(app: Express): void {
           );
         }
 
-        logger.info("[SD-5] pricing grid locked", { orgId, userId, parentId, lotCount: lockedGrid.length });
+        logger.info("[SD-5] pricing grid locked", { orgId, userId, parentId, lotCount: lockedGrid.length, changed: changes.length });
         return res.json({
           lockedGrid,
+          // What really changed: a lot already at its price is not counted.
+          changed: changes,
+          leftAlone,
           lockedAt: clock.now().toISOString(),
           decisionSnapshotId,
           // Said outright, so a lock that saved prices but recorded no decision

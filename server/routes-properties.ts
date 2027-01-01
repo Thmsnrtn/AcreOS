@@ -557,13 +557,8 @@ export function registerPropertyRoutes(app: Express): void {
       }
       
       const validated = updatePropertySchema.parse(sanitizedBody);
-      // `dueDiligenceData` is one JSON column holding several things (research
-      // notes, the Pursue / Pass decision, tax-distress facts). A caller sends
-      // the keys it changed; the rest stay. Every other field not sent is
-      // already left alone by the partial schema.
-      if (validated.dueDiligenceData && typeof validated.dueDiligenceData === "object" && existingProperty.dueDiligenceData) {
-        validated.dueDiligenceData = { ...existingProperty.dueDiligenceData, ...validated.dueDiligenceData };
-      }
+      // A field not sent is left alone; so is each key of `dueDiligenceData` not
+      // sent (`updateProperty` merges that column in the database).
       const property = await storage.updateProperty(propertyId, validated, org.id);
 
       // Wave B — property.status_changed. `existingProperty` is the real
@@ -617,12 +612,8 @@ export function registerPropertyRoutes(app: Express): void {
         const lat = parseFloat(String(property.latitude));
         const lng = parseFloat(String(property.longitude));
         if (!isNaN(lat) && !isNaN(lng)) {
-          propertyEnrichmentService.enrichByCoordinates(lat, lng, {
-            propertyId,
-            state: property.state || undefined,
-            county: property.county || undefined,
-            apn: property.apn || undefined,
-          }).catch(err =>
+          // The readings about the old point went with it; this puts the new ones on file.
+          propertyEnrichmentService.enrichProperty(org.id, propertyId, true).catch(err =>
             logger.warn(`[AutoEnrich] Background enrichment failed for property ${propertyId}`, err instanceof Error ? err : undefined)
           );
         }

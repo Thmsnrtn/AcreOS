@@ -1,5 +1,5 @@
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { clientLogger } from "@/lib/clientLogger";
 import {
@@ -11,7 +11,8 @@ import {
   useLookupSoilData,
   useLookupEnvironmental,
   useRequestAIDossier,
-  useAIDossier,
+  useLatestAIDossier,
+  isDossierUnfinished,
   useChecklistAnnotations,
   type ChecklistAnnotation,
 } from "@/hooks/use-due-diligence";
@@ -57,9 +58,10 @@ import {
   Info,
   HelpCircle,
 } from "lucide-react";
-import { Verbs } from "@/lib/labels";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
+import { formatDate } from "@/lib/format";
 import type { DueDiligenceChecklist, DueDiligenceDossier } from "@shared/schema";
+import { NOT_ENOUGH_CHECKED } from "@shared/diligence/dossierWords";
 import {
   applyLookups,
   checklistProgress,
@@ -186,32 +188,20 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
   const [editingNotes, setEditingNotes] = useState<Record<string, string>>({});
   const [runningAll, setRunningAll] = useState(false);
   
-  const [dossierId, setDossierId] = useState<number | null>(null);
   const { mutateAsync: requestDossier, isPending: isRequestingDossier } = useRequestAIDossier();
-  const [shouldPollDossier, setShouldPollDossier] = useState(false);
-  
-  const { data: dossier, isLoading: isDossierLoading, error: dossierError } = useAIDossier(dossierId, {
-    enabled: !!dossierId,
-    refetchInterval: shouldPollDossier ? 3000 : false,
-  });
-  
-  useEffect(() => {
-    if (dossierError) {
-      setShouldPollDossier(false);
-    } else if (dossier) {
-      setShouldPollDossier(dossier.status === "running" || dossier.status === "queued");
-    }
-  }, [dossier, dossierError]);
+  const dossierQuery = useLatestAIDossier(propertyId);
+  const dossier = dossierQuery.data;
+  // An unanswered check counts as a bad one in both scores, so a dossier that
+  // could not check enough shows none.
+  const isScored = dossier?.recommendation !== NOT_ENOUGH_CHECKED;
 
   const handleGenerateDossier = async () => {
     try {
       const result = await requestDossier(propertyId);
       if (result.success && result.dossierId) {
-        setDossierId(result.dossierId);
-        setShouldPollDossier(true);
         toast({
-          title: "AI dossier requested",
-          description: "Generating comprehensive due diligence report…",
+          title: "AI dossier started",
+          description: "It can take a few minutes. You can leave this page and come back to it.",
         });
       }
     } catch (error: any) {
@@ -501,7 +491,8 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
           </CardHeader>
           <CardContent>
             <RequiredDisclaimer type="ai" className="mb-4" />
-            {!dossierId && !dossier && (
+            {dossierQuery.isPending && <Skeleton className="h-9 w-full" />}
+            {dossier === null && (
               <Button
                 type="button"
                 onClick={handleGenerateDossier}
@@ -525,7 +516,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
               </Button>
             )}
             
-            {dossierId && (isDossierLoading || dossier?.status === "queued" || dossier?.status === "running") && (
+            {isDossierUnfinished(dossier) && (
               <div
                 className="flex flex-col items-center justify-center py-6 space-y-3"
                 data-testid="dossier-loading"
@@ -534,7 +525,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
               >
                 <Loader2 className="w-8 h-8 animate-spin text-primary" aria-hidden="true" />
                 <p className="text-sm text-muted-foreground">
-                  {dossier?.status === "running" ? "Generating comprehensive analysis…" : "Queued for processing…"}
+                  {dossier?.status === "running" ? "Checking the property and writing the report…" : "Starting…"}
                 </p>
                 {dossier?.agentsAssigned && (
                   <div className="flex flex-wrap gap-1 justify-center">
@@ -554,33 +545,28 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
               </div>
             )}
 
-            {dossierError && (
-              <div className="text-center py-4" data-testid="dossier-error" role="alert">
-                <AlertTriangle className="w-8 h-8 text-destructive mx-auto mb-2" aria-hidden="true" />
-                <p className="text-sm text-destructive">Failed to load dossier</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleGenerateDossier}
-                  className="mt-2"
-                  aria-label="Retry loading dossier"
-                  data-testid="button-retry-dossier"
-                >
-                  {Verbs.RETRY}
-                </Button>
-              </div>
+            {dossierQuery.isLoadingError && (
+              <QueryErrorState
+                error={dossierQuery.error}
+                onRetry={() => void dossierQuery.refetch()}
+                isRetrying={dossierQuery.isFetching}
+                title="Couldn't load the AI dossier"
+                description="Any report already written is unchanged. Try again."
+                compact
+                testId="dossier-error"
+              />
             )}
 
             {dossier?.status === "failed" && (
               <div className="text-center py-4" data-testid="dossier-failed" role="alert">
                 <XCircle className="w-8 h-8 text-destructive mx-auto mb-2" aria-hidden="true" />
-                <p className="text-sm text-destructive">Dossier generation failed</p>
+                <p className="text-sm text-destructive">The dossier didn't finish, so there is no report.</p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => { setDossierId(null); handleGenerateDossier(); }}
+                  onClick={handleGenerateDossier}
+                  disabled={isRequestingDossier}
                   className="mt-2"
                   aria-label="Try again to generate AI dossier"
                   data-testid="button-regenerate-dossier"
@@ -597,6 +583,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                     <span className="text-sm font-medium">Recommendation:</span>
                     {getRecommendationBadge(dossier.recommendation)}
                   </div>
+                  {isScored && (
                   <div className="flex items-center gap-4 text-sm">
                     <div className="flex items-center gap-1" aria-label={`Investability ${dossier.investabilityScore}%`}>
                       <ShieldCheck className="w-4 h-4 text-acr-pos" aria-hidden="true" />
@@ -607,8 +594,15 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                       <span aria-hidden="true">Risk: <span className="tabular-nums">{dossier.riskScore}</span>%</span>
                     </div>
                   </div>
+                  )}
                 </div>
-                
+
+                {!isScored && (
+                  <p className="text-sm text-muted-foreground" data-testid="dossier-not-scored">
+                    There is no score, because too many checks got no answer. They are listed below.
+                  </p>
+                )}
+                {isScored && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span id="dossier-investability-label" className="text-xs text-muted-foreground">Investability</span>
@@ -635,6 +629,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                     />
                   </div>
                 </div>
+                )}
 
                 {(dossier.greenFlags && dossier.greenFlags.length > 0) && (
                   <section aria-labelledby="dossier-green-flags-label" className="space-y-1">
@@ -739,7 +734,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                       <AccordionContent>
                         <div className="space-y-2 text-sm">
                           {dossier.findings.environmental.wetlands && (
-                            <p><span className="font-medium">Wetlands:</span> Present on property</p>
+                            <p><span className="font-medium">Wetlands:</span> Mapped at the property's pin</p>
                           )}
                           {dossier.findings.environmental.floodZone && (
                             <p><span className="font-medium">Flood Zone:</span> {dossier.findings.environmental.floodZone}</p>
@@ -755,7 +750,7 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                             </div>
                           )}
                           {dossier.findings.environmental.clean && !dossier.findings.environmental.wetlands && (
-                            <p className="text-muted-foreground">No environmental concerns identified.</p>
+                            <p className="text-muted-foreground">Nothing found at the property's pin: flood zone, wetlands and EPA sites nearby. This is not a site inspection.</p>
                           )}
                         </div>
                       </AccordionContent>
@@ -836,13 +831,18 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                         <div className="flex items-center gap-2">
                           <TrendingUp className="w-4 h-4" aria-hidden="true" />
                           <span>Market comps</span>
-                          {dossier.findings.comps.trend && (
-                            <Badge variant="outline" className="text-xs">{dossier.findings.comps.trend}</Badge>
+                          {(dossier.findings.comps.unverified || dossier.findings.comps.trend) && (
+                            <Badge variant="outline" className="text-xs">
+                              {dossier.findings.comps.unverified ? "Not checked" : dossier.findings.comps.trend}
+                            </Badge>
                           )}
                         </div>
                       </AccordionTrigger>
                       <AccordionContent>
                         <div className="space-y-2 text-sm">
+                          {dossier.findings.comps.unverified && (
+                            <p className="text-muted-foreground">No source of area sales answered. Look for comparable sales yourself before you make an offer.</p>
+                          )}
                           {dossier.findings.comps.medianPrice !== undefined && (
                             <p><span className="font-medium">Median Price:</span> ${dossier.findings.comps.medianPrice.toLocaleString()}</p>
                           )}
@@ -892,6 +892,22 @@ export function DueDiligencePanel({ propertyId }: DueDiligencePanelProps) {
                     <p className="text-sm text-muted-foreground mt-1">{dossier.executiveSummary}</p>
                   </div>
                 )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    {dossier.completedAt ? `Written ${formatDate(dossier.completedAt)}` : null}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleGenerateDossier}
+                    disabled={isRequestingDossier}
+                    aria-busy={isRequestingDossier}
+                    data-testid="button-rerun-dossier"
+                  >
+                    Write a new dossier
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>

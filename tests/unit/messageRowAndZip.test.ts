@@ -31,6 +31,13 @@ describe("a message row", () => {
     // A long date keeps the zone written in it. (The audit of 2026-12-31: it was read on the company's clock.)
     ["Fri Mar 14 2025 16:05:00 GMT-0400 (Eastern Daylight Time)", "2025-03-14T20:05:00.000Z"],
     ["Fri Mar 14 2025 16:05:00 GMT-0700 (Mountain Standard Time)", "2025-03-14T23:05:00.000Z"],
+    // The zone only in brackets was dropped, and the time read on the company's clock.
+    ["Fri Mar 14 2025 16:05:00 GMT+0200 (Eastern European Standard Time)", "2025-03-14T14:05:00.000Z"],
+    ["2025-03-14 16:05 (UTC)", "2025-03-14T16:05:00.000Z"],
+    ["2025-03-14 16:05 (Coordinated Universal Time)", "2025-03-14T16:05:00.000Z"],
+    ["3/14/2025 4:05 PM (PDT)", "2025-03-14T23:05:00.000Z"],
+    ["2025-03-14 16:05:00 (Mountain Standard Time)", "2025-03-14T23:05:00.000Z"],
+    ["2025-03-14 16:05 (Fri)", "2025-03-14T20:05:00.000Z"],
     ["2025-03-14 16:05:00.123 UTC", "2025-03-14T16:05:00.123Z"],
     ["2025-03-14 4:05 PM PDT", "2025-03-14T23:05:00.000Z"],
     ["2025-03-14T16:05:00+0530", "2025-03-14T10:35:00.000Z"],
@@ -49,6 +56,7 @@ describe("a message row", () => {
     // The audit of 2026-12-31: dates like these were stored, as 2001 or as the next month.
     "Mar 14, 4:05 PM", "Mar 14", "3/14", "row 5", "2/30/2025", "2025-02-30", "2/29/2025", "14/03/2025", "14.03.2025", "Mar 2025", "2025", "March 14 25",
     "Marble 14, 2025", "2025-03-14 25:00", "2025-03-14 16:75", "3/14/2025 13:05 PM", "3/14/2025 16", "2025-03-14 or 2025-03-15", "sent 2025-03-14",
+    "2025-03-14 16:05 (Pacific Time)", "2025-03-14 16:05 (IST)", "2025-03-14 16:05 (GMT-4)",
     "2025-03-14 16:05 IST", "2025-03-14 16:05 EST-0500", "2025-03-14T16:05:00+99:00"])("the date %s is refused, not guessed", (raw) => {
     expect(() => read({ sentAt: raw })).toThrow(MessageRowError);
   });

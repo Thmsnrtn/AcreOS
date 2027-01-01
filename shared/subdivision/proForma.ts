@@ -41,6 +41,8 @@ export interface ProFormaInputs {
   lotCount: number | null;
   /** The LOCKED lot-pricing grid (lot_pricing_rules.lockedGrid) — null when not yet locked. */
   lockedGrid: ProFormaLockedGridRow[] | null;
+  /** Lots with neither a locked price nor one of their own, by name: the total would be short by them. */
+  unpricedLots?: string[];
   /** The carry projection over the county timeline (from carryCost.projectCarryCost). */
   carry: CarryCostResult;
 }
@@ -89,6 +91,11 @@ export function computeProForma(inputs: ProFormaInputs): ProFormaResult {
       cents: null,
       refusedReason:
         "No locked pricing grid: lock the lot-pricing grid before projecting gross proceeds. Refusing to assume an asking price.",
+    };
+  } else if (inputs.unpricedLots?.length) {
+    grossProceeds = {
+      cents: null,
+      refusedReason: `No price recorded for ${inputs.unpricedLots.join(", ")}, so the total would be short.`,
     };
   } else {
     let sum = 0;
@@ -148,7 +155,7 @@ export function computeProForma(inputs: ProFormaInputs): ProFormaResult {
       p50Cents: null,
       p90Cents: null,
       refusedReason:
-        "Insufficient inputs for net margin: it needs both gross proceeds (a locked grid) and COGS (what the lots cost).",
+        "Insufficient inputs for net margin: it needs both gross proceeds (a locked grid and a price for every lot) and COGS (what the lots cost).",
       carryRefusedReason: null,
     };
   } else {

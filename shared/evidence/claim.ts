@@ -228,15 +228,6 @@ export const PREDICATES: readonly PredicateSpec[] = [
     freshnessHorizonDays: 730,
   },
   {
-    id: "property.wetlands_percentage",
-    subjectType: "property",
-    kind: "number",
-    label: "Share of parcel in wetlands",
-    freshnessHorizonDays: 730,
-    numericTolerance: 0.5,
-    unit: "percent",
-  },
-  {
     id: "property.wildfire_hazard_class",
     subjectType: "property",
     kind: "enum",

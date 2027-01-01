@@ -14,8 +14,16 @@
  * "letter to my own parcel" moments.
  */
 import { db } from "../db";
-import { leads, properties, mailingOrderPieces, mailingOrders, TEST_MAIL_PIECE_STATUS } from "@shared/schema";
-import { and, eq, inArray, gte, isNotNull, sql, isNull } from "drizzle-orm";
+import {
+  leads,
+  mailingOrderPieces,
+  mailingOrders,
+  mailShipmentPieces,
+  mailShipments,
+  properties,
+  TEST_MAIL_PIECE_STATUS,
+} from "@shared/schema";
+import { and, eq, inArray, gte, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 import { leadHasStoppedMail } from "./leadContactability";
@@ -25,7 +33,74 @@ import { leadHasStoppedMail } from "./leadContactability";
  * An UNCONFIRMED piece (the provider's answer was lost) is deliberately not
  * here: it may have been printed, and a second letter cannot be recalled.
  */
-const NOT_MAILED_PIECE_STATUSES: ReadonlySet<string> = new Set(["failed", TEST_MAIL_PIECE_STATUS]);
+const NOT_MAILED_PIECE_STATUSES = ["failed", TEST_MAIL_PIECE_STATUS, "suppressed"];
+
+/** Composer mailings that never left. Cancelling one leaves its pieces "pending", so the mailing itself is asked. */
+const NOT_MAILED_SHIPMENT_STATUSES = ["cancelled", "failed"];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * THE rule for "mailed recently": leads with a piece that went out (or may
+ * have) since `since`. The two mail tables are the campaign's
+ * (`mailing_order_pieces`) and the Outreach composer's
+ * (`mail_shipment_pieces`); the composer and the campaign both ask here. A
+ * composer mailing still in its hold counts, so the same person is not mailed
+ * twice in the half hour before it leaves.
+ */
+export async function leadsMailedSince(organizationId: number, since: Date): Promise<Set<number>> {
+  const [campaign, composer] = await Promise.all([
+    db
+      .selectDistinct({ leadId: mailingOrderPieces.leadId })
+      .from(mailingOrderPieces)
+      .innerJoin(mailingOrders, eq(mailingOrderPieces.mailingOrderId, mailingOrders.id))
+      .where(and(
+        eq(mailingOrders.organizationId, organizationId),
+        isNotNull(mailingOrderPieces.leadId),
+        gte(mailingOrderPieces.createdAt, since),
+        notInArray(mailingOrderPieces.status, NOT_MAILED_PIECE_STATUSES),
+      )),
+    db
+      .selectDistinct({ leadId: mailShipmentPieces.leadId })
+      .from(mailShipmentPieces)
+      .innerJoin(mailShipments, eq(mailShipmentPieces.shipmentId, mailShipments.id))
+      .where(and(
+        eq(mailShipments.organizationId, organizationId),
+        eq(mailShipmentPieces.organizationId, organizationId),
+        isNotNull(mailShipmentPieces.leadId),
+        gte(mailShipmentPieces.createdAt, since),
+        notInArray(mailShipmentPieces.status, NOT_MAILED_PIECE_STATUSES),
+        notInArray(mailShipments.status, NOT_MAILED_SHIPMENT_STATUSES),
+      )),
+  ]);
+  return new Set([...campaign, ...composer].map((p) => p.leadId).filter((id): id is number => id !== null));
+}
+
+/** Addresses the post office returned a piece from since `since`, in either mail table. */
+async function returnedAddressKeysSince(organizationId: number, since: Date): Promise<Set<string>> {
+  const [campaign, composer] = await Promise.all([
+    db
+      .select({ address: mailingOrderPieces.recipientAddressLine1, zip: mailingOrderPieces.recipientZipCode })
+      .from(mailingOrderPieces)
+      .innerJoin(mailingOrders, eq(mailingOrderPieces.mailingOrderId, mailingOrders.id))
+      .where(and(
+        eq(mailingOrders.organizationId, organizationId),
+        eq(mailingOrderPieces.status, "returned"),
+        gte(mailingOrderPieces.createdAt, since),
+      )),
+    db
+      .select({ address: mailShipmentPieces.addressLine1, zip: mailShipmentPieces.zip })
+      .from(mailShipmentPieces)
+      .where(and(
+        eq(mailShipmentPieces.organizationId, organizationId),
+        eq(mailShipmentPieces.status, "returned"),
+        gte(mailShipmentPieces.createdAt, since),
+      )),
+  ]);
+  return new Set(
+    [...campaign, ...composer].filter((r) => r.address).map((r) => `${normalizeAddress(r.address)}|${normalizeAddress(r.zip)}`),
+  );
+}
 
 export interface PreMailDedupeInput {
   organizationId: number;
@@ -156,45 +231,14 @@ export async function runPreMailDedupe(
 
   // 3. Pull mail pieces sent in the last N days for this org so we can
   //    skip re-mails inside the cooldown window.
-  const since = new Date(clock.nowMs() - recentMailWindowDays * 24 * 60 * 60 * 1000);
+  const since = new Date(clock.nowMs() - recentMailWindowDays * DAY_MS);
   let recentMailedLeadIds = new Set<number>();
   let returnedAddressKeys = new Set<string>();
   try {
-    const recentPieces = await db
-      .select({
-        leadId: mailingOrderPieces.leadId,
-        status: mailingOrderPieces.status,
-        address: mailingOrderPieces.recipientAddressLine1,
-        zip: mailingOrderPieces.recipientZipCode,
-        createdAt: mailingOrderPieces.createdAt,
-      })
-      .from(mailingOrderPieces)
-      .innerJoin(mailingOrders, eq(mailingOrderPieces.mailingOrderId, mailingOrders.id))
-      .where(and(
-        eq(mailingOrders.organizationId, organizationId),
-        gte(mailingOrderPieces.createdAt, since),
-      ));
-    for (const p of recentPieces) {
-      // Only a piece that went out is a recent mailing. A rejected piece was
-      // never printed, and a test piece prints nothing: counting either
-      // refused the real mailing for the whole window.
-      if (p.leadId != null && !NOT_MAILED_PIECE_STATUSES.has(p.status)) recentMailedLeadIds.add(p.leadId);
-    }
+    recentMailedLeadIds = await leadsMailedSince(organizationId, since);
     // Returned-mail lookup — broader window (the address is bad regardless of
     // when it returned). One year is the right horizon for USPS DPV churn.
-    const returnedSince = new Date(clock.nowMs() - 365 * 24 * 60 * 60 * 1000);
-    const returned = await db
-      .select({ address: mailingOrderPieces.recipientAddressLine1, zip: mailingOrderPieces.recipientZipCode })
-      .from(mailingOrderPieces)
-      .innerJoin(mailingOrders, eq(mailingOrderPieces.mailingOrderId, mailingOrders.id))
-      .where(and(
-        eq(mailingOrders.organizationId, organizationId),
-        eq(mailingOrderPieces.status, "returned"),
-        gte(mailingOrderPieces.createdAt, returnedSince),
-      ));
-    for (const r of returned) {
-      if (r.address) returnedAddressKeys.add(`${normalizeAddress(r.address)}|${normalizeAddress(r.zip)}`);
-    }
+    returnedAddressKeys = await returnedAddressKeysSince(organizationId, new Date(clock.nowMs() - 365 * DAY_MS));
   } catch (err) {
     logger.warn("[PreMailDedupe] mail history lookup failed (non-fatal)", err instanceof Error ? err : undefined);
   }

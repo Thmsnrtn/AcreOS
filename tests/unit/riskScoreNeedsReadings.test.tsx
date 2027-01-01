@@ -39,17 +39,17 @@ const enrich = async (results: Record<string, unknown>) => {
 };
 
 describe("what the server writes", () => {
-  it("every lookup failed: no risk, investment or overall score", async () => {
+  // 2026-12-31: there is no investment, development or overall score any more. They
+  // were worked out from distances no source returned, so every parcel scored alike.
+  it("every lookup failed: no score of any kind", async () => {
     const r = await enrich({});
-    expect(r.scores?.riskScore).toBeUndefined();
-    expect(r.scores?.investmentScore).toBeUndefined();
-    expect(r.scores?.overallScore).toBeUndefined();
+    expect(r.scores ?? {}).toEqual({});
     expect(r.hazards?.overallRiskLevel).toBeUndefined();
   });
 
   it("only flood and wetlands answered, both clear: a number, never \"low\"", async () => {
     const r = await enrich({ flood_zone: { zone: "Zone X", riskLevel: "low" }, wetlands: { hasWetlands: false } });
-    expect(r.scores?.riskScore).toBe(0);
+    expect(r.scores).toEqual({ riskScore: 0 });
     expect(r.hazards?.overallRiskLevel).toBeUndefined();
   });
 
@@ -73,11 +73,12 @@ describe("what the screens say", () => {
   afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; });
   const at = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   // Saved before the rule: every lookup failed and it still scored.
-  const OLD: EnrichmentData = { hazards: { overallRiskScore: 0, overallRiskLevel: "low" }, scores: { overallScore: 55, investmentScore: 60, developmentScore: 50, riskScore: 0 } };
+  const OLD = { hazards: { overallRiskScore: 0, overallRiskLevel: "low" }, scores: { overallScore: 55, investmentScore: 60, developmentScore: 50, riskScore: 0 } } as EnrichmentData;
 
   it("an old row with no readings: Unknown, and why, with no green", async () => {
     await act(async () => root.render(<PropertyEnrichmentWidget enrichmentData={OLD} />));
-    expect(at("score-overall")!.textContent).toBe("Overall ScoreUnknown");
+    // The old row's made-up scores are not shown at all (2026-12-31).
+    expect(document.body.textContent).not.toMatch(/Investment|Development|Overall Score|55|60/);
     expect(at("score-risk-value")!.textContent).toBe("Unknown");
     expect(at("score-risk-value")!.className).not.toContain("acr-pos");
     expect(at("overall-risk-value")!.textContent).toBe("Unknown");
@@ -86,16 +87,19 @@ describe("what the screens say", () => {
 
   it("some readings: the score, and what it was worked out without", async () => {
     await act(async () => root.render(<PropertyEnrichmentWidget enrichmentData={{ ...OLD, hazards: { floodZone: "Zone AE", floodRisk: "high", wetlandsPresent: false } }} />));
-    expect(at("score-risk-value")!.textContent).toBe("30");
+    expect(at("score-risk-value")!.textContent).toBe("30 of 100, higher is riskier");
     expect(at("scores-missing")!.textContent).toBe("Risk is from the readings we have. Not checked: earthquake, wildfire.");
   });
 
-  it("the list card shows no score worked out from nothing", async () => {
+  // 2026-12-31: the "Distress" badge was the land's own score, not the owner's. It is gone.
+  it("the list card shows no score, with readings or without", async () => {
     const row = { id: 1, sizeAcres: "5", marketValue: "1000" };
-    await act(async () => root.render(<PropertyCardFacts property={{ ...row, enrichmentData: OLD }} />));
+    const withFacts = (enrichmentData: EnrichmentData) => ({ ...row, enrichmentData });
+    await act(async () => root.render(<PropertyCardFacts property={withFacts(OLD)} />));
     expect(document.body.textContent).toContain("5"); // it rendered
     expect(document.body.textContent).not.toMatch(/Distress/);
-    await act(async () => root.render(<PropertyCardFacts property={{ ...row, enrichmentData: { ...OLD, hazards: { floodRisk: "low" } } }} />));
-    expect(document.body.textContent).toMatch(/Distress/);
+    await act(async () => root.render(<PropertyCardFacts property={withFacts({ ...OLD, hazards: { floodRisk: "low" } })} />));
+    expect(document.body.textContent).toContain("5");
+    expect(document.body.textContent).not.toMatch(/Distress/);
   });
 });

@@ -181,6 +181,19 @@ describe.runIf(realDbAvailable)("importing a message history", () => {
     expect((await storage.getLead(org, jane.id))!.doNotContact).toBe(true);
   });
 
+  it("a number too short to be one marks nobody, and says so instead of counting them", async () => {
+    const jane = await lead({ phone: "555", phoneNormalized: null });
+    expect(await upload(HEAD, `${jane.email},sms,STOP,2025-02-02 10:00,received`)).toMatchObject({ successCount: 1, result: { optedOut: 0, stopsWithoutPhone: [jane.email] } });
+    expect((await storage.getLead(org, jane.id))!.doNotContact).toBe(false);
+  });
+
+  it("names the first fifty with no number, and counts the rest", async () => {
+    const people = await Promise.all(Array.from({ length: 53 }, () => lead({ phone: null, phoneNormalized: null })));
+    const { result } = await upload(HEAD, ...people.map((p) => `${p.email},sms,STOP,2025-02-02 10:00,received`));
+    expect(result).toMatchObject({ optedOut: 0, moreStopsWithoutPhone: 3 });
+    expect((result as { stopsWithoutPhone: string[] }).stopsWithoutPhone).toHaveLength(50);
+  });
+
   it("never files one company's messages under another's lead", async () => {
     const [theirs] = await db.insert(s.leads).values({ organizationId: orgs[1], firstName: "T", lastName: tag, email: `theirs@${tag}.test` } as never).returning();
     expect(await upload(HEAD, `theirs@${tag}.test,email,hi,2025-01-02,received`)).toMatchObject({ successCount: 0, errorCount: 1 });

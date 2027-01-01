@@ -226,7 +226,9 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
     const res = await request(app).post(`/api/parcels/${parentId}/pricing-rules/preview`).send({});
     expect(res.status).toBe(200);
     expect(res.body.basePerAcreCents).toBe(100_000);
-    expect(res.body.grid).toEqual([
+    // 2026-12-31: a row now also says the lot's price now and whether locking would change it.
+    expect(res.body.grid).toHaveLength(3);
+    expect(res.body.grid).toMatchObject([
       { childParcelId: corner, childLotNumber: "1", sizeAcres: 2, basePriceCents: 200_000, premiumPct: 0.1, askingPriceCents: 220_000, matchedRules: [{ attribute: "corner", premiumPct: 0.1 }] },
       { childParcelId: plain, childLotNumber: "2", sizeAcres: 3, basePriceCents: 300_000, premiumPct: 0, askingPriceCents: 300_000, matchedRules: [] },
       { childParcelId: none, childLotNumber: "3", sizeAcres: 1, basePriceCents: 100_000, premiumPct: 0, askingPriceCents: 100_000, matchedRules: [] },
@@ -253,7 +255,9 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
           feature("parent_boundary"),
           feature("lot", { lotNumber: "1", areaAcres: 1.5 }),
           feature("lot", { lotNumber: "2", areaAcres: 2.25 }),
-          feature("lot", { lotNumber: "3" }),
+          // 2026-12-31: a lot with no typed acres was left out of the total. It is
+          // now measured from its shape; this one is about an acre.
+          { ...feature("lot", { lotNumber: "3" }), geometry: { type: "Polygon", coordinates: [square[0].map(([x, y]) => [x * 0.00058, y * 0.00058])] } },
           feature("road_centerline", { frontageFeet: 300 }),
           feature("road_centerline", { frontageFeet: 120 }),
         ],
@@ -263,8 +267,8 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
     expect({
       lotCount: created.body.plan.lotCount,
       totalRoadFeet: Number(created.body.plan.totalRoadFeet),
-      totalAcres: Number(created.body.plan.totalAcres),
-    }).toEqual({ lotCount: 3, totalRoadFeet: 420, totalAcres: 3.75 });
+      totalAcres: Math.round(Number(created.body.plan.totalAcres) * 10) / 10,
+    }).toEqual({ lotCount: 3, totalRoadFeet: 420, totalAcres: 4.8 });
 
     const changed = await request(app).patch(`/api/plans/${created.body.plan.id}`).send({
       geojson: { type: "FeatureCollection", features: [feature("lot", { lotNumber: "1", areaAcres: 4 })] },

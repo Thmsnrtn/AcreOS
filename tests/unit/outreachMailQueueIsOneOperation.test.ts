@@ -99,6 +99,7 @@ vi.mock("../../server/db", () => {
         return [];
       };
       const chain: any = {
+        innerJoin: () => chain,
         where: (w: unknown) => {
           where = dialect.sqlToQuery(w as SQL);
           return chain;
@@ -143,7 +144,8 @@ vi.mock("../../server/db", () => {
     lockChain = run.catch(() => undefined);
     return run;
   };
-  return { db: { select, transaction } };
+  // 2026-12-31: the quote also asks who was mailed recently, in both mail tables.
+  return { db: { select, selectDistinct: select, transaction } };
 });
 // The physical-mail lane (founder decisions 2026-10-17) is pinned by
 // houseMailLane.test.ts; here it resolves to the house lane, whose pieces are
@@ -234,7 +236,8 @@ function app() {
 // A POSTCARD: a house postcard is pre-paid at queue time, which is the debit
 // these cases pin. (A house LETTER is charged per piece at send, after it is
 // rendered and counted — founder decision 2026-10-18; pinned below.)
-const BASE = { pieceType: "postcard_4x6", speed: "standard" };
+// 2026-12-31: a mailing needs a message, so every one here has it.
+const BASE = { pieceType: "postcard_4x6", speed: "standard", copy: "Hi {firstName}, we buy land." };
 const TX = { audienceFilter: { states: ["TX"], counties: ["Hidalgo"] }, ...BASE };
 
 async function quoted(body: Record<string, unknown> = TX) {
