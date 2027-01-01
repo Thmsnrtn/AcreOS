@@ -34,12 +34,16 @@ async function processDomainAudits() {
     // four keys were dead while presence checks said "live".
     const { credentialLivenessDetector } = await import('../services/audit/detectors/credentialLivenessDetector');
 
+    // Rates that stop being true on a known date: warn before they do.
+    const { datedTablesDetector } = await import('../services/audit/detectors/datedTablesDetector');
+
     const result = await runDomainAudits([
       ...financeDetectors,
       observationRateDetector,
       ...aiQualityDetectors,
       platformEmailIdentityDetector,
       credentialLivenessDetector,
+      datedTablesDetector,
     ]);
     // Owed credit refunds are re-run BEFORE the stale sweep: one that still
     // cannot be written is re-raised (re-opened, last seen now), so money a
