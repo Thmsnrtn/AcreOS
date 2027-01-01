@@ -89,7 +89,7 @@ beforeEach(async () => {
     const method = (init?.method ?? "GET").toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     if (method !== "GET") sent.push({ url, key: new Headers(init?.headers).get("Idempotency-Key"), body });
-    const next = /send-email|\/sms$/.test(url) ? answers.shift() : undefined;
+    const next = url.includes("send-email") || url.endsWith("/sms") ? answers.shift() : undefined;
     if (next === null) throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify(next?.body ?? answer(method, url, body)), { status: next?.status ?? 200, headers: { "Content-Type": "application/json" } });
   }));
