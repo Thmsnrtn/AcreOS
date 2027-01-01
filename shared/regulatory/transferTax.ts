@@ -441,6 +441,13 @@ export function transferTaxRuleFor(state: string, county?: string | null, asOfIs
   return rule?.previous && rule.effectiveFrom && asOfIsoDate < rule.effectiveFrom ? rule.previous : rule;
 }
 
+/** The rows that stop on a date, and the last day each covers. Read by the daily warning, so a row's end is never a surprise. */
+export function datedTransferTaxRules(): Array<{ place: string; effectiveThrough: string; citation: string }> {
+  return [TRANSFER_TAX_RULES, TRANSFER_TAX_COUNTY_RULES].flatMap((table) =>
+    Object.entries(table).flatMap(([place, rule]) =>
+      rule.effectiveThrough ? [{ place: place.split("|").join(" "), effectiveThrough: rule.effectiveThrough, citation: rule.citation }] : []));
+}
+
 /** Tax on `amountUsd` at one statutory rate, in cents, honouring the statute's rounding. */
 function taxAtRateCents(amountUsd: number, rate: StatutoryRate): number {
   if (amountUsd <= 0) return 0;
