@@ -117,15 +117,67 @@ describe.runIf(realDbAvailable)("the full export", () => {
     expect((await parsed("offer-letters.csv"))[0]).toMatchObject({ offerAmount: "9000", letterContent: `Dear Ada,\n${MINE}` });
   });
 
-  it("reads them past the first thousand, and only this organization's", async () => {
-    const table = tables.FULL_EXPORT_TABLES.find((t) => t.entity === "lead-activities")!;
+  // 2027-01-01: these tables are read a page at a time and compressed as they
+  // are read, so this opens the packed file instead of counting the rows read.
+  it("reads them to the end, whichever side of a page that falls, and only this organization's", async () => {
+    const { buildZipArchive } = await import("../../server/services/migrationJobs");
+    const activities = async (org: number) => {
+      const { files, counts, tooLarge } = await tables.packFullExportTables(org, new Set(["lead-activities"]));
+      expect(tooLarge).toEqual([]);
+      const csv = await (await JSZip.loadAsync(await buildZipArchive(files), { checkCRC32: true })).file("lead-activities.csv")!.async("string");
+      return { counts, rows: (await import("../../server/services/importExport")).parseCSV(csv) };
+    };
     const [org] = await db.insert(s.organizations).values({ name: `many-${tag}`, slug: `many-${tag}`, ownerId: `many-${tag}` } as never).returning();
     orgs.push(org.id);
     const [lead] = await db.insert(s.leads).values({ organizationId: org.id, firstName: "Bo", lastName: "Many" } as never).returning();
-    await db.insert(s.leadActivities).values(Array.from({ length: 1005 }, (_, i) => ({ organizationId: org.id, leadId: lead.id, type: "note_added", description: `n${i}` })));
-    const rows = await table.read(org.id);
-    expect(new Set(rows.map((r) => r.description)).size).toBe(1005);
-    expect(rows).toHaveLength(1005);
+    const note = (i: number) => ({ organizationId: org.id, leadId: lead.id, type: "note_added", description: `n${i} é` });
+    await db.insert(s.leadActivities).values(Array.from({ length: 400 }, (_, i) => note(i)));
+    for (const total of [400, 1005]) {
+      if (total > 400) await db.insert(s.leadActivities).values(Array.from({ length: total - 400 }, (_, i) => note(400 + i)));
+      const { rows, counts } = await activities(org.id);
+      expect(rows.map((r) => r.description)).toEqual(Array.from({ length: total }, (_, i) => `n${i} é`));
+      expect(counts).toEqual({ leadActivities: total });
+    }
+  });
+
+  // A large inbox was read into memory whole, HTML and all.
+  it("an email's HTML goes in only where it has no text", async () => {
+    const [org] = await db.insert(s.organizations).values({ name: `html-${tag}`, slug: `html-${tag}`, ownerId: `html-${tag}` } as never).returning();
+    orgs.push(org.id);
+    const mail = { organizationId: org.id, senderEmail: "a@x.test", recipientEmail: "b@x.test" };
+    await db.insert(s.inboxMessages).values([
+      { ...mail, bodyText: "hello", bodyHtml: "<p>hello</p>" }, { ...mail, bodyText: " ", bodyHtml: "<p>only here</p>" }, { ...mail, bodyHtml: "<p>nor here</p>" },
+    ]);
+    const table = tables.FULL_EXPORT_TABLES.find((t) => t.entity === "inbox-messages")!;
+    expect((await table.readPage!(org.id, 0)).map((m) => m.bodyHtml)).toEqual([null, "<p>only here</p>", "<p>nor here</p>"]);
+  });
+
+  it("a file too large to build is left out whole, with a note in its place, and the rest is complete", async () => {
+    const [org] = await db.insert(s.organizations).values({ name: `big-${tag}`, slug: `big-${tag}`, ownerId: `big-${tag}` } as never).returning();
+    orgs.push(org.id);
+    const { randomBytes } = await import("node:crypto");
+    const mail = () => ({ organizationId: org.id, senderEmail: "a@x.test", recipientEmail: "b@x.test", bodyText: randomBytes(600).toString("base64") });
+    await db.insert(s.inboxMessages).values(Array.from({ length: 450 }, mail)); // over two pages that hardly compress
+    await db.insert(s.tasks).values({ organizationId: org.id, title: "Call Ada", createdBy: "u" } as never);
+    const inbox = tables.FULL_EXPORT_TABLES.find((t) => t.entity === "inbox-messages")!;
+    const read = vi.spyOn(inbox as { readPage: NonNullable<typeof inbox.readPage> }, "readPage");
+    const all = new Set(tables.FULL_EXPORT_TABLES.map((t) => t.entity));
+    const { files, counts, tooLarge } = await tables.packFullExportTables(org.id, all, 60_000);
+    expect(tooLarge).toEqual(["inbox-messages.csv"]);
+    expect(read.mock.calls.length, "it stops reading once it is over").toBe(1);
+    read.mockRestore();
+    const names = files.map((f) => f.name);
+    expect(names).toContain("inbox-messages-NOT-INCLUDED.txt");
+    expect(names).not.toContain("inbox-messages.csv");
+    expect(names).toContain("offer-letters.csv"); // after it in the list
+    expect(counts).toMatchObject({ tasks: 1, offerLetters: 0 });
+    expect(counts).not.toHaveProperty("inboxMessages");
+    // The room is shared: what one file takes, the next can't have.
+    const sizes = new Map(files.flatMap((f) => ("packed" in f ? [[f.name, f.packed.deflated.length] as const] : [])));
+    const two = new Set(["campaigns", "tasks"]);
+    const room = sizes.get("campaigns.csv")! + sizes.get("tasks.csv")!;
+    expect((await tables.packFullExportTables(org.id, two, room)).tooLarge).toEqual([]);
+    expect((await tables.packFullExportTables(org.id, two, room - 1)).tooLarge).toEqual(["tasks.csv"]);
   });
 
   it("the README says what the archive leaves out, and that emails are not in the texts file", async () => {
@@ -134,6 +186,8 @@ describe.runIf(realDbAvailable)("the full export", () => {
     for (const left of ["conversations with Pax", "sequence email that went to each person", "call transcripts", "postal mail history", "rehab budgets", "buyers"]) {
       expect(readme.replace(/\s+/g, " "), left).toContain(left);
     }
+    expect(readme.replace(/\s+/g, " ")).toContain("A lead you deleted isn't in `leads.csv`. Their texts, emails, call notes, offers and offer letters are still in those files.");
+    expect(JSON.parse(await text("schema.json")).notIncluded).toEqual([]);
   });
 
   it("writes money in dollars and never runs a formula", async () => {

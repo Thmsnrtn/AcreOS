@@ -26,6 +26,7 @@ const job = (id: number, status: string, over: Partial<Job> = {}): Job =>
 
 let jobs: Job[] | "fails" = [];
 let downloadStatus = 200;
+let lookFails = false;
 const calls: string[] = [];
 let host: HTMLDivElement;
 let root: Root;
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   jobs = [];
   downloadStatus = 200;
+  lookFails = false;
   calls.length = 0;
   toast.mockReset();
   URL.createObjectURL = vi.fn(() => "blob:x");
@@ -51,6 +53,7 @@ beforeEach(() => {
       return json({ jobId: 50, status: "queued" }, 202);
     }
     if (url === "/api/export/jobs") return json({ jobs });
+    if (lookFails) return json({ message: "no" }, 503);
     return json(jobs.find((j) => url === `/api/export/jobs/${j.id}`) ?? {});
   }));
   host = document.createElement("div");
@@ -125,6 +128,17 @@ describe("a finished archive is offered, not rebuilt", () => {
     await click("button-download-ready-archive");
     expect(calls.filter((c) => c.startsWith("POST"))).toHaveLength(1);
     expect(calls).toContain("GET /api/export/jobs/50/download");
+  });
+
+  it("one look that fails is not an error: the build goes on and the list takes over", async () => {
+    await open();
+    await click("button-download-archive");
+    lookFails = true;
+    await pass(2_100);
+    lookFails = false;
+    await pass(6_000);
+    expect(toast).not.toHaveBeenCalled();
+    expect(q("text-archive-building")!.textContent).toContain("still being built");
   });
 
   it("one that stopped while they were away is said to have stopped", async () => {

@@ -44,11 +44,14 @@ function sources(dir: string): string[] {
 const nameOf = (n: ts.PropertyName): string | null =>
   ts.isIdentifier(n) || ts.isStringLiteralLike(n) ? n.text : ts.isComputedPropertyName(n) && ts.isStringLiteralLike(n.expression) ? n.expression.text : null;
 
+/** Whether a text names the structured-data vocabulary, as a word of its own. */
+const namesSchemaOrg = (text: string): boolean => text.split(/[^a-z.]+/i).some((word) => word === "schema.org");
+
 /** What a file says that only a rating of our own would say. */
 function ratingsIn(path: string, text: string): { buildsStructuredData: boolean; found: string[] } {
   if (path.endsWith(".html")) {
     const html = stripHtmlComments(text);
-    const buildsStructuredData = html.includes("schema.org");
+    const buildsStructuredData = namesSchemaOrg(html);
     const found = [...html.matchAll(/"(aggregateRating|reviewRating|ratingValue|review|reviews)"|itemprop="(\w*rating\w*|review)"/gi)].map((m) => m[0]);
     return { buildsStructuredData, found };
   }
@@ -58,7 +61,7 @@ function ratingsIn(path: string, text: string): { buildsStructuredData: boolean;
   let buildsStructuredData = false;
   const visit = (n: ts.Node): void => {
     if (ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n)) {
-      if (n.text.includes("schema.org")) buildsStructuredData = true;
+      if (namesSchemaOrg(n.text)) buildsStructuredData = true;
       if (RATING_WORDS.test(n.text)) found.push(n.text.slice(0, 60));
     } else if (ts.isIdentifier(n) && RATING_WORDS.test(n.text)) {
       found.push(n.text);
