@@ -538,6 +538,14 @@ export interface EmailOptions {
   retryConfig?: Partial<RetryConfig>;
   /** CAN-SPAM / GDPR compliance: URL for one-click unsubscribe link in campaign emails */
   unsubscribeUrl?: string;
+  /**
+   * For our own mail to an account holder that has its own switch in Settings →
+   * Notifications: the event the switch is stored under, and its name there. The
+   * unsubscribe link then turns off that switch, not every email we send them.
+   * It goes from our address, never the customer's own email account, and does
+   * not count toward what that account may send in a day.
+   */
+  ownSwitch?: { eventId: string; label: string };
   /** Whether this is a marketing/campaign email (appends unsubscribe footer if true) */
   isCampaignEmail?: boolean;
   transactional?: boolean; // CAN-SPAM §5 safe-default: footer on EVERY send UNLESS true. See shouldRenderCanSpamFooter().
@@ -808,6 +816,8 @@ export class EmailService {
     // guard below is what stops an undeclared COUNTERPARTY send from getting
     // here at all.
     const lane: SendLane = options.purpose ?? 'system';
+    /** Whose email account sends this. None for our own mail to an account holder. */
+    const sendingOrg = options.ownSwitch ? undefined : options.organizationId;
     // Display name for the counterparty lane, resolved once (below) while the
     // org's identity is being checked, so the retry loop makes no extra DB
     // calls. null = no honest display name available ⇒ send with a bare
@@ -963,8 +973,8 @@ export class EmailService {
     // Brand-new orgs are capped at 50/day on day 1, scaling up to 10k/day
     // by day 7. Hitting the cap returns quota_exceeded immediately (no SES
     // round-trip and no spend on a doomed send).
-    if (options.organizationId) {
-      const reservation = await reserveSend(options.organizationId);
+    if (sendingOrg) {
+      const reservation = await reserveSend(sendingOrg);
       if (!reservation.ok) {
         logger.warn('[EmailService] warmup limit reached — send rejected', { metadata: {
           organizationId: options.organizationId,
@@ -1289,7 +1299,7 @@ export class EmailService {
 
       try {
         const { client, fromEmail: defaultFromEmail, fromName: defaultFromName, source } =
-          await getSESClient(options.organizationId);
+          await getSESClient(sendingOrg);
 
         // Eleonora §10: prefer the org-specific verified DKIM identity over
         // the platform/SES default. We still use the platform's AWS creds
@@ -1304,8 +1314,8 @@ export class EmailService {
           lane === 'counterparty'
             ? counterpartyFromName
             : (options.fromName || defaultFromName || EMAIL_SENDER_NAME);
-        if (options.organizationId) {
-          const orgIdentity = await getIdentityForSend(options.organizationId);
+        if (sendingOrg) {
+          const orgIdentity = await getIdentityForSend(sendingOrg);
           if (orgIdentity) {
             fromAddress = options.from || orgIdentity.fromAddress;
           }
@@ -1389,6 +1399,7 @@ export class EmailService {
         const unsubToken = await issueToken({
           email: primaryRecipient,
           organizationId: options.organizationId,
+          notificationEvent: options.ownSwitch?.eventId,
         });
         const unsubUrl = options.unsubscribeUrl || buildUnsubscribeUrl(unsubToken);
 
@@ -1416,10 +1427,14 @@ export class EmailService {
               ? null
               : PRODUCT_NAME;
           const brandParagraph = brandLine ? `\n  <p style="margin-top:12px;">${brandLine}</p>` : '';
+          const why = options.ownSwitch
+            ? `<p>You get this because &ldquo;${options.ownSwitch.label}&rdquo; is on in Settings, under Notifications.</p>
+  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Turn off this email</a></p>`
+            : `<p>You are receiving this email because you are a contact in our CRM system.</p>
+  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Unsubscribe</a> from marketing emails</p>`;
           htmlBody = `${htmlBody}
 <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;">
-  <p>You are receiving this email because you are a contact in our CRM system.</p>
-  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Unsubscribe</a> from marketing emails</p>${brandParagraph}
+  ${why}${brandParagraph}
 </div>`;
         }
         const textBody = options.text || this.htmlToText(htmlBody);

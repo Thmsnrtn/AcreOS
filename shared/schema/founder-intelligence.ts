@@ -1342,7 +1342,7 @@ export const customerLetters = pgTable("customer_letters", {
   openedAt: timestamp("opened_at"),
   status: text("status").notNull().default("draft"), // draft | delivered | opened | archived
 }, (table) => [
-  index("customer_letters_org_month_idx").on(table.organizationId, table.monthKey),
+  uniqueIndex("customer_letters_org_month_uk").on(table.organizationId, table.monthKey),
   index("customer_letters_status_idx").on(table.status),
 ]);
 

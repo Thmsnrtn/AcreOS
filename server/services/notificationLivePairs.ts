@@ -75,5 +75,8 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   { eventId: "pax.ask_expiring", channels: ["inApp", "email"], file: "server/services/notificationDispatcher.ts", symbol: "dispatchPaxAskEvent" },
   { eventId: "pax.ask_expired", channels: ["inApp", "email"], file: "server/services/notificationDispatcher.ts", symbol: "dispatchPaxAskEvent" },
 
+  { eventId: "summary.daily_briefing", channels: ["email"], file: "server/jobs/autonomousDealMachine.ts", symbol: "sendEnhancedMorningBriefings" },
+  { eventId: "summary.monthly_letter", channels: ["email"], file: "server/services/customerNarrative.ts", symbol: "deliverCustomerLetter" },
+
   { eventId: "system.workflow_notice", channels: ["inApp"], file: "server/services/workflow-engine.ts", symbol: "executeSendNotification" },
 ];

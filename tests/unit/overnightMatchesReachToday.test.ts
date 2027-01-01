@@ -501,7 +501,7 @@ describe("the morning briefing email", () => {
       topActions: [],
       marketPulse: [],
       topLeadsToContact: [],
-      atlasHighlights: "",
+      paxHighlights: "",
     } as Parameters<typeof generateEnhancedBriefingEmail>[0]);
     expect(html).toContain("Overnight Activity"); // non-vacuous: the block rendered
     expect(html).toMatch(/>7<\/div><div[^>]*>Matched<\/div>/);
@@ -525,7 +525,7 @@ describe("the morning briefing email", () => {
       topActions: [],
       marketPulse: [],
       topLeadsToContact: [],
-      atlasHighlights: "",
+      paxHighlights: "",
     } as Parameters<typeof generateEnhancedBriefingEmail>[0]);
   }
   const tile = (n: number, label: string) => new RegExp(`>${n}</div><div[^>]*>${label}</div>`);
