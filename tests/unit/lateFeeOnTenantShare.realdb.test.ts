@@ -115,6 +115,18 @@ describe.runIf(realDbAvailable)("a late fee on rent a housing authority pays par
     expect(await read(charge), "once").toMatchObject({ status: "already_charged", proposedFeeCents: 0 });
   });
 
+  it("is a percentage of the rent for the month that is late, after an increase and after a decrease", async () => {
+    const unsplit: Split = { hapPortionCents: null, tenantPortionCents: null };
+    const { id, charges } = await makeLease({ isSection8: false }, unsplit, ["2026-01-01", "2026-03-01", "2026-05-01"]);
+    await db.insert(schema.leaseRentSchedule).values([
+      { organizationId: orgId, leaseId: id, effectiveMonth: "2026-03-01", stepType: "fixed_amount", amountCents: 120_000 },
+      { organizationId: orgId, leaseId: id, effectiveMonth: "2026-05-01", stepType: "fixed_amount", amountCents: 80_000 },
+    ] as never);
+    const fees = [];
+    for (const c of charges) fees.push((await everywhere(c)).proposedFeeCents);
+    expect(fees).toEqual([10_000, 12_000, 8_000]);
+  });
+
   it("is not raised when only the housing authority's money is owed", async () => {
     const { id, charge } = await makeLease();
     await pay(id, 30_000, "tenant");
