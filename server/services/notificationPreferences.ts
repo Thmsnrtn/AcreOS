@@ -174,6 +174,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: true, sms: false, push: true, inApp: true },
       },
       {
+        id: "finance.statement_not_sent",
+        label: "A borrower's statement wasn't emailed",
+        description: "When a borrower's monthly statement couldn't be emailed, and why",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+      {
         // S-05 (P1-4b): borrower portal messages were a dead letter — the
         // lender was never told. This event is the per-user toggle the
         // borrower-message notification (push + in-app) consults; a stored

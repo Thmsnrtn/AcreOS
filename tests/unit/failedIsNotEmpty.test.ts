@@ -207,6 +207,7 @@ const REGISTER: Row[] = [
   { file: "client/src/components/native-mail-panel.tsx", doors: ["Inbox"], uses: 4, violations: 1, blind: 0 },
   // 2026-12-30: the thread moved into Finance's loan panel. Its one count without an error branch is the unread badge.
   { file: "client/src/components/notes/BorrowerMessagesPanel.tsx", doors: ["Finance"], uses: 2, violations: 1, blind: 0 },
+  { file: "client/src/components/notes/NoteStatements.tsx", doors: ["Finance"], uses: 1, violations: 0, blind: 0 },
   { file: "client/src/components/pax/pax-overflow-menu.tsx", doors: ["Pax"], uses: 1, violations: 0, blind: 1 },
   { file: "client/src/components/property-combobox.tsx", doors: ["Deals","Finance"], uses: 2, violations: 1, blind: 0 },
   { file: "client/src/components/provider-readiness-banner.tsx", doors: ["Inbox"], uses: 2, violations: 1, blind: 0 },

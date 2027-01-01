@@ -157,7 +157,7 @@ export default function LeadAssignmentSettingsPage() {
 
   const memberLabel = (id: number) => {
     const m = members.find((mm) => mm.id === id);
-    return m?.displayName || m?.email || `#${id}`;
+    return m?.displayName || m?.email || "Team member";
   };
 
   return (
@@ -383,7 +383,7 @@ export default function LeadAssignmentSettingsPage() {
                             }}
                           />
                           <Label htmlFor={`asg-${m.id}`} className="flex-1">
-                            {m.displayName || m.email} <span className="text-xs text-muted-foreground">({m.role})</span>
+                            {m.displayName || m.email || "Team member"} <span className="text-xs text-muted-foreground">({m.role})</span>
                           </Label>
                           {existing && (
                             <Input
@@ -392,7 +392,7 @@ export default function LeadAssignmentSettingsPage() {
                               max={100}
                               value={existing.weight}
                               className="w-20"
-                              aria-label={`Weight for ${m.displayName || m.email}`}
+                              aria-label={`Weight for ${m.displayName || m.email || "team member"}`}
                               onChange={(e) => {
                                 const w = Math.max(1, parseInt(e.target.value, 10) || 1);
                                 setDraft({

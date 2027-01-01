@@ -36,7 +36,7 @@ import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
-import { startPeriodicStatementsMonthlyJob } from "./periodicStatementsJob";
+import { startPeriodicStatementDeliveryJob, startPeriodicStatementsMonthlyJob } from "./periodicStatementsJob";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
 import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
@@ -2967,9 +2967,9 @@ export async function runScheduledJobs(): Promise<void> {
   startConnectionsSweepJob();
 
   // §1026.41 periodic statements — monthly (1st of month, 09:00 UTC).
-  // Generates one statement per active loan per org per cycle.
-  // Idempotent via (loan_id, cycle_start) unique index.
+  // One per active loan per cycle, by the (loan_id, cycle_start) unique index.
   startPeriodicStatementsMonthlyJob();
+  startPeriodicStatementDeliveryJob();
 
   // Wave 10: Self-tuning cost optimiser (daily, self-rescheduling)
   startCostOptimizerSelfReschedulingJob();

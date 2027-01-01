@@ -113,6 +113,7 @@ vi.mock("../../storage", () => ({
       name: "Ridgeline Capital",
       settings: {},
     }),
+    getMailSenderIdentities: async () => [],
   },
 }));
 
