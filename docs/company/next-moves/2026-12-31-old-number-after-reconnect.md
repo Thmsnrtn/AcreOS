@@ -6,14 +6,15 @@ Buying a number had a gap of its own. If the connection dropped after Twilio was
 
 **What changed.**
 
-- Connecting Twilio compares the new number with the last one connected, even if it was disconnected in between. If it is the same Twilio account with a different number, the old number is kept on the customer's list and texts to it still arrive.
+- Connecting Twilio compares the new number with every number the customer connected before on the same Twilio account. Each earlier one Twilio still has is kept on the customer's list, and texts to it still arrive. That covers a disconnect in between, and going to another Twilio account and coming back.
+- The same form saved twice at the same moment lists the old number once. Before, it could be listed twice, and one of the two saves could fail with a general error.
 - Only the account and the number of a disconnected login are read. The login itself is never used again.
 - When a purchase ends without a clear answer, the customer is told the number may have been bought and to check Twilio first. This now covers a dropped connection, an answer cut short, and a number we couldn't add to the list.
 
-**Proof.** `oldNumberStillTakesReplies.realdb.test.ts` disconnects and reconnects through both forms on a real database, then sends a signed STOP to the old number. `orgPhoneNumbers.test.ts` covers the three ways a purchase can end without an answer. Seven deliberate breaks each fail a test. The tests around it: 1588 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `oldNumberStillTakesReplies.realdb.test.ts` disconnects and reconnects through both forms on a real database, then sends a signed STOP to the old number. `orgPhoneNumbers.test.ts` covers the three ways a purchase can end without an answer. Sixteen deliberate breaks each fail a test. The tests around it: 1588 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 
 - While Twilio is disconnected, texts to the number are refused, because there is no login to check them with.
-- After a different Twilio account is connected, texts to the old account's number are still refused.
+- While a different Twilio account is connected, texts to the old account's number are still refused.
 - Not tried against a real Twilio account.

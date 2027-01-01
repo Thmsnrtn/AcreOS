@@ -77,6 +77,7 @@ describe.runIf(realDbAvailable)("after the sending number changes — real datab
     }));
     await db.delete(s.provisionedPhoneNumbers).where(eq(s.provisionedPhoneNumbers.organizationId, org.id));
     await db.insert(s.provisionedPhoneNumbers).values({ organizationId: org.id, phoneNumber: NEW, twilioSid: NEW_SID, status: "active" });
+    await db.delete(s.byokCredentials).where(eq(s.byokCredentials.organizationId, org.id));
     const { setByokCredential } = await import("../../server/services/byok/key-vault");
     await setByokCredential({ organizationId: org.id, channel: "twilio", plaintext: `${ACCOUNT}:${TOKEN}:${OLD}` });
     const [lead] = await db.insert(s.leads).values({ organizationId: org.id, firstName: "Ana", lastName: "Ruiz", phone: PERSON, tcpaConsent: true }).returning();
@@ -152,12 +153,53 @@ describe.runIf(realDbAvailable)("after the sending number changes — real datab
     expect((await numbers()).map((n) => n.phoneNumber)).toEqual([NEW]);
   });
 
-  it("the last connection is told as an account and a number, never the login", async () => {
+  // 2026-12-31: only the very last connection was looked at, so a visit to
+  // another account in between lost the first account's number.
+  it.each(RECONNECTS)("another account in between, then back with a new number in %s: a STOP to the first number still arrives", async (_form, connect) => {
+    expect((await request(app).post("/api/byok").send({ channel: "twilio", plaintext: `${OTHER_ACCOUNT}:${TOKEN}:${line(4)}` })).status).toBe(200);
+    expect(await connect()).toBe(200);
+    expect(await sender()).toBe(NEW);
+    expect((await numbers()).map((n) => n.phoneNumber).sort()).toEqual([OLD, NEW].sort());
+    expect(await stopTo(OLD)).toEqual({ status: 200, optedOut: true });
+  });
+
+  it("the same form saved several times at once lists the old number once", async () => {
+    expect(await Promise.all([retypeTheKey(), retypeTheKey(), retypeTheKey(), smsSettings()])).toEqual([200, 200, 200, 200]);
+    expect((await numbers()).map((n) => n.phoneNumber).sort()).toEqual([OLD, NEW].sort());
+  });
+
+  it("a number is on the list once however many times it is added, and again after it was released", async () => {
+    const { storage } = await import("../../server/storage");
+    const add = () => storage.createProvisionedPhoneNumber({ organizationId: org.id, phoneNumber: OLD, twilioSid: OLD_SID, status: "active" });
+    expect(new Set((await Promise.all([add(), add(), add(), add()])).map((n) => n.id)).size).toBe(1);
+    await db.update(s.provisionedPhoneNumbers).set({ status: "released" }).where(eq(s.provisionedPhoneNumbers.organizationId, org.id));
+    await add();
+    // Given up in Twilio and bought again: the record there is a new one.
+    await storage.createProvisionedPhoneNumber({ organizationId: org.id, phoneNumber: OLD, twilioSid: NEW_SID, status: "active" });
+    expect((await numbers()).find((n) => n.phoneNumber === OLD && n.status === "active")!.twilioSid).toBe(NEW_SID);
+    expect((await numbers()).filter((n) => n.phoneNumber === OLD).map((n) => n.status).sort()).toEqual(["active", "released"]);
+  });
+
+  it("earlier connections are told as an account and a number, newest first, never the login", async () => {
+    await request(app).post("/api/byok").send({ channel: "twilio", plaintext: `${OTHER_ACCOUNT}:${TOKEN}:${NEW}` });
     await disconnect();
-    const { getByokCredential, lastConnectedTwilioNumber } = await import("../../server/services/byok/key-vault");
-    expect(await lastConnectedTwilioNumber(org.id)).toEqual({ accountSid: ACCOUNT, phoneNumber: OLD });
+    const { getByokCredential, connectedTwilioNumbers } = await import("../../server/services/byok/key-vault");
+    expect((await connectedTwilioNumbers(org.id)).slice(0, 2)).toEqual([{ accountSid: OTHER_ACCOUNT, phoneNumber: NEW }, { accountSid: ACCOUNT, phoneNumber: OLD }]);
     expect(await getByokCredential({ organizationId: org.id, channel: "twilio" })).toBeNull();
-    expect(await lastConnectedTwilioNumber(-1)).toBeNull();
+    expect(await connectedTwilioNumbers(-1)).toEqual([]);
+  });
+
+  it("looking at the saved login without using it doesn't mark it as used", async () => {
+    const { getByokCredential } = await import("../../server/services/byok/key-vault");
+    const lastUsed = async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      const rows = await db.select({ at: s.byokCredentials.lastUsedAt, revoked: s.byokCredentials.revokedAt }).from(s.byokCredentials).where(eq(s.byokCredentials.organizationId, org.id));
+      return rows.find((r) => !r.revoked)!.at;
+    };
+    expect(await getByokCredential({ organizationId: org.id, channel: "twilio" }, { touchLastUsed: false })).toContain(ACCOUNT);
+    expect(await lastUsed()).toBeNull();
+    await getByokCredential({ organizationId: org.id, channel: "twilio" });
+    expect(await lastUsed()).not.toBeNull();
   });
 
   it("a number the account no longer has is not put on the list", async () => {

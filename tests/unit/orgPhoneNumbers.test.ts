@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({ key: null as string | null, numbers: [] as Array<R
 
 vi.mock("../../server/services/byok/key-vault", () => ({
   getByokCredential: vi.fn(async () => h.key),
-  lastConnectedTwilioNumber: vi.fn(async () => (h.key ? { accountSid: h.key.split(":")[0], phoneNumber: h.key.split(":")[2] } : null)),
+  connectedTwilioNumbers: vi.fn(async () => (h.key ? [{ accountSid: h.key.split(":")[0], phoneNumber: h.key.split(":")[2] }] : [])),
   setByokCredential: vi.fn(async (args: { plaintext: string }) => { h.key = args.plaintext; }),
 }));
 vi.mock("../../server/db", () => ({ db: {}, pool: {} }));

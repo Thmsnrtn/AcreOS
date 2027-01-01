@@ -21,7 +21,7 @@
 
 import { db } from "../../db";
 import { byokCredentials, type ByokChannel } from "@shared/schema";
-import { and, eq, isNull, desc } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { encrypt, decrypt } from "../fieldEncryption";
 import { logger } from "../../utils/logger";
 import { founderAudit } from "../founderAuditService";
@@ -77,7 +77,10 @@ export async function setByokCredential(args: SetByokCredentialArgs): Promise<By
   // Two-step transaction: revoke prior active row(s) → insert new active row.
   // Done inside db.transaction so the partial-unique index never sees two
   // non-revoked rows for the same (org, channel) pair.
+  // The lock makes two saves at once take turns: the second revokes the first's
+  // row, where it used to hit that index and fail.
   const inserted = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`byok:${organizationId}:${channel}`}))`);
     await tx
       .update(byokCredentials)
       .set({ revokedAt: clock.now() })
@@ -141,19 +144,23 @@ function open(row: typeof byokCredentials.$inferSelect): string | null {
 }
 
 /**
- * The Twilio account and number this customer connected last, whether or not
- * they have disconnected it since. Never the login itself: a disconnected one
- * must not be used again, and nobody who asks for the number needs it.
+ * Every Twilio account and number this customer has connected, the newest first,
+ * disconnected ones included. Never a login: a disconnected one must not be used
+ * again, and nobody who asks for the numbers needs it.
  */
-export async function lastConnectedTwilioNumber(organizationId: number): Promise<{ accountSid: string; phoneNumber: string } | null> {
-  const [row] = await db
+export async function connectedTwilioNumbers(organizationId: number): Promise<Array<{ accountSid: string; phoneNumber: string }>> {
+  const rows = await db
     .select()
     .from(byokCredentials)
     .where(and(eq(byokCredentials.organizationId, organizationId), eq(byokCredentials.channel, "twilio")))
-    .orderBy(desc(byokCredentials.createdAt))
-    .limit(1);
-  const [accountSid, , phoneNumber] = ((row && open(row)) ?? "").split(":");
-  return accountSid && phoneNumber ? { accountSid, phoneNumber } : null;
+    .orderBy(desc(byokCredentials.createdAt));
+  const found = new Map<string, { accountSid: string; phoneNumber: string }>();
+  for (const row of rows) {
+    const [accountSid, , phoneNumber] = (open(row) ?? "").split(":");
+    const key = `${accountSid}:${phoneNumber}`;
+    if (accountSid && phoneNumber && !found.has(key)) found.set(key, { accountSid, phoneNumber });
+  }
+  return [...found.values()];
 }
 
 /**
