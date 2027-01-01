@@ -244,6 +244,20 @@ function dueDebitFor(note: ScheduledDebitTerms & { nextPaymentDate: Date | null 
   return { amountCents: scheduledDebitAmountCents(note, paid), installmentPaid: false };
 }
 
+/**
+ * The debit the next due date asks for, when it is more than the borrower
+ * authorized, so autopay won't take it (`amount_exceeds_mandate` below). Null
+ * when autopay can. Same amount and same limit the debit itself is held to.
+ */
+export function debitOverAuthorizationCents(
+  note: ScheduledDebitTerms & { nextPaymentDate: Date | null },
+  ledger: LedgerRow[],
+  maxAmountCents: number,
+): number | null {
+  const { amountCents } = dueDebitFor(note, ledger);
+  return amountCents > maxAmountCents ? amountCents : null;
+}
+
 export interface AuthorizationTextInput {
   lenderName: string;
   amountCents: number;
@@ -613,7 +627,8 @@ export interface AchAutopayStore {
   postReversal(input: PostReversalInput): Promise<PostReversalResult>;
   setMandateStatus(mandateId: number, status: "revoked" | "invalid", reason: string, at: Date): Promise<void>;
   setAutopayEnabled(noteId: number, organizationId: number, enabled: boolean): Promise<void>;
-  markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date): Promise<void>;
+  /** `paymentId` is null when the note was gone and nothing could be posted. */
+  markAttemptSettled(attemptId: number, paymentId: number | null, settledAt: Date): Promise<void>;
   /** The note's payments: what has already been paid toward the installment due. */
   readNoteLedger(noteId: number, organizationId: number): Promise<LedgerRow[]>;
   /**
@@ -751,12 +766,23 @@ export interface FailedDebitNotice {
   autopayOff: boolean;
 }
 
+/** Money a debit brought in that has no note to go on. */
+export interface UnrecordedDebit {
+  organizationId: number;
+  accountId: string;
+  noteId: number;
+  paymentIntentId: string;
+  amountCents: number;
+}
+
 export interface AchAutopayDeps {
   store: AchAutopayStore;
   processor: AchProcessor;
   emitPaymentReceived: PaymentReceivedEmitter;
   /** Best effort: never throws. */
   tellLender: (notice: FailedDebitNotice) => Promise<void>;
+  /** A debit settled and its note is gone. Told once per debit; throws when the lender could not be told. */
+  tellLenderNotRecorded: (debit: UnrecordedDebit) => Promise<void>;
   /** The lender is told once per account, not per run. Best effort: never throws. */
   tellLenderAutopayStopped: (organizationId: number, accountId: string) => Promise<void>;
   /** True when real money must not move (SIMULATION_MODE / per-category). */
@@ -1394,8 +1420,23 @@ export async function applyProcessorState(
   if (state.state === "succeeded") {
     const note = await deps.store.getNote(attempt.noteId);
     if (!note) {
-      logger.error("[achAutopay] settled debit references a missing note", undefined, { attemptId: attempt.id, noteId: attempt.noteId });
-      return "pending";
+      // The note is gone and the money isn't: it reached the lender's account.
+      // They are told, and only then does the attempt leave the sweep. If they
+      // can't be told this throws, and the next run tries again.
+      const mandate = await deps.store.getMandateById(attempt.mandateId);
+      await deps.tellLenderNotRecorded({
+        organizationId: attempt.organizationId,
+        accountId: mandate?.processorAccountId ?? "",
+        noteId: attempt.noteId,
+        paymentIntentId,
+        amountCents: attempt.amountCents,
+      });
+      await deps.store.markAttemptSettled(attempt.id, null, now);
+      logger.error("[achAutopay] a debit settled for a note that is gone — the lender was told, nothing was posted", undefined, {
+        attemptId: attempt.id,
+        noteId: attempt.noteId,
+      });
+      return "settled";
     }
 
     // ── The posting transaction. Idempotent on payments.transaction_id. ──
@@ -1754,7 +1795,7 @@ export const dbAchAutopayStore: AchAutopayStore = {
       .where(and(eq(notes.id, noteId), eq(notes.organizationId, organizationId)));
   },
 
-  async markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date): Promise<void> {
+  async markAttemptSettled(attemptId: number, paymentId: number | null, settledAt: Date): Promise<void> {
     await db
       .update(achDebitAttempts)
       .set({ status: "succeeded", paymentId, settledAt, updatedAt: clock.now() })
@@ -2129,6 +2170,18 @@ export function liveAchAutopayDeps(): AchAutopayDeps {
     tellLender: async (notice) => {
       const { notifyLenderOfFailedDebit } = await import("./connectDisputes");
       await notifyLenderOfFailedDebit(notice);
+    },
+    tellLenderNotRecorded: async ({ organizationId, accountId, noteId, paymentIntentId, amountCents }) => {
+      const { tellLenderPaymentNotRecorded } = await import("./lenderStripeNotices");
+      const told = await tellLenderPaymentNotRecorded({
+        organizationId,
+        accountId,
+        sessionId: paymentIntentId,
+        amountCents,
+        paidFor: { kind: "note", noteId },
+        reason: "autopay_note_gone",
+      });
+      if (!told) throw new Error(`The lender could not be told about debit ${paymentIntentId}`);
     },
     tellLenderAutopayStopped: async (organizationId, accountId) => {
       const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");

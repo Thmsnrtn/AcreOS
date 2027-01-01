@@ -374,9 +374,31 @@ describe("percentage rent and the contractual late fee (no screen before)", () =
     expect(gets).toContain("/api/leases/lease-1/sales-reports");
     expect(gets).toContain("/api/leases/lease-1/ledger");
     expect(q("pct-reports")!.textContent).toContain("$900,000.00");
-    // Only a charge with an open balance can be proposed on.
+    // A charge nobody was late on can't be proposed on.
     expect(q("commercial-late-fee")!.textContent).toContain("2026-10");
     expect(q("commercial-late-fee")!.textContent).not.toContain("2026-09");
+  });
+
+  it("offers a charge that was paid late, and not one paid on time or voided; says when it was paid off", async () => {
+    const settled = { chargeType: "base_rent", balanceCents: 0 };
+    routes["GET /api/leases/lease-1/ledger"] = { status: 200, body: { charges: [
+      { id: "late", chargedForMonth: "2026-08-01", dueDate: "2026-08-01", ...settled, payments: [{ receivedAt: "2026-08-20", amountCents: 1_000_000 }] },
+      { id: "onTime", chargedForMonth: "2026-07-01", dueDate: "2026-07-01", ...settled, payments: [{ receivedAt: "2026-07-01", amountCents: 1_000_000 }] },
+      { id: "void", chargedForMonth: "2026-06-01", dueDate: "2026-06-01", ...settled, voidedAt: "2026-06-30T00:00:00Z", payments: [{ receivedAt: "2026-06-20", amountCents: 1_000_000 }] },
+    ] } };
+    routes["POST /api/rent-charges/late/commercial-late-fee"] = { status: 200, body: {
+      proposal: { applicable: true, lateFeeCents: 25_000, basis: "flat", withinGrace: false, cappedByMax: false, refusedReason: null },
+      paidOn: "2026-08-20", charge: { id: "late", balanceCents: 1_000_000, dueDate: "2026-08-01", daysLate: 19 } } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const text = q("commercial-late-fee")!.textContent!;
+    expect(text).toContain("2026-08 · base rent · paid late, due 2026-08-01");
+    expect(text).not.toMatch(/2026-0[67]/);
+    setValue([...container.querySelectorAll("select")].at(-1)! as HTMLSelectElement, "late");
+    await act(async () => { q("lf-propose")!.click(); });
+    await settle();
+    expect(q("lf-paid-on")!.textContent).toContain("paid off on 2026-08-20");
+    expect(q("lf-owed")!.textContent).toBe("$250.00");
   });
 
   it("saves percentage-rent terms: PATCH, rate in bps, blank is null", async () => {

@@ -55,12 +55,13 @@ async function onTheBook({ organizationId, sessionId, paidFor }: UnrecordedStrip
 /**
  * Stripe took a borrower's or tenant's payment and the ledger could not take
  * it. Throws when it cannot look, so the webhook fails and Stripe sends the
- * event again: this notice is the only trace the lender would have.
+ * event again: this notice is the only trace the lender would have. False when
+ * the notice could not be written.
  */
-export async function tellLenderPaymentNotRecorded(input: UnrecordedStripePayment): Promise<void> {
+export async function tellLenderPaymentNotRecorded(input: UnrecordedStripePayment): Promise<boolean> {
   const dedupeKey = `${input.organizationId}:${input.sessionId}`;
-  if (await alreadyTold(input.organizationId, "stripe_payment_not_recorded", dedupeKey)) return;
-  if (await onTheBook(input)) return;
+  if (await alreadyTold(input.organizationId, "stripe_payment_not_recorded", dedupeKey)) return true;
+  if (await onTheBook(input)) return true;
   const amount = input.amountCents === null ? "A payment" : `$${(input.amountCents / 100).toFixed(2)}`;
   const what = input.paidFor.kind === "note" ? `note #${input.paidFor.noteId}` : `a lease (reference ${input.paidFor.leaseId.slice(0, 8)})`;
   const told = await raiseAlert({
@@ -87,6 +88,7 @@ export async function tellLenderPaymentNotRecorded(input: UnrecordedStripePaymen
       metadata: { organizationId: input.organizationId, sessionId: input.sessionId, reason: input.reason },
     });
   }
+  return told.systemAlertWritten;
 }
 
 const NAMED_NOTES = 5;

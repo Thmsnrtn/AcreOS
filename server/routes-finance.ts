@@ -20,6 +20,8 @@ import { achDebitAttempts } from "@shared/schema/ach-autopay";
 import { realDeal, realNote, realProperty, withSampleFlag } from "./services/onboarding/sampleFilters";
 import { isAuthenticated } from "./auth";
 import { Errors, sendError, sendErrorWithFields } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
+import { DebitClearingRefusal } from "./services/notes/clearingDebits";
 // A declared permission that nothing enforces is not a permission.
 import { requirePermission } from "./utils/permissions";
 import { requireRole } from "./middleware/roleGuard";
@@ -547,7 +549,9 @@ export function registerFinanceRoutes(app: Express): void {
 
     let note;
     try {
-      note = await storage.updateNote(noteId, validated, org.id, { recordedBy: getUserId(req as AuthenticatedRequest) });
+      const saved = await refusedOr(DebitClearingRefusal, storage.updateNote(noteId, validated, org.id, { recordedBy: getUserId(req as AuthenticatedRequest) }));
+      if (saved instanceof DebitClearingRefusal) return Errors.conflict(res, saved.message, { code: saved.code });
+      note = saved;
     } catch (e: unknown) {
       if (sendActivationRefusal(res, e)) return;
       throw e;
@@ -737,7 +741,8 @@ export function registerFinanceRoutes(app: Express): void {
     const user = req.user;
     const userId = user?.id;
     // Soft delete: payment ledger rows on this note survive (ruling 2026-12-15).
-    const deleted = await storage.deleteNote(noteId, org.id, userId ?? null);
+    const deleted = await refusedOr(DebitClearingRefusal, storage.deleteNote(noteId, org.id, userId ?? null));
+    if (deleted instanceof DebitClearingRefusal) return Errors.conflict(res, deleted.message, { code: deleted.code });
     if (!deleted) {
       return Errors.notFound(res, "Note");
     }

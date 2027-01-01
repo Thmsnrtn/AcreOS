@@ -10,7 +10,9 @@
  *   - a blast that really went out stamps last contact on the buyers it
  *     reached, and only those; a buyer nobody contacted is "unknown", never
  *     "stale";
- *   - one person on file twice gets one email.
+ *   - one person on file twice gets one email;
+ *   - a buyer who said no to a property, or whom the sender unticked, is left
+ *     out of its blast.
  *
  * No live send: the transport is stubbed.
  */
@@ -302,5 +304,113 @@ describe.runIf(realDbAvailable)("a wholesaler's buyer list — real database", (
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body.recipientCount).toBe(1);
     expect(T.emails).toHaveLength(1);
+  });
+
+  describe("who a blast leaves out", () => {
+    const match = async () => expect((await as(org).post("/api/ai/buyer-matching/match").send({ propertyId: property })).status).toBe(200);
+    const mail = (name: string) => `${tag}-${name}@example.test`;
+    const preview = async (over: Record<string, unknown> = {}) => (await blast({ dryRun: true, ...over })).body;
+    const names = (rows: Array<{ name: string }>) => rows.map((r) => r.name).sort();
+    /** Record what one buyer said about the blast. */
+    const reply = async (blastId: string, name: string, status: string) => {
+      const { recipients } = (await as(org).get(`/api/buyer-blasts/${blastId}`)).body;
+      const row = recipients.find((r: { buyerFirstName: string }) => r.buyerFirstName === name);
+      expect((await as(org).patch(`/api/buyer-blasts/recipients/${row.id}`).send({ status })).status).toBe(200);
+    };
+
+    it("a buyer who turned the property down is left out of its next blast and named in the preview", async () => {
+      for (const n of ["Ann", "Bob", "Cat"]) await addBuyer(org, await addLead(org, n));
+      await match();
+      const first = (await blast()).body.blast.id;
+      await reply(first, "Ann", "replied_not_interested");
+      await reply(first, "Bob", "replied_interested");
+
+      const shown = await preview();
+      expect([shown.recipientCount, shown.declinedCount, names(shown.declined)]).toEqual([2, 1, ["Ann Buyer"]]);
+      expect(names(shown.recipients)).toEqual(["Bob Buyer", "Cat Buyer"]);
+      T.emails = [];
+      const sent = await blast({ subject: "Price drop" });
+      expect([sent.status, sent.body.declinedCount]).toEqual([201, 1]);
+      expect(T.emails.sort()).toEqual([mail("bob"), mail("cat")]);
+
+      // The reply was logged by mistake, and is taken back: they are asked again.
+      await reply(first, "Ann", "sent");
+      expect((await preview()).declinedCount).toBe(0);
+    });
+
+    it("their latest word counts, whichever blast it was about; another property is unaffected", async () => {
+      await addBuyer(org, await addLead(org, "Ann"));
+      await match();
+      const first = (await blast()).body.blast.id;
+      const second = (await blast({ subject: "Price drop" })).body.blast.id;
+      await reply(first, "Ann", "replied_not_interested");
+      await reply(second, "Ann", "replied_interested");
+      // Only the cap holds her back now.
+      expect(await preview()).toMatchObject({ declinedCount: 0, suppressedCount: 1 });
+      await reply(first, "Ann", "replied_not_interested");
+      expect(await preview()).toMatchObject({ declinedCount: 1, suppressedCount: 0 });
+
+      const [elsewhere] = await q`
+        INSERT INTO properties (organization_id, apn, county, state, size_acres, status, address, list_price)
+        VALUES (${org}, ${`${tag}-2`}, 'Apache', 'AZ', '5', 'owned', '2 Test Rd', '45000') RETURNING id`;
+      await as(org).post("/api/ai/buyer-matching/match").send({ propertyId: elsewhere.id });
+      const other = await as(org).post(`/api/properties/${elsewhere.id}/blast-buyers`).send({ subject: "x", body: "y", dryRun: true });
+      expect(other.body.declinedCount).toBe(0);
+    });
+
+    it("the same person's second record is left out too", async () => {
+      await addBuyer(org, await addLead(org, "Twin", { email: mail("twin") }));
+      await match();
+      const first = (await blast()).body.blast.id;
+      await reply(first, "Twin", "replied_not_interested");
+      await q`DELETE FROM buyer_property_matches WHERE organization_id = ${org}`;
+      await q`UPDATE buyer_profiles SET is_active = false WHERE organization_id = ${org}`;
+      await addBuyer(org, await addLead(org, "Again", { email: mail("TWIN") }));
+      await match();
+      expect(await preview()).toMatchObject({ recipientCount: 0, declinedCount: 1 });
+    });
+
+    it("everyone said no: refused, saying so", async () => {
+      await addBuyer(org, await addLead(org, "Ann"));
+      await match();
+      await reply((await blast()).body.blast.id, "Ann", "replied_not_interested");
+      const res = await blast({ subject: "Again" });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain("already said no to this property");
+    });
+
+    it("a name the sender unticks is not emailed, nor is their second record; unticking everyone is refused", async () => {
+      const anns = [await addBuyer(org, await addLead(org, "Ann")), await addBuyer(org, await addLead(org, "Ann", { email: mail("ANN") }))];
+      const bob = await addBuyer(org, await addLead(org, "Bob"));
+      await match();
+      const listedIds: number[] = (await preview()).recipients.map((r: { buyerProfileId: number }) => r.buyerProfileId);
+      expect(listedIds).toHaveLength(2);
+      expect(listedIds).toContain(bob);
+
+      const none = await blast({ leaveOutBuyerIds: listedIds });
+      expect([none.status, none.body.message]).toEqual([400, "Every buyer is unticked. Tick at least one to send."]);
+      expect(T.emails).toEqual([]);
+
+      // Whichever of her two records the page listed, neither stands in for the other.
+      for (const ann of anns) {
+        const res = await blast({ leaveOutBuyerIds: [ann] });
+        expect([res.status, res.body.recipientCount]).toEqual([201, 1]);
+      }
+      expect(T.emails).toEqual([mail("bob"), mail("bob")]);
+      // Not a no: she is offered it again next time.
+      expect(names((await preview()).recipients)).toEqual(["Ann Buyer"]);
+    });
+
+    it("the two-a-week cap and opt-outs still hold, and nothing sent by the page can lift them", async () => {
+      await addBuyer(org, await addLead(org, "Ann"));
+      await addBuyer(org, await addLead(org, "Out", { doNotContact: true }));
+      await match();
+      await blast();
+      await blast({ subject: "Two" });
+      expect(T.emails).toEqual([mail("ann"), mail("ann")]);
+      expect(await preview()).toMatchObject({ recipientCount: 0, suppressedCount: 1, declinedCount: 0 });
+      expect((await blast({ subject: "Three", leaveOutBuyerIds: [] })).status).toBe(400);
+      expect(T.emails).toHaveLength(2);
+    });
   });
 });

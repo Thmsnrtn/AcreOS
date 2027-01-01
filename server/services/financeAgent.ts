@@ -67,6 +67,7 @@ import { checkSendRateLimit, recordAutonomousSend } from "./autonomyGuardrails";
 import { getIdentityForSend } from "./orgEmailIdentity";
 import { readIntegrationCredentials } from "./integrationCredentials";
 import { lenderServicingPhase } from "./borrower/servicingPhase";
+import { noteIdsWithDebitClearing } from "./notes/clearingDebits";
 import {
   buildBorrowerLetter,
   buildBorrowerNotice,
@@ -202,6 +203,9 @@ export function reminderIdempotencyKey(
 export function rungScheduledFor(periodDueDate: Date, offsetDays: number): Date {
   return new Date(utcMidnight(periodDueDate).getTime() + offsetDays * DAY_MS);
 }
+
+const DEBIT_CLEARING_WHY = "The borrower's autopay debit for this note is still clearing, so their payment is on its way";
+const DEBIT_CLEARING_UNLOCK = "If the bank returns the debit, we'll tell you and you can send it then";
 
 export class FinanceAgentService {
   calculateDaysDelinquent(nextPaymentDate: Date | null): number {
@@ -618,6 +622,14 @@ export class FinanceAgentService {
       }
     }
 
+    // ── Gate 0b: is the payment already on its way? ─────────────────────────
+    // An autopay debit can start after a notice was prepared, or while its
+    // sender reads it. A prepared rung waits: if the debit settles Gate 0
+    // drops it, and if it is returned it is offered again.
+    if ((await noteIdsWithDebitClearing(orgId, reminder.noteId)).size > 0) {
+      return finish(reminder.scheduledFor ? REMINDER_STATUS.queued : REMINDER_STATUS.cancelled, `${DEBIT_CLEARING_WHY}. ${DEBIT_CLEARING_UNLOCK}.`);
+    }
+
     // ── Gate 1: Pax controls — pause folded in (fails closed) ───────────────
     // Unchanged by a tap: a paused org's rung stays `queued` with the
     // glossary refusal and is retried inside the bounded window.
@@ -889,6 +901,7 @@ export class FinanceAgentService {
     try {
       // One controls read per org per tick; handed to every rung below.
       const controls = await getPaxControls(orgId);
+      const paymentOnItsWay = await noteIdsWithDebitClearing(orgId);
       const notesNeedingReminders = await storage.getNotesNeedingReminders(orgId);
       const delinquentNotes = await storage.getDelinquentNotes(orgId);
       
@@ -898,6 +911,13 @@ export class FinanceAgentService {
       }
 
       for (const note of Array.from(allNotes.values())) {
+        // An autopay debit is paying this installment: the borrower isn't
+        // late, so no reminder is prepared and no late status is written. If
+        // it is returned, the next run picks the note up where it stands.
+        if (paymentOnItsWay.has(note.id)) {
+          processed++;
+          continue;
+        }
         try {
           let borrower: Lead | null = null;
           if (note.borrowerId) {
@@ -1018,6 +1038,12 @@ export class FinanceAgentService {
           why: "It may have been deleted, or it is not on this account",
           unlock: "Open the note from Finance and try again",
         });
+      }
+
+      // Before every branch below, the letter included. A notice already
+      // prepared keeps waiting for its tap.
+      if ((await noteIdsWithDebitClearing(orgId, noteId)).size > 0) {
+        return toolRefusal({ what: "This notice was not sent", why: DEBIT_CLEARING_WHY, unlock: DEBIT_CLEARING_UNLOCK });
       }
 
       let borrower: Lead | null = null;
