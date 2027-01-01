@@ -917,7 +917,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
         open={!!deletingNote}
         onOpenChange={(open) => !open && setDeletingNote(null)}
         title="Delete Note"
-        description={`Are you sure you want to delete this promissory note for ${deletingNote?.borrower ? `${deletingNote.borrower.firstName} ${deletingNote.borrower.lastName}` : (deletingNote?.borrowerId ? `Borrower #${deletingNote.borrowerId}` : "Unassigned borrower")}? This action cannot be undone and will permanently remove the note and its payment history.`}
+        description={`${deletingNote?.borrower ? `The note for ${deletingNote.borrower.firstName} ${deletingNote.borrower.lastName}` : "This note"} comes off your Finance page, autopay on it stops, and the borrower can't open it in their portal. Payments already recorded are kept. You can't undo this yourself.`}
         confirmLabel="Delete Note"
         onConfirm={handleDelete}
         isLoading={isDeleting}

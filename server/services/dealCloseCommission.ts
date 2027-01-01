@@ -1,4 +1,7 @@
+import { dayStartsAt, recordedDay } from "@shared/dates/periods";
+import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 /** The parts of a deal the commission is worked out from. */
 interface ClosedDeal {
@@ -7,6 +10,7 @@ interface ClosedDeal {
   assignedTo?: number | null;
   dealBook?: string | null;
   acceptedAmount?: unknown;
+  closingDate?: Date | string | null;
 }
 
 /**
@@ -52,13 +56,26 @@ export async function recordCommissionOnClose(
   try {
     const { hasCommissionConfig, recordDealCommission } = await import("./commissionService");
     if (!(await hasCommissionConfig(organizationId))) return; // no config → skip, never fabricate
-    await recordDealCommission(organizationId, deal.assignedTo, deal.id, Math.round(saleAmount * 100));
+    const closedAt = await closedOn(organizationId, deal.closingDate);
+    await recordDealCommission(organizationId, deal.assignedTo, deal.id, Math.round(saleAmount * 100), closedAt);
   } catch (err) {
     logger.warn("[deal-close] commission auto-record failed", {
       dealId: deal.id,
       err: err instanceof Error ? err.message : String(err),
     });
   }
+}
+
+/**
+ * The deal's own closing date: a December closing entered in January is
+ * December's commission. A date still ahead is a plan, so that close is now.
+ */
+async function closedOn(organizationId: number, closingDate: Date | string | null | undefined): Promise<Date> {
+  const now = clock.now();
+  if (!closingDate) return now;
+  const timeZone = await resolveOrgTimeZone(organizationId);
+  const day = dayStartsAt(recordedDay(closingDate, timeZone), timeZone);
+  return day < now ? day : now;
 }
 
 /**

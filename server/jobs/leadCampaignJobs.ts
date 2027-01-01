@@ -22,10 +22,11 @@
  */
 
 import { db } from "../storage";
-import { sql } from "drizzle-orm";
+import { and, asc, gt } from "drizzle-orm";
 import { organizations } from "@shared/schema";
 import { trackInterval, withJobLock, jobLog as log } from "../utils/jobRuntime";
 import { jobSupervisor } from "../services/jobSupervisor";
+import { scheduledWorkMayRunFilter } from "../services/orgOperating";
 import { leadNurturerService } from "../services/leadNurturer";
 import { getPaxControls, type PaxControlsState } from "../services/paxControls";
 
@@ -39,16 +40,33 @@ function skipReasonFor(controls: PaxControlsState): "skipped_paused" | "skipped_
   return null;
 }
 
+const ORG_PAGE_SIZE = 100;
+
+/**
+ * Every account these passes run for, a page at a time in id order. They used
+ * to take one unordered page of 100 and stop, so an account past the first
+ * hundred could go without scores or suggestions for good. A read-only account
+ * is left out; one on trial, in its first late week or back on Free is not.
+ */
+async function* everyOperatingOrg(): AsyncGenerator<{ id: number }> {
+  let after = 0;
+  for (;;) {
+    const page = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(scheduledWorkMayRunFilter(), gt(organizations.id, after)))
+      .orderBy(asc(organizations.id))
+      .limit(ORG_PAGE_SIZE);
+    yield* page;
+    if (page.length < ORG_PAGE_SIZE) return;
+    after = page[page.length - 1].id;
+  }
+}
+
 // Lead nurturing background job
 async function processLeadNurturing() {
   try {
-    const activeOrgs = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} = 'active'`)
-      .limit(100);
-
-    for (const org of activeOrgs) {
+    for await (const org of everyOperatingOrg()) {
       try {
         const controls = await getPaxControls(org.id);
         const skip = skipReasonFor(controls);
@@ -82,7 +100,8 @@ async function processLeadNurturing() {
 function startLeadNurturingJob() {
   // 2026-06-05 cost-audit kill-switch. At zero paying orgs the loop is
   // ~$0/day, but the moment customers exist it can fan-out to
-  // ~$50/day at 100 orgs × 15min × $0.005/call. Set
+  // ~$50/day per 100 orgs × 15min × $0.005/call (every operating org since
+  // 2027-01-01, not the first 100). Set
   // LEAD_NURTURING_AI_DISABLED=1 to skip registration entirely.
   if (process.env.LEAD_NURTURING_AI_DISABLED === "1") {
     log("Skipping lead nurturing job (LEAD_NURTURING_AI_DISABLED=1)", "nurturing");
@@ -114,13 +133,7 @@ async function processCampaignOptimizations() {
   try {
     const { campaignOptimizerService } = await import("../services/campaignOptimizer");
 
-    const activeOrgs = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(sql`${organizations.subscriptionStatus} = 'active'`)
-      .limit(100);
-
-    for (const org of activeOrgs) {
+    for await (const org of everyOperatingOrg()) {
       try {
         // Suggestions follow the lead-scoring switch (spec §4.4): one switch
         // on the page, one reason vocabulary in the log.
@@ -155,8 +168,9 @@ async function processCampaignOptimizations() {
 }
 
 function startCampaignOptimizationJob() {
-  // 2026-06-05 cost-audit kill-switch. Worst-case fan-out: 100 orgs × 24
-  // ticks/day × 3 campaigns × $0.01/call = $72/day. Set
+  // 2026-06-05 cost-audit kill-switch. Worst-case fan-out: $72/day per
+  // 100 orgs × 24 ticks/day × 3 campaigns × $0.01/call (every operating org
+  // since 2027-01-01, not the first 100). Set
   // CAMPAIGN_OPTIMIZER_AI_DISABLED=1 to skip registration entirely.
   if (process.env.CAMPAIGN_OPTIMIZER_AI_DISABLED === "1") {
     log("Skipping campaign optimization job (CAMPAIGN_OPTIMIZER_AI_DISABLED=1)", "optimizer");

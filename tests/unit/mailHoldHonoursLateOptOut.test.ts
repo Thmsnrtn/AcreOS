@@ -34,6 +34,8 @@ const T = vi.hoisted(() => ({
   organizations: { __t: "orgs", id: "o.id", subscriptionTier: "o.tier" },
 }));
 vi.mock("@shared/schema", () => T);
+// 2027-01-01: the claim skips read-only accounts; readOnlyAccountHoldsItsSends.realdb covers that on real rows.
+vi.mock("../../server/services/orgOperating", () => ({ scheduledWorkMayRunFilter: () => undefined }));
 
 const S = vi.hoisted(() => ({
   pieces: [] as Array<{ id: number; leadId: number; status: string }>,

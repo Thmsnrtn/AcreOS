@@ -35,7 +35,7 @@ const REASON = "annual renewal notice: RangeMeridian reads its own yearly subscr
 export interface AnnualNoticeDeps {
   getSubscription: (id: string) => Promise<{ current_period_end?: number; cancel_at_period_end?: boolean; items?: { data?: Array<{ current_period_end?: number; quantity?: number; price?: { unit_amount?: number | null; currency?: string } }> } } | null>;
   ownerEmail: (orgId: number) => Promise<string | null>;
-  send: (o: { to: string; subject: string; html: string; text: string; organizationId: number; idempotencyKey: string }) => Promise<unknown>;
+  send: (o: { to: string; subject: string; html: string; text: string; organizationId: number; idempotencyKey: string }) => Promise<{ success: boolean; error?: string }>;
 }
 
 async function defaultDeps(): Promise<AnnualNoticeDeps> {
@@ -102,7 +102,14 @@ export async function runAnnualRenewalNotices(opts: { deps?: AnnualNoticeDeps; n
       const notice = annualRenewalNotice({ planName, renewsOn: new Date(renewsAtMs), amountCents: amount, currency: item?.price?.currency, appUrl: appOrigin(), products });
       // Keyed by org and period: a job that crashes after the send and before the
       // history row replays the next day instead of sending twice.
-      await deps.send({ to, ...notice, organizationId: o.id, idempotencyKey: `annual-renewal-notice:${o.id}:${periodEndSec}` });
+      const result = await deps.send({ to, ...notice, organizationId: o.id, idempotencyKey: `annual-renewal-notice:${o.id}:${periodEndSec}` });
+      // A refused send answers `success: false`; it does not throw. Recording it
+      // as sent meant no notice, no retry, then the charge.
+      if (!result.success) {
+        out.failed++;
+        logger.warn(`[annualRenewalNotice] org ${o.id}: the notice was not sent (${result.error ?? "no reason given"}); trying again tomorrow`);
+        continue;
+      }
       await db.insert(subscriptionHistory).values({
         organizationId: o.id,
         eventType: ANNUAL_NOTICE_EVENT,

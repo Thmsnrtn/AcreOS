@@ -12,7 +12,7 @@
  *
  * Endpoints:
  *   POST /api/properties/:id/blast-buyers
- *     Body: { subject, body, minMatchScore?, financingType?, dryRun? }
+ *     Body: { subject, body, minMatchScore?, financingType?, dryRun?, leaveOutBuyerIds? }
  *     Pulls eligible buyers (default: financingType='cash' OR no filter,
  *     matchScore ≥ minMatchScore), creates blast row + recipient rows,
  *     fires emailService.sendEmail per recipient, updates counters.
@@ -56,7 +56,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { offerComplianceGate, sendComplianceRefusal } from "./services/wholesale/offerCompliance";
-import { recipientResponseSchema, recordBlastRecipientResponse } from "./services/wholesale/buyerResponse";
+import { buyersWhoDeclined, recipientResponseSchema, recordBlastRecipientResponse } from "./services/wholesale/buyerResponse";
 
 const blastBodySchema = z.object({
   subject: z.string().min(1).max(240),
@@ -64,6 +64,8 @@ const blastBodySchema = z.object({
   minMatchScore: z.number().int().min(0).max(100).default(70),
   financingType: z.enum(["cash", "owner_finance", "conventional", "hard_money", "any"]).default("cash"),
   dryRun: z.boolean().default(false),
+  /** Buyers the sender unticked in the preview: not emailed this time. */
+  leaveOutBuyerIds: z.array(z.number().int().positive()).max(500).default([]),
   // A state-rule WARN for a property under an assignable contract needs the
   // operator's recorded acknowledgement before a real send (Leg 3).
   ackComplianceWarning: z.boolean().default(false),
@@ -104,7 +106,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
 
         const parsed = blastBodySchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
-        const { subject, body, minMatchScore, financingType, dryRun, ackComplianceWarning } = parsed.data;
+        const { subject, body, minMatchScore, financingType, dryRun, ackComplianceWarning, leaveOutBuyerIds } = parsed.data;
 
         // Confirm the property belongs to this org.
         const [prop] = await db
@@ -152,7 +154,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
         // buy boxes, or a match recorded twice). Highest score first, so the
         // best match is the one kept.
         const addressed = new Set<string>();
-        const eligible = matches.filter((m) => {
+        const matched = matches.filter((m) => {
           if (!m.buyerEmail) return false;
           if (financingType !== "any" && m.financialInfo?.financingType !== financingType) return false;
           const address = m.buyerEmail.trim().toLowerCase();
@@ -160,6 +162,11 @@ export function registerBuyerBlastRoutes(app: Express): void {
           addressed.add(address);
           return true;
         });
+
+        // A buyer who said no to this property is not offered it again.
+        const hasDeclined = await buyersWhoDeclined(orgId, propertyId);
+        const declined = matched.filter(hasDeclined);
+        const eligible = matched.filter((m) => !hasDeclined(m));
 
         // ── Trey 2026-05-27: cadence guardrails ────────────────────────────
         // If a buyer received >2 blasts in the last 7 days, suppress them
@@ -196,8 +203,13 @@ export function registerBuyerBlastRoutes(app: Express): void {
         const suppressed = eligible.filter(
           (m) => (cadenceMap.get(m.buyerId) ?? 0) >= MAX_BLASTS_PER_7_DAYS,
         );
+        // Left out by address: the same person's second record must not stand in
+        // for the one the sender unticked.
+        const address = (m: { buyerEmail: string | null }) => m.buyerEmail?.trim().toLowerCase();
+        const unticked = new Set(leaveOutBuyerIds);
+        const leftOut = new Set(matches.filter((m) => unticked.has(m.buyerId)).map(address));
         const sendable = eligible.filter(
-          (m) => (cadenceMap.get(m.buyerId) ?? 0) < MAX_BLASTS_PER_7_DAYS,
+          (m) => (cadenceMap.get(m.buyerId) ?? 0) < MAX_BLASTS_PER_7_DAYS && !leftOut.has(address(m)),
         );
 
         // Assignment compliance (Leg 3): offering a property held only under an
@@ -241,6 +253,11 @@ export function registerBuyerBlastRoutes(app: Express): void {
             compliance: compliance.applies ? compliance.warning : null,
             sendingIdentityWarning: identityWarning,
             recipientCount: sendable.length,
+            declinedCount: declined.length,
+            declined: declined.map((m) => ({
+              buyerProfileId: m.buyerId,
+              name: `${m.buyerFirstName} ${m.buyerLastName}`.trim(),
+            })),
             suppressedCount: suppressed.length,
             suppressionReason: suppressed.length > 0
               ? `${suppressed.length} buyer${suppressed.length === 1 ? "" : "s"} received ≥${MAX_BLASTS_PER_7_DAYS} blasts in the last 7 days and were suppressed to avoid blast fatigue.`
@@ -274,6 +291,12 @@ export function registerBuyerBlastRoutes(app: Express): void {
               res,
               `All ${eligible.length} matched buyers were suppressed: each received ≥${MAX_BLASTS_PER_7_DAYS} blasts in the last 7 days. Wait for the cadence window to roll off, broaden the filter, or grow the buyer list.`,
             );
+          }
+          if (eligible.length > suppressed.length) {
+            return Errors.badRequest(res, "Every buyer is unticked. Tick at least one to send.");
+          }
+          if (declined.length > 0 && eligible.length === 0) {
+            return Errors.badRequest(res, "Every matched buyer has already said no to this property. Add buyers, or lower the match score.");
           }
           return Errors.badRequest(res, "No eligible buyers matched the filters. Adjust minMatchScore or financingType.");
         }
@@ -402,6 +425,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
         return res.status(201).json({
           blast: { ...blast, sentCount, failedCount, status: finalStatus },
           recipientCount: sendable.length,
+          declinedCount: declined.length,
           suppressedCount: suppressed.length,
           suppressionReason: suppressed.length > 0
             ? `${suppressed.length} buyer${suppressed.length === 1 ? "" : "s"} suppressed by cadence guardrail (>${MAX_BLASTS_PER_7_DAYS - 1} blasts in 7 days).`

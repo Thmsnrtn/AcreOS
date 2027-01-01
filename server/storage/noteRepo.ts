@@ -7,7 +7,7 @@ import { randomBytes } from "crypto";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { and, desc, eq, count, sum, isNull } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { db, withTransaction } from "../db";
+import { db, withTransaction, type PrimaryDb } from "../db";
 import {
   notes, payments,
   type Note, type InsertNote,
@@ -120,6 +120,29 @@ function assertCureHasAtrBasis(
   if (!willHaveAtr && !willHaveExemption) {
     throw new AtrDeterminationRequired();
   }
+}
+
+/**
+ * Moving the next payment date under a debit already on its way would put the
+ * money on a month the borrower didn't pay. Sending the date the note already
+ * has is not a change. The note's row is locked first (see deleteNote).
+ */
+async function refuseDueDateChangeWhileDebitClears(
+  tx: PrimaryDb,
+  id: number,
+  organizationId: number | undefined,
+  updates: Partial<InsertNote>,
+): Promise<void> {
+  if (updates.nextPaymentDate === undefined) return;
+  const [note] = await tx
+    .select({ id: notes.id, organizationId: notes.organizationId, nextPaymentDate: notes.nextPaymentDate })
+    .from(notes)
+    .where(and(eq(notes.id, id), organizationId === undefined ? undefined : eq(notes.organizationId, organizationId), liveNote()))
+    .for("update");
+  const day = (d: Date | null) => d && d.toISOString().slice(0, 10);
+  if (!note || day(note.nextPaymentDate) === day(updates.nextPaymentDate && new Date(updates.nextPaymentDate))) return;
+  const { noteIdsWithDebitClearing, DebitClearingRefusal } = await import("../services/notes/clearingDebits");
+  if ((await noteIdsWithDebitClearing(note.organizationId, note.id, tx)).size > 0) throw new DebitClearingRefusal("change_due_date");
 }
 
 export const noteRepo = {
@@ -393,6 +416,7 @@ export const noteRepo = {
           .where(and(...conditions, liveNote()))
           .limit(1)
           .for("update");
+        await refuseDueDateChangeWhileDebitClears(tx, id, organizationId, updates);
         if (existing && existing.status === "pending") {
           const effectiveCode = updates.atrExemptionCode !== undefined ? updates.atrExemptionCode : existing.atrExemptionCode;
           if (!(effectiveCode === "legacy" && existing.atrExemptionCode === "legacy")) {
@@ -425,11 +449,18 @@ export const noteRepo = {
       });
     }
 
-    const [updated] = await db.update(notes)
-      .set(setValues)
-      .where(and(...conditions))
-      .returning();
-    return updated;
+    const write = async (executor: Pick<PrimaryDb, "update">) => {
+      const [updated] = await executor.update(notes)
+        .set(setValues)
+        .where(and(...conditions))
+        .returning();
+      return updated;
+    };
+    if (updates.nextPaymentDate === undefined) return write(db);
+    return withTransaction(async (tx) => {
+      await refuseDueDateChangeWhileDebitClears(tx, id, organizationId, updates);
+      return write(tx);
+    });
   },
 
   /**
@@ -438,23 +469,40 @@ export const noteRepo = {
    * stays. Payments are never cascade-deleted; the FK is ON DELETE RESTRICT
    * (migration 0330). Returns false when no live note matched (absent, other
    * org, or already deleted).
+   *
+   * Throws DebitClearingRefusal while an autopay debit on the note is clearing.
+   * Autopay writes its claim first and then reads the note, so with the row
+   * locked here one of the two always sees the other.
    */
   async deleteNote(this: DatabaseStorage, id: number, organizationId: number, deletedBy?: string | null): Promise<boolean> {
     const now = clock.now();
-    const deleted = await db.update(notes)
-      .set({ deletedAt: now, deletedBy: deletedBy ?? null, updatedAt: now })
-      .where(and(eq(notes.id, id), eq(notes.organizationId, organizationId), liveNote()))
-      .returning({ id: notes.id });
-    return deleted.length > 0;
+    const { noteIdsWithDebitClearing, DebitClearingRefusal } = await import("../services/notes/clearingDebits");
+    return withTransaction(async (tx) => {
+      const [locked] = await tx.select({ id: notes.id }).from(notes)
+        .where(and(eq(notes.id, id), eq(notes.organizationId, organizationId), liveNote()))
+        .for("update");
+      if (!locked) return false;
+      if ((await noteIdsWithDebitClearing(organizationId, id, tx)).size > 0) throw new DebitClearingRefusal("delete_note");
+      await tx.update(notes).set({ deletedAt: now, deletedBy: deletedBy ?? null, updatedAt: now })
+        .where(and(eq(notes.id, id), eq(notes.organizationId, organizationId), liveNote()));
+      return true;
+    });
   },
 
   /**
    * Hard delete of a seeder-recorded SAMPLE note (sample clear only). Never
    * touches payments: a sample note someone has posted a payment against is
-   * refused by the RESTRICT foreign key, and the caller keeps it.
+   * refused by the RESTRICT foreign key, and the caller keeps it. So is one
+   * with an autopay debit clearing, whose record would go with the note.
    */
   async purgeSampleNote(this: DatabaseStorage, id: number, organizationId: number): Promise<void> {
-    await db.delete(notes).where(and(eq(notes.id, id), eq(notes.organizationId, organizationId)));
+    const { noteIdsWithDebitClearing, DebitClearingRefusal } = await import("../services/notes/clearingDebits");
+    await withTransaction(async (tx) => {
+      const thisNote = and(eq(notes.id, id), eq(notes.organizationId, organizationId));
+      await tx.select({ id: notes.id }).from(notes).where(thisNote).for("update");
+      if ((await noteIdsWithDebitClearing(organizationId, id, tx)).size > 0) throw new DebitClearingRefusal("delete_note");
+      await tx.delete(notes).where(thisNote);
+    });
   },
 
   async getNoteCount(this: DatabaseStorage, orgId: number): Promise<number> {
@@ -486,6 +534,21 @@ export const noteRepo = {
 };
 
 export type NoteRepo = typeof noteRepo;
+
+/**
+ * First step of "Clear data": every note leaves the book at once, before any
+ * row is deleted. Autopay takes no new payment on a deleted note, so a debit
+ * can't start between the check and the deletes. Throws DebitClearingRefusal,
+ * with nothing changed, while a debit on any of the notes is clearing.
+ */
+export async function retireNotesBeforeClear(organizationId: number): Promise<void> {
+  const { noteIdsWithDebitClearing, DebitClearingRefusal } = await import("../services/notes/clearingDebits");
+  await withTransaction(async (tx) => {
+    const now = clock.now();
+    await tx.update(notes).set({ deletedAt: now, updatedAt: now }).where(and(eq(notes.organizationId, organizationId), liveNote()));
+    if ((await noteIdsWithDebitClearing(organizationId, undefined, tx)).size > 0) throw new DebitClearingRefusal("clear_records");
+  });
+}
 
 /** Anything that can open a transaction: the pool, or a transaction (a savepoint). */
 type SlotExecutor = Pick<typeof db, "transaction">;

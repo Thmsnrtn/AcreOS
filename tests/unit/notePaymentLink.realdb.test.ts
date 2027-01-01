@@ -273,6 +273,7 @@ describe.runIf(realDbAvailable)("a lender's payment link", () => {
           },
         },
         tellLender: async () => undefined,
+        tellLenderNotRecorded: async () => undefined,
         isSimulated: () => false,
         now: () => new Date(),
       };

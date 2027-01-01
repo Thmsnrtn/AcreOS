@@ -200,7 +200,8 @@ function buyerPrefsSummary(b: { preferences: unknown; financialInfo: unknown; in
     minPrice: p.minPrice ?? null,
     maxPrice: p.maxPrice ?? null,
     financingType: f.financingType ?? null,
-    proofOfFunds: f.preApproved ?? null,
+    // The customer's own tick. Nothing here has seen proof of funds.
+    markedPreApproved: f.preApproved ?? null,
     purchaseTimeline: i.purchaseTimeline ?? null,
     lastContactDate: e.lastContactDate ?? null,
   };
@@ -305,7 +306,7 @@ export async function paxGetWholesaleBuyerMatches(orgId: number, userId: string 
         `Coverage: this answer reads the matches STORED for ONE of THIS account's properties against THIS account's OWN buyer list only — ${OWN_BUYERS_ONLY} ` +
         `It shows the scores from the last time matching ran; asking does not re-run matching. ${total} active buyer match${Number(total) === 1 ? "" : "es"}; ${rows.length} shown` +
         (capped ? `, best score first — capped at ${MATCH_CAP}; more exist.` : ", best score first.") +
-        " A blast would also skip buyers who opted out and buyers who already had two blasts this week.",
+        " A blast would also skip buyers who opted out, buyers who already said no to this property, and buyers who already had two blasts this week.",
       dealId: dp.deal.id,
       propertyId: dp.property.id,
       total: Number(total),

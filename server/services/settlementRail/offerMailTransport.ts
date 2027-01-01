@@ -30,13 +30,14 @@
  * per-letter failure recorded on the letter, not a cycle failure.
  */
 
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { leads, offerLetters, type OfferLetter } from "@shared/schema";
+import { leads, offerLetters, organizations, type OfferLetter } from "@shared/schema";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
 import { leadMayBeMailedSql } from "../leadContactability";
 import { deliverRailLetterByMail, type RailMailRecipient } from "./delivery";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
+import { scheduledWorkMayRunFilter } from "../orgOperating";
 import { logger } from "../../utils/logger";
 import { clock } from "../../utils/clock";
 import { orgTodayIso } from "../../utils/orgToday";
@@ -144,7 +145,13 @@ export async function drainQueuedOfferLetters(limit = 25): Promise<OfferMailTran
     // Email-only letters are not this lane's and stay queued, so they are left
     // out of the claim: they are the oldest rows, and enough of them filled the
     // batch every cycle and stopped every organization's offer mail.
-    .where(and(eq(offerLetters.status, "queued"), sql`${offerLetters.deliveryMethod} IS DISTINCT FROM 'email'`))
+    // A read-only account's letters are left out too: they stay queued and go
+    // out when the account is back.
+    .where(and(
+      eq(offerLetters.status, "queued"),
+      sql`${offerLetters.deliveryMethod} IS DISTINCT FROM 'email'`,
+      inArray(offerLetters.organizationId, db.select({ id: organizations.id }).from(organizations).where(scheduledWorkMayRunFilter())),
+    ))
     .orderBy(asc(offerLetters.createdAt))
     .limit(limit);
   let sent = 0;

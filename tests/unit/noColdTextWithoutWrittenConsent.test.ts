@@ -218,6 +218,8 @@ const READERS: Record<string, { n: number; role: Role; why: string }> = {
   "server/routes-import-export.ts::registerImportExportRoutes": { n: 10, role: "other", why: "consent PATCH write + audit" },
   "server/routes-leads.ts::bulkConsentRefusal": { n: 1, role: "other", why: "write refusal" },
   "server/routes-leads.ts::registerLeadRoutes": { n: 2, role: "other", why: "consent event on create" },
+  // 2026-12-31: the body shape of a request that only takes consent away.
+  "server/middleware/stopsOutreach.ts::<module>": { n: 1, role: "other", why: "lets a withdrawal through on a read-only account; only false is accepted" },
   "server/storage.ts::<module>": { n: 1, role: "other", why: "type" },
   "server/storage/auditRepo.ts::getLeadsWithoutConsent": { n: 2, role: "other", why: "lists leads with NO grant (compliance page)" },
   "server/storage/tcpaConsentFigures.ts::tcpaConsentFigures": { n: 2, role: "other", why: "TCPA stats count GRANTS over the live book (not textable leads); moved out of the route (DEFECT-0171)" },

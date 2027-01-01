@@ -18,6 +18,8 @@ import { wsServer } from "../websocket";
 import { broadcastToOrgAbout } from "./orgBroadcast";
 import { logger } from "../utils/logger";
 import { appOrigin } from "../utils/appOrigin";
+import { longDate } from "@shared/dates/calendar";
+import { formatCents } from "@shared/finance/cents";
 import { formatPaxTime, PAX_LABELS } from "@shared/pax-glossary";
 import {
   arbitrateFounderInterrupt,
@@ -76,6 +78,8 @@ const EVENT_CHANNEL_MAP: Record<string, ChannelConfig> = {
   "briefing:ready": { defaultChannel: "in_app", label: "Daily Briefing Ready", founderClass: "C" },
   "agent:conflict": { defaultChannel: "in_app", urgentChannel: "sms", label: "Agent Conflict", founderClass: "B" },
   "market:alert": { defaultChannel: "in_app", label: "Market Alert", founderClass: "C" },
+  "rent:late": { defaultChannel: "in_app", label: "Rent is past due", founderClass: "C" },
+  "note:payment_overdue": { defaultChannel: "in_app", label: "A note payment is past due", founderClass: "C" },
   // Customer autonomy clarity program (AUTONOMY_SPEC.md §4.5): the three
   // Pax ask events. CUSTOMER-facing — dispatched through dispatchPaxAskEvent
   // below (org members' own trays + email by their own preferences), never
@@ -526,6 +530,12 @@ export class NotificationDispatcher {
         return `Agents disagree: ${p.topic ?? p.description ?? "Needs resolution"}`;
       case "market:alert":
         return `Market alert for ${p.county ?? p.market ?? "your area"}: ${p.description ?? p.message ?? ""}`;
+      // No names here: this line also goes to the operator's own tray. The
+      // notice in the bell says who (teamNotices.ts).
+      case "rent:late":
+        return `${formatCents(p.outstandingCents)} was due ${longDate(p.dueDate)}. Open Rent Roll to see which lease.`;
+      case "note:payment_overdue":
+        return `It was due ${longDate(p.dueDate)}. Open Finance to see which note.`;
       case "pax:needs_you":
       case "pax:ask_expiring":
       case "pax:ask_expired":
@@ -558,6 +568,10 @@ export class NotificationDispatcher {
         return "/today";
       case "market:alert":
         return "/market-intelligence";
+      case "rent:late":
+        return "/rent-roll";
+      case "note:payment_overdue":
+        return "/finance";
       case "pax:needs_you":
       case "pax:ask_expiring":
       case "pax:ask_expired":

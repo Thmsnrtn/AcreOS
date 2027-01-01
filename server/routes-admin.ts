@@ -43,6 +43,8 @@ import { isFounderIdentity } from "./services/founder";
 import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
+import { DebitClearingRefusal } from "./services/notes/clearingDebits";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getUserId, getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
@@ -618,7 +620,8 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { clearOrganizationRecords } = await import("./services/orgDataClear");
-      const outcome = await clearOrganizationRecords(org.id);
+      const outcome = await refusedOr(DebitClearingRefusal, clearOrganizationRecords(org.id));
+      if (outcome instanceof DebitClearingRefusal) return Errors.conflict(res, outcome.message, { code: outcome.code });
       if (outcome.blocked.length > 0) {
         Errors.internal(
           res,
