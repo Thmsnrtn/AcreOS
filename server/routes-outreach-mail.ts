@@ -148,6 +148,10 @@ const SPEEDS = DELIVERABLE_MAIL_SPEEDS;
 const acceptedPiece = sql`${mailShipmentPieces.status} in ('sent','printed','in_transit','delivered','returned')`;
 /** One responding PIECE (a scan or a call), not one per scan: two scans by one person are one response. */
 const respondedPiece = sql`(coalesce(${mailShipmentPieces.qrScanCount}, 0) > 0 or coalesce(${mailShipmentPieces.inboundCallCount}, 0) > 0)`;
+/** Mailed with a code to scan. Without one nobody could answer in a way we see, so it is left out of a rate. */
+const measuredPiece = sql`(${acceptedPiece} and ${mailShipmentPieces.qrCode} is not null)`;
+/** The mail company has told us something about this piece since it took it. */
+const trackedPiece = sql`(${mailShipmentPieces.printedAt} is not null or ${mailShipmentPieces.inTransitAt} is not null or ${mailShipmentPieces.deliveredAt} is not null or ${mailShipmentPieces.returnedAt} is not null)`;
 
 // Recent-mail dedupe window (matches the composer warning copy).
 const DEDUPE_LOOKBACK_DAYS = 30;
@@ -1294,7 +1298,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             qrScans: sql<number>`coalesce(sum(${mailShipmentPieces.qrScanCount}), 0)::int`,
             inboundCalls: sql<number>`coalesce(sum(${mailShipmentPieces.inboundCallCount}), 0)::int`,
             piecesInstrumented: sql<number>`count(*) filter (where ${mailShipmentPieces.qrCode} is not null)::int`,
-            deliveryEventsReceived: sql<number>`count(*) filter (where ${mailShipmentPieces.printedAt} is not null or ${mailShipmentPieces.inTransitAt} is not null or ${mailShipmentPieces.deliveredAt} is not null or ${mailShipmentPieces.returnedAt} is not null)::int`,
+            deliveryEventsReceived: sql<number>`count(*) filter (where ${trackedPiece})::int`,
           })
           .from(mailShipmentPieces)
           .where(inArray(mailShipmentPieces.shipmentId, ids))
@@ -1438,7 +1442,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             // tell "nobody scanned" from "nothing was ever measured", and a
             // zero rendered as a result is a fabricated measurement.
             piecesInstrumented: sql<number>`count(*) filter (where ${mailShipmentPieces.qrCode} is not null)::int`,
-            deliveryEventsReceived: sql<number>`count(*) filter (where ${mailShipmentPieces.printedAt} is not null or ${mailShipmentPieces.inTransitAt} is not null or ${mailShipmentPieces.deliveredAt} is not null or ${mailShipmentPieces.returnedAt} is not null)::int`,
+            deliveryEventsReceived: sql<number>`count(*) filter (where ${trackedPiece})::int`,
           })
           .from(mailShipmentPieces)
           .where(and(eq(mailShipmentPieces.shipmentId, shipmentId), eq(mailShipmentPieces.organizationId, orgId)));
@@ -1546,7 +1550,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         // Anchor: prefer sentAt; fall back to queuedAt for pre-send drafts.
         const anchor = shipment.sentAt ?? shipment.queuedAt;
         const anchorDate = new Date(anchor);
-        const days: Array<{ day: string; qrScans: number; calls: number; cumulativeQr: number; cumulativeCalls: number }> = [];
+        const days: Array<{ day: string; qrScans: number; cumulativeQr: number }> = [];
 
         // Wave B — real per-day scan buckets from mail_qr_scan_events, one row
         // per HTTP hit on /r/:code with its own timestamp.
@@ -1559,9 +1563,7 @@ export function registerOutreachMailRoutes(app: Express): void {
         // to a different day. Only COUNTED scans are charted; suppressed
         // duplicates stay in the table for audit but never inflate the curve.
         //
-        // `calls` stays 0 until inbound-call attribution writes
-        // inboundCallCount — no per-call event log exists, so there is
-        // nothing honest to chart per day yet.
+        // Calls aren't here: nothing counts calls to a mailing.
         const rows = await db
           .select({
             day: sql<string>`to_char(date_trunc('day', ${mailQrScanEvents.scannedAt}), 'YYYY-MM-DD')`,
@@ -1578,24 +1580,15 @@ export function registerOutreachMailRoutes(app: Express): void {
           )
           .groupBy(sql`date_trunc('day', ${mailQrScanEvents.scannedAt})`);
 
-        const byDay = new Map<string, { qr: number; calls: number }>();
-        for (const r of rows) byDay.set(r.day, { qr: r.qr, calls: 0 });
+        const byDay = new Map(rows.map((r) => [r.day, r.qr]));
 
         let cumQr = 0;
-        let cumCalls = 0;
         for (let i = 0; i < 30; i++) {
           const d = new Date(anchorDate.getTime() + i * 24 * 60 * 60 * 1000);
           const key = d.toISOString().slice(0, 10);
-          const bucket = byDay.get(key) ?? { qr: 0, calls: 0 };
-          cumQr += bucket.qr;
-          cumCalls += bucket.calls;
-          days.push({
-            day: key,
-            qrScans: bucket.qr,
-            calls: bucket.calls,
-            cumulativeQr: cumQr,
-            cumulativeCalls: cumCalls,
-          });
+          const qrScans = byDay.get(key) ?? 0;
+          cumQr += qrScans;
+          days.push({ day: key, qrScans, cumulativeQr: cumQr });
         }
         res.json(days);
       } catch (err) {
@@ -1610,7 +1603,8 @@ export function registerOutreachMailRoutes(app: Express): void {
   // So the honest list is the templates this org has ACTUALLY USED, with
   // real per-template outcome stats; name falls back to the most recent
   // shipment label that used it. responseRate is a 0–1 fraction (the
-  // client multiplies by 100).
+  // client multiplies by 100) of the pieces that carried a code to scan, and
+  // is left out when none did.
   app.get(
     "/api/outreach/mail/templates",
     isAuthenticated,
@@ -1623,7 +1617,8 @@ export function registerOutreachMailRoutes(app: Express): void {
             templateId: mailShipments.templateId,
             campaigns: sql<number>`count(distinct ${mailShipments.id})::int`,
             sends: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece})::int`,
-            responses: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece} and ${respondedPiece})::int`,
+            measured: sql<number>`count(${mailShipmentPieces.id}) filter (where ${measuredPiece})::int`,
+            responses: sql<number>`count(${mailShipmentPieces.id}) filter (where ${measuredPiece} and ${respondedPiece})::int`,
             // What Use puts in the message box.
             copy: sql<string | null>`(array_agg(${mailShipments.copySnapshot} order by ${mailShipments.queuedAt} desc) filter (where ${mailShipments.copySnapshot} is not null))[1]`,
             latestLabel: sql<string | null>`(array_agg(${mailShipments.label} order by ${mailShipments.queuedAt} desc))[1]`,
@@ -1645,7 +1640,7 @@ export function registerOutreachMailRoutes(app: Express): void {
             copy: r.copy ?? "",
             campaigns: r.campaigns,
             sends: r.sends,
-            ...(r.sends > 0 ? { responseRate: r.responses / r.sends } : {}),
+            ...(r.measured > 0 ? { responseRate: r.responses / r.measured } : {}),
           })),
         );
       } catch (err) {
@@ -1670,7 +1665,8 @@ export function registerOutreachMailRoutes(app: Express): void {
             templateId: mailShipments.templateId,
             shipments: sql<number>`count(distinct ${mailShipments.id})::int`,
             totalSent: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece})::int`,
-            totalResponses: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece} and ${respondedPiece})::int`,
+            measured: sql<number>`count(${mailShipmentPieces.id}) filter (where ${measuredPiece})::int`,
+            totalResponses: sql<number>`count(${mailShipmentPieces.id}) filter (where ${measuredPiece} and ${respondedPiece})::int`,
           })
           .from(mailShipments)
           .leftJoin(mailShipmentPieces, eq(mailShipmentPieces.shipmentId, mailShipments.id))
@@ -1689,9 +1685,9 @@ export function registerOutreachMailRoutes(app: Express): void {
             name: r.templateId ? `Template #${r.templateId}` : "Untitled",
             shipments: r.shipments,
             totalSent: r.totalSent,
-            totalResponses: r.totalResponses,
-            responseRatePct:
-              r.totalSent > 0 ? Math.round((r.totalResponses / r.totalSent) * 1000) / 10 : 0,
+            // Null: no piece carried a code to scan, so nothing was measured.
+            totalResponses: r.measured > 0 ? r.totalResponses : null,
+            responseRatePct: r.measured > 0 ? Math.round((r.totalResponses / r.measured) * 1000) / 10 : null,
           })),
         );
       } catch (err) {
@@ -1718,13 +1714,15 @@ export function registerOutreachMailRoutes(app: Express): void {
             // Per accepted PIECE — the join yields one row per piece, so a
             // shipment-level sum here counted each shipment once per piece.
             sent: sql<number>`count(${mailShipmentPieces.id}) filter (where ${acceptedPiece})::int`,
-            delivered: sql<number>`count(${mailShipmentPieces.id}) filter (where ${mailShipmentPieces.status} = 'delivered')::int`,
-            qrScans: sql<number>`coalesce(sum(${mailShipmentPieces.qrScanCount}), 0)::int`,
-            calls: sql<number>`coalesce(sum(${mailShipmentPieces.inboundCallCount}), 0)::int`,
+            // Null: nothing was measured that month. No delivery news came
+            // back, or no piece carried a code to scan.
+            delivered: sql<number | null>`case when count(${mailShipmentPieces.id}) filter (where ${trackedPiece}) > 0 then count(${mailShipmentPieces.id}) filter (where ${mailShipmentPieces.status} = 'delivered')::int end`,
+            qrScans: sql<number | null>`case when count(${mailShipmentPieces.id}) filter (where ${measuredPiece}) > 0 then coalesce(sum(${mailShipmentPieces.qrScanCount}), 0)::int end`,
             // Each piece carries its share of its shipment's locked total, so
-            // the sum is each shipment's total once. Cancelled shipments were
-            // refunded and spent nothing.
-            spendCents: sql<number>`coalesce(round(sum(${mailShipments.totalCents}::numeric / greatest(${mailShipments.pieceCount}, 1)) filter (where ${mailShipmentPieces.id} is not null and ${mailShipments.status} <> 'cancelled')), 0)::int`,
+            // the sum is each shipment's total once. Cancelled shipments, and
+            // pieces that failed or were held back for an opt-out, cost
+            // nothing: they were refunded.
+            spendCents: sql<number>`coalesce(round(sum(${mailShipments.totalCents}::numeric / greatest(${mailShipments.pieceCount}, 1)) filter (where ${mailShipmentPieces.id} is not null and ${mailShipments.status} <> 'cancelled' and ${mailShipmentPieces.status} not in ('failed', 'suppressed'))), 0)::int`,
           })
           .from(mailShipments)
           .leftJoin(mailShipmentPieces, eq(mailShipmentPieces.shipmentId, mailShipments.id))
@@ -1773,7 +1771,6 @@ export function registerOutreachMailRoutes(app: Express): void {
             zip: mailShipmentPieces.zip,
             deliveredAt: mailShipmentPieces.deliveredAt,
             qrScanCount: mailShipmentPieces.qrScanCount,
-            inboundCallCount: mailShipmentPieces.inboundCallCount,
             qrCode: mailShipmentPieces.qrCode,
           })
           .from(mailShipmentPieces)
@@ -1802,9 +1799,8 @@ export function registerOutreachMailRoutes(app: Express): void {
           "zip",
           "delivered_at",
           "qr_scan_count",
-          "inbound_call_count",
-          // Blank when the piece carried no printed QR: that row's scan count
-          // is "not measured", not "measured as zero".
+          // Blank when the piece carried no printed QR, and its scan count with
+          // it: not measured, not measured as zero.
           "qr_code",
         ].join(",");
 
@@ -1817,8 +1813,7 @@ export function registerOutreachMailRoutes(app: Express): void {
               esc(r.state),
               esc(r.zip),
               esc(r.deliveredAt ? new Date(r.deliveredAt).toISOString() : ""),
-              esc(r.qrScanCount),
-              esc(r.inboundCallCount),
+              esc(r.qrCode ? r.qrScanCount : null),
               esc(r.qrCode),
             ].join(","),
           )
