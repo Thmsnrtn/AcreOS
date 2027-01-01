@@ -43,7 +43,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getClientIp } from "./utils/clientIp";
 import { clock } from "./utils/clock";
-import { couldNotReachText, type LookupMissKind } from "@shared/parcel/lookupMiss";
+import type { LookupMissKind } from "@shared/parcel/lookupMiss";
 
 const router = Router();
 

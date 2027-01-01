@@ -46,10 +46,11 @@ import { providerRegistry } from "../../server/services/providers/provider-regis
 import { openDataProvider } from "../../server/services/providers/open-data-provider";
 import { countyGisProvider } from "../../server/services/providers/county-gis-provider";
 import { missKindOf, NoRecordError, NotAvailableError, type LookupMiss } from "../../server/services/providers/lookupMiss";
-import { DataSourceBroker, FCC_BDC_UNKEYED_REASON } from "../../server/services/data-source-broker";
+import { dataSourceBroker, DataSourceBroker, FCC_BDC_UNKEYED_REASON } from "../../server/services/data-source-broker";
 import { resolveParcel } from "../../server/services/parcel/resolveParcel";
 import type { DataCategory, DataProvider, LookupResult } from "../../server/services/providers/types";
 import { couldNotReachText } from "@shared/parcel/lookupMiss";
+import { setSimulatedClockOffset } from "../../server/utils/clock";
 
 const POINT = { type: "coordinates" as const, latitude: 30.1, longitude: -97.7 };
 const inner = providerRegistry as unknown as { registrations: unknown[]; breaker: { states: Map<string, unknown> } };
@@ -130,6 +131,13 @@ describe("the registry says why there is nothing", () => {
     expect(lookup).toHaveBeenCalledTimes(3);
   });
 
+  it("a source being rested still gives back what is already held for the place", async () => {
+    providerRegistry.register("flood_zone", provider({ lookup: async () => Promise.reject(new Error("HTTP 503")) }), 10);
+    for (let i = 0; i < 4; i++) await miss();
+    kept.fresh = [{ provider: "fake", category: "flood_zone", createdAt: new Date(), responseData: { data: { zone: "AE" }, source: "Fake Source" } }];
+    expect(await miss()).toMatchObject({ result: { cached: true, data: { zone: "AE" } }, misses: [] });
+  });
+
   it("a paid source is still rested after three empty answers, so it is never billed more often", async () => {
     const lookup = vi.fn(async () => Promise.reject(new NoRecordError("none")));
     providerRegistry.register("flood_zone", provider({ lookup, costPerLookupCents: () => 10 }), 10);
@@ -169,6 +177,41 @@ describe("the open-data sources", () => {
     expect((await miss("soil")).result?.data).toEqual({ soilType: "Loam" });
   });
 
+  // The broker itself is real here: only the government servers are stood in for.
+  it("once a long outage is over, every lookup is answered, not every other one", async () => {
+    let up = false;
+    let asked = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      asked++;
+      return up
+        ? { ok: true, status: 200, json: async () => ({ features: [{ attributes: { FLD_ZONE: "X", ZONE_SUBTY: "" } }] }) }
+        : { ok: false, status: 503, json: async () => ({}) };
+    }));
+    try {
+      // Other screens ask the same shared broker, so their failures count too.
+      for (let i = 0; i < 6; i++) await dataSourceBroker.lookup("flood_zone", { latitude: 31 + i, longitude: -97, maxTier: "free" });
+      expect((await miss()).misses).toMatchObject([{ kind: "unreachable" }]);
+      up = true;
+      asked = 0;
+      for (let i = 0; i < 10; i++) {
+        const misses: LookupMiss[] = [];
+        const result = await providerRegistry.lookup("flood_zone", { ...POINT, latitude: 32 + i }, "free", 0, undefined, { onMiss: (m) => misses.push(m) });
+        expect({ i, zone: (result?.data as { zone?: string } | undefined)?.zone, misses }).toEqual({ i, zone: expect.stringContaining("X"), misses: [] });
+      }
+      expect(asked).toBeGreaterThanOrEqual(10);
+
+      // Down again: the registry's own rest ends after five minutes and it asks once more.
+      up = false;
+      for (let i = 0; i < 6; i++) await miss();
+      setSimulatedClockOffset(6 * 60 * 1000);
+      up = true;
+      expect((await miss()).misses).toEqual([]);
+    } finally {
+      setSimulatedClockOffset(0);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a source that is not set up is not an outage", async () => {
     broker({ success: false, data: null, why: [FCC_BDC_UNKEYED_REASON] });
     expect((await miss("broadband")).misses).toMatchObject([{ kind: "not_available" }]);
@@ -194,6 +237,16 @@ describe("the county's own parcel records", () => {
     kept.counties = [];
     expect(await why(json({ features: [] }))).toBe("not_available");
   });
+});
+
+it("a category with no source to try is 'nobody to ask', and one that was tried and failed is not", async () => {
+  const reply = (fallbacksUsed: string[]) => ({ success: false, data: null, source: { id: 0, title: "None", tier: "free", costCents: 0 }, fromCache: false, lookupTimeMs: 1, fallbacksUsed });
+  const read = async () => (await resolveParcel(POINT, { categories: ["wetlands"], orgTier: "free", maxTier: "free" })).results.wetlands;
+  const many = vi.spyOn(DataSourceBroker.prototype, "lookupMultiple");
+  many.mockResolvedValue({ results: { wetlands: reply([]) } } as never);
+  expect(await read()).toMatchObject({ available: false, miss: "not_available" });
+  many.mockResolvedValue({ results: { wetlands: reply(["USFWS NWI: HTTP 503"]) } } as never);
+  expect(await read()).toMatchObject({ available: false, miss: "unreachable" });
 });
 
 describe("the public parcel check", () => {

@@ -108,9 +108,6 @@ const SOURCE_BY_CATEGORY: Partial<Record<DataCategory, string>> = {
   broadband: "FCC Broadband Data Collection",
 };
 
-/** Categories whose last try got no answer: see the note in `lookup`. */
-const unanswered = new Set<LookupCategory>();
-
 /** The broker's own words for "there is no source to ask", as opposed to one that failed. */
 const NO_SOURCE = /No query implementation for category|No API URL (configured|available)|No GIS endpoint configured/;
 
@@ -154,19 +151,16 @@ export const openDataProvider: DataProvider = {
     // integrations. The broker becomes the fetch IMPLEMENTATION; the
     // registry (our caller) owns the one cache + circuit breaker.
     //
-    // The shared broker stops asking EVERY federal source after five failures
-    // in a row, until the process restarts. The registry's breaker already
-    // rests a failing source and tries it again, so once a category has gone
-    // unanswered it is retried on a broker of its own: the retries neither
-    // stop the other sources nor get stuck behind that count.
+    // Both rest a source that keeps failing. The registry's breaker decides
+    // for this path, so the broker is told to ask: two rests on different
+    // clocks would call a source that is back "not reached".
     const brokers = await import("../data-source-broker");
-    const broker = unanswered.has(brokerCategory) ? new brokers.DataSourceBroker() : brokers.dataSourceBroker;
     const lat = input.type === "coordinates" ? input.latitude : 0;
     const lng = input.type === "coordinates" ? input.longitude : 0;
     const state = input.type === "coordinates" || input.type === "address" ? input.state : undefined;
     const county = input.type === "coordinates" ? input.county : undefined;
 
-    const result = await broker.lookup(brokerCategory, {
+    const result = await brokers.dataSourceBroker.lookup(brokerCategory, {
       latitude: lat,
       longitude: lng,
       state,
@@ -174,6 +168,7 @@ export const openDataProvider: DataProvider = {
       // Hard-cap to free tier: the registry escalates to paid providers
       // explicitly via its tier ladder, never implicitly through the broker.
       maxTier: "free",
+      askWhileResting: true,
     });
 
     if (!result.success) {
@@ -183,10 +178,8 @@ export const openDataProvider: DataProvider = {
       }
       // Asked, and nothing came back. Handing this on as an answer is how an
       // outage was kept for months as "no record here".
-      unanswered.add(brokerCategory);
       throw new Error(`${SOURCE_BY_CATEGORY[category] ?? "Open Data"}: ${result.fallbacksUsed.join("; ")}`);
     }
-    unanswered.delete(brokerCategory);
     const data: unknown = result.data;
     if (data == null) throw new NoRecordError(`${SOURCE_BY_CATEGORY[category] ?? "Open Data"} has no record here`);
     // Open data has moderate confidence; the Census figures slightly more.

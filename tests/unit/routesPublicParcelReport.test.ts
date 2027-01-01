@@ -319,6 +319,15 @@ describe("page routes", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("a share card drawn while a source was out is kept for an hour, not a day", async () => {
+    const cached = async (waitingOn?: string[]) => {
+      h.getExistingReport.mockResolvedValue({ ...REPORT, lcs: { ...REPORT.lcs, ...(waitingOn ? { waitingOn } : {}) } });
+      return (await request(makeApp()).get("/p/tx/travis/123-45-678/og.png")).headers["cache-control"];
+    };
+    expect(await cached()).toContain("max-age=86400");
+    expect(await cached(["FEMA NFHL"])).toBe("public, max-age=3600, s-maxage=3600");
+  });
+
   it("sitemap lists only reports that actually exist", async () => {
     h.listReportsForSitemap.mockResolvedValue([
       {

@@ -55,6 +55,21 @@ describe("attomProvider", () => {
     expect(attomProvider.tierRequired).toBe("pro");
   });
 
+  it("tells 'nothing found' from an error, though both arrive as an error reply", async () => {
+    const { attomProvider } = await import("../../server/services/providers/attom-provider");
+    const { missKindOf } = await import("../../server/services/providers/lookupMiss");
+    const kindOf = async (body: string) => {
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 400, statusText: "Bad Request", text: async () => body })));
+      return attomProvider.lookup("valuation", { type: "coordinates", latitude: 30.1, longitude: -97.7 }).then(() => "answered", missKindOf);
+    };
+    try {
+      expect(await kindOf('{"status":{"code":0,"msg":"SuccessWithoutResult","total":0}}')).toBe("no_record");
+      expect(await kindOf('{"status":{"code":-3,"msg":"Invalid parameter"}}')).toBe("unreachable");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("bypasses its internal cache for proprietary (redistributable=no) feeds — live passthrough only", async () => {
     // Beatrice item 7 / commit e72feb5e (license register): ATTOM ships
     // redistributable="no", so the provider-internal cache-and-reserve path

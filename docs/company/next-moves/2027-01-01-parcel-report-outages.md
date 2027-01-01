@@ -17,10 +17,11 @@
 - An empty answer is no longer kept as if it were one. Reports saved before this with an unexplained gap are asked again the next time they are opened.
 - When the county's own records don't answer, the page says that, not "No free data covers this parcel yet".
 - Each government source now rests on its own after repeated failures, so FEMA being down does not stop USDA. Paid sources are asked no more often than before.
+- The lookup that Pax, due diligence, lead scoring and the report share used to stop asking all government sources after five failures in a row, until the app restarted. Now only the source that failed is left alone, for five minutes, and then it is asked again. The audit found this: after a long outage ended, every other new report still said "couldn't reach".
 - House comparables, county land sales and the map's area panel tell the two apart too. A comparables lookup that got no answer offers "Try again" instead of "Connect your ATTOM data source".
 - State names work in report links, and a link without a state says what is wrong with it. The guides' breadcrumbs name only real pages.
 
-**Proof.** `parcelReportDuringAnOutage.realdb.test.ts` runs reports through an outage on a real database. `lookupSaysWhyItHasNothing.test.ts` covers a source that fails, times out, answers "none" or isn't set up, and `pagesSayWhenASourceIsDown.test.tsx` reads the drawn pages. Thirty-five deliberate breaks each fail a test. The tests around it: 2521 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
+**Proof.** `parcelReportDuringAnOutage.realdb.test.ts` runs reports through an outage on a real database. `lookupSaysWhyItHasNothing.test.ts` covers a source that fails, times out, answers "none" or isn't set up, and `pagesSayWhenASourceIsDown.test.tsx` reads the drawn pages. The audit's case is a test too: sources fail many times in a row, come back, and ten reports in a row are all answered. Thirty-five deliberate breaks each failed a test before the audit, and eleven more do after the fix. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
 **Left open.**
 - Pax, lead scoring, due diligence and a few other tools ask the government sources another way. They already get "it failed", but what each one says about it was not changed here.
