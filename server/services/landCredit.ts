@@ -11,6 +11,8 @@ import { DISCLAIMER_INFORMATIONAL_SCORE } from "./legalDisclaimers";
 import type { EnrichmentResult } from "./propertyEnrichment";
 import { clock } from "../utils/clock";
 import { LandCreditPropertyNotFoundError } from "./landCreditErrors";
+import { LAND_SCORE_DIMENSIONS, landCreditScale, partsLine } from "@shared/land-score/parts";
+import { liveProperty } from "../storage/liveBook";
 
 interface ScoringFactors {
   location: {
@@ -110,7 +112,7 @@ export type LcsGrade = 'A+' | 'A' | 'B+' | 'B' | 'C+' | 'C' | 'D' | 'F';
 
 /** Map a 0–100 weighted overall onto the 300–850 credit scale. */
 export function lcsCreditScale(overall0to100: number): number {
-  return Math.round(300 + (overall0to100 / 100) * 550);
+  return landCreditScale(overall0to100);
 }
 
 /** Letter grade for a 300–850 credit score — single source of truth. */
@@ -170,6 +172,20 @@ function measured(source: string, asOf?: string | null): FactorProvenance {
 function assumed(basis: string): FactorProvenance {
   return { status: "assumed", basis };
 }
+
+/** A record the scorer has no rule for ("R-1", "Unknown") keeps the default value, so it is assumed like a blank one. */
+const notUnderstood = (what: string, recorded: string) =>
+  assumed(`${what} is recorded as "${recorded}", which the score has no rule for — default value`);
+
+const ROAD_ACCESS_SCORES: ReadonlyMap<string, number> = new Map([["paved", 90], ["gravel", 70], ["dirt", 50], ["none", 20]]);
+
+/** The first word the zoning holds decides. */
+const ZONING_SCORES: ReadonlyArray<readonly [word: string, score: number]> = [
+  ["commercial", 95], ["residential", 90], ["industrial", 85], ["agricultural", 70], ["conservation", 40],
+];
+
+/** Past this size the liquidity rule favors no price, so smaller parcels would sell faster. */
+const SUBDIVISION_ADVICE_ACRES = 40;
 
 /** Owner/county-entered property-record fields (zoning, road access, …). */
 const PROPERTY_RECORD_SOURCE = "Property record";
@@ -454,8 +470,8 @@ class LandCreditScoring {
         market: market.provenance,
       };
 
-      const { strengths, weaknesses } = this.identifyStrengthsWeaknesses(factors);
-      const recommendations = this.generateRecommendations(factors, creditScore);
+      const { strengths, weaknesses } = this.identifyStrengthsWeaknesses(factors, factorProvenance);
+      const recommendations = this.generateRecommendations(factors, factorProvenance, numericOrZero(property.sizeAcres));
 
       // Compute confidence based on how many dimensions have real data vs defaults
       const confidence = this.computeConfidence(factors, creditScore);
@@ -658,12 +674,13 @@ class LandCreditScoring {
     // published scores, so it is a methodology decision, not part of typing.
 
     // Road access
-    const roadAccess = property.roadAccess?.toLowerCase();
-    if (roadAccess === 'paved') factors.roadAccess = 90;
-    else if (roadAccess === 'gravel') factors.roadAccess = 70;
-    else if (roadAccess === 'dirt') factors.roadAccess = 50;
-    else if (roadAccess === 'none') factors.roadAccess = 20;
-    if (roadAccess) provenance.roadAccess = measured(PROPERTY_RECORD_SOURCE);
+    const roadScore = ROAD_ACCESS_SCORES.get(property.roadAccess?.toLowerCase() ?? "");
+    if (roadScore !== undefined) {
+      factors.roadAccess = roadScore;
+      provenance.roadAccess = measured(PROPERTY_RECORD_SOURCE);
+    } else if (property.roadAccess) {
+      provenance.roadAccess = notUnderstood("Road access", property.roadAccess);
+    }
 
     const score = Math.round(
       (factors.topography * 0.20 +
@@ -698,13 +715,14 @@ class LandCreditScoring {
     };
 
     // Zoning
-    const zoning = property.zoning?.toLowerCase();
-    if (zoning?.includes('commercial')) factors.zoning = 95;
-    else if (zoning?.includes('residential')) factors.zoning = 90;
-    else if (zoning?.includes('industrial')) factors.zoning = 85;
-    else if (zoning?.includes('agricultural')) factors.zoning = 70;
-    else if (zoning?.includes('conservation')) factors.zoning = 40;
-    if (zoning) provenance.zoning = measured(PROPERTY_RECORD_SOURCE);
+    const zoning = property.zoning?.toLowerCase() ?? "";
+    const zoningRule = ZONING_SCORES.find(([word]) => zoning.includes(word));
+    if (zoningRule) {
+      factors.zoning = zoningRule[1];
+      provenance.zoning = measured(PROPERTY_RECORD_SOURCE);
+    } else if (property.zoning) {
+      provenance.zoning = notUnderstood("Zoning", property.zoning);
+    }
 
     // Water rights, mineral rights and HOA restrictions stay at their
     // defaults, marked assumed. Their branches read `waterRights`,
@@ -901,95 +919,48 @@ class LandCreditScoring {
   }
 
   /**
-   * Identify top strengths and weaknesses
+   * What counts for and against the parcel, from the parts that were measured
+   * for it. An assumed value is the same for every parcel, so it is never a
+   * strength ("clear title", with no title search) or a concern.
    */
   private identifyStrengthsWeaknesses(
-    factors: ScoringFactors
+    factors: ScoringFactors,
+    provenance: ScoreProvenance
   ): { strengths: string[]; weaknesses: string[] } {
-    const dimensions = [
-      { name: 'Location', score: factors.location.score, factors: factors.location.factors },
-      { name: 'Physical', score: factors.physical.score, factors: factors.physical.factors },
-      { name: 'Legal', score: factors.legal.score, factors: factors.legal.factors },
-      { name: 'Financial', score: factors.financial.score, factors: factors.financial.factors },
-      { name: 'Environmental', score: factors.environmental.score, factors: factors.environmental.factors },
-      { name: 'Market', score: factors.market.score, factors: factors.market.factors },
-    ];
-
-    // Sort by score
-    dimensions.sort((a, b) => b.score - a.score);
-
-    // Top 3 = strengths
-    const strengths = dimensions.slice(0, 3).map(d => {
-      const topFactor = Object.entries<number>(d.factors)
-        .sort((a, b) => b[1] - a[1])[0];
-      return `${d.name}: ${this.formatFactorName(topFactor[0])} (${d.score}/100)`;
-    });
-
-    // Bottom 3 = weaknesses
-    const weaknesses = dimensions.slice(-3).reverse().map(d => {
-      const bottomFactor = Object.entries<number>(d.factors)
-        .sort((a, b) => a[1] - b[1])[0];
-      return `${d.name}: ${this.formatFactorName(bottomFactor[0])} (${d.score}/100)`;
-    });
-
-    return { strengths, weaknesses };
+    const parts = LAND_SCORE_DIMENSIONS.flatMap(({ key, name }) =>
+      Object.entries<number>(factors[key].factors)
+        .filter(([part]) => provenance[key][part]?.status === 'measured')
+        .map(([part, score]) => ({ line: `${name}: ${this.formatFactorName(part)} (${score}/100)`, score })));
+    parts.sort((a, b) => b.score - a.score);
+    return {
+      strengths: parts.filter((p) => p.score >= 70).slice(0, 3).map((p) => p.line),
+      weaknesses: parts.filter((p) => p.score < 60).reverse().slice(0, 3).map((p) => p.line),
+    };
   }
 
   /**
-   * Generate improvement recommendations
+   * What could raise the score, from the parts that were measured.
    */
   private generateRecommendations(
     factors: ScoringFactors,
-    overallScore: number
+    provenance: ScoreProvenance,
+    acres: number
   ): string[] {
+    const low = (score: number, source: FactorProvenance | undefined) => source?.status === 'measured' && score < 60;
     const recommendations: string[] = [];
-
-    // Check each dimension for improvement opportunities
-    if (factors.physical.score < 60) {
-      if (factors.physical.factors.utilities < 60) {
-        recommendations.push('Improve utility access to increase property value and marketability');
-      }
-      if (factors.physical.factors.roadAccess < 60) {
-        recommendations.push('Invest in road improvements or establish legal access');
-      }
+    if (low(factors.physical.factors.roadAccess, provenance.physical.roadAccess)) {
+      recommendations.push('Invest in road improvements or establish legal access');
     }
-
-    if (factors.legal.score < 60) {
-      if (factors.legal.factors.zoning < 60) {
-        recommendations.push('Explore zoning change or variance for higher-value use');
-      }
-      if (factors.legal.factors.mineralRights < 60) {
-        recommendations.push('Consider negotiating mineral rights purchase if economically viable');
-      }
+    if (low(factors.legal.factors.zoning, provenance.legal.zoning)) {
+      recommendations.push('Explore zoning change or variance for higher-value use');
     }
-
-    if (factors.financial.score < 60) {
-      if (factors.financial.factors.cashFlow < 50) {
-        recommendations.push('Explore income-generating opportunities: leasing, ag use, cell towers');
-      }
-      if (factors.financial.factors.liquidity < 50) {
-        recommendations.push('Consider subdivision to create smaller, more liquid parcels');
-      }
+    if (acres >= SUBDIVISION_ADVICE_ACRES && low(factors.financial.factors.liquidity, provenance.financial.liquidity)) {
+      recommendations.push('Consider subdivision to create smaller, more liquid parcels');
     }
-
-    if (factors.environmental.score < 60) {
-      if (factors.environmental.factors.floodRisk < 60) {
-        recommendations.push('Investigate flood mitigation strategies or elevation certificates');
-      }
-      if (factors.environmental.factors.wildfire < 60) {
-        recommendations.push('Implement defensible space and fire-safe landscaping');
-      }
+    if (low(factors.environmental.factors.floodRisk, provenance.environmental.floodRisk)) {
+      recommendations.push('Investigate flood mitigation strategies or elevation certificates');
     }
-
-    if (overallScore < 620) {
-      recommendations.push('Overall score indicates higher risk - focus on top 2-3 weaknesses first');
-    }
-
-    if (recommendations.length === 0) {
-      recommendations.push('Property scores well across all dimensions - maintain current characteristics');
-    }
-
-    return recommendations.slice(0, 5); // Return top 5
+    return recommendations;
   }
 
   /**
@@ -1087,18 +1058,18 @@ class LandCreditScoring {
   }> {
     try {
       // land_credit_scores has no organizationId column; scope by joining to
-      // the score's property. overallScore replaces the old `score` column and
-      // riskLevel is derived from riskScore (no stored riskLevel column).
+      // the score's property. One row per property, its latest: every earlier
+      // score is kept as history, and counting those weighed a property by how
+      // often it was scored.
       const scoreRows = await db
-        .select({
+        .selectDistinctOn([landCreditScores.propertyId], {
           overallScore: landCreditScores.overallScore,
           grade: landCreditScores.grade,
-          riskScore: landCreditScores.riskScore,
         })
         .from(landCreditScores)
         .innerJoin(properties, eq(landCreditScores.propertyId, properties.id))
-        .where(eq(properties.organizationId, Number(organizationId)))
-        .orderBy(desc(landCreditScores.createdAt));
+        .where(and(eq(properties.organizationId, Number(organizationId)), liveProperty()))
+        .orderBy(landCreditScores.propertyId, desc(landCreditScores.createdAt), desc(landCreditScores.id));
 
       if (scoreRows.length === 0) {
         return {
@@ -1122,12 +1093,12 @@ class LandCreditScoring {
         .map(([grade, count]) => ({ grade, count }))
         .sort((a, b) => b.count - a.count);
 
-      // Risk distribution — derive a risk band from the numeric riskScore.
-      const riskBand = (riskScore: number): string =>
-        riskScore >= 70 ? "high" : riskScore >= 40 ? "medium" : "low";
+      // Risk distribution: the same label the property's own page gives. It
+      // was read off the environmental score as if a high one were bad, so a
+      // parcel out of the flood zone with no wetlands counted as high risk.
       const riskMap = new Map<string, number>();
       for (const score of scoreRows) {
-        const level = riskBand(score.riskScore);
+        const level = this.determineRiskLevel(lcsCreditScale(score.overallScore));
         riskMap.set(level, (riskMap.get(level) || 0) + 1);
       }
       const riskDistribution = Array.from(riskMap.entries())
@@ -1149,14 +1120,8 @@ class LandCreditScoring {
    * Get ranked feature importance — which factors most affect the score
    */
   getFeatureImportance(): { factor: string; weight: number; description: string }[] {
-    return [
-      { factor: 'Location', weight: this.WEIGHTS.location, description: 'Market strength, population growth, economic health, accessibility' },
-      { factor: 'Financial', weight: this.WEIGHTS.financial, description: 'Cash flow, appreciation, liquidity, tax burden, maintenance cost' },
-      { factor: 'Physical', weight: this.WEIGHTS.physical, description: 'Topography, soil quality, water access, utilities, road access' },
-      { factor: 'Legal', weight: this.WEIGHTS.legal, description: 'Zoning, restrictions, mineral rights, water rights, clear title' },
-      { factor: 'Environmental', weight: this.WEIGHTS.environmental, description: 'Flood risk, wildfire, contamination, wetlands, endangered species' },
-      { factor: 'Market', weight: this.WEIGHTS.market, description: 'Demand, supply, price history, days on market, comparables' },
-    ].sort((a, b) => b.weight - a.weight);
+    return LAND_SCORE_DIMENSIONS.map((d) => ({ factor: d.name, weight: this.WEIGHTS[d.key], description: partsLine(d) }))
+      .sort((a, b) => b.weight - a.weight);
   }
 
   /**
@@ -1191,44 +1156,6 @@ class LandCreditScoring {
       outperforms: comparison.vsMedian > 0,
       sampleSize: comparison.benchmarks.sampleSize,
       source: comparison.benchmarks.source,
-    };
-  }
-
-  /**
-   * Personalize score based on investor strategy
-   */
-  personalizeScore(
-    baseScore: number,
-    strategy: 'cash_flow' | 'appreciation' | 'flip'
-  ): {
-    adjustedScore: number;
-    strategy: string;
-    adjustments: { factor: string; change: number; reason: string }[];
-  } {
-    const adjustments: { factor: string; change: number; reason: string }[] = [];
-    let total = 0;
-
-    if (strategy === 'cash_flow') {
-      adjustments.push({ factor: 'Financial (cash flow weight x1.5)', change: 5, reason: 'Cash flow investors prioritize income generation' });
-      adjustments.push({ factor: 'Liquidity (lower weight)', change: -2, reason: 'Long hold periods reduce liquidity importance' });
-      total = 3;
-    } else if (strategy === 'appreciation') {
-      adjustments.push({ factor: 'Location (growth markets x1.3)', change: 8, reason: 'Appreciation driven by population and job growth' });
-      adjustments.push({ factor: 'Market (demand weight x1.4)', change: 5, reason: 'Strong demand markets drive appreciation' });
-      adjustments.push({ factor: 'Cash flow (lower weight)', change: -5, reason: 'Appreciation investors tolerate lower current income' });
-      total = 8;
-    } else if (strategy === 'flip') {
-      adjustments.push({ factor: 'Liquidity (x2.0 weight)', change: 10, reason: 'Flippers need to sell quickly' });
-      adjustments.push({ factor: 'Market (days on market)', change: 6, reason: 'Fast-selling markets essential for flip strategy' });
-      adjustments.push({ factor: 'Legal (zoning flexibility)', change: 5, reason: 'Rezoning potential increases flip upside' });
-      adjustments.push({ factor: 'Environmental (higher penalty)', change: -8, reason: 'Environmental issues kill flip timelines' });
-      total = 13;
-    }
-
-    return {
-      adjustedScore: Math.min(850, Math.max(300, baseScore + total)),
-      strategy,
-      adjustments,
     };
   }
 
@@ -1482,7 +1409,8 @@ class LandCreditScoring {
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(40, 40, 40);
-    for (const s of score.strengths.slice(0, 3)) {
+    if (score.strengths.length === 0) doc.text("None among the parts measured", margin + 0.2, y);
+    for (const s of score.strengths) {
       doc.text(`+ ${s}`, margin + 0.2, y);
       y += 0.18;
     }
@@ -1496,7 +1424,8 @@ class LandCreditScoring {
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(40, 40, 40);
-    for (const w of score.weaknesses.slice(0, 2)) {
+    if (score.weaknesses.length === 0) doc.text("None among the parts measured", margin + 0.2, y);
+    for (const w of score.weaknesses) {
       doc.text(`- ${w}`, margin + 0.2, y);
       y += 0.18;
     }
@@ -1528,7 +1457,8 @@ class LandCreditScoring {
     doc.text("Recommendations", margin, y);
     y += 0.2;
     doc.setFont("helvetica", "normal");
-    for (const r of score.recommendations.slice(0, 5)) {
+    if (score.recommendations.length === 0) doc.text("None from the parts measured", margin + 0.2, y);
+    for (const r of score.recommendations) {
       doc.text(`• ${r}`, margin + 0.2, y);
       y += 0.18;
     }
@@ -1538,14 +1468,7 @@ class LandCreditScoring {
     doc.text("Methodology", margin, y);
     y += 0.2;
     doc.setFont("helvetica", "normal");
-    const methodology = [
-      "Location (25%): Market strength, growth rate, economic health, accessibility",
-      "Physical (20%): Topography, soil quality, water access, utilities, road access",
-      "Legal (15%): Zoning flexibility, restrictions, mineral rights, water rights, title",
-      "Financial (20%): Cash flow potential, appreciation, liquidity, tax burden",
-      "Environmental (10%): Flood risk, wildfire, contamination, wetlands",
-      "Market (10%): Demand, supply, price history, days on market, comparables",
-    ];
+    const methodology = LAND_SCORE_DIMENSIONS.map((d) => `${d.name} (${d.weight}%): ${partsLine(d)}`);
     for (const line of methodology) {
       doc.text(line, margin + 0.2, y, { maxWidth: pageWidth - margin * 2 - 0.2 });
       y += 0.22;

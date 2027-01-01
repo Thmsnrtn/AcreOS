@@ -145,23 +145,6 @@ router.get('/benchmark/:propertyId', async (req: Request, res: Response) => {
 });
 
 // =====================
-// PERSONALIZE SCORE
-// =====================
-
-router.post('/personalize', async (req: Request, res: Response) => {
-  try {
-    const { baseScore, strategy } = req.body;
-    if (!baseScore || !strategy) {
-      return Errors.badRequest(res, 'baseScore and strategy are required');
-    }
-    const result = landCredit.personalizeScore(parseInt(baseScore), strategy);
-    res.json(result);
-  } catch (error) {
-    Errors.internal(res, error);
-  }
-});
-
-// =====================
 // BACKTEST SCORE
 // =====================
 

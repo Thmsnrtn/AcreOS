@@ -247,6 +247,8 @@ function promptStatus(
   if (status === "success") return { label: pageCopy.promptOk, tone: "ok" };
   if (status === "skipped_paused") return { label: pageCopy.promptSkippedPaused, tone: "neutral" };
   if (status === "skipped_off") return { label: pageCopy.promptSkippedOff, tone: "neutral" };
+  if (status === "skipped_limit") return { label: pageCopy.promptSkippedLimit, tone: "neutral" };
+  if (status === "skipped_member_removed") return { label: pageCopy.promptPersonLeft, tone: "neutral" };
   if (status.startsWith("skipped")) return { label: status.replace(/_/g, " "), tone: "neutral" };
   return { label: pageCopy.promptError, tone: "error" };
 }

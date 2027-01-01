@@ -45,10 +45,12 @@ export default function PublicCountyGuidePage() {
   const params = useParams<{ state: string; county: string }>();
   const state = params.state ?? "";
   const county = params.county ?? "";
+  // A state is its two letters. Anything else has no guide, and is not asked for.
+  const askable = /^[a-z]{2}$/i.test(state) && county.length > 0;
   const query = useQuery({
     queryKey: ["public-county-guide", state, county],
     queryFn: () => fetchGuide(state, county),
-    enabled: state.length === 2 && county.length > 0,
+    enabled: askable,
     staleTime: 10 * 60 * 1000,
     retry: 1,
   });
@@ -96,7 +98,7 @@ export default function PublicCountyGuidePage() {
             testId="county-guide-error"
           />
         )}
-        {query.isSuccess && !g && (
+        {(!askable || (query.isSuccess && !g)) && (
           <EmptyState
             icon={MapPin}
             headline="No guide for this county yet"

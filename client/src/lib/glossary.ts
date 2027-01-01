@@ -94,30 +94,6 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     definition:
       "A claim against the property for an unpaid debt — must be cleared before closing.",
   },
-  MRR: {
-    term: "MRR",
-    definition:
-      "Monthly recurring revenue — your subscription income, normalized to a monthly amount.",
-  },
-  ARR: {
-    term: "ARR",
-    definition: "Annual recurring revenue — MRR × 12.",
-  },
-  NRR: {
-    term: "NRR",
-    definition:
-      "Net revenue retention — how much existing customer revenue grows after expansion and churn.",
-  },
-  churn_risk: {
-    term: "Churn risk",
-    definition:
-      "A 0–100 score of disengagement signals — logins, feature use, support tickets, failed payments — where higher means more likely to cancel.",
-  },
-  dunning: {
-    term: "Dunning",
-    definition:
-      "Retry sequence for failed payments — emails the customer to update their card.",
-  },
   "1099-INT": {
     term: "1099-INT",
     definition:

@@ -13,6 +13,7 @@
  *
  * Nothing is sent: the mail transport is replaced, and what reaches it is read.
  */
+import { TIER_LIMITS } from "../../shared/billing/tier-limits";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
@@ -302,6 +303,9 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     const endedMail = h.mails.find((m) => String(m.to).startsWith("ended."))!;
     expect(endedMail.html).toContain("Free allows 50 leads, 3 properties and 2 notes");
     expect(endedMail.html).toContain("Nothing was removed");
+    for (const m of [endedMail, h.mails.find((x) => String(x.to).startsWith("ending."))!]) {
+      expect(m.html, m.subject).toContain(`Pax answers ${TIER_LIMITS.free.ai_requests} messages a month on Free, and starting a new campaign needs a plan. Campaigns you already made stay.`);
+    }
 
     await runTrialExpiryCycle();
     expect(mine()).toHaveLength(2);

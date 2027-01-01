@@ -99,10 +99,12 @@ describe("Pax credit refusal", () => {
     expect(refusals, "a chat route lost its credit refusal").toBeGreaterThanOrEqual(2);
     expect(src).not.toMatch(/error:\s*["']Insufficient credits["']/);
     // The reason comes from the turn's atomic reservation (paxTurnFunding.
-    // reservePaxTurn, which reads the credit service's trial window) —
-    // rewritten 2026-10-18 when the charge moved before the AI call.
-    expect(src.match(/\breservePaxTurn\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(src).toMatch(/\.\.\.reservation\.refusal/);
+    // reservePaxTurn, which reads the credit service's trial window), handed
+    // back by startPaxTurn, which scheduled prompts use too (2027-01-01).
+    expect(src.match(/\bstartPaxTurn\(/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(src.match(/\.\.\.start\.refusal/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    const start = stripComments(fs.readFileSync(path.join(ROOT, "server/services/paxTurnStart.ts"), "utf8"));
+    expect(start).toMatch(/refusal: reservation\.refusal/);
     // An unset AI-turn gate (it fails open) is passed as unknown, never as "no".
     expect(src).not.toMatch(/aiTurnGate\?\.byokAvailable\s*===\s*true/);
   });
