@@ -71,6 +71,7 @@ import { orgMayActFilter } from "../services/orgOperating";
 import { getPaxControls, type PaxControlsState } from "../services/paxControls";
 import type { ListingMatch } from "../services/dealMachineFeedstock";
 import { clock } from "../utils/clock";
+import { pgErrorCode } from "../storage/pgErrorCode";
 
 // ---------------------------------------------------------------------------
 // TENANT QUARANTINE (P1-15 / TAIL-A2, CR-033 lineage)
@@ -302,7 +303,7 @@ export async function runAutoFollowUpEngine(
             leadsReengaged++;
           } catch (e: any) {
             // Unique constraint = already in campaign, skip
-            if (e.code !== "23505") throw e;
+            if (pgErrorCode(e) !== "23505") throw e;
           }
         }
       } catch (err: any) {

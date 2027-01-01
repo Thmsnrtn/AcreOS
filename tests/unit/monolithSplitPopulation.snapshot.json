@@ -1520,6 +1520,7 @@
       "outwardActionOnRecord",
       "persistMorningPulse",
       "pgEnvFromDatabaseUrl",
+      "pgErrorCode",
       "pgMajorFromVersionNum",
       "pipeline",
       "planAllowance",

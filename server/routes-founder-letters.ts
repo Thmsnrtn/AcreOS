@@ -48,6 +48,7 @@ import { logger } from "./utils/logger";
 import { emailService } from "./services/emailService";
 import { costClass } from "./utils/costClass";
 import { clock } from "./utils/clock";
+import { pgErrorCode } from "./storage/pgErrorCode";
 import { routeParam } from "./utils/routeParams";
 
 const draftSchema = z.object({
@@ -85,7 +86,7 @@ export function registerFounderLetterRoutes(app: Express): void {
           .returning();
         return res.json(created);
       } catch (err: any) {
-        if (err?.code === "23505") {
+        if (pgErrorCode(err) === "23505") {
           return Errors.badRequest(res, "Slug already in use", { code: "SLUG_TAKEN" });
         }
         return Errors.internal(res, err);
