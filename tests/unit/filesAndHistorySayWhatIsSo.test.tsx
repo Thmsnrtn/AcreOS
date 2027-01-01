@@ -13,6 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-toast", () => ({ toast, useToast: () => ({ toast }) }));
+// jsdom can't open the real one.
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ value, onValueChange, children }: React.PropsWithChildren<{ value: string; onValueChange: (v: string) => void }>) => (
+    <select value={value} onChange={(e) => onValueChange(e.target.value)}>{children}</select>
+  ),
+  SelectTrigger: () => null, SelectValue: () => null,
+  SelectContent: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  SelectItem: ({ value, children }: React.PropsWithChildren<{ value: string }>) => <option value={value}>{children}</option>,
+}));
 
 import { queryClient } from "../../client/src/lib/queryClient";
 import { TooltipProvider } from "../../client/src/components/ui/tooltip";
@@ -24,6 +33,9 @@ import { ParcelBiography } from "../../client/src/components/parcels/parcel-biog
 
 type Reply = { status: number; body: unknown };
 let get: unknown = {};
+/** What a change that isn't a POST is answered with, and what was sent. */
+let change: Reply = { status: 200, body: {} };
+let changes: Array<{ method: string; url: string; body: unknown }> = [];
 let post: (form: FormData) => Reply = () => ({ status: 201, body: {} });
 let calls: string[] = [];
 let sent: string[] = [];
@@ -42,9 +54,13 @@ async function render(element: React.ReactElement) {
 const reads = () => calls.filter((c) => c === "GET").length;
 
 beforeEach(() => {
-  calls = []; sent = []; toast.mockClear(); queryClient.clear();
-  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+  calls = []; sent = []; changes = []; change = { status: 200, body: {} }; toast.mockClear(); queryClient.clear();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push(init?.method ?? "GET");
+    if (init?.method === "PATCH" || init?.method === "DELETE") {
+      changes.push({ method: init.method, url: String(url), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify(change.body), { status: change.status, headers: { "content-type": "application/json" } });
+    }
     const reply = init?.method === "POST" ? post(init.body as FormData) : { status: 200, body: get };
     return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { "content-type": "application/json" } });
   }));
@@ -114,6 +130,78 @@ it("photos saved before an upload stopped are shown", async () => {
   await until(() => toast.mock.calls.length > 0);
   expect(toast.mock.calls.at(-1)![0]).toMatchObject({ title: "Upload failed", description: "1 of 2 photos were saved." });
   await until(() => reads() === 2);
+});
+
+/** A rehab photo was a small square with no way to see, retag or remove it (2027-01-01). */
+describe("one rehab photo", () => {
+  const photo = (over: Record<string, unknown> = {}) => ({
+    id: "p1", tag: "after", caption: null, capturedAt: "2026-12-30T18:00:00.000Z", imageUrl: "https://signed.example/p1.jpg",
+    lat: null, lng: null, metadata: { originalName: "kitchen.jpg" }, ...over,
+  });
+  const box = () => document.querySelector<HTMLElement>('[data-testid="rehab-photo-open"]');
+  async function open(over: Record<string, unknown> = {}) {
+    get = { rehabId: "r1", total: 1, storageAvailable: true, groups: { after: [photo(over)] } };
+    await render(<RehabPhotoGallery rehabId="r1" />);
+    await until(() => host.querySelector('[data-testid="rehab-photo-p1"]') !== null);
+    await act(async () => host.querySelector<HTMLElement>('[data-testid="rehab-photo-p1"]')!.click());
+    await until(() => box() !== null);
+  }
+  const press = async (name: string) => {
+    const button = [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === name).at(-1)!;
+    await act(async () => button.click());
+  };
+
+  it("opens full size under its file's name, with the day it was added", async () => {
+    await open();
+    expect(box()!.querySelector("img")!.getAttribute("src")).toBe("https://signed.example/p1.jpg");
+    expect(box()!.textContent).toContain("kitchen.jpg");
+    expect(box()!.textContent).toMatch(/Added Dec 30, 2026/);
+  });
+
+  it("is called by its caption when it has one, and says when there is no file", async () => {
+    await open({ caption: "New counters", imageUrl: null });
+    expect(box()!.textContent).toContain("New counters");
+    expect(box()!.textContent).toContain("The image file was not kept, only this record.");
+    expect(box()!.querySelector("img")).toBeNull();
+  });
+
+  it("moves to the tag picked, and the list is read again", async () => {
+    await open();
+    const select = box()!.querySelector("select")!;
+    expect(select.value).toBe("after");
+    const pick = async (v: string) => { await act(async () => { select.value = v; select.dispatchEvent(new Event("change", { bubbles: true })); }); };
+    await pick("before");
+    await until(() => reads() === 2);
+    await pick("untagged");
+    await until(() => changes.length === 2);
+    expect(changes).toEqual([
+      { method: "PATCH", url: "/api/rehabs/r1/photos/p1", body: { tag: "before" } },
+      { method: "PATCH", url: "/api/rehabs/r1/photos/p1", body: { tag: null } },
+    ]);
+  });
+
+  it("is removed only after a yes", async () => {
+    await open();
+    await press("Remove photo");
+    await until(() => document.querySelector('[data-testid="confirm-dialog-title"]') !== null);
+    expect(changes).toEqual([]);
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="button-confirm-action"]')!.click());
+    await until(() => toast.mock.calls.length > 0);
+    expect(changes).toEqual([{ method: "DELETE", url: "/api/rehabs/r1/photos/p1", body: undefined }]);
+    expect(toast.mock.calls.at(-1)![0]).toMatchObject({ title: "Photo removed" });
+    await until(() => box() === null && reads() === 2);
+  });
+
+  it("stays open, with the reason, when it can't be removed", async () => {
+    await open();
+    change = { status: 404, body: { error: "not_found", message: "Photo not found", statusCode: 404 } };
+    await press("Remove photo");
+    await until(() => document.querySelector('[data-testid="button-confirm-action"]') !== null);
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="button-confirm-action"]')!.click());
+    await until(() => toast.mock.calls.length > 0);
+    expect(toast.mock.calls.at(-1)![0]).toMatchObject({ title: "The photo wasn't removed", description: expect.stringContaining("Photo not found") });
+    expect(box()).not.toBeNull();
+  });
 });
 
 describe("how long an owner has held", () => {
