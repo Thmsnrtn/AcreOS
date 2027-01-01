@@ -120,6 +120,24 @@ function thrownText(error: unknown): string {
   return typeof message === "string" ? message : String(error);
 }
 
+// A service can refuse with an ordinary 200 and put the reason in the body. Read
+// for the fields of a real answer, that body looks like "nothing here": no
+// facilities, no soil, no section. So each lookup below says what an answer of
+// its service has to contain, and a body without it is no answer.
+
+/** A map service's list of features. Empty is an answer: there is nothing at the point. */
+export function featuresIn(body: unknown, service: string): Array<{ attributes?: Record<string, string>; geometry?: unknown }> {
+  const features = (body as { features?: unknown } | null)?.features;
+  if (!Array.isArray(features)) throw new Error(`${service} gave no answer`);
+  return features;
+}
+
+/** A reading given as a number or as its text; null when it is neither. */
+function numberIn(value: unknown): number | null {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
 // The external payloads below are typed by the fields this file reads, in the
 // shape each service documents. Values are left `unknown` where they pass
 // through to the result untouched.
@@ -408,8 +426,11 @@ export function safeWgs84(lat: unknown, lng: unknown): { latStr: string; lngStr:
   return { latStr: nlat.toFixed(6), lngStr: nlng.toFixed(6) };
 }
 
+/** The soil service's rows. It says "none" as `{}`; anything else without a table is not about soil. */
 export function parseSdaColumnRows(payload: unknown): Array<Record<string, string>> {
-  const table = (payload as { Table?: unknown })?.Table;
+  const table = (payload as { Table?: unknown } | null)?.Table;
+  const saysNone = typeof payload === "object" && payload !== null && Object.keys(payload).length === 0;
+  if (!Array.isArray(table) && !saysNone) throw new Error("USDA Soil API gave no answer");
   if (!Array.isArray(table) || table.length < 2) return [];
   const [header, ...rows] = table;
   if (!Array.isArray(header)) return [];
@@ -1195,7 +1216,7 @@ export class DataSourceBroker {
       const data = await response.json();
       if (data.error) throw new Error(data.error.message);
 
-      return floodZoneFromNfhl(data.features, clock.now());
+      return floodZoneFromNfhl(featuresIn(data, "FEMA"), clock.now());
     });
   }
 
@@ -1213,7 +1234,7 @@ export class DataSourceBroker {
     const data = await response.json();
     if (data.error) throw new Error(data.error.message);
     
-    const features = data.features || [];
+    const features = featuresIn(data, "NWI");
     return {
       hasWetlands: features.length > 0,
       classification: features[0]?.attributes?.WETLAND_TYPE || null,
@@ -1336,6 +1357,7 @@ export class DataSourceBroker {
     
     if (!response.ok) throw new Error(`EPA API error: ${response.status}`);
     const sites = await response.json();
+    if (!Array.isArray(sites)) throw new Error("EPA TRI gave no list of facilities");
 
     // ── EPA depth (2026-07-28 expansion) — ADDITIVE fields only ─────────────
     // ECHO enforcement/violations radius context + UST Finder tank proximity.
@@ -1399,6 +1421,8 @@ export class DataSourceBroker {
         city: site.CITY,
         state: site.STATE,
       })),
+      // The list above stops at ten; the count doesn't.
+      facilityCount: sites.length,
       nearestSiteDistance: sites.length > 0 ? radiusMiles : null,
       riskLevel: sites.length > 5 ? "high" : sites.length > 0 ? "medium" : "low",
       // Additive EPA-depth fields (contract keys — do not rename):
@@ -1953,11 +1977,12 @@ export class DataSourceBroker {
       });
       if (!response.ok) throw new Error(`USGS EPQS error: ${response.status}`);
       const data = await response.json();
-      const elevFt = data.value ?? null;
-      const elevM = elevFt !== null ? Math.round(elevFt * 0.3048) : null;
+      const elevFt = numberIn(data?.value);
+      // Minus a million is how it says it has no elevation there.
+      if (elevFt === null || elevFt <= -1_000_000) throw new Error("USGS EPQS gave no elevation");
       return {
-        elevationFeet: elevFt !== null ? Math.round(elevFt) : null,
-        elevationMeters: elevM,
+        elevationFeet: Math.round(elevFt),
+        elevationMeters: Math.round(elevFt * 0.3048),
         datum: "NAVD88",
         source: "USGS 3DEP National Map",
         queryDate: data.date ?? clock.now().toISOString(),
@@ -1973,14 +1998,16 @@ export class DataSourceBroker {
         });
         if (res.ok) {
           const d = await res.json();
-          const elevM = d.results?.[0]?.elevation ?? null;
-          return {
-            elevationFeet: elevM !== null ? Math.round(elevM * 3.28084) : null,
-            elevationMeters: elevM,
-            datum: "SRTM",
-            source: "Open-Elevation (SRTM)",
-            lastUpdated: clock.now().toISOString(),
-          };
+          const elevM = numberIn(d?.results?.[0]?.elevation);
+          if (elevM !== null) {
+            return {
+              elevationFeet: Math.round(elevM * 3.28084),
+              elevationMeters: elevM,
+              datum: "SRTM",
+              source: "Open-Elevation (SRTM)",
+              lastUpdated: clock.now().toISOString(),
+            };
+          }
         }
       } catch (_) { /* ignore fallback error */ }
       throw new Error(`Elevation query failed: ${thrownText(error)}`);
@@ -2006,9 +2033,10 @@ export class DataSourceBroker {
       const data = await response.json();
 
       // Compute 30-year averages from the daily time series
-      const temps = data.daily?.temperature_2m_max ?? [];
-      const tempsMin = data.daily?.temperature_2m_min ?? [];
-      const precips = data.daily?.precipitation_sum ?? [];
+      const temps = data?.daily?.temperature_2m_max ?? [];
+      const tempsMin = data?.daily?.temperature_2m_min ?? [];
+      const precips = data?.daily?.precipitation_sum ?? [];
+      if (!temps.length && !tempsMin.length && !precips.length) throw new Error("Open-Meteo gave no climate record");
 
       const avgMaxC = temps.length ? temps.reduce((a: number, b: number) => a + b, 0) / temps.length : null;
       const avgMinC = tempsMin.length ? tempsMin.reduce((a: number, b: number) => a + b, 0) / tempsMin.length : null;
@@ -2063,6 +2091,7 @@ export class DataSourceBroker {
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
 
+      let answered = false; // a list of land values came back from either service, whatever it holds
       let stateAvgPerAcre: number | null = null;
       let nationalAvgPerAcre: number | null = null;
 
@@ -2071,6 +2100,7 @@ export class DataSourceBroker {
           const ersData = await ersRes.json();
           // ERS structure varies; extract most recent year for the relevant state
           const rows: ErsLandValueRow[] = Array.isArray(ersData) ? ersData : ersData.data ?? [];
+          answered = Array.isArray(rows) && rows.length > 0;
           const stateUpper = state?.toUpperCase();
           // parseInt/parseFloat read String(x) of their argument, so passing
           // String(...) explicitly is the same reading for a numeric field.
@@ -2097,13 +2127,15 @@ export class DataSourceBroker {
           });
           if (nassRes.ok) {
             const nassData = await nassRes.json();
-            const record = nassData.data?.[0];
+            if (Array.isArray(nassData?.data)) answered = true;
+            const record = nassData?.data?.[0];
             if (record?.Value) {
               countyAvgPerAcre = parseFloat(record.Value.replace(/,/g, "")) || null;
             }
           }
         } catch (_) { /* NASS optional */ }
       }
+      if (!answered) throw new Error("No land value source answered");
 
       return {
         countyAvgPerAcre,
@@ -2145,7 +2177,9 @@ export class DataSourceBroker {
 
       if (response.ok) {
         const data = await response.json();
-        const pixelValue = data.value !== undefined ? parseInt(data.value) : null;
+        // Off the map it says "NoData", which is an answer.
+        if (data?.value === undefined || data.value === null) throw new Error("NLCD gave no answer");
+        const pixelValue = numberIn(data.value);
         const className = pixelValue !== null ? (NLCD_CLASSES[pixelValue] ?? "Unknown") : "Unknown";
         return {
           nlcdClass: pixelValue,
@@ -2197,10 +2231,12 @@ export class DataSourceBroker {
 
       let cropCode: number | null = null;
       let cropName = "Unknown";
+      let answered = false;
 
       if (response.ok) {
         const data = await response.json();
         // CropScape returns { "Result": "cropcode,cropname" } or { "category": ..., "value": ... }
+        answered = Boolean(data?.Result) || data?.category !== undefined;
         if (data?.Result) {
           const parts = data.Result.split(",");
           cropCode = parseInt(parts[0], 10) || null;
@@ -2221,11 +2257,14 @@ export class DataSourceBroker {
         if (r2.ok) {
           const d2 = await r2.json();
           if (d2?.value !== undefined) {
+            answered = true;
             cropCode = parseInt(d2.value, 10) || null;
             cropName = cropCode !== null ? (CDL_CLASSES[cropCode] ?? "Unknown") : "Unknown";
           }
         }
       }
+
+      if (!answered) throw new Error("CropScape gave no answer");
 
       return {
         cropCode,
@@ -2270,7 +2309,10 @@ export class DataSourceBroker {
         longitude?: number;
       }> = [];
 
-      const items = data?.Results?.FRSFacility || [];
+      const results: { FRSFacility?: unknown } | null | undefined = data?.Results;
+      const noneNamed = typeof results === "object" && results !== null && Object.keys(results).length === 0;
+      const items = noneNamed ? [] : results?.FRSFacility;
+      if (!Array.isArray(items)) throw new Error("EPA FRS gave no list of facilities");
       for (const f of items) {
         facilities.push({
           name: f.FACILITY_NAME || "Unknown",
@@ -2370,7 +2412,7 @@ export class DataSourceBroker {
       if (!response.ok) throw new Error(`BLM PLSS API error: ${response.status}`);
       const data = await response.json();
 
-      const feature = data?.features?.[0]?.attributes;
+      const feature = featuresIn(data, "BLM PLSS")[0]?.attributes;
       if (!feature) {
         return { section: null, township: null, range: null, legalDescription: "Not in PLSS area (may be outside contiguous US)", source: "BLM CadNSDI" };
       }
@@ -2427,13 +2469,11 @@ export class DataSourceBroker {
           headers: { "User-Agent": "AcreOS Real Estate Platform" },
           signal: AbortSignal.timeout(12000),
         });
-        if (wbdRes.ok) {
-          const wbdData = await wbdRes.json();
-          const feat = wbdData?.features?.[0]?.attributes;
-          if (feat) {
-            huc8 = feat.huc8;
-            watershedName = feat.name;
-          }
+        if (!wbdRes.ok) throw new Error(`USGS WBD API error: ${wbdRes.status}`);
+        const feat = featuresIn(await wbdRes.json(), "USGS WBD")[0]?.attributes;
+        if (feat) {
+          huc8 = feat.huc8;
+          watershedName = feat.name;
         }
       }
 
@@ -2486,7 +2526,7 @@ export class DataSourceBroker {
       if (!response.ok) throw new Error(`USDA CLU API error: ${response.status}`);
       const data = await response.json();
 
-      const attrs = data?.features?.[0]?.attributes;
+      const attrs = featuresIn(data, "USDA CLU")[0]?.attributes;
       if (!attrs) {
         return { cluId: null, farmNumber: null, tractNumber: null, calculatedAcres: null, note: "No CLU record found for this location (may be non-agricultural land)", source: "USDA FSA CLU" };
       }

@@ -38,7 +38,7 @@ vi.mock("../../server/db", () => {
   });
   return { db: proxy };
 });
-vi.mock("../../server/storage", () => ({ storage: {} }));
+vi.mock("../../server/storage", () => ({ storage: { getDataSources: async () => [] } }));
 
 const SRC = stripComments(readFileSync("server/services/data-source-broker.ts", "utf8"));
 
@@ -124,8 +124,10 @@ describe("a source that did not answer is not a source that said no (2026-12-31)
   const answering = (replies: Record<string, unknown>) => vi.spyOn(global, "fetch").mockImplementation((async (url: unknown) => {
     const hit = Object.entries(replies).find(([part]) => String(url).includes(part));
     if (!hit) throw new Error("no route to host");
-    return { ok: true, status: 200, json: async () => hit[1] };
+    if (hit[1] === DOWN) return { ok: false, status: 503, json: async () => ({}), text: async () => "Service Unavailable" };
+    return { ok: true, status: 200, json: async () => hit[1], text: async () => JSON.stringify(hit[1]) };
   }) as unknown as typeof fetch);
+  const DOWN = Symbol("503");
   const REFUSED = { error: { code: 400, message: "Invalid query parameters" } };
   const NONE = { features: [] };
 
@@ -153,6 +155,104 @@ describe("a source that did not answer is not a source that said no (2026-12-31)
     const refused = answering({ "http": REFUSED });
     expect(await broker.queryTransportation(35, -110)).toMatchObject({ highways: null, summary: { nearbyHighways: null } });
     refused.mockRestore();
+  });
+
+  /**
+   * Every lookup that fills a section of a property and has one source behind it:
+   * the method, and what that source says when it answers "nothing here".
+   */
+  const NOTHING_HERE: Array<[method: string, reply: unknown, reading: Record<string, unknown> | null]> = [
+    ["querySoilData", {}, { soilType: "Unknown", suitability: null }],
+    ["queryEpaData", [], { facilityCount: 0, riskLevel: "low" }],
+    ["queryElevation", { value: -1000000 }, null], // no elevation there, and no other source either
+    ["queryClimate", { daily: {} }, null],
+    ["queryLandCover", { value: "NoData" }, { nlcdClass: null, className: "Unknown" }],
+    ["queryCropland", { Result: "0,Background" }, { cropCode: null, cropName: "Background" }],
+    ["queryAgriculturalValues", [{ Year: 2023, State: "TX", Value: 1 }], { stateAvgPerAcre: null, countyAvgPerAcre: null }],
+    ["queryEpaFrs", { Results: {} }, { totalCount: 0, riskLevel: "low" }],
+    ["queryPlss", NONE, { section: null }],
+    ["queryWatershed", NONE, { huc8: null, huc12: null }],
+    ["queryUsdaClu", NONE, { farmNumber: null }],
+    ["queryFemaFlood", NONE, { status: "unmapped", zone: null }],
+    ["queryNwiWetlands", NONE, { hasWetlands: false }],
+  ];
+
+  it.each(NOTHING_HERE)("%s: nothing there is an answer", async (method, reply, reading) => {
+    const spy = answering({ "http": reply });
+    const asked = broker[method](35, -110, "NM", "Bernalillo");
+    if (reading) expect(await asked).toMatchObject(reading);
+    else await expect(asked).rejects.toThrow();
+    spy.mockRestore();
+  });
+
+  it.each(NOTHING_HERE.flatMap(([method]) => [
+    [method, "an error sent as an ordinary reply", REFUSED],
+    [method, "an EPA-style refusal", { Results: { Error: { ErrorMessage: "Too many requests" } } }],
+    [method, "an empty reply", null],
+    [method, "a 503", DOWN],
+  ] as Array<[string, string, unknown]>))("%s: %s is no answer", async (method, _what, reply) => {
+    const spy = answering({ "http": reply });
+    await expect(broker[method](35, -110, "NM", "Bernalillo")).rejects.toThrow();
+    spy.mockRestore();
+  });
+
+  it.each([["lookupFloodZone", NONE, "unmapped"], ["lookupWetlands", NONE, undefined], ["lookupSoilData", {}, undefined], ["lookupEpaData", [], undefined]] as const)(
+    "the deal checklist's %s: nothing there is an answer, a refusal is not", async (method, none, status) => {
+      const { dataSourceLookupService } = await import("../../server/services/data-source-lookup");
+      const spy = answering({ "http": none });
+      const said = await dataSourceLookupService[method]({ latitude: 35, longitude: -110 });
+      expect([said.success, said.data.status]).toEqual([true, status]);
+      spy.mockRestore();
+      for (const reply of [REFUSED, { message: "busy" }, null, DOWN]) {
+        const refused = answering({ "http": reply });
+        const quiet = await dataSourceLookupService[method]({ latitude: 35, longitude: -110 });
+        expect([quiet.success, quiet.data.status]).toEqual([false, "unavailable"]);
+        refused.mockRestore();
+      }
+    });
+
+  it("the watershed's second source has to answer too before there is none", async () => {
+    const spy = answering({ "waters10": {}, "hydrowfs": REFUSED });
+    await expect(broker.queryWatershed(35, -110)).rejects.toThrow("USGS WBD gave no answer");
+    spy.mockRestore();
+    const down = answering({ "waters10": {}, "hydrowfs": DOWN });
+    await expect(broker.queryWatershed(35, -110)).rejects.toThrow("USGS WBD API error: 503");
+    down.mockRestore();
+    const first = answering({ "waters10": { output: { hydro_code: "130202030101", wbd_name: "Rio" } }, "hydrowfs": REFUSED });
+    expect(await broker.queryWatershed(35, -110)).toMatchObject({ huc12: "130202030101", watershedName: "Rio" });
+    first.mockRestore();
+  });
+
+  it("elevation and cropland: the second source's answer is used when the first refuses", async () => {
+    const spy = answering({ "epqs": REFUSED, "open-elevation": { results: [{ elevation: 100 }] }, "GetCropValue": REFUSED, "WMS_CroplandRaster": { value: "1" } });
+    expect(await broker.queryElevation(35, -110)).toMatchObject({ elevationFeet: 328, source: "Open-Elevation (SRTM)" });
+    expect(await broker.queryCropland(35, -110)).toMatchObject({ cropCode: 1, cropName: "Corn" });
+    spy.mockRestore();
+  });
+
+  it("sea level is an elevation", async () => {
+    const spy = answering({ "epqs": { value: 0 } });
+    expect(await broker.queryElevation(35, -110)).toMatchObject({ elevationFeet: 0, elevationMeters: 0 });
+    spy.mockRestore();
+  });
+
+  it("the county's land value is an answer when the state's list is down", async () => {
+    const spy = answering({
+      "geocoding.geo.census": { result: { geographies: { Counties: [{ STATE: "35", COUNTY: "001" }] } } },
+      "landvalues.json": DOWN,
+      "quickstats": { data: [{ Value: "1,250" }] },
+    });
+    expect(await broker.queryAgriculturalValues(35, -110, "NM", "Bernalillo")).toMatchObject({ countyAvgPerAcre: 1250, stateAvgPerAcre: null });
+    spy.mockRestore();
+  });
+
+  it("nearby EPA sites are counted past the ten that are listed", async () => {
+    const spy = answering({ "tri_facility": Array.from({ length: 23 }, (_, i) => ({ FACILITY_NAME: `Plant ${i}` })) });
+    const r = await broker.queryEpaData(35, -110);
+    expect([r.facilityCount, (r.superfundSites as unknown[]).length, r.riskLevel]).toEqual([23, 10, "high"]);
+    const { summarizeEnvironmentalRisk } = await import("../../server/services/environmentalRiskSummary");
+    expect(summarizeEnvironmentalRisk({ environmental: { success: true, data: r } }, ["environmental"]).factors.join()).toContain("nearby (23)");
+    spy.mockRestore();
   });
 });
 
