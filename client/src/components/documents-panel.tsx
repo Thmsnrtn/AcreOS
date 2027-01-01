@@ -155,26 +155,46 @@ export function DocumentsPanel({ objectType, objectId, className = "" }: Documen
     enabled: objectId !== undefined && objectId !== null && String(objectId).length > 0,
   });
 
-  const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
-      const form = new FormData();
-      form.append("file", file);
-      const trimmed = category.trim();
-      if (trimmed.length > 0) form.append("category", trimmed);
+  const sendOne = async (file: File): Promise<UploadedDocumentRow> => {
+    const form = new FormData();
+    form.append("file", file);
+    const trimmed = category.trim();
+    if (trimmed.length > 0) form.append("category", trimmed);
 
-      const csrf = readCsrfToken();
-      // No Content-Type header: the browser must set the multipart boundary.
-      const res = await fetch(basePath, {
-        method: "POST",
-        credentials: "include",
-        headers: csrf ? { "x-csrf-token": csrf } : undefined,
-        body: form,
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { message?: string } | null;
-        throw new UploadFailed(res.status, body?.message || `Upload failed (${res.status})`);
+    const csrf = readCsrfToken();
+    // No Content-Type header: the browser must set the multipart boundary.
+    const res = await fetch(basePath, {
+      method: "POST",
+      credentials: "include",
+      headers: csrf ? { "x-csrf-token": csrf } : undefined,
+      body: form,
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { message?: string } | null;
+      throw new UploadFailed(res.status, body?.message || `Upload failed (${res.status})`);
+    }
+    return ((await res.json()) as { document: UploadedDocumentRow }).document;
+  };
+
+  const uploadMutation = useMutation({
+    // One at a time, so one refused file doesn't take the others with it.
+    mutationFn: async (files: File[]) => {
+      const saved: string[] = [];
+      const refused: string[] = [];
+      for (const [i, file] of files.entries()) {
+        try {
+          saved.push((await sendOne(file)).fileName);
+        } catch (err) {
+          // Storage is off, or there was only this one: its own sentence says it all.
+          if (saved.length === 0 && (files.length === 1 || (err instanceof UploadFailed && err.status === 503))) throw err;
+          refused.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+          if (err instanceof UploadFailed && err.status === 503) {
+            refused.push(...files.slice(i + 1).map((f) => `${f.name}: not sent.`));
+            break;
+          }
+        }
       }
-      return res.json() as Promise<{ document: UploadedDocumentRow }>;
+      return { saved, refused };
     },
     // Clear the picker on BOTH paths: without this, re-picking the same file
     // after a refusal fires no `change` event and the retry silently does
@@ -182,13 +202,22 @@ export function DocumentsPanel({ objectType, objectId, className = "" }: Documen
     onSettled: () => {
       if (fileInputRef.current) fileInputRef.current.value = "";
     },
-    onSuccess: (result) => {
+    onSuccess: ({ saved, refused }) => {
+      if (saved.length > 0) queryClient.invalidateQueries({ queryKey });
+      if (refused.length > 0) {
+        toast({
+          title: `${refused.length} of ${saved.length + refused.length} documents not saved`,
+          description: `${refused.join(" ")}${saved.length > 0 ? ` Attached: ${saved.join(", ")}.` : ""}`,
+          variant: "destructive",
+        });
+        return;
+      }
       setCategory("");
-      queryClient.invalidateQueries({ queryKey });
-      toast({
-        title: "Document added",
-        description: `${result.document.fileName} is attached to this ${objectType}.`,
-      });
+      toast(
+        saved.length === 1
+          ? { title: "Document added", description: `${saved[0]} is attached to this ${objectType}.` }
+          : { title: `${saved.length} documents added`, description: `${saved.join(", ")} are attached to this ${objectType}.` },
+      );
     },
     onError: (err: unknown) => {
       // A 503 is the store refusing BEFORE anything was written. Keep the
@@ -213,9 +242,11 @@ export function DocumentsPanel({ objectType, objectId, className = "" }: Documen
     serverStorageMessage ?? data?.storageMessage ?? STORAGE_UNAVAILABLE_FALLBACK;
   const uploadDisabled = storageUnavailable || uploadMutation.isPending;
 
-  const submitFile = (file: File | undefined | null) => {
-    if (!file || uploadDisabled) return;
-    uploadMutation.mutate(file);
+  const submitFiles = (list: FileList | null | undefined) => {
+    // Copied: clearing the picker empties the live list while it is being sent.
+    const files = Array.from(list ?? []);
+    if (files.length === 0 || uploadDisabled) return;
+    uploadMutation.mutate(files);
   };
 
   const openFilePicker = () => {
@@ -268,13 +299,13 @@ export function DocumentsPanel({ objectType, objectId, className = "" }: Documen
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
-              submitFile(e.dataTransfer.files?.[0]);
+              submitFiles(e.dataTransfer.files);
             }}
             aria-disabled={uploadDisabled}
             aria-label={
               storageUnavailable
                 ? `Upload a PDF — unavailable. ${storageNotice}`
-                : "Upload a PDF — drag a file here, or activate to choose one"
+                : "Upload PDFs — drag files here, or activate to choose them"
             }
             aria-describedby={storageUnavailable ? noticeId : undefined}
             className={`w-full min-h-[88px] rounded-md border border-dashed p-4 text-center transition-colors
@@ -290,27 +321,28 @@ export function DocumentsPanel({ objectType, objectId, className = "" }: Documen
                 <Upload className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
               )}
               <span className="text-sm font-medium">
-                {uploadMutation.isPending ? "Uploading…" : "Drop a PDF here"}
+                {uploadMutation.isPending ? "Uploading…" : "Drop PDFs here"}
               </span>
               <span className="text-xs text-muted-foreground">
                 {storageUnavailable
                   ? "Uploads are unavailable until storage is connected"
-                  : "PDF only, up to 25 MB"}
+                  : "PDF only, up to 25 MB each"}
               </span>
             </span>
           </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor={fileInputId}>Choose a PDF</Label>
+              <Label htmlFor={fileInputId}>Choose PDFs</Label>
               <Input
                 id={fileInputId}
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept="application/pdf"
                 disabled={uploadDisabled}
                 aria-describedby={storageUnavailable ? noticeId : undefined}
-                onChange={(e) => submitFile(e.target.files?.[0])}
+                onChange={(e) => submitFiles(e.target.files)}
                 data-testid="documents-file-input"
               />
             </div>
