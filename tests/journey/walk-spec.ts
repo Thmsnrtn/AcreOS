@@ -157,6 +157,8 @@ export interface WalkSpec {
     businessType: string;
     /** Suffix for the fixture org name/slug (the run tag makes it unique). */
     nameSuffix: string;
+    /** The calendar the spec counts its dates on, when it is not the default (Eastern). */
+    timezone?: string;
     /** The walk org starts empty — no sample data. */
     skipSampleData: boolean;
   };
