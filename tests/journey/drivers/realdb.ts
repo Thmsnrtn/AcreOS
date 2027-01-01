@@ -67,6 +67,7 @@ export class RealDbDriver implements WalkDriver {
         slug: tag,
         ownerId: `${tag}-owner`,
         legalEntityName: `${tag} ${spec.org.nameSuffix}`,
+        ...(spec.org.timezone && { timezone: spec.org.timezone }),
         onboardingCompleted: true,
         onboardingData: { businessType: spec.org.businessType },
       } as never)

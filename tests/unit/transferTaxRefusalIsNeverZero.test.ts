@@ -134,12 +134,18 @@ describe("finding 2 — the property class reaches the estimate", () => {
   it("GET /api/recording-fees/closing with propertyClass=vacant_land estimates WA (marginal $6,735 on $600,000)", async () => {
     const app = express();
     app.use("/api/recording-fees", recordingFeesRouter);
+    // Inside the years the WA brackets on file cover. They ran out on 2026-12-31, and this read the day it ran on.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-20T12:00:00Z"));
     const ok = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=vacant_land");
     expect(ok.body.transferTaxTotal).toBe(6735);
     const none = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000");
     expect(none.body.transferTaxTotal).toBeNull();
     const bad = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=mansion");
     expect(bad.status).toBe(400);
+    vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+    const lapsed = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=vacant_land");
+    expect([lapsed.status, lapsed.body.transferTaxTotal]).toEqual([200, null]); // no figure, not last year's
   });
 
   function contractApp() {

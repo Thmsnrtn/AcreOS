@@ -104,11 +104,13 @@ describe.runIf(realDbAvailable)("a save made without signal", () => {
   it("a win sent the next day starts its certificate on the day of the sale", async () => {
     const { orgTodayIso } = await import("../../server/utils/orgToday");
     const wait = 30 * HOUR;
-    const f = (value: unknown) => ({ value, source: "SYNTHETIC Code §1", asOf: new Date().toISOString().slice(0, 10), basis: "state_law", verification: "checked_against_statute" });
+    // The account's own day (2027-01-01). The UTC day is tomorrow for a US account every evening, and a date in the future is refused.
+    const today = await orgTodayIso(h.org.id);
+    const f = (value: unknown) => ({ value, source: "SYNTHETIC Code §1", asOf: today, basis: "state_law", verification: "checked_against_statute" });
     const county = "Synth";
     (await import("../../server/routes-tax-procedures")).registerTaxProcedureRoutes(app);
     await request(app).post(`/api/tax-procedures/TX/${county}`).send({ fields: { instrument: f("redeemable_deed"), bidMethod: f("premium bid"), returnModel: f({ kind: "none" }), redemptionPeriodMonths: f(6) } }).expect(200);
-    await request(app).post(`/api/tax-procedures/TX/${county}/verification`).send({ completedOn: new Date().toISOString().slice(0, 10), method: "called the SYNTHETIC county" }).expect(200);
+    await request(app).post(`/api/tax-procedures/TX/${county}/verification`).send({ completedOn: today, method: "called the SYNTHETIC county" }).expect(200);
     const res = await request(app).post(`/api/tax-researcher/listings/${lot}/bid-log`).set("x-kept-for-seconds", String(wait)).send({ action: "won", amountCents: 60_000 });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const [row] = await db.select().from(schema.taxSaleListings).where(eq(schema.taxSaleListings.id, lot));
