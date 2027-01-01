@@ -19,9 +19,9 @@
  *
  * `retryConfig: { maxRetries: 0 }` keeps each send to one SES attempt
  * (otherwise the retry loop's real backoff delays would slow the file).
- * `emailCircuitBreaker.reset()` in beforeEach matters: the breaker opens
+ * `emailCircuitBreakers.reset()` in beforeEach matters: the breaker opens
  * after 3 consecutive SES failures, and this file makes many — without the
- * reset, later cases would see CircuitOpenError (`unknown`) instead of the
+ * reset, later cases would see the one-minute pause instead of the
  * error they inject.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -165,7 +165,7 @@ vi.mock("../../server/db", () => ({
 }));
 
 import { emailService } from "../../server/services/emailService";
-import { emailCircuitBreaker } from "../../server/utils/circuitBreaker";
+import { emailCircuitBreakers } from "../../server/utils/circuitBreaker";
 
 const BASE = {
   to: "seller@example.com",
@@ -179,7 +179,7 @@ const BASE = {
 beforeEach(() => {
   S.row = null;
   sesSend.mockReset();
-  emailCircuitBreaker.reset();
+  emailCircuitBreakers.reset();
   getIdentityForSend.mockReset().mockResolvedValue(null);
   process.env.AWS_ACCESS_KEY_ID = "platform-key";
   process.env.AWS_SECRET_ACCESS_KEY = "platform-secret";
@@ -379,7 +379,7 @@ describe("email exec maps a MIXED history to ambiguous (#630 follow-up)", () => 
 
     // And through the exec: the recording is `failed`, not `ambiguous`.
     sesSend.mockReset();
-    emailCircuitBreaker.reset();
+    emailCircuitBreakers.reset();
     sesSend
       .mockRejectedValueOnce(sesError("Throttling", "Throttling: rate exceeded"))
       .mockRejectedValue(sesError("MessageRejected", "Message rejected: bad recipient"));
