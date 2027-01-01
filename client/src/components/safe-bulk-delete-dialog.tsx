@@ -1,4 +1,5 @@
 import { useState, useEffect, useId } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { Label } from "@/components/ui/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -209,7 +210,7 @@ export function SafeBulkDeleteDialog({
 
               {previewError && (
                 <div role="alert" className="p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-sm">
-                  Couldn't load preview — {(previewError as Error).message}. No leads have been deleted.
+                  Couldn't load the preview. {refusalMessage(previewError)} No leads have been deleted.
                 </div>
               )}
 

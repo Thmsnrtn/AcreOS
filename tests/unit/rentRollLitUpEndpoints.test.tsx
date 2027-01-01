@@ -384,6 +384,26 @@ describe("Proposed fee column (late-fee-proposals)", () => {
     expect(byTestId(`proposed-fee-${JUNE_ID}`)!.textContent).toBe("already charged");
   });
 
+  it("says why there is no fee on rent a housing authority pays part of, in the list and in the dialog", async () => {
+    const why = "No late fee: the tenant's own share of this charge is paid.";
+    const none = { ...JULY_PROPOSAL, proposedFeeCents: 0, explanation: why };
+    installFetch(handler({
+      proposals: { body: { proposals: [
+        { rentChargeId: JUNE_ID, proposal: { ...none, status: "tenant_share_unknown" } },
+        { rentChargeId: JULY_ID, proposal: { ...none, status: "tenant_share_paid" } },
+      ] } },
+      proposal: { body: { proposal: { ...none, status: "tenant_share_paid" }, requiresOperatorConfirmation: true } },
+    }));
+    await mountPage();
+    expect(byTestId(`proposed-fee-${JUNE_ID}`)!.textContent).toBe("none, the tenant's share isn't recorded");
+    expect(byTestId(`proposed-fee-${JULY_ID}`)!.textContent).toBe("none, the tenant's share is paid");
+    await click(byTestId(`button-propose-fee-${JULY_ID}`));
+    const dialog = document.querySelector('[role="dialog"]')!.textContent;
+    expect(dialog).toContain("Status: none, the tenant's share is paid");
+    expect(dialog).toContain(why);
+    expect(byTestId("checkbox-confirm-fee")).toBeNull();
+  });
+
   it("shows a retryable error instead of guessing a fee when the proposals fail", async () => {
     installFetch(handler({ proposals: { status: 500, body: { message: "boom" } } }));
     await mountPage();

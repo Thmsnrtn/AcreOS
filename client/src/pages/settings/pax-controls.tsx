@@ -83,7 +83,8 @@ import {
   type PaxLimitKey,
   type PaxLimits,
   type PaxMemberOverride,
-  siteHostFromInput,
+  siteFromInput,
+  siteKey,
   type PaxRailLevel,
   type PaxRails,
   type PaxRecordDomain,
@@ -1297,8 +1298,8 @@ function RailRow({
 // ── My county sites (PX-7) ─────────────────────────────────────────────────
 
 /**
- * The org's list of public sites Pax may run searches on. The page extracts
- * the host from whatever is pasted (siteHostFromInput); the SERVER validates it
+ * The org's list of public sites Pax may run searches on. The page takes
+ * the host and page from whatever is pasted (siteFromInput); the SERVER validates it
  * again and replaces the whole list (PATCH /api/pax/controls { mySites }). Only
  * an owner or admin edits it — the same gate as the rest of this page.
  */
@@ -1324,13 +1325,16 @@ function MySitesCard({ sites, canEdit }: { sites: PaxSiteEntry[]; canEdit: boole
   });
 
   const add = () => {
-    const host = siteHostFromInput(address);
-    if (!host) return setProblem(PAX_MY_SITES_COPY.notAddress);
-    if (sites.some((s) => s.host === host)) return setProblem(PAX_MY_SITES_COPY.alreadyListed);
+    const site = siteFromInput(address);
+    if (!site) return setProblem(PAX_MY_SITES_COPY.notAddress);
+    if (site === "port") return setProblem(PAX_MY_SITES_COPY.hasPort);
+    if (site === "too_long") return setProblem(PAX_MY_SITES_COPY.tooLong);
+    if (sites.some((s) => siteKey(s) === siteKey(site))) return setProblem(PAX_MY_SITES_COPY.alreadyListed);
     if (sites.length >= PAX_MY_SITES_MAX) return setProblem(PAX_MY_SITES_COPY.listFull(PAX_MY_SITES_MAX));
-    const name = (label.trim() || host).slice(0, PAX_SITE_LABEL_MAX);
+    const name = (label.trim() || siteKey(site)).slice(0, PAX_SITE_LABEL_MAX);
+    if (sites.some((s) => s.label.trim().toLowerCase() === name.toLowerCase())) return setProblem(PAX_MY_SITES_COPY.nameTaken);
     setProblem(null);
-    save.mutate([...sites, { host, label: name }], {
+    save.mutate([...sites, { ...site, label: name }], {
       onSuccess: () => {
         setLabel("");
         setAddress("");
@@ -1340,7 +1344,7 @@ function MySitesCard({ sites, canEdit }: { sites: PaxSiteEntry[]; canEdit: boole
   };
 
   const remove = (site: PaxSiteEntry) =>
-    save.mutate(sites.filter((s) => s.host !== site.host), {
+    save.mutate(sites.filter((s) => siteKey(s) !== siteKey(site)), {
       onSuccess: () => toast({ title: PAX_MY_SITES_COPY.removed(site.label) }),
     });
 
@@ -1361,11 +1365,11 @@ function MySitesCard({ sites, canEdit }: { sites: PaxSiteEntry[]; canEdit: boole
         ) : (
           <ul className="divide-y border rounded-card" data-testid="my-sites-list">
             {sites.map((s) => (
-              <li key={s.host} className="px-3 py-2 flex items-center gap-3" data-testid={`my-site-${s.host}`}>
+              <li key={siteKey(s)} className="px-3 py-2 flex items-center gap-3" data-testid={`my-site-${siteKey(s)}`}>
                 <Globe className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium truncate">{s.label}</div>
-                  <div className="text-xs text-muted-foreground truncate">{s.host}</div>
+                  <div className="text-xs text-muted-foreground truncate" title={siteKey(s)}>{siteKey(s)}</div>
                 </div>
                 {canEdit && (
                   <Button
@@ -1375,7 +1379,7 @@ function MySitesCard({ sites, canEdit }: { sites: PaxSiteEntry[]; canEdit: boole
                     onClick={() => remove(s)}
                     disabled={save.isPending}
                     aria-label={`${PAX_MY_SITES_COPY.removeButton}: ${s.label}`}
-                    data-testid={`button-remove-site-${s.host}`}
+                    data-testid={`button-remove-site-${siteKey(s)}`}
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </Button>

@@ -296,20 +296,23 @@ export const PAX_LIMIT_COPY = {
 export const PAX_MY_SITES_COPY = {
   title: "My county sites",
   intro:
-    "Public sites you want Pax to search for you — a county assessor, recorder or treasurer. Pax types your search into the site's own search box and reads the results page.",
+    "Public sites you want Pax to search for you — a county assessor, recorder or treasurer. Paste the page that has the search box: Pax starts there, types your search into the box and reads the results page.",
   limitLine:
     "Listing a site lets Pax run searches on it. It does not let Pax copy a site's data in bulk: Pax still adds only a few records from a web page at a time, and notes where each one came from.",
   empty: "No sites yet. Add the ones you use and Pax can search them when you ask.",
   labelField: "Name",
   labelPlaceholder: "Cochise County assessor",
-  hostField: "Website address",
-  hostPlaceholder: "https://assessor.example.gov",
+  hostField: "Search page address",
+  hostPlaceholder: "https://assessor.example.gov/search",
   addButton: "Add site",
   removeButton: "Remove",
   added: (label: string) => `${label} added to your sites`,
   removed: (label: string) => `${label} removed from your sites`,
   notAddress: "That does not look like a website address. Paste the address of the site, like https://assessor.example.gov.",
-  alreadyListed: "That site is already on your list.",
+  alreadyListed: "That page is already on your list.",
+  nameTaken: "Another site on your list has that name. Give this one its own name, so Pax knows which you mean.",
+  hasPort: "That address has a port number in it, and a saved site can't keep one. Paste the full address in the chat when you ask Pax to search it.",
+  tooLong: "That address is too long to save. Open the site's plain search page, before any search is run, and paste that address.",
   listFull: (max: number) => `You can list up to ${max} sites. Remove one to add another.`,
   readOnly: "Ask an owner to change your sites.",
 } as const;
