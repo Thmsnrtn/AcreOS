@@ -14,7 +14,7 @@
  *
  * Honesty contract: partial / empty / not-found states are first-class. A
  * dataset that returns nothing renders "No data at this point" with its source
- * still named — we never fabricate a value to make the page look complete.
+ * still named, and one we could not reach says so instead — we never fabricate a value to make the page look complete.
  */
 import { useState, useRef, useEffect, useMemo } from "react";
 import { APP_ORIGIN } from "@shared/brand";
@@ -31,6 +31,7 @@ import { emitMarketingTouch } from "@/lib/marketing-touch";
 import { getAnonymousId } from "@/lib/marketing-touch";
 import { listLearnRoutes } from "@/pages/learn/registry";
 import { EmbedToolCard } from "@/components/tools/EmbedToolCard";
+import { SourceMiss } from "@/components/parcels/source-miss";
 import { useParcelStream } from "@/components/parcels/use-parcel-stream";
 import {
   streamMeter,
@@ -186,23 +187,24 @@ function StreamingTile({ tile }: { tile: TileState }) {
           >
             {(() => {
               const summary = tile.result ? summarize(tile.result) : null;
-              return summary ? (
+              return (
                 <>
-                  <p className="mt-2 text-lg font-medium text-foreground leading-tight">
-                    {summary.headline}
-                  </p>
-                  {summary.detail && (
+                  {summary && (
+                    <p className="mt-2 text-lg font-medium text-foreground leading-tight">
+                      {summary.headline}
+                    </p>
+                  )}
+                  {summary?.detail && (
                     <p className="mt-0.5 text-sm text-muted-foreground">{summary.detail}</p>
                   )}
+                  <SourceMiss
+                    source={tile.result?.source ?? null}
+                    miss={tile.result?.miss}
+                    retrievedAt={tile.result?.retrievedAt}
+                    hasValue={summary !== null}
+                    available={tile.result?.available ?? false}
+                  />
                 </>
-              ) : (
-                // Honest empty state — source still named so the absence is attributable.
-                <p className="mt-2 text-sm text-muted-foreground italic">
-                  No data at this point.{" "}
-                  {tile.result?.source
-                    ? `${tile.result.source} returned no record here.`
-                    : "Source unavailable for this location."}
-                </p>
               );
             })()}
             <div className="mt-3">
@@ -278,6 +280,7 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const { state: stream, start: startStream } = useParcelStream();
   const meter = streamMeter(stream);
+  const anyUnreachable = stream.tiles.some((t) => t.status === "missing" && t.result?.miss !== "no_record" && t.result?.miss !== "not_available");
   const reduced = useReducedMotionPreference();
   // The whole pull is "active" from connecting through the last tile landing.
   const loading =
@@ -539,9 +542,9 @@ function ParcelCheckSurface({ embed = false }: { embed?: boolean }) {
                     No federal data came back for this parcel
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    We couldn&apos;t reach the federal data sources for this location
-                    right now, or none had a record here. Try another address — most
-                    U.S. parcels return flood, soil, elevation, and tract data.
+                    {anyUnreachable
+                      ? "We couldn't reach some of the federal sources just now, so this is not a finding about the land. Try again later."
+                      : "No federal source had a record here. Try another address: most U.S. parcels return flood, soil, elevation, and tract data."}
                   </p>
                 </motion.div>
               )}
