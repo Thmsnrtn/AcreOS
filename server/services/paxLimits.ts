@@ -30,6 +30,9 @@
  *                   the cap is allowed. A batch is refused WHOLE, never
  *                   truncated.
  *
+ * ASKING AGAIN for what already waits for a tap is never refused: the customer
+ * is handed the ask that waits, and nothing is added to any count.
+ *
  * "Today" is the org's local day (PaxControlsState.timezone) read through
  * server/utils/clock. Counters read only when the relevant cap is set, so an
  * org with no limits pays no query. A counter that cannot be read throws —
@@ -79,6 +82,8 @@ export function paxLimitRefusalMessage(kind: PaxLimitKind): string {
 
 /** The counting seams — small, injectable, org-scoped, each given the start of the org's day. */
 export interface PaxUsageSeams {
+  /** Is exactly this call already waiting for a tap? Asking again makes nothing new. */
+  isWaiting(orgId: number, toolName: string, args: Record<string, unknown>): Promise<boolean>;
   asksSince(orgId: number, since: Date): Promise<number>;
   browseSince(orgId: number, since: Date): Promise<number>;
   batchRowsSince(orgId: number, since: Date): Promise<number>;
@@ -86,6 +91,7 @@ export interface PaxUsageSeams {
 }
 
 const realSeams: PaxUsageSeams = {
+  isWaiting: async (orgId, toolName, args) => (await (await import("./waitingAsk")).waitingAsk(orgId, toolName, args)) !== null,
   async asksSince(orgId, since) {
     const db = await getDb();
     const [row] = await db
@@ -274,6 +280,7 @@ export async function checkPaxLimit(input: {
   for (const c of plan) {
     const used = await read[c.kind](input.orgId, since);
     if (overCap(c, used)) {
+      if (input.stage === "ask" && (await seams.isWaiting(input.orgId, input.toolName, input.args))) return { allowed: true };
       return { allowed: false, kind: c.kind, cap: c.cap, used, message: paxLimitRefusalMessage(c.kind) };
     }
   }
