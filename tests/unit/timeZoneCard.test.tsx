@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   device: "America/Denver" as string | null,
   patches: [] as Record<string, unknown>[],
   reads: [] as string[],
+  /** For each skip, how many changes to the account came before it. */
+  skips: [] as number[],
 }));
 
 vi.mock("@/lib/device-time-zone", () => ({ deviceTimeZone: () => h.device }));
@@ -53,7 +55,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  Object.assign(h, { org: { id: 7, name: "Cedar Land", timezone: "America/New_York", settings: {} }, setup: {}, role: "owner", fail: null, refuseZone: false, device: "America/Denver", patches: [], reads: [] });
+  Object.assign(h, { org: { id: 7, name: "Cedar Land", timezone: "America/New_York", settings: {} }, setup: {}, role: "owner", fail: null, refuseZone: false, device: "America/Denver", patches: [], reads: [], skips: [] });
   queryClient.clear();
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -63,6 +65,7 @@ beforeEach(() => {
     if (url.includes("/api/me/ai-disclosure/status")) return json({ disclosed: true, version: AI_DISCLOSURE_VERSION, at: "2026-11-01T00:00:00Z" });
     if (url.includes("/api/me/permissions")) return json({ role: h.role, permissions: {} });
     if (url.includes("/api/onboarding/status")) return json({ completed: false, currentStep: 0, data: h.setup });
+    if (url.includes("/api/onboarding/skip")) h.skips.push(h.patches.length);
     if (url.includes("/onboarding-verticals.json")) return json(verticals);
     if (url.includes("/api/organization")) {
       if (method === "PATCH") {
@@ -117,6 +120,12 @@ describe("the time zone card", () => {
     expect(picker().value).toBe("America/Denver");
     // What is due today can change on any screen, so everything is read again.
     expect(h.reads.some((url) => url.includes("/api/me/permissions"))).toBe(true);
+  });
+
+  it("an account with no zone on file is counted in UTC, and is shown so", async () => {
+    h.org.timezone = null;
+    await render(<TimeZoneCard />, () => picker() !== null);
+    expect(picker().value).toBe("UTC");
   });
 
   it("offers the saved zone and this device's when neither is on the list", async () => {
@@ -186,6 +195,31 @@ describe("the zone a new account starts on", () => {
   it("does not stop sign-up when it can't be saved", async () => {
     h.refuseZone = true;
     await finishFirstStep();
+    expect(zones()).toHaveLength(1);
+  });
+
+  // 2026-12-31: "Skip for now" left the account on Eastern Time.
+  const skip = async () => {
+    await render(<OnboardingV2 />, () => byId<HTMLInputElement>("input-org-name")?.value === "Cedar Land");
+    act(() => byId("button-skip-onboarding")!.click());
+    await settle(() => h.skips.length === 1);
+  };
+
+  it("is this device's when set-up is skipped, saved before the app opens", async () => {
+    await skip();
+    expect(zones()).toEqual([{ timezone: "America/Denver" }]);
+    expect(h.skips).toEqual([1]);
+  });
+
+  it.each([{ skipped: true }, { businessType: "land_flipper" }])("is left alone when set-up is skipped a second time (%j)", async (before) => {
+    h.setup = before;
+    await skip();
+    expect(zones()).toEqual([]);
+  });
+
+  it("does not stop a skip when it can't be saved", async () => {
+    h.refuseZone = true;
+    await skip();
     expect(zones()).toHaveLength(1);
   });
 });
