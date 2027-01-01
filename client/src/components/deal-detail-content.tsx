@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Verbs } from "@/lib/labels";
+import { WITHDRAWS_DOCUMENTS } from "@/lib/deal-endings";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -125,6 +126,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
   // was signed outside RangeMeridian (DEFECT-0232 — the server accepted the
   // attestation, and no screen could send it).
   const [escrowPending, setEscrowPending] = useState(false);
+  const [cancelPending, setCancelPending] = useState(false);
   const [escrowAttested, setEscrowAttested] = useState(false);
   // Accepted and Closed ask for the agreed price (and closing date) first.
   const [detailsStage, setDetailsStage] = useState<"accepted" | "closed" | null>(null);
@@ -297,6 +299,10 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
         description: `${err instanceof Error ? err.message : String(err)} — the stage is unchanged.`,
         variant: "destructive",
       });
+      return;
+    }
+    if (newStatus === "cancelled") {
+      setCancelPending(true);
       return;
     }
     if (newStatus === "in_escrow") {
@@ -1189,6 +1195,16 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               ))}
             </ul>
           </ConfirmDialog>
+          <ConfirmDialog
+            open={cancelPending}
+            onOpenChange={setCancelPending}
+            title="Cancel this deal?"
+            description={`${WITHDRAWS_DOCUMENTS} A cancelled deal can't be moved back to another stage.`}
+            confirmLabel="Cancel the deal"
+            cancelLabel="Keep the deal"
+            isLoading={isPending}
+            onConfirm={() => updateDeal({ id: deal.id, status: "cancelled" })}
+          />
           <Dialog open={escrowPending} onOpenChange={setEscrowPending}>
             <DialogContent>
               <DialogHeader>
