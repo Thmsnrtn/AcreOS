@@ -68,6 +68,8 @@ describe("the break-even price", () => {
   it("is not a number when the costs take the whole price", async () => {
     const { cashFlipScenario: cf } = await report([1000, 2000, 3000], { landDealDefaults: { dispositionCostPct: 99 } });
     expect(cf.breakevenSale).toBeNull();
+    const over = await report([1000, 2000, 3000], { landDealDefaults: { dispositionCostPct: 99.9 } });
+    expect(over.cashFlipScenario.breakevenSale).toBeNull();
   });
 
   it("leaves typed costs fixed, as the public calculator has them", () => {
@@ -129,6 +131,12 @@ describe("GET /county-comps keeps 25", () => {
     const body = await pull(10);
     expect(body).toMatchObject({ compCount: 25, salesFound: 60 });
     expect(ppa(body)).toEqual([1000, ...Array.from({ length: 24 }, (_, i) => 4600 + i * 100)]);
+  });
+
+  it("size decides, not how recent the sale is", async () => {
+    // The closest in size are the oldest here.
+    h.sales = Array.from({ length: 60 }, (_, i) => sale(1000 + i * 100, 14 - (i * 4) / 60, 100 + i * 5));
+    expect(ppa(await pull(10))).toEqual([1000, ...Array.from({ length: 24 }, (_, i) => 4600 + i * 100)]);
   });
 
   it("the most recent when the size isn't known", async () => {

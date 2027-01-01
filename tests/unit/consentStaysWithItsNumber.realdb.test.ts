@@ -104,6 +104,14 @@ describe.runIf(realDbAvailable)("consent stays with its number", () => {
       expect(hasWrittenSmsConsent(saved)).toBe(false);
     });
 
+    it("whose consent is taken off has none, whatever else the edit carries", async () => {
+      for (const phone of [{}, { phone: "+15125550100" }, { phone: NEW }]) {
+        const saved = await storage.updateLead(await consented(), { ...phone, tcpaConsent: false }, org);
+        expect(saved.tcpaConsent).toBe(false);
+        expect(hasWrittenSmsConsent(saved)).toBe(false);
+      }
+    });
+
     it("loses it the same way in a bulk edit and through the public API", async () => {
       const [bulk, viaApi, reformatted] = [await consented(), await consented(), await consented()];
       await storage.bulkUpdateLeads(org, [bulk], { phone: NEW });
