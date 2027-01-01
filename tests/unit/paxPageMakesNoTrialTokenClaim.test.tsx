@@ -24,7 +24,7 @@ vi.mock("@/lib/queryClient", async (importOriginal) => {
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", firstName: "Ann" }, isLoading: false }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => ({ isMobile: false, isTablet: false }) }));
-vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn() }));
+vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn(), usePageName: () => "" }));
 import CommandCenterPage from "../../client/src/pages/command-center";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

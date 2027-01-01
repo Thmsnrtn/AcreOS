@@ -41,12 +41,21 @@ import {
   type NationalDatasetCategory,
 } from "./services/providers/national-datasets-provider";
 import { providerRegistry } from "./services/providers/provider-registry";
+import type { LookupMiss } from "./services/providers/lookupMiss";
+import { couldNotReachText } from "@shared/parcel/lookupMiss";
 import { routeParam } from "./utils/routeParams";
 
 const countySchema = z.object({
   state: z.string().trim().length(2),
   county: z.string().trim().min(1).max(120),
 });
+
+/** Why a national dataset has no value here, in words for the map panel. */
+function missReason(miss: LookupMiss | undefined): string {
+  if (miss?.kind === "no_record") return "This source has nothing for this location.";
+  if (miss?.kind === "not_available") return "No source covers this location yet.";
+  return couldNotReachText(...(miss?.sources ?? []));
+}
 
 const pointSchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
@@ -175,14 +184,16 @@ export function registerLandDataRoutes(app: Express, listBuilder: ListBuilder = 
       const refusal = nationalDatasetReadiness(category);
       if (refusal) return res.json({ available: false, reason: refusal });
       const organizationId = getOrganizationId(req);
+      let miss: LookupMiss | undefined;
       const result = await providerRegistry.lookup(
         category,
         { type: "coordinates", latitude: parsed.data.lat, longitude: parsed.data.lng, state: parsed.data.state?.toUpperCase() },
         "free",
         0,
         organizationId,
+        { onMiss: (m) => (miss = m) },
       );
-      if (!result) return res.json({ available: false, reason: "The source did not answer for this location." });
+      if (!result) return res.json({ available: false, reason: missReason(miss) });
       res.json({ available: true, source: result.source, fetchedAt: result.fetchedAt, cached: result.cached, data: result.data });
     } catch (err) {
       return Errors.internal(res, err);

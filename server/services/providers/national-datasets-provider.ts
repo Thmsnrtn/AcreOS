@@ -24,6 +24,7 @@ import { createInterface } from "node:readline";
 import { fetchGeo } from "./fetchGeo";
 import type { DataCategory, DataProvider, LookupInput, LookupResult, ProviderHealthStatus } from "./types";
 import { clock } from "../../utils/clock";
+import { NoRecordError, NotAvailableError } from "./lookupMiss";
 
 export const NATIONAL_DATASET_CATEGORIES = [
   "fair_market_rent",
@@ -96,7 +97,7 @@ async function countyFipsAt(lat: number, lng: number): Promise<{ fips: string; n
   });
   const j = await getJson(`${TIGER_COUNTIES}/query?${q}`);
   const a = j.features?.[0]?.attributes as { GEOID?: string; BASENAME?: string } | undefined;
-  if (!a?.GEOID) throw new Error("no county at this point (TIGERweb)");
+  if (!a?.GEOID) throw new NoRecordError("no county at this point (TIGERweb)");
   return { fips: String(a.GEOID), name: String(a.BASENAME) };
 }
 
@@ -146,7 +147,7 @@ async function lodesFor(stateAbbr: string): Promise<Map<string, number>> {
 // ── The provider ───────────────────────────────────────────────────────────
 
 function point(input: LookupInput): { lat: number; lng: number; state?: string } {
-  if (input.type !== "coordinates") throw new Error("national datasets need coordinates");
+  if (input.type !== "coordinates") throw new NotAvailableError("national datasets need coordinates");
   return { lat: input.latitude, lng: input.longitude, state: input.state };
 }
 
@@ -176,6 +177,9 @@ export const nationalDatasetsProvider: DataProvider = {
   tierRequired: "free",
   license: "public-domain-usgov",
   redistributable: "yes",
+  // HUD, Census, TDOT, FEMA and USGS are separate services.
+  breakerPerCategory: true,
+  sourceName: (category) => SOURCE[category as NationalDatasetCategory],
   costPerLookupCents: () => 0,
   async isConfigured() {
     return true;
@@ -184,9 +188,9 @@ export const nationalDatasetsProvider: DataProvider = {
   async lookup(category: DataCategory, input: LookupInput): Promise<LookupResult> {
     const start = clock.nowMs();
     const cat = category as NationalDatasetCategory;
-    if (!(NATIONAL_DATASET_CATEGORIES as readonly string[]).includes(cat)) throw new Error(`unsupported category ${category}`);
+    if (!(NATIONAL_DATASET_CATEGORIES as readonly string[]).includes(cat)) throw new NotAvailableError(`unsupported category ${category}`);
     const refusal = nationalDatasetReadiness(cat);
-    if (refusal) throw new Error(refusal);
+    if (refusal) throw new NotAvailableError(refusal);
     const { lat, lng, state } = point(input);
 
     switch (cat) {
@@ -197,7 +201,7 @@ export const nationalDatasetsProvider: DataProvider = {
           { headers: { Authorization: `Bearer ${process.env.HUD_USER_API_TOKEN}` } },
         );
         const d = j.data;
-        if (!d?.basicdata) throw new Error("HUD returned no FMR for this county");
+        if (!d?.basicdata) throw new NoRecordError("HUD returned no FMR for this county");
         return result(cat, { countyFips: fips, year: d.year ?? null, areaName: d.area_name ?? null, basicdata: d.basicdata }, start, null);
       }
       case "acs_county_profile": {
@@ -218,11 +222,11 @@ export const nationalDatasetsProvider: DataProvider = {
         const { fips, name } = await countyFipsAt(lat, lng);
         const st = state ?? (await stateAbbrFromFips(fips.slice(0, 2)));
         const jobs = (await lodesFor(st)).get(fips);
-        if (jobs === undefined) throw new Error(`LODES ${LODES_YEAR} has no workplace rows for county ${fips}`);
+        if (jobs === undefined) throw new NoRecordError(`LODES ${LODES_YEAR} has no workplace rows for county ${fips}`);
         return result(cat, { countyFips: fips, county: name, year: LODES_YEAR, totalJobsAtWorkplaces: jobs }, start, null);
       }
       case "traffic_counts": {
-        if ((state ?? "").toUpperCase() !== "TN") throw new Error("no state traffic-count source is wired outside Tennessee");
+        if ((state ?? "").toUpperCase() !== "TN") throw new NotAvailableError("no state traffic-count source is wired outside Tennessee");
         const q = new URLSearchParams({
           geometry: `${lng},${lat}`, geometryType: "esriGeometryPoint", inSR: "4326",
           distance: "3000", units: "esriSRUnit_Meter", where: "AADT > 0",
@@ -231,7 +235,7 @@ export const nationalDatasetsProvider: DataProvider = {
         const j = await getJson(`${TDOT_TRAFFIC_POINTS}/query?${q}`);
         type Station = { ON_ROAD: string; AADT: number; AADTYEAR: number; LATITUDE: number; LONGITUDE: number };
         const stations = (j.features ?? []).map((f) => f.attributes as unknown as Station);
-        if (stations.length === 0) throw new Error("no TDOT count station within 3 km");
+        if (stations.length === 0) throw new NoRecordError("no TDOT count station within 3 km");
         const d = (s: Station) => Math.hypot((s.LONGITUDE - lng) * Math.cos((lat * Math.PI) / 180), s.LATITUDE - lat) * 111_320;
         stations.sort((a, b) => d(a) - d(b));
         const s = stations[0];

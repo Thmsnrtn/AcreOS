@@ -15,6 +15,7 @@ import type {
   ProviderLookupContext,
 } from "./types";
 import { clock } from "../../utils/clock";
+import { NotAvailableError } from "./lookupMiss";
 
 const BATCHDATA_BASE = "https://api.batchdata.com/api/v1";
 
@@ -93,7 +94,7 @@ export const batchdataProvider: DataProvider = {
     const apiKey = ctx?.apiKeyOverride ?? getApiKey();
 
     if (!apiKey) {
-      throw new Error("BatchData API key not configured");
+      throw new NotAvailableError("BatchData API key not configured");
     }
 
     let data: unknown;
