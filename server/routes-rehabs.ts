@@ -422,6 +422,17 @@ async function estimateLockedFor(orgId: number, rehabId: string): Promise<boolea
 /** How many projects the Today card lists. Its counts and totals cover all of them. */
 const FLIPPER_CARD_LIST_LIMIT = 5;
 
+const isUnderWay = (status: string): boolean => status !== ESTIMATE_EDITABLE_STATUS && status !== "on_hold" && status !== "closed";
+
+/** Was this project put on hold from planning, with no work phase since? False when its moves weren't recorded. */
+async function heldBeforeWorkBegan(orgId: number, rehabId: string): Promise<boolean> {
+  const moves = await db.select({ from: rehabStatusTransitions.fromStatus, to: rehabStatusTransitions.toStatus })
+    .from(rehabStatusTransitions)
+    .where(and(eq(rehabStatusTransitions.organizationId, orgId), eq(rehabStatusTransitions.rehabId, rehabId)));
+  return moves.some((m) => m.from === ESTIMATE_EDITABLE_STATUS && m.to === "on_hold")
+    && !moves.some((m) => isUnderWay(m.to) || (m.from !== null && isUnderWay(m.from)));
+}
+
 export function registerRehabRoutes(app: Express): void {
   app.get("/api/rehab-scope-templates", isAuthenticated, async (_req: AuthenticatedRequest, res: Response) => {
     return res.json({
@@ -773,12 +784,14 @@ export function registerRehabRoutes(app: Express): void {
           { field: "startedAt" },
         );
       }
-      // Holding cost is counted from the start date. Leaving planning is when
-      // the project starts, unless the customer already said otherwise. Going
-      // straight to closed is catching up on a finished one: today isn't its start.
+      // Holding cost is counted from the start date, which is the day work
+      // begins, unless the customer already said otherwise. Going straight to
+      // closed is catching up on a finished one: today isn't its start. Nothing
+      // has begun on a project put on hold from planning, until it comes off.
       if (
-        prev.status === ESTIMATE_EDITABLE_STATUS && prev.startedAt === null && parsed.data.startedAt === undefined &&
-        parsed.data.status !== undefined && parsed.data.status !== ESTIMATE_EDITABLE_STATUS && parsed.data.status !== "closed"
+        prev.startedAt === null && parsed.data.startedAt === undefined &&
+        typeof parsed.data.status === "string" && isUnderWay(parsed.data.status) &&
+        (prev.status === ESTIMATE_EDITABLE_STATUS || (prev.status === "on_hold" && (await heldBeforeWorkBegan(orgId, routeParam(req.params.id)))))
       ) {
         updates.startedAt = zoneTodayIso(req.organization?.timezone);
       }
