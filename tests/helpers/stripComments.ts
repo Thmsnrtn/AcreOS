@@ -64,7 +64,12 @@
  * the result still matches the original file.
  */
 
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
+// @ts-expect-error — plain ESM script module with no type declarations
+import { blankSpans, spansFromDiskOr } from "../../scripts/lib/comment-answers.mjs";
+
+type Span = [start: number, end: number];
 
 /**
  * Parsing is ~50x slower than the scan it replaces (5.7ms vs ~0.1ms per file,
@@ -84,7 +89,7 @@ const MEMO_LIMIT = 4096;
 export function stripComments(source: string): string {
   const memoized = MEMO.get(source);
   if (memoized !== undefined) return memoized;
-  const result = stripCommentsUncached(source);
+  const result: string = blankSpans(source, spansFromDiskOr(FINDER, source, () => findCommentSpans(source)));
   if (MEMO.size >= MEMO_LIMIT) {
     const oldest = MEMO.keys().next();
     if (!oldest.done) MEMO.delete(oldest.value);
@@ -92,6 +97,10 @@ export function stripComments(source: string): string {
   MEMO.set(source, result);
   return result;
 }
+
+// The answer is also kept on disk, because the memo above lives only as long as
+// one test file: scripts/lib/comment-answers.mjs says how and why.
+const FINDER = fileURLToPath(import.meta.url);
 
 /**
  * ── AND WHY IT DOES NOT WALK THE TREE ──────────────────────────────────────
@@ -114,7 +123,7 @@ export function stripComments(source: string): string {
  * against this one over a sample of the real repository. A fast path with no
  * slow path to disagree with is a fast path nobody can check.
  */
-function stripCommentsUncached(source: string): string {
+function findCommentSpans(source: string): Span[] {
   const sf = parseBestEffort(source);
 
   // Spans in which a comment opener is not an opener. Template HEAD/MIDDLE/TAIL
@@ -140,7 +149,7 @@ function stripCommentsUncached(source: string): string {
   ts.forEachChild(sf, collect);
   literals.sort((a, b) => a[0] - b[0]);
 
-  const out = source.split("");
+  const spans: Span[] = [];
   const n = source.length;
   let li = 0;
   let i = 0;
@@ -152,24 +161,22 @@ function stripCommentsUncached(source: string): string {
       continue;
     }
     if (source[i] === "/" && source[i + 1] === "/") {
-      let j = i;
-      while (j < n && source[j] !== "\n") {
-        out[j] = " ";
-        j += 1;
-      }
-      i = j;
+      const eol = source.indexOf("\n", i);
+      const stop = eol === -1 ? n : eol;
+      spans.push([i, stop]);
+      i = stop;
       continue;
     }
     if (source[i] === "/" && source[i + 1] === "*") {
       const end = source.indexOf("*/", i + 2);
       const stop = end === -1 ? n : end + 2;
-      for (let j = i; j < stop; j += 1) if (source[j] !== "\n") out[j] = " ";
+      spans.push([i, stop]);
       i = stop;
       continue;
     }
     i += 1;
   }
-  return out.join("");
+  return spans;
 }
 
 /**
