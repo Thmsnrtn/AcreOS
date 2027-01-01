@@ -102,7 +102,7 @@ describe.runIf(realDbAvailable)("the land score and what we say about it", () =>
       { status: "assumed", basis: expect.stringContaining(`"${road_access}"`) },
     ]);
     expect([s.strengths, s.weaknesses, s.recommendations]).toEqual([[], [], []]);
-    expect(s.overallScore).toBe(blank.overallScore);
+    expect(s.overall).toBe(blank.overall);
   });
 
   it("advises subdividing only a parcel large enough for its size to be the reason", async () => {
