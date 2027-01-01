@@ -48,6 +48,8 @@ describe("the simulation", () => {
     // One in ten either side of a normal spread is 1.28 swings: about 9.6 points.
     expect(r.scenarios.optimistic.roi - r.scenarios.base.roi).toBeGreaterThan(8.6);
     expect(r.scenarios.optimistic.roi - r.scenarios.base.roi).toBeLessThan(10.6);
+    expect(r.scenarios.base.roi - r.scenarios.pessimistic.roi).toBeGreaterThan(8.6);
+    expect(r.scenarios.base.roi - r.scenarios.pessimistic.roi).toBeLessThan(10.6);
   });
 
   it("starts from the properties with a value and leaves the others out", async () => {
