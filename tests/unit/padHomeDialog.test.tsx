@@ -169,6 +169,28 @@ describe("3. saving the home record", () => {
   });
 });
 
+describe("taking back a meter reading typed wrong", () => {
+  const buttonSaying = (words: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === words)!;
+  const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
+  const deletes = () => calls.filter((c) => c.method === "DELETE").map((c) => c.url);
+
+  it("asks first, then removes that reading", async () => {
+    readsReply = async () => json({ reads: [
+      { id: "r1", utilityKind: "water", readOn: "2026-10-31", reading: "1234.50", notes: null },
+      { id: "r2", utilityKind: "water", readOn: "2026-09-30", reading: "1000", notes: null },
+    ], count: 2 });
+    await mountAndOpen();
+    expect($("meter-read-remove-r2")!.getAttribute("aria-label")).toBe("Remove the water reading from 2026-09-30");
+    await press($("meter-read-remove-r2")!);
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("Water, 2026-09-30: 1000.");
+    expect(deletes()).toEqual([]);
+    const readsBefore = calls.filter((c) => c.url === READS_URL).length;
+    await press(buttonSaying("Remove reading"));
+    expect(deletes()).toEqual([`${READS_URL}/r2`]);
+    expect(readsBefore).toBeGreaterThan(0);
+  });
+});
+
 describe("4. recording a meter read", () => {
   it("is refused until utility, date and reading are all given, then POSTs the real path", async () => {
     await mountAndOpen();

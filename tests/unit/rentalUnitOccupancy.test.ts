@@ -181,7 +181,11 @@ describe("the importer no longer throws the vacancies away", () => {
     // Compare CODE positions, not prose — the file's own comment quotes the
     // old line verbatim to explain the fix, so a naive text search finds the
     // explanation rather than the statement.
+    // 2027-01-01: the import's own handler. The preview above it skips vacant rows too, and writes nothing.
+    const start = importer.indexOf('app.post("/api/parcels/:id/rent-roll/import"');
+    expect(start).toBeGreaterThan(0);
     const codeLines = importer
+      .slice(start)
       .split("\n")
       .map((line, i) => ({ line, i }))
       .filter(({ line }) => !line.trim().startsWith("//") && !line.trim().startsWith("*"));

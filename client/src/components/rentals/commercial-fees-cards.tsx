@@ -87,7 +87,7 @@ interface LateFeeOutcome {
     withinGrace: boolean;
     cappedByMax: boolean;
   };
-  charge: { id: string; balanceCents: number; dueDate: string; daysLate: number };
+  charge: { id: string; balanceCents: number; dueDate: string; daysLate: number; tenantUnpaidCents?: number };
 }
 
 const BASIS_WORDS: Record<LateFeeType, string> = {
@@ -376,6 +376,7 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
             <div className="rounded-md border border-border p-3 text-sm space-y-1" data-testid="lf-result">
               <p>
                 {out.charge.daysLate} day{out.charge.daysLate === 1 ? "" : "s"} past due on a {$(out.charge.balanceCents)} balance (due {out.charge.dueDate}).
+                {out.charge.tenantUnpaidCents !== undefined && ` A housing authority pays part of this rent, so only the tenant's own unpaid ${$(out.charge.tenantUnpaidCents)} counts as overdue.`}
               </p>
               {out.proposal.withinGrace ? (
                 <p>Still inside the lease's grace period — no fee yet.</p>

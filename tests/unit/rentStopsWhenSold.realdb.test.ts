@@ -227,13 +227,21 @@ describe.runIf(realDbAvailable)("rent on a sold property — real job, real rout
     const charged = async (soldDate: string | null, status = "sold") => {
       const { propertyId } = await lease({ status: "ended", end_date: "2027-01-31" });
       await property(propertyId, { status, ...(status === "sold" ? { soldDate } : {}) });
-      const res = await ok("post", `/api/parcels/${propertyId}/rent-roll/import`, {
+      const roll = {
         state: "TX",
         units: [
           { unit: "A", tenantFirst: "Pat", tenantLast: "Sample", rentCents: 120000 },
           { unit: "B", tenantFirst: "Lee", tenantLast: "Sample", rentCents: 120000, leaseStart: "2026-06-01" },
         ],
-      });
+      };
+      // 2027-01-01: the preview names the same rows the import does.
+      const preview = await ok("post", `/api/parcels/${propertyId}/rent-roll/preview`, roll);
+      const res = await ok("post", `/api/parcels/${propertyId}/rent-roll/import`, roll);
+      expect(preview.rowsLeftOut).toEqual(res.rowsLeftOut);
+      const message = "the property is marked sold, so the lease is added but this month's rent isn't charged.";
+      expect(res.rowsLeftOut).toEqual(res.soldPropertyLeases === 0 ? [] : [
+        { row: 1, unit: "A", reason: "property_sold", message }, { row: 2, unit: "B", reason: "property_sold", message },
+      ]);
       return [res.createdLeases, res.createdCharges, res.soldPropertyLeases];
     };
     expect(await charged("2027-03-20")).toEqual([2, 0, 2]);

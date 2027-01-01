@@ -47,7 +47,31 @@ export type LateFeeProposalStatus =
   | "not_late"
   | "no_fee_in_rule"
   /** The rule's total for this charge is already on it — nothing more to propose. */
-  | "already_charged";
+  | "already_charged"
+  /** A housing authority pays part of the rent, and the tenant's own part is paid. */
+  | "tenant_share_paid"
+  /** A housing authority pays part of the rent, and which part was never recorded. */
+  | "tenant_share_unknown";
+
+/** The tenant's own part of a charge a housing authority pays part of. */
+export interface TenantPart {
+  /** False when the charge never recorded whose share is whose. */
+  known: boolean;
+  shareCents: number;
+  unpaidCents: number;
+}
+
+/** Why a charge a housing authority pays part of takes no late fee, or null when it can take one. */
+export function noFeeOnTenantPart(part: TenantPart): string | null {
+  if (!part.known) {
+    return (
+      "No late fee is worked out: a housing authority pays part of this rent, and this charge doesn't record which " +
+      "part is the tenant's. So it isn't known whether the tenant is late, or on how much."
+    );
+  }
+  if (part.unpaidCents <= 0) return "No late fee: the tenant's own share of this charge is paid. A late fee can't be charged for the housing authority's part.";
+  return null;
+}
 
 export type LateFeeUnitBranch = "large_4_plus" | "small_under_4" | "conservative_unknown";
 
@@ -251,6 +275,32 @@ export function proposeLateFee(args: {
       `${args.daysLate} days late (${rule.graceDays}-day grace) → proposed fee ${fmtUsd(picked.feeCents)}.` +
       `${capBits}${conservativeNote}` +
       `${rule.citation ? ` Rule: ${rule.citation}.` : ""} Requires operator confirmation before it is charged.`,
+  };
+}
+
+/**
+ * A proposal on a charge a housing authority pays part of. The tenant is late
+ * only if their own share is unpaid, and a percentage (the cap is one) is of
+ * that share, never of the authority's part. Flat amounts stay as the rule has
+ * them, under that cap. With no `part`, the whole rent is the tenant's.
+ */
+export function proposeOnTenantPart<T extends LateFeeProposal>(
+  propose: (rentCents: number) => T,
+  monthlyRentCents: number,
+  part: TenantPart | undefined,
+): T {
+  const onWholeRent = propose(monthlyRentCents);
+  // Not late, in grace, no rule: true whoever owes it.
+  if (!part || onWholeRent.status !== "proposed") return onWholeRent;
+  const why = noFeeOnTenantPart(part);
+  if (why) {
+    return { ...onWholeRent, status: part.known ? "tenant_share_paid" : "tenant_share_unknown", proposedFeeCents: 0, uncappedFeeCents: 0, capCents: null, capped: false, explanation: why };
+  }
+  const rentCents = Math.min(part.shareCents, monthlyRentCents);
+  const onShare = propose(rentCents);
+  return {
+    ...onShare,
+    explanation: `${onShare.explanation} A housing authority pays part of this rent, so any percentage is of the tenant's own ${fmtUsd(rentCents)} share.`,
   };
 }
 

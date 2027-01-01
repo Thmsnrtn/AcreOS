@@ -168,6 +168,28 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     expect(q("commercial-steps")!.textContent).toContain("$10,300.00");
   });
 
+  it("a rent step can be removed after a question, and a refusal says what used it", async () => {
+    const kept = "Rent for 2026-01 was charged with this step, so it was kept.";
+    routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 409, body: { error: "CONFLICT", message: kept } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const ask = async () => { await act(async () => { q("commercial-step-remove-s1")!.click(); }); await settle(); };
+    const yes = async () => {
+      await act(async () => { [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Remove step")!.click(); });
+      await settle();
+    };
+    await ask();
+    expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain("The rent will no longer change from 2026-01.");
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    await yes();
+    expect(q("commercial-step-refusal")!.textContent).toBe(kept);
+    routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 200, body: { removed: true, id: "s1" } };
+    await ask();
+    await yes();
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(Array(2).fill("/api/leases/lease-1/rent-schedule/s1"));
+    expect(q("commercial-step-refusal")).toBeNull();
+  });
+
   it("Reconcile POSTs to the generate path with the stated total, and shows a refusal verbatim", async () => {
     const refusal = "RangeMeridian has no record of the CAM estimates billed to this tenant for the period.";
     routes["POST /api/cam-pools/pool-1/reconciliations/generate"] = { status: 400, body: { error: "BAD_REQUEST", message: refusal } };
@@ -458,6 +480,18 @@ describe("percentage rent and the contractual late fee (no screen before)", () =
     expect(post.body).toEqual({});
     expect(q("lf-owed")!.textContent).toBe("$250.00");
     expect(q("lf-result")!.textContent).toContain("nothing was posted");
+  });
+
+  it("says that only the tenant's own unpaid share counted, when a housing authority pays part", async () => {
+    routes["POST /api/rent-charges/ch1/commercial-late-fee"] = { status: 200, body: {
+      proposal: { applicable: true, lateFeeCents: 2_000, basis: "pct_of_overdue", withinGrace: false, cappedByMax: false, refusedReason: null },
+      charge: { id: "ch1", balanceCents: 90_000, dueDate: "2026-10-01", daysLate: 40, tenantUnpaidCents: 20_000 } } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue([...container.querySelectorAll("select")].at(-1)! as HTMLSelectElement, "ch1");
+    await act(async () => { q("lf-propose")!.click(); });
+    await settle();
+    expect(q("lf-result")!.textContent).toContain("only the tenant's own unpaid $200.00 counts as overdue.");
   });
 
   it("a late-fee refusal reads as a plain sentence — API paths and column names are dropped", async () => {
