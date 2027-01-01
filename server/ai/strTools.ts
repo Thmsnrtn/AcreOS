@@ -33,6 +33,7 @@ import { decisionSnapshots, properties, reservations } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { RESERVATION_STATUSES } from "@shared/constants/rental";
 import { STR_ACQUISITION_ENGINE_ID } from "@shared/calculators/strAcquisition";
+import { liveProperty } from "../storage/liveBook";
 import { readStrMetrics } from "../services/rental/strMetricsRead";
 
 export type StrToolOutcome =
@@ -79,7 +80,7 @@ async function propertyInOrg(orgId: number, propertyId: number): Promise<boolean
   const [row] = await db
     .select({ id: properties.id })
     .from(properties)
-    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId)))
+    .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId), liveProperty()))
     .limit(1);
   return !!row;
 }

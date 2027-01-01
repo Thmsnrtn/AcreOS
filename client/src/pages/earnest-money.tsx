@@ -184,8 +184,8 @@ export default function EarnestMoneyPage() {
               Call the title company at a phone number you looked up
               independently (their website — NEVER the email signature on
               the wire instructions). Confirm bank, routing, and account
-              verbally. RangeMeridian will not unlock disbursement until this is
-              confirmed in the closing checklist.
+              verbally. RangeMeridian doesn't hold or send the deposit, so
+              nothing here can stop a wire sent to the wrong account.
             </p>
           </div>
         </div>

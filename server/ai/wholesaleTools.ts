@@ -200,7 +200,8 @@ function buyerPrefsSummary(b: { preferences: unknown; financialInfo: unknown; in
     minPrice: p.minPrice ?? null,
     maxPrice: p.maxPrice ?? null,
     financingType: f.financingType ?? null,
-    proofOfFunds: f.preApproved ?? null,
+    // The customer's own tick. Nothing here has seen proof of funds.
+    markedPreApproved: f.preApproved ?? null,
     purchaseTimeline: i.purchaseTimeline ?? null,
     lastContactDate: e.lastContactDate ?? null,
   };

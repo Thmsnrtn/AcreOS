@@ -29,6 +29,7 @@ import { clock } from "./utils/clock";
 import { saleResultFor } from "./services/saleResult";
 import { routeParam } from "./utils/routeParams";
 import { liveNote } from "./storage/liveNotes";
+import { samePin } from "@shared/property/samePin";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { decodeCsvText } from "@shared/csv/decodeCsvText";
@@ -602,12 +603,11 @@ export function registerPropertyRoutes(app: Express): void {
         });
       }
 
-      // Auto-enrich when coordinates are newly set or changed
+      // Auto-enrich when coordinates are newly set or the pin moved. The same
+      // pin written differently ("35.10") is not looked up again.
       const coordChanged =
         (validated.latitude !== undefined || validated.longitude !== undefined) &&
-        property.latitude && property.longitude &&
-        (String(existingProperty.latitude) !== String(property.latitude) ||
-          String(existingProperty.longitude) !== String(property.longitude));
+        property.latitude && property.longitude && !samePin(existingProperty, property);
       if (coordChanged) {
         const lat = parseFloat(String(property.latitude));
         const lng = parseFloat(String(property.longitude));

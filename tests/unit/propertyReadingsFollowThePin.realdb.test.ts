@@ -114,6 +114,10 @@ describe.runIf(realDbAvailable)("a property's readings follow its pin — real d
     await look(id);
     const before = await facts(id);
     expect((await edit(id, { latitude: "35.10", longitude: "-110.0", address: "1 Test Rd" })).status).toBe(200);
+    // 2027-01-01: nothing is looked up again either. That second look used to
+    // start anyway, and this test only noticed when it finished early.
+    await new Promise((r) => setTimeout(r, 60));
+    expect(h.asked).toHaveLength(1);
     expect(await facts(id)).toEqual(before);
   });
 
