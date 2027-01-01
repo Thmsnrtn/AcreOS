@@ -362,7 +362,7 @@ function PiecesTable({
                 <span
                   className="text-muted-foreground"
                   aria-label="Inbound calls: not tracked"
-                  title="Inbound-call attribution for mail is not wired yet"
+                  title="Calls to a mailing aren't counted yet"
                 >
                   —
                 </span>

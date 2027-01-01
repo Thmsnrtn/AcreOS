@@ -14,7 +14,7 @@
  *   - the lease's commercial terms — PATCH /api/leases/:id/commercial-terms, the
  *     only writer of the inputs every figure below needs;
  *   - $/sqft/yr — GET /api/leases/:id/per-sqft;
- *   - rent escalation steps — GET/POST /api/leases/:id/rent-schedule;
+ *   - rent escalation steps — GET/POST/DELETE /api/leases/:id/rent-schedule;
  *   - CAM pools for the lease's property and this lease's reconciliation —
  *     GET/POST /api/properties/:id/cam-pools, POST /api/cam-pools/:id/
  *     reconciliations/generate, GET /api/cam-pools/:id/reconciliations;
@@ -287,8 +287,16 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
       queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
     },
   });
+  const [removing, setRemoving] = useState<ScheduleStepRow | null>(null);
+  const remove = useMutation({
+    mutationFn: (stepId: string) => apiRequest("DELETE", `${key}/${stepId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [key] });
+      queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
+    },
+  });
   // The rent each step produces, by the same engine the rent-charge generator bills with.
-  const steps: RentScheduleStepInput[] = (q.data?.steps ?? []).map((s) => ({
+  const steps = (q.data?.steps ?? []).map((s) => ({
     ...s,
     effectiveMonth: String(s.effectiveMonth).slice(0, 10),
     cpiIndexBase: s.cpiIndexBase == null ? null : Number(s.cpiIndexBase),
@@ -310,16 +318,33 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
           <p className="text-sm text-muted-foreground" data-testid="commercial-no-steps">No steps — this lease bills its flat monthly rent.</p>
         ) : (
           <ul className="text-sm divide-y divide-border/40" data-testid="commercial-steps">
-            {steps.map((s) => (
-              <li key={s.effectiveMonth} className="py-1.5 flex justify-between gap-3">
+            {steps.map((s, i) => (
+              <li key={s.id} className="py-1.5 flex flex-wrap items-center justify-between gap-x-3">
                 <span>
                   {s.effectiveMonth.slice(0, 7)} · {s.stepType === "fixed_amount" ? `set to ${$(s.amountCents)}` : s.stepType === "fixed_pct" ? `+${(s.pctBps ?? 0) / 100}%` : `CPI ${s.cpiIndexBase} → ${s.cpiIndexCurrent}`}
                 </span>
-                <span className="tabular-nums">{$(effectiveBaseRentForMonth(lease.monthlyRentCents, steps, s.effectiveMonth))}/month</span>
+                <span className="flex items-center gap-2">
+                  <span className="tabular-nums">{$(effectiveBaseRentForMonth(lease.monthlyRentCents, steps, s.effectiveMonth))}/month</span>
+                  <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setRemoving(q.data!.steps[i])} aria-label={`Remove the ${s.effectiveMonth.slice(0, 7)} rent step`} data-testid={`commercial-step-remove-${s.id}`}>
+                    Remove
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
         )}
+        {remove.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-step-refusal">{msg(remove.error)}</p>}
+        <ConfirmDialog
+          open={removing !== null}
+          onOpenChange={(open) => { if (!open) setRemoving(null); }}
+          title="Remove this rent step?"
+          description={removing ? `The rent will no longer change from ${String(removing.effectiveMonth).slice(0, 7)}. To put the step back you would add it again.` : ""}
+          confirmLabel="Remove step"
+          onConfirm={() => {
+            if (removing) remove.mutate(removing.id);
+            setRemoving(null);
+          }}
+        />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
           <Field id="rs-month" label="From month" type="month" value={month} onChange={setMonth} />
           <Pick id="rs-type" label="Step" value={type} options={STEP_TYPES} onChange={setType} />

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { todayForInput } from "@/lib/calendar-date";
+import { refusalMessage } from "@/lib/error-utils";
 import { Verbs } from "@/lib/labels";
 import {
   INSPECTION_KIND_NAMES, ROOM_CONDITION_NAMES, ROOM_CONDITIONS, type InspectedRoom, type RoomCondition,
@@ -132,7 +133,7 @@ export function InspectionForm({ initial, saving, error, submitLabel, onSubmit, 
         </p>
       )}
       {error ? (
-        <p role="alert" className="text-destructive" data-testid="inspection-error">{error instanceof Error ? error.message : String(error)}</p>
+        <p role="alert" className="text-destructive" data-testid="inspection-error">{refusalMessage(error)}</p>
       ) : null}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel}>{Verbs.CANCEL}</Button>

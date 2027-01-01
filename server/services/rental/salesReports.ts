@@ -6,7 +6,7 @@
  * Each write holds the lease (`lockRentLedger`), so two reports recorded at the
  * same moment are checked one after the other.
  */
-import { and, desc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";
 import { commercialSalesReports, rentCharges, type CommercialSalesReport } from "@shared/schema";
 import { clashingReports, listed, periodName, samePeriod } from "@shared/rental/salesPeriods";
 import { db } from "../../db";
@@ -65,9 +65,23 @@ export async function recordSalesReport(input: SalesReportInput): Promise<{ save
   });
 }
 
+/** "2025-11", 3 → "2026-02-01" */
+const monthsOn = (date: string, months: number) =>
+  new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1 + months, 1)).toISOString().slice(0, 10);
+
+/**
+ * The last month a charge made from this report would be for. Percentage rent is
+ * billed after its sales: a report's year can run eleven months past the
+ * report's first one, and the bill follows within about a quarter.
+ */
+const lastBillingMonth = (report: { periodStart: string; periodEnd: string }) =>
+  [monthsOn(report.periodStart, 14), monthsOn(report.periodEnd, 3)].sort()[1];
+
 /**
  * Remove a report. Refused while a percentage-rent charge stands on the lease
- * for a month the report covers: that charge was worked out from these sales.
+ * that could have been worked out from these sales: one for a month the report
+ * covers, or for a later month it would be billed in. A charge doesn't record
+ * its reports, so the later kind is refused as "may have been".
  * Null when there is no such report on this lease.
  */
 export async function removeSalesReport(p: { organizationId: number; leaseId: string; reportId: string }): Promise<CommercialSalesReport | null> {
@@ -90,10 +104,18 @@ export async function removeSalesReport(p: { organizationId: number; leaseId: st
         eq(rentCharges.chargeType, "percentage_rent"),
         isNull(rentCharges.voidedAt),
         gte(rentCharges.chargedForMonth, `${report.periodStart.slice(0, 7)}-01`),
-        lte(rentCharges.chargedForMonth, report.periodEnd),
-      ));
+        lte(rentCharges.chargedForMonth, lastBillingMonth(report)),
+      ))
+      .orderBy(asc(rentCharges.chargedForMonth));
+    const covered = billed.filter((b) => b.month <= report.periodEnd);
     if (billed.length > 0) {
-      const months = [...new Set(billed.map((b) => String(b.month).slice(0, 7)))].sort();
+      const months = (covered.length > 0 ? covered : billed.slice(0, 1)).map((b) => b.month.slice(0, 7));
+      if (covered.length === 0) {
+        throw new SalesReportRefused(
+          "billed",
+          `Percentage rent was charged for ${listed(months)}, after this report's period, and may have been worked out from these sales, so the report was kept. Void that charge on the tenant's ledger first.`,
+        );
+      }
       throw new SalesReportRefused(
         "billed",
         `Percentage rent was already charged for ${listed(months)}, which this report covers, so the report was kept. Void that charge on the tenant's ledger first.`,

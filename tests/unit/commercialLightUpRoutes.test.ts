@@ -44,6 +44,7 @@ vi.mock("../../server/db", async (importOriginal) => {
       innerJoin: () => link,
       where: () => link,
       orderBy: () => link,
+      for: () => link,
       then: (resolve: any, reject: any) =>
         Promise.resolve(h.rowsByTable.get(table) ?? []).then(resolve, reject),
     };
@@ -61,7 +62,8 @@ vi.mock("../../server/db", async (importOriginal) => {
     };
     return link;
   };
-  return { ...actual, db: { select, insert } };
+  // 2027-01-01: the statement is saved inside a transaction that holds its pool.
+  return { ...actual, db: { select, insert, transaction: (work: (tx: unknown) => unknown) => work({ select, insert }) } };
 });
 
 import { registerRentLedgerRoutes } from "../../server/routes-rent-ledger";
