@@ -87,6 +87,7 @@ vi.mock("../../server/services/founderInterruptArbiter", () => ({
 
 import { notificationDispatcher } from "../../server/services/notificationDispatcher";
 import { logger } from "../../server/utils/logger";
+import { wsServer } from "../../server/websocket";
 
 beforeEach(() => {
   ORG_BROADCASTS.length = 0;
@@ -128,6 +129,17 @@ describe("explicit per-event class mapping", () => {
       });
     }
     expect(ARBITER_CALLS.map((c) => c.interruptClass)).toEqual(["C", "C", "C", "C"]);
+  });
+});
+
+describe("late money has real words on the live banner", () => {
+  it.each([
+    ["rent:late", { leaseId: "l1", dueDate: "2026-12-01", outstandingCents: 120_000 }, "Rent is past due", "$1,200.00 was due December 1, 2026. Open Rent Roll to see which lease.", "/rent-roll"],
+    ["note:payment_overdue", { noteId: 7, dueDate: "2026-12-01" }, "A note payment is past due", "It was due December 1, 2026. Open Finance to see which note.", "/finance"],
+  ])("%s", async (eventType, payload, title, message, actionUrl) => {
+    vi.mocked(wsServer.broadcastToOrg).mockClear();
+    await notificationDispatcher.dispatch({ eventType, channel: "in_app", payload, priority: 3, orgId: 42 });
+    expect(vi.mocked(wsServer.broadcastToOrg).mock.calls.map((c) => c[2])).toMatchObject([{ title, message, actionUrl }]);
   });
 });
 

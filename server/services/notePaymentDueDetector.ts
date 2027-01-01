@@ -30,6 +30,7 @@ import { eventMeshPublisher } from "./eventMeshPublisher";
 import { emitDurablePaymentEvent } from "./workflow-engine";
 import { tellTeamPaymentsMissed, type MissedPayment } from "./teamNotices";
 import { noteGracePeriodDays } from "@shared/notes/delinquency";
+import { debitClearingOnNoteRow } from "./notes/clearingDebits";
 import {
   BALLOON_WINDOW_DAYS,
   emitNoteBalloonApproaching,
@@ -59,6 +60,8 @@ export interface NotePaymentRow {
   nextPaymentDate: Date | null;
   /** The note's stated grace period; null/undefined = not stated (treated as 0, logged by callers). */
   gracePeriodDays?: number | null;
+  /** An autopay debit for the note is still clearing: its borrower is not late. */
+  debitClearing?: boolean;
 }
 
 export interface PaymentDueFinding {
@@ -98,6 +101,10 @@ function isoDay(d: Date): string {
  * A POSTED payment is seen through the schedule: the posting rule advances
  * `nextPaymentDate` when an installment is paid in full, so a paid note has
  * no past due date to find. A partial payment leaves the date in place.
+ *
+ * A debit still clearing is the payment, on its way: nothing is overdue until
+ * it is returned. No finding is published for it, so the first scan after a
+ * return reports the payment as overdue like any other.
  */
 export function classifyPaymentsDue(
   rows: NotePaymentRow[],
@@ -119,6 +126,7 @@ export function classifyPaymentsDue(
     } else {
       const grace = noteGracePeriodDays(row.gracePeriodDays) ?? 0;
       if (-daysUntilDue <= grace) continue; // past due, inside grace: nothing is missed yet
+      if (row.debitClearing) continue;
       classification = "overdue";
     }
     findings.push({
@@ -216,6 +224,7 @@ export async function runNotePaymentDueScan(now: Date = clock.now()): Promise<No
         organizationId: notes.organizationId,
         nextPaymentDate: notes.nextPaymentDate,
         gracePeriodDays: notes.gracePeriodDays,
+        debitClearing: debitClearingOnNoteRow(),
       })
       .from(notes)
       .where(and(eq(notes.status, "active"), liveNote(), lte(notes.nextPaymentDate, horizon)));

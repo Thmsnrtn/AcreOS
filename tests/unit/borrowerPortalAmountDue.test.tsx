@@ -46,7 +46,7 @@ const partPayment = (amount: string, interestAmount: string, dueDate: string) =>
   id: 1, status: "completed", paymentMethod: "card", dueDate: new Date(dueDate), amount, interestAmount,
 });
 
-async function open(note: Record<string, unknown>, lateFeesOwedCents = 0, ledger: ReturnType<typeof partPayment>[] = [], phase = "full") {
+async function open(note: Record<string, unknown>, lateFeesOwedCents = 0, ledger: ReturnType<typeof partPayment>[] = [], phase = "full", autopay: object | null = null) {
   const full = {
       id: 1, organizationId: 5, status: "active", originalPrincipal: "10000.00", currentBalance: "10000.00", interestRate: "12",
       termMonths: 24, monthlyPayment: "500.00", startDate: "2026-01-01T12:00:00.000Z", firstPaymentDate: "2026-02-01T12:00:00.000Z",
@@ -66,8 +66,8 @@ async function open(note: Record<string, unknown>, lateFeesOwedCents = 0, ledger
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url) === "/api/borrower/payment") posted.push(JSON.parse(String(init?.body)));
-    const body = String(url) === "/api/borrower/verify" ? loan : String(url) === "/api/borrower/payment" ? {} : [];
-    const ok = ["/api/borrower/verify", "/api/borrower/payment"].includes(String(url));
+    const body = String(url) === "/api/borrower/verify" ? loan : String(url) === "/api/borrower/payment" ? {} : String(url) === "/api/borrower/autopay" ? autopay : [];
+    const ok = ["/api/borrower/verify", "/api/borrower/payment", ...(autopay ? ["/api/borrower/autopay"] : [])].includes(String(url));
     return { ok, status: ok ? 200 : 404, json: async () => body, text: async () => "" };
   }));
   const { hook } = memoryLocation({ path: "/portal/tok_1234567890" });
@@ -124,6 +124,31 @@ describe("the portal never asks for more than is owed", () => {
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="empty-payments-pay"]')!.click());
     await settle();
     expect(posted).toEqual([]);
+  });
+});
+
+describe("the payment grew past what the borrower authorized (2027-01-01)", () => {
+  const autopay = (overAuthorization: boolean) => ({
+    autopayEnabled: true, mandate: { armed: true, accountLast4: "6789", accountDisconnected: false },
+    achAvailable: true, authorization: null, scheduledDebitCents: 50_000, overAuthorization,
+    statusMessage: overAuthorization ? "Autopay can't take your payment." : "Autopay is on.",
+  });
+  const text = (id: string) => container.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
+
+  it("the page stops saying autopay will take it, and asks the borrower to pay", async () => {
+    await open({ autoPayEnabled: true }, 0, [], "full", autopay(true));
+    expect(text("text-autopay-over-authorization")).toContain("Please pay it yourself.");
+    expect(text("text-autopay-status")).toBe("Not taking this payment");
+    expect(container.textContent).not.toContain("we'll debit your");
+    expect(payButton().textContent).toBe("Pay now");
+  });
+
+  it("within it, autopay still shows as on", async () => {
+    await open({ autoPayEnabled: true }, 0, [], "full", autopay(false));
+    expect(text("text-autopay-over-authorization")).toBeNull();
+    expect(text("text-autopay-status")).toBe("Enabled");
+    expect(container.textContent).toContain("we'll debit your account ending 6789");
+    expect(payButton().textContent).toBe("Pay early");
   });
 });
 

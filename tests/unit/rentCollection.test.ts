@@ -254,6 +254,7 @@ function charge(over: Partial<LateRentChargeRow> = {}): LateRentChargeRow {
     paidCents: 0,
     balanceCents: 140_000,
     legalPosture: "ok",
+    chargeType: "base_rent",
     leaseGraceDays: null,
     stateGraceDays: null,
     ...over,

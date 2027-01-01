@@ -25,6 +25,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../storage";
+import { retireNotesBeforeClear } from "../storage/noteRepo";
 import { logger } from "../utils/logger";
 
 /** Tables the Settings "Clear data" action promises to empty for the org. */
@@ -172,6 +173,9 @@ export async function clearOrganizationRecords(orgId: number): Promise<ClearOutc
   const edges = await loadBlockingEdges();
   const closure = computeBlockingClosure(edges, CLEAR_ROOT_TABLES);
   const orgTables = await loadOrgScopedTables(closure);
+  // Refuses while an autopay debit is clearing: its record would be deleted
+  // with the note, and the borrower's money would arrive with nobody told.
+  await retireNotesBeforeClear(orgId);
 
   const cleared: Record<string, number> = {};
   const pending = new Set(closure);
