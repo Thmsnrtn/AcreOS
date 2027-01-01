@@ -189,6 +189,20 @@ describe.runIf(realDbAvailable)("locking lot prices (real database)", () => {
     expect((await p.api.put(other.rules).send({ name: "x", rules: [] })).status).toBe(404);
   });
 
+  it("a typed price of nothing, or less, is refused and nothing is written", async () => {
+    const p = await project([{}, {}]);
+    await p.setRules();
+    for (const cents of [0, -500_000]) {
+      const res = await p.lock({ overrides: { [p.ids[0]]: cents } });
+      expect(res.status).toBe(422);
+      expect(JSON.stringify(res.body)).toContain("Enter a price above $0.");
+    }
+    expect(await p.prices()).toEqual([null, null]);
+    expect(await p.lockedAt()).toBeNull();
+    expect((await p.lock({ overrides: { [p.ids[0]]: 2_500_000 } })).status).toBe(200);
+    expect(await p.prices()).toEqual([25000, 20000]);
+  });
+
   describe("what a lot has", () => {
     const corner = [{ attribute: "corner", operator: "==", threshold: true, premiumPct: 0.1 }, { attribute: "frontage", operator: ">", threshold: 150, premiumPct: 0.08 }];
     const url = (p: { parentId: number }, id: number) => `/api/parcels/${p.parentId}/lots/${id}/pricing-facts`;
@@ -233,6 +247,10 @@ describe.runIf(realDbAvailable)("locking lot prices (real database)", () => {
       expect((await p.api.put(url(other, other.ids[0])).send({ corner: true })).status).toBe(404);
       expect((await p.api.put(url(p, p.ids[1])).send({ corner: true })).status).toBe(404);
       expect(await factsOf(other.ids[0])).toBeNull();
+      // A lot of this account's other parcel, asked for under this one.
+      const [second] = await db.insert(schema.properties).values({ organizationId: p.org, apn: `${tag}-second-${++n}`, county: "Llano", state: "TX", status: "owned", sizeAcres: "50" }).returning();
+      expect((await p.api.put(`/api/parcels/${second.id}/lots/${p.ids[0]}/pricing-facts`).send({ corner: true })).status).toBe(404);
+      expect(await factsOf(p.ids[0])).toBeNull();
     });
   });
 

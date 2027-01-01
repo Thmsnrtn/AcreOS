@@ -55,6 +55,7 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   { eventId: "finance.note_paid_off", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamNotePaidOff" },
   { eventId: "finance.borrower_message", channels: ["inApp", "push"], file: "server/services/borrowerMessageNotify.ts", symbol: "notifyLenderOfBorrowerMessage" },
   { eventId: "finance.borrower_dispute", channels: ["inApp", "push"], file: "server/services/connectDisputes.ts", symbol: "notifyLenderOfBorrowerDispute" },
+  { eventId: "finance.rent_late", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamRentLate" },
   { eventId: "finance.rent_dispute", channels: ["inApp", "push"], file: "server/services/rental/rentMoneyBack.ts", symbol: "tellLandlordOfRentDispute" },
   { eventId: "finance.onboarding_stall", channels: ["inApp", "push"], file: "server/services/connectOnboardingStalls.ts", symbol: "notifyLenderOfOnboardingStall" },
 

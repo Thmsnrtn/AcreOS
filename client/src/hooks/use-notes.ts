@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type InsertNote } from "@shared/routes";
+import { toast } from "@/hooks/use-toast";
 
 export function useNotes() {
   return useQuery({
@@ -104,10 +105,16 @@ export function useDeleteNote() {
         method: "DELETE",
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to delete note");
+      if (!res.ok) {
+        // The server's own sentence: a payment on the note still clearing, say.
+        const body = await res.json().catch(() => null);
+        const message = body && typeof body.message === "string" && body.message.trim() ? body.message : null;
+        throw new Error(message ?? "Something went wrong. Nothing was changed.");
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.notes.list.path] });
     },
+    onError: (error) => toast({ title: "The note wasn't deleted", description: error.message, variant: "destructive" }),
   });
 }

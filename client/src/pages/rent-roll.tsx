@@ -150,7 +150,8 @@ interface Lease {
   status: string;
   startDate: string;
   endDate: string | null;
-  monthlyRentCents: number;
+  /** The rent now, scheduled increases included. */
+  currentRentCents: number;
   rentDueDayOfMonth: number;
   securityDepositCents: number;
   isSection8: boolean;
@@ -1089,7 +1090,7 @@ function LeaseLedgerSection({
                 <SelectItem value="none">No lease selected</SelectItem>
                 {leases.map((l) => (
                   <SelectItem key={l.id} value={l.id}>
-                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
+                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.currentRentCents)}/mo ·{" "}
                     {l.status.replace(/_/g, " ")} · from {l.startDate}
                   </SelectItem>
                 ))}
@@ -1363,7 +1364,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
       <RecordPaymentForm
         leaseId={ledger.lease.id}
         openCharges={openCharges}
-        monthlyRentCents={ledger.lease.monthlyRentCents}
+        monthlyRentCents={ledger.lease.currentRentCents}
       />
 
       <CollectRentSection

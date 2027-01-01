@@ -29,6 +29,7 @@ let comps: Array<Record<string, unknown>> = [];
 let commits: Array<Record<string, unknown>> = [];
 let pulledFrom = {};
 let saved: Parameters<typeof calculateBlindOffer>[0]["ownerFinanceDefaults"];
+let land: Parameters<typeof calculateBlindOffer>[0]["landDealDefaults"];
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -40,7 +41,7 @@ beforeEach(() => {
       return new Response(JSON.stringify({ decisionSnapshotId: 901 }));
     }
     if (url !== "/api/data-intel/blind-offer") throw new Error(`unexpected ${url}`);
-    return new Response(JSON.stringify(await calculateBlindOffer({ ...body, ownerFinanceDefaults: saved })));
+    return new Response(JSON.stringify(await calculateBlindOffer({ ...body, ownerFinanceDefaults: saved, landDealDefaults: land })));
   });
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -51,6 +52,7 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
   saved = undefined;
+  land = undefined;
   commits = [];
   pulledFrom = {};
   window.history.pushState({}, "", "/");
@@ -248,9 +250,29 @@ describe("the customer picks the offer", () => {
     await press(/Calculate offer/);
     expect(checked()).toEqual(["Hot market (33%), offer $6,600"]);
   });
+
+  it("but not through to another parcel", async () => {
+    await offersFor(20_000);
+    await pick(/^Hot market/);
+    await press(/Back/);
+    await press(/Back/);
+    const acres = container.querySelector<HTMLInputElement>("#target-acres, #acres, [name=acres], input[type=number]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(acres, "20");
+      acres.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(/Continue to comp research/);
+    await press(/Calculate offer/);
+    expect(checked()).toEqual(["Standard (25%), offer $10,000, recommended"]);
+  });
 });
 
 describe("what the exit and comps steps say", () => {
+  it("there is no break-even price when the costs take all of it", async () => {
+    land = { dispositionCostPct: 99.5 };
+    expect(await exitStrategiesFor(20_000)).toMatch(/[Bb]reak-?\s?even[^$]{0,60}Not applicable/);
+  });
+
   it("the flip card names the hold it used, and nothing is recommended", async () => {
     const page = await exitStrategiesFor(20_000);
     expect(page).toContain("Buy, list and sell, worked out on a 60-day hold.");

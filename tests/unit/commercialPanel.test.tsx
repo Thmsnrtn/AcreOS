@@ -48,7 +48,7 @@ for (const p of ["units-panel", "expenses-panel", "t12-workspace", "bookings-pan
   }));
 }
 
-import { getQueryFn } from "../../client/src/lib/queryClient";
+import { getQueryFn, queryClient } from "../../client/src/lib/queryClient";
 import { CommercialPanel } from "../../client/src/components/rentals/commercial-panel";
 
 const LEASE = {
@@ -168,6 +168,27 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     expect(q("commercial-steps")!.textContent).toContain("$10,300.00");
   });
 
+  // 2027-01-01: the other screens show the rent now, which a new step can change.
+  it("the steps start from the starting rent, and a new one makes the lease list read again", async () => {
+    routes["GET /api/leases"] = { status: 200, body: { leases: [{ ...LEASE, currentRentCents: 1_030_000 }] } };
+    routes["POST /api/leases/lease-1/rent-schedule"] = { status: 200, body: {} };
+    // The app's own query client: the one every other screen reads from.
+    queryClient.clear();
+    await act(async () => { root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CommercialPanel))); });
+    await settle();
+    await pickLease();
+    expect(container.textContent).toContain("Starting rent $10,000.00/month");
+    setValue(container.querySelector("#rs-month") as HTMLInputElement, "2027-06");
+    setValue(container.querySelector("#rs-pct") as HTMLInputElement, "3");
+    const reads = () => calls.filter((c) => c.method === "GET" && c.url === "/api/leases").length;
+    const before = reads();
+    await act(async () => { q("commercial-step-add")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/rent-schedule"))?.body).toMatchObject({ effectiveMonth: "2027-06-01", pctBps: 300 });
+    expect(reads()).toBe(before + 1);
+    queryClient.clear();
+  });
+
   it("a rent step can be removed after a question, and a refusal says what used it", async () => {
     const kept = "Rent for 2026-01 was charged with this step, so it was kept.";
     routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 409, body: { error: "CONFLICT", message: kept } };
@@ -184,8 +205,12 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     await yes();
     expect(q("commercial-step-refusal")!.textContent).toBe(kept);
     routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 200, body: { removed: true, id: "s1" } };
+    // 2027-01-01: the lease list shows today's rent, which the step was part of.
+    const listRead = vi.spyOn(queryClient, "invalidateQueries");
     await ask();
     await yes();
+    expect(listRead.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(["/api/leases"]);
+    listRead.mockRestore();
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(Array(2).fill("/api/leases/lease-1/rent-schedule/s1"));
     expect(q("commercial-step-refusal")).toBeNull();
   });
@@ -349,9 +374,31 @@ describe("percentage rent and the contractual late fee (no screen before)", () =
     expect(gets).toContain("/api/leases/lease-1/sales-reports");
     expect(gets).toContain("/api/leases/lease-1/ledger");
     expect(q("pct-reports")!.textContent).toContain("$900,000.00");
-    // Only a charge with an open balance can be proposed on.
+    // A charge nobody was late on can't be proposed on.
     expect(q("commercial-late-fee")!.textContent).toContain("2026-10");
     expect(q("commercial-late-fee")!.textContent).not.toContain("2026-09");
+  });
+
+  it("offers a charge that was paid late, and not one paid on time or voided; says when it was paid off", async () => {
+    const settled = { chargeType: "base_rent", balanceCents: 0 };
+    routes["GET /api/leases/lease-1/ledger"] = { status: 200, body: { charges: [
+      { id: "late", chargedForMonth: "2026-08-01", dueDate: "2026-08-01", ...settled, payments: [{ receivedAt: "2026-08-20", amountCents: 1_000_000 }] },
+      { id: "onTime", chargedForMonth: "2026-07-01", dueDate: "2026-07-01", ...settled, payments: [{ receivedAt: "2026-07-01", amountCents: 1_000_000 }] },
+      { id: "void", chargedForMonth: "2026-06-01", dueDate: "2026-06-01", ...settled, voidedAt: "2026-06-30T00:00:00Z", payments: [{ receivedAt: "2026-06-20", amountCents: 1_000_000 }] },
+    ] } };
+    routes["POST /api/rent-charges/late/commercial-late-fee"] = { status: 200, body: {
+      proposal: { applicable: true, lateFeeCents: 25_000, basis: "flat", withinGrace: false, cappedByMax: false, refusedReason: null },
+      paidOn: "2026-08-20", charge: { id: "late", balanceCents: 1_000_000, dueDate: "2026-08-01", daysLate: 19 } } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    const text = q("commercial-late-fee")!.textContent!;
+    expect(text).toContain("2026-08 · base rent · paid late, due 2026-08-01");
+    expect(text).not.toMatch(/2026-0[67]/);
+    setValue([...container.querySelectorAll("select")].at(-1)! as HTMLSelectElement, "late");
+    await act(async () => { q("lf-propose")!.click(); });
+    await settle();
+    expect(q("lf-paid-on")!.textContent).toContain("paid off on 2026-08-20");
+    expect(q("lf-owed")!.textContent).toBe("$250.00");
   });
 
   it("saves percentage-rent terms: PATCH, rate in bps, blank is null", async () => {

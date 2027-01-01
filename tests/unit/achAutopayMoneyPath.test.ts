@@ -338,7 +338,7 @@ class FakeStore implements AchAutopayStore {
     if (n) n.autoPayEnabled = enabled;
   }
 
-  async markAttemptSettled(attemptId: number, paymentId: number, settledAt: Date) {
+  async markAttemptSettled(attemptId: number, paymentId: number | null, settledAt: Date) {
     this.events.push("markAttemptSettled");
     this.patch(attemptId, { status: "succeeded", paymentId, settledAt });
   }
@@ -420,6 +420,7 @@ function makeDeps(store: FakeStore, processor: FakeProcessor, simulated = false)
       emitted.push({ paymentId: event.paymentId });
     },
     tellLender: async () => undefined,
+    tellLenderNotRecorded: async () => undefined,
     tellLenderAutopayStopped: async () => undefined,
     isSimulated: () => simulated,
     now: () => NOW,

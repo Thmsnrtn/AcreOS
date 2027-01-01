@@ -189,6 +189,8 @@ const TABLE_REGISTER: Record<string, { reads: number; why: string }> = {
 
 /** Callers handed whole payment rows that must not use the rule. */
 const ROW_REGISTER: Record<string, { reads: number; why: string }> = {
+  // 2027-01-01: tells the borrower when a payment has outgrown what autopay may take.
+  "server/routes-borrower.ts :: paymentOverAuthorization": { reads: 1, why: "handed to debitOverAuthorizationCents, which reads it through openInstallmentCredit" },
   "server/routes-finance.ts :: GET /api/payments": { reads: 2, why: "the list itself, every row with its status; the client applies the rule before adding up" },
   "server/services/achAutopay.ts :: readNoteLedger": { reads: 1, why: "handed to openInstallmentCredit and paidTowardInstallmentCents, which apply the rule" },
   "server/services/borrower/portalView.ts :: borrowerAmountDueNow": { reads: 1, why: "the borrower's list, every row with its status; portalAmountDue applies the rule to the same rows" },

@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useOperationKey } from "@/hooks/use-operation-key";
-import { Plus, Edit, Trash2, Users, Play, Pause, StopCircle, Eye, Loader2, UserPlus } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Play, Pause, StopCircle, Eye, Loader2, UserPlus, PowerOff } from "lucide-react";
 import { SequenceBuilder, type SequenceStepData } from "@/components/sequence-builder";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EnrollLeadsDialog } from "@/components/enroll-leads-dialog";
@@ -139,6 +139,19 @@ export function SequencesContent() {
     },
     onError: () => {
       toast({ title: "Couldn't update sequence", description: "The existing sequence is unchanged. Try again or check the system status.", variant: "destructive" });
+    },
+  });
+
+  // Sends the one change and nothing else, which is what the server accepts
+  // even while the account is read-only: stopping is always allowed.
+  const turnOffMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("PUT", `/api/sequences/${id}`, { isActive: false }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
+      toast({ title: "Sequence turned off", description: "Nothing more goes out from it." });
+    },
+    onError: () => {
+      toast({ title: "Couldn't turn off the sequence", description: "It is still on. Try again.", variant: "destructive" });
     },
   });
 
@@ -468,6 +481,18 @@ export function SequencesContent() {
                           <Edit className="w-4 h-4 mr-1" />
                           {Verbs.EDIT}
                         </Button>
+                        {sequence.isActive && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => turnOffMutation.mutate(sequence.id)}
+                            disabled={!canSend || turnOffMutation.isPending}
+                            data-testid={`button-turn-off-sequence-${sequence.id}`}
+                          >
+                            <PowerOff className="w-4 h-4 mr-1" aria-hidden="true" />
+                            Turn off
+                          </Button>
+                        )}
                         <Button aria-label="Delete"
                           variant="ghost"
                           size="sm"

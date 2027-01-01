@@ -453,6 +453,7 @@ describeReal("serviced-note payoff, part payments and autopay (real DB)", () => 
         now: () => NOW,
         emitPaymentReceived: async () => undefined,
         tellLender: async () => undefined,
+        tellLenderNotRecorded: async () => undefined,
         processor: {
           submitDebit: async (i: { amountCents: number }) => {
             debits.push(i.amountCents);

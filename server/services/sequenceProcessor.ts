@@ -18,6 +18,7 @@ import { customerCopyToHtml, customerLetterToHtml, isHtmlCopy } from "@shared/ou
 import { logger } from '../utils/logger';
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
+import { SCHEDULED_WORK_HOLD_MESSAGE } from "./orgOperating";
 import { clock } from "../utils/clock";
 import { isResponseActivityType } from "./leadResponse";
 import { leadReplyToAddress } from "./leadReplyTo";
@@ -407,6 +408,13 @@ export class SequenceProcessorService {
       });
       await this.recordStepSkip(enrollment, step, reason, STEP_SKIP_DEFERRED_PAUSED);
       return { status: "deferred", reason, retryAt };
+    }
+
+    // The due list already leaves a read-only account out. This is the account
+    // that went read-only after the list was read: the step is not used up, and
+    // the list leaves it out from here until the account is back.
+    if (controls.accountHold) {
+      return { status: "deferred", reason: SCHEDULED_WORK_HOLD_MESSAGE[controls.accountHold] };
     }
 
     // ── Gate 1: consent ──────────────────────────────────────────────────

@@ -76,6 +76,76 @@ describe.runIf(realDbAvailable)("commercial records that were entered wrongly", 
     if (orgs.length) await deleteOrgRows(db, orgs).catch(() => undefined);
   }, 180_000);
 
+  describe("the fee for paying late", () => {
+    /** 5% of what was overdue, after 5 days. Rent of $5,000.00 was due 2026-03-01. */
+    const late = async (terms: Record<string, unknown> = { lateFeeType: "pct_of_overdue", lateFeePctBps: 500 }) => {
+      const id = await makeLease();
+      await db.update(schema.rentalLeases).set({ lateFeeGraceDays: 5, ...terms } as never).where(orm.eq(schema.rentalLeases.id, id));
+      const [charge] = await db.insert(schema.rentCharges).values({
+        organizationId: orgId, leaseId: id, chargedForMonth: "2026-03-01", dueDate: "2026-03-01", amountCents: 500_000, balanceCents: 500_000,
+      }).returning();
+      const pay = async (amountCents: number, receivedAt: string) => {
+        const res = await as(request(app).post(`/api/leases/${id}/payments`)).send({ amountCents, receivedAt, method: "check", payorType: "tenant" });
+        expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+        return res.body;
+      };
+      const fee = (asOf?: string) => as(request(app).post(`/api/rent-charges/${charge.id}/commercial-late-fee`)).send(asOf ? { asOf } : {});
+      return { id, charge, pay, fee };
+    };
+
+    it("for a past day it uses what was owed that day, not today's smaller balance", async () => {
+      const l = await late();
+      await l.pay(300_000, "2026-03-15");
+      const then = (await l.fee("2026-03-11")).body;
+      expect([then.charge.balanceCents, then.charge.daysLate, then.proposal.lateFeeCents, then.paidOn]).toEqual([500_000, 10, 25_000, null]);
+      const after = (await l.fee("2026-03-20")).body;
+      expect([after.charge.balanceCents, after.proposal.lateFeeCents]).toEqual([200_000, 10_000]);
+      // Within the grace days there is still no fee.
+      expect((await l.fee("2026-03-05")).body.proposal).toMatchObject({ lateFeeCents: 0, withinGrace: true });
+    });
+
+    it("rent paid late and in full still has its fee, counted to the day it was paid off", async () => {
+      const l = await late({ lateFeeType: "per_diem", lateFeePerDayCents: 1_000 });
+      await l.pay(200_000, "2026-03-09");
+      await l.pay(300_000, "2026-03-13");
+      const { body } = await l.fee();
+      expect(body).toMatchObject({ paidOn: "2026-03-13", charge: { balanceCents: 300_000, daysLate: 12 }, proposal: { lateFeeCents: 7_000 } });
+      // The card offers a settled charge by these two fields.
+      const { charges } = (await as(request(app).get(`/api/leases/${l.id}/ledger`))).body;
+      const row = charges.find((c: { id: string }) => c.id === l.charge.id);
+      expect(row.payments.map((p: { receivedAt: string }) => p.receivedAt).sort()).toEqual(["2026-03-09", "2026-03-13"]);
+      expect(row).toMatchObject({ dueDate: "2026-03-01", balanceCents: 0 });
+    });
+
+    it("rent paid by its due date has none, and says so", async () => {
+      const l = await late();
+      await l.pay(500_000, "2026-03-01");
+      const res = await l.fee();
+      expect([res.status, res.body.message]).toEqual([400, "This charge was paid by its due date, so there is no late fee."]);
+    });
+
+    it("a payment that was voided was never a payment: the whole rent is still owed", async () => {
+      const l = await late();
+      await l.pay(500_000, "2026-03-02");
+      const [payment] = await db.select().from(schema.rentPayments).where(orm.eq(schema.rentPayments.leaseId, l.id));
+      const back = await as(request(app).post(`/api/rent-payments/${payment.id}/void`)).send({ reason: "The check bounced" });
+      expect(back.status, JSON.stringify(back.body)).toBeLessThan(300);
+      expect((await l.fee("2026-03-20")).body).toMatchObject({ paidOn: null, charge: { balanceCents: 500_000 }, proposal: { lateFeeCents: 25_000 } });
+    });
+
+    it("so was one from before payments were split across charges", async () => {
+      const l = await late();
+      const [payment] = await db.insert(schema.rentPayments).values({
+        organizationId: orgId, leaseId: l.id, rentChargeId: l.charge.id, payorType: "tenant", amountCents: 500_000, allocatedCents: 500_000, receivedAt: "2026-03-12",
+      }).returning();
+      await db.update(schema.rentCharges).set({ paidCents: 500_000, balanceCents: 0 }).where(orm.eq(schema.rentCharges.id, l.charge.id));
+      expect((await l.fee()).body).toMatchObject({ paidOn: "2026-03-12", charge: { balanceCents: 500_000, daysLate: 11 } });
+      expect((await as(request(app).post(`/api/rent-payments/${payment.id}/void`)).send({ reason: "The check bounced" })).status).toBe(200);
+      // A day before that payment came in: nothing is put back for it.
+      expect((await l.fee("2026-03-10")).body).toMatchObject({ paidOn: null, charge: { balanceCents: 500_000 }, proposal: { lateFeeCents: 25_000 } });
+    });
+  });
+
   describe("sales reports", () => {
     it("refuses a report that shares days with another, and names it; the same period again corrects it", async () => {
       const id = await makeLease();

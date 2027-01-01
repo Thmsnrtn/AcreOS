@@ -366,7 +366,9 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
   const [financingType, setFinancingType] = useState<"cash" | "any">("cash");
   const [preview, setPreview] = useState<{
     count: number;
-    recipients: any[];
+    recipients: Array<{ buyerProfileId: number; name: string; email: string; matchScore: number }>;
+    declinedCount?: number;
+    declined?: Array<{ buyerProfileId: number; name: string }>;
     suppressedCount?: number;
     suppressionReason?: string | null;
     suppressed?: any[];
@@ -376,11 +378,16 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
   // A state-rule WARN on a property under an assignable contract: the send
   // needs the operator's acknowledgement, which the server records (Leg 3).
   const [ack, setAck] = useState(false);
+  // Buyers unticked in the preview.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<number>>(new Set());
+  const tick = (buyerId: number, on: boolean) =>
+    setLeftOut((was) => new Set(on ? [...was].filter((id) => id !== buyerId) : [...was, buyerId]));
+  const sendTo = preview ? preview.recipients.filter((r) => !leftOut.has(r.buyerProfileId)).length : 0;
 
   // Who gets the mail depends on the property, the score and the filter, so
   // changing any of them retires the preview (and the acknowledgement given on
   // it): Send stays off until the new audience has been seen.
-  const retirePreview = () => { setPreview(null); setAck(false); };
+  const retirePreview = () => { setPreview(null); setAck(false); setLeftOut(new Set()); };
 
   // The wholesale disposition packet (Leg 4): drafted NOW from the deal and the
   // frozen decision — the price re-derived at this moment — and dropped into
@@ -429,6 +436,8 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
     onSuccess: (d) => setPreview({
       count: d.recipientCount,
       recipients: d.recipients,
+      declinedCount: d.declinedCount,
+      declined: d.declined,
       suppressedCount: d.suppressedCount,
       suppressionReason: d.suppressionReason,
       suppressed: d.suppressed,
@@ -452,6 +461,7 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
           financingType,
           dryRun: false,
           ackComplianceWarning: ack,
+          leaveOutBuyerIds: [...leftOut],
         }),
       });
       if (!res.ok) {
@@ -524,18 +534,29 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
             <div className="space-y-2">
               <div className="p-3 rounded-md bg-primary/5 border border-primary/20 text-xs">
                 <div className="font-semibold mb-1">{preview.count} eligible recipient{preview.count === 1 ? "" : "s"}.</div>
-                {preview.recipients.slice(0, 5).map((r: any) => (
-                  <div key={r.buyerProfileId} className="flex justify-between">
-                    <span>{r.name}</span>
-                    <span className="text-muted-foreground">{r.email} · {r.matchScore}</span>
-                  </div>
-                ))}
+                {preview.count > 0 && (
+                  <div className="text-muted-foreground mb-1">Untick anyone you don't want to send this to.</div>
+                )}
+                <div className="max-h-48 overflow-y-auto">
+                  {preview.recipients.map((r) => (
+                    <label key={r.buyerProfileId} className="flex items-center gap-2 py-1">
+                      <input
+                        type="checkbox"
+                        className="shrink-0"
+                        checked={!leftOut.has(r.buyerProfileId)}
+                        onChange={(e) => tick(r.buyerProfileId, e.target.checked)}
+                        data-testid={`blast-buyer-${r.buyerProfileId}`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                      <span className="min-w-0 truncate text-muted-foreground">{r.email} · {r.matchScore}</span>
+                    </label>
+                  ))}
+                </div>
                 {preview.count === 0 && (
                   <div className="text-muted-foreground" data-testid="preview-none">
                     Only buyers matched to this property can get a blast. Add buyers and run "Find matches for this property" on the Buyer blasts page, or lower the score or change the financing filter.
                   </div>
                 )}
-                {preview.count > 5 && <div className="text-muted-foreground italic mt-1">…and {preview.count - 5} more</div>}
               </div>
               {preview.compliance && (
                 <div className="p-3 rounded-md bg-acr-warning/10 border border-acr-warning/30 text-xs space-y-2" data-testid="blast-compliance-warning">
@@ -560,6 +581,16 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
                   <div className="text-muted-foreground">{preview.sendingIdentityWarning}</div>
                 </div>
               )}
+              {(preview.declinedCount ?? 0) > 0 && (
+                <div className="p-3 rounded-md border text-xs" data-testid="blast-declined">
+                  <div className="font-semibold mb-1">
+                    {preview.declinedCount} left out: {preview.declinedCount === 1 ? "this buyer" : "these buyers"} said no to this property
+                  </div>
+                  <div className="text-muted-foreground">
+                    {(preview.declined ?? []).map((b) => b.name || "No name").join(", ")}
+                  </div>
+                </div>
+              )}
               {(preview.suppressedCount ?? 0) > 0 && (
                 <div className="p-3 rounded-md bg-acr-warning/10 border border-acr-warning/30 text-xs">
                   <div className="font-semibold mb-1 text-acr-warning">
@@ -582,11 +613,11 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
           </Button>
           <Button
             onClick={() => send.mutate()}
-            disabled={!propertyId || !subject || !body || send.isPending || !preview || !!preview.sendingIdentityWarning || (!!preview.compliance && !ack)}
+            disabled={!propertyId || !subject || !body || send.isPending || !preview || sendTo === 0 || !!preview.sendingIdentityWarning || (!!preview.compliance && !ack)}
             data-testid="confirm-send-blast"
           >
             <Send className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-            {send.isPending ? "Sending…" : `Send to ${preview?.count ?? "?"} buyers`}
+            {send.isPending ? "Sending…" : `Send to ${preview ? sendTo : "?"} buyer${sendTo === 1 ? "" : "s"}`}
           </Button>
         </DialogFooter>
       </DialogContent>
