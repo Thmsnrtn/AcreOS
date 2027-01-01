@@ -145,6 +145,8 @@ interface PaidTotals {
   /** The part of it that is added to a 1099-NEC (not card, not payment app). */
   ytdCountedCents: number;
   lifetimePaidCents: number;
+  /** Everything paid in each calendar year that has a payment. A record, not a 1099 figure. */
+  paidByYear: Record<string, number>;
 }
 
 /**
@@ -156,21 +158,27 @@ async function paidTotals(orgId: number, year: number, contractorId?: string): P
   const inYear = sql`${contractorPayments.taxYear} = ${year}`;
   const rows = await db.select({
     contractorId: contractorPayments.contractorId,
-    ytd: sql<string>`COALESCE(SUM(${contractorPayments.amountCents}) FILTER (WHERE ${inYear}), 0)`,
+    taxYear: contractorPayments.taxYear,
     counted: sql<string>`COALESCE(SUM(${contractorPayments.amountCents}) FILTER (WHERE ${inYear} AND ${contractorPayments.excludedFrom1099} = false), 0)`,
-    lifetime: sql<string>`COALESCE(SUM(${contractorPayments.amountCents}), 0)`,
+    paid: sql<string>`COALESCE(SUM(${contractorPayments.amountCents}), 0)`,
   }).from(contractorPayments)
     .where(and(
       eq(contractorPayments.organizationId, orgId),
       contractorId ? eq(contractorPayments.contractorId, contractorId) : undefined,
     ))
-    .groupBy(contractorPayments.contractorId);
-  const byId = new Map(rows.map((r) => [String(r.contractorId), {
-    ytdPaidCents: Number(r.ytd),
-    ytdCountedCents: Number(r.counted),
-    lifetimePaidCents: Number(r.lifetime),
-  }]));
-  return (id) => byId.get(String(id)) ?? { ytdPaidCents: 0, ytdCountedCents: 0, lifetimePaidCents: 0 };
+    .groupBy(contractorPayments.contractorId, contractorPayments.taxYear);
+  const none = (): PaidTotals => ({ ytdPaidCents: 0, ytdCountedCents: 0, lifetimePaidCents: 0, paidByYear: {} });
+  const byId = new Map<string, PaidTotals>();
+  for (const r of rows) {
+    const t = byId.get(String(r.contractorId)) ?? none();
+    const paid = Number(r.paid);
+    if (r.taxYear === year) t.ytdPaidCents = paid;
+    t.ytdCountedCents += Number(r.counted);
+    t.lifetimePaidCents += paid;
+    t.paidByYear[r.taxYear] = paid;
+    byId.set(String(r.contractorId), t);
+  }
+  return (id) => byId.get(String(id)) ?? none();
 }
 
 /** A cleared box means "not known", so it is stored as nothing and never as "". */

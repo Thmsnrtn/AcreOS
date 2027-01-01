@@ -10,7 +10,7 @@
  *   POST   /api/rehabs/:id/bids                  — record a bid
  *   PATCH  /api/bids/:id                         — update
  *   POST   /api/bids/:id/accept                  — mark accepted (others rejected)
- *   DELETE /api/bids/:id
+ *   DELETE /api/bids/:id                         — remove; refused while an accepted bid's amounts are on the lines
  */
 
 import type { Express, Response } from "express";
@@ -29,6 +29,8 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { assertEntityBelongsToOrg } from "./utils/orgScope";
+import { formatCents } from "@shared/finance/cents";
 import {
   BidEstimateUnreadableError,
   BID_ESTIMATE_UNREADABLE_COPY,
@@ -201,6 +203,9 @@ export function registerBidEstimateRoutes(app: Express): void {
       const parsed = bidSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
+      if (!(await assertEntityBelongsToOrg("rehab", rehabId, orgId))) return Errors.notFound(res, "Rehab");
+      if (!(await assertEntityBelongsToOrg("contractor", parsed.data.contractorId, orgId))) return Errors.notFound(res, "Contractor");
+
       // If categoryBreakdown supplied, total should equal sum of breakdown.
       // Don't enforce — operator may add line items not in our enum yet.
       const [created] = await db.insert(bidEstimates).values({
@@ -227,6 +232,10 @@ export function registerBidEstimateRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const parsed = updateSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      if (parsed.data.contractorId && !(await assertEntityBelongsToOrg("contractor", parsed.data.contractorId, orgId))) {
+        return Errors.notFound(res, "Contractor");
+      }
 
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
@@ -421,11 +430,35 @@ export function registerBidEstimateRoutes(app: Express): void {
   app.delete("/api/bids/:id", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [deleted] = await db.delete(bidEstimates)
-        .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)))
-        .returning({ id: bidEstimates.id });
-      if (!deleted) return Errors.notFound(res, "Bid");
-      return res.json({ deleted: true, id: deleted.id });
+      const mine = and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId));
+      const outcome = await db.transaction(async (tx) => {
+        const [bid] = await tx.select().from(bidEstimates).where(mine).for("update");
+        if (!bid) return { kind: "missing" as const };
+        if (bid.isAccepted) {
+          // An accepted bid is in use once its amounts are what the lines say
+          // is committed: removing it would leave those with nothing behind them.
+          const breakdown = cleanBidBreakdown(bid.categoryBreakdown);
+          const lines = await tx.select({ category: rehabLineItems.category, committedCents: rehabLineItems.committedCents })
+            .from(rehabLineItems)
+            .where(and(eq(rehabLineItems.rehabId, bid.rehabId), eq(rehabLineItems.organizationId, orgId)));
+          const used = lines.filter((l) => l.committedCents > 0 && l.committedCents === breakdown[l.category]);
+          if (used.length > 0) return { kind: "in_use" as const, used };
+          // Accepting it is what marked the others rejected, so they open up again.
+          await tx.update(bidEstimates).set({ rejectedAt: null, updatedAt: clock.now() })
+            .where(and(eq(bidEstimates.rehabId, bid.rehabId), eq(bidEstimates.organizationId, orgId)));
+        }
+        await tx.delete(bidEstimates).where(mine);
+        return { kind: "deleted" as const, id: bid.id };
+      });
+      if (outcome.kind === "missing") return Errors.notFound(res, "Bid");
+      if (outcome.kind === "in_use") {
+        const amounts = outcome.used.map((l) => `${l.category.replace(/_/g, " ")} ${formatCents(l.committedCents)}`).join(", ");
+        return Errors.conflict(
+          res,
+          `You accepted this bid and its amounts are committed on your line items (${amounts}). Change those committed amounts first, then remove the bid.`,
+        );
+      }
+      return res.json({ deleted: true, id: outcome.id });
     } catch (err) {
       return Errors.internal(res, err);
     }

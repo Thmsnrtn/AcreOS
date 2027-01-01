@@ -59,10 +59,13 @@ import {
 } from "@shared/rehab/changeOrders";
 import type { ChangeOrderLike } from "@shared/rehab/changeOrders";
 import { gradeRealized } from "@shared/rehab/realized";
+import { rehabBudget } from "@shared/rehab/budget";
+import { holdingClock } from "@shared/rehab/holdingClock";
 import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../utils/clock";
-import { orgTodayIso } from "../utils/orgToday";
+import { orgTodayIso, zoneTodayIso } from "../utils/orgToday";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
 export type FlipToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -114,7 +117,31 @@ async function loadRehab(orgId: number, rehabId: unknown) {
 
 type RehabRow = typeof rehabs.$inferSelect;
 
-function shapeRehab(row: RehabRow) {
+/** Why there is no count of days, in words Pax can repeat. */
+const NOT_COUNTED = {
+  no_start: "No start date is recorded, so the days and the holding cost aren't counted.",
+  no_end: "The project is closed but no closing date is recorded, so how long it was held isn't known.",
+  start_after_end: "The start date is after the closing date, so the days aren't counted.",
+} as const;
+
+/** What was recorded about the sale, or null. */
+function recordedSale(row: RehabRow) {
+  return row.realizedRecordedAt == null
+    ? null
+    : {
+        salePriceCents: row.realizedSalePriceCents ?? null,
+        sellingCostsCents: row.realizedSellingCostsCents ?? null,
+        closingDate: row.realizedClosingDate ?? null,
+        recordedBy: row.realizedRecordedBy ?? null,
+        recordedAt:
+          row.realizedRecordedAt instanceof Date
+            ? row.realizedRecordedAt.toISOString()
+            : String(row.realizedRecordedAt),
+      };
+}
+
+function shapeRehab(row: RehabRow, pricedLinesCents: number | undefined) {
+  const budget = rehabBudget(pricedLinesCents, row.budgetTotalCents);
   return {
     id: row.id,
     propertyId: row.propertyId,
@@ -126,24 +153,13 @@ function shapeRehab(row: RehabRow) {
     closedAt: row.closedAt ?? null,
     purchasePriceCents: row.purchasePriceCents ?? null,
     purchaseClosingCents: row.purchaseClosingCents ?? null,
-    budgetTotalCents: row.budgetTotalCents ?? null,
+    budgetCents: budget.cents,
+    budgetFrom: budget.source === "lines" ? "priced line items" : budget.source === "typed" ? "typed total, no line item is priced" : null,
     spentTotalCents: row.spentTotalCents ?? null,
     holdingCostMonthlyCents: row.holdingCostMonthlyCents ?? null,
     arvCents: row.arvCents ?? null,
     targetMarginCents: row.targetMarginCents ?? null,
-    realized:
-      row.realizedRecordedAt == null
-        ? null
-        : {
-            salePriceCents: row.realizedSalePriceCents ?? null,
-            sellingCostsCents: row.realizedSellingCostsCents ?? null,
-            closingDate: row.realizedClosingDate ?? null,
-            recordedBy: row.realizedRecordedBy ?? null,
-            recordedAt:
-              row.realizedRecordedAt instanceof Date
-                ? row.realizedRecordedAt.toISOString()
-                : String(row.realizedRecordedAt),
-          },
+    realized: recordedSale(row),
   };
 }
 
@@ -230,6 +246,8 @@ export async function paxGetRehabProjects(
     .limit(LIST_CAP + 1);
   const shown = rows.slice(0, LIST_CAP);
   const capped = rows.length > LIST_CAP;
+  const { pricedLineTotals } = await import("../storage/rehabCosts");
+  const priced = await pricedLineTotals(orgId);
   return {
     ok: true,
     data: {
@@ -239,7 +257,7 @@ export async function paxGetRehabProjects(
             "An account with no rehab projects is reported as empty, never as on budget or on schedule.",
         ) + (capped ? ` The list is capped at ${LIST_CAP}, most recently updated first; more exist.` : ""),
       asOf: await orgTodayIso(orgId),
-      projects: shown.map(shapeRehab),
+      projects: shown.map((row) => shapeRehab(row, priced.get(row.id))),
       capped,
     },
   };
@@ -325,13 +343,18 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
   const original = originalBaseline(baselinesForMath);
   const entriesTotalCents = holdingEntries.reduce((sum, e) => sum + (Number(e.amountCents) || 0), 0);
 
-  let daysOnSite: number | null = null;
-  if (rehab.startedAt) {
-    const startedMs = new Date(rehab.startedAt as unknown as string).getTime();
-    if (Number.isFinite(startedMs)) daysOnSite = Math.floor((clock.nowMs() - startedMs) / 86_400_000);
-  }
-  const holdingDaily = rehab.holdingCostMonthlyCents ? Math.round(rehab.holdingCostMonthlyCents / 30) : null;
-  const accruedHoldingCents = holdingDaily !== null && daysOnSite !== null ? holdingDaily * daysOnSite : null;
+  const timeZone = await resolveOrgTimeZone(orgId);
+  const today = zoneTodayIso(timeZone);
+  const held = holdingClock({
+    status: rehab.status,
+    startedAt: rehab.startedAt,
+    realizedClosingDate: rehab.realizedClosingDate,
+    closedAt: rehab.closedAt,
+    transitions: transitionsForMath,
+    monthlyCents: rehab.holdingCostMonthlyCents,
+    today,
+    timeZone,
+  });
 
   const scenario = await latestFlipScenario(orgId, rehab.propertyId);
   const scenarioBlock = scenario
@@ -367,6 +390,7 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
     });
 
   const totalSpent = items.reduce((s, i) => s + i.spentCents, 0);
+  const project = shapeRehab(rehab, items.reduce((s, i) => s + i.budgetCents, 0));
   const scenarioFacts = scenario
     ? {
         arvCents: numberOrNull(scenario.inputs?.["arvCents"]),
@@ -380,9 +404,9 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
     rehab.realizedSalePriceCents == null ||
     rehab.realizedSellingCostsCents == null ||
     rehab.realizedClosingDate == null
-      ? { facts: shapeRehab(rehab).realized, grading: null, scenario: scenarioFacts }
+      ? { facts: recordedSale(rehab), grading: null, scenario: scenarioFacts }
       : {
-          facts: shapeRehab(rehab).realized,
+          facts: recordedSale(rehab),
           grading: gradeRealized({
             facts: {
               salePriceCents: Number(rehab.realizedSalePriceCents),
@@ -409,8 +433,8 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
           "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
           "It shows what is recorded, not costs paid outside RangeMeridian and never recorded.",
       ),
-      asOf: await orgTodayIso(orgId),
-      rehab: shapeRehab(rehab),
+      asOf: today,
+      rehab: project,
       variance: {
         lines: varianceLines.map((l) => {
           const approved = approvedByLine.get(l.id) ?? 0;
@@ -442,8 +466,8 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
           scenario: scenarioBlock,
           baseline: original,
           entriesTotalCents,
-          elapsedDays: daysOnSite,
-          meterAccruedCents: accruedHoldingCents,
+          elapsedDays: held.daysOnSite,
+          meterAccruedCents: held.accruedCents,
         }),
       },
       holdingEntries: holdingEntries.map((e) => ({
@@ -459,12 +483,15 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
       exitDecisions,
       realized,
       totals: {
-        budgetCents: items.reduce((s, i) => s + i.budgetCents, 0),
+        budgetCents: project.budgetCents,
+        budgetFrom: project.budgetFrom,
         committedCents: items.reduce((s, i) => s + i.committedCents, 0),
         spentCents: totalSpent,
-        varianceCents: totalSpent - items.reduce((s, i) => s + i.budgetCents, 0),
-        daysOnSite,
-        accruedHoldingCents,
+        varianceCents: project.budgetCents === null ? null : totalSpent - project.budgetCents,
+        daysOnSite: held.daysOnSite,
+        accruedHoldingCents: held.accruedCents,
+        holdingEndedOn: held.endedOn,
+        holdingNotCounted: held.notCounted === null ? null : NOT_COUNTED[held.notCounted],
       },
     },
   };

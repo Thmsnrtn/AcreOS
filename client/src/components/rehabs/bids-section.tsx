@@ -26,6 +26,8 @@ import { useToast } from "@/hooks/use-toast";
 import { parseDollarsInput } from "@/lib/dollars-input";
 import { refusalMessage } from "@/lib/error-utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Verbs } from "@/lib/labels";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
 import { QueryErrorState } from "@/components/query-error-state";
 import { bidTotal, missingCategories, savedBidGapCents, type BidTotalChoice } from "./bid-total";
@@ -41,7 +43,8 @@ const CATEGORIES = [
 
 interface Bid {
   id: string;
-  contractorId: string;
+  /** Null when the contractor was removed since. */
+  contractorId: string | null;
   contractorName: string;
   totalCents: number;
   submittedAt: string | null;
@@ -93,6 +96,9 @@ function csrf(): Record<string, string> {
 export function BidsSection({ rehabId }: { rehabId: string }) {
   const { toast } = useToast();
   const [showAdd, setShowAdd] = useState(false);
+  /** The saved bid the form is changing; null when it is adding one. */
+  const [editing, setEditing] = useState<Bid | null>(null);
+  const [removing, setRemoving] = useState<Bid | null>(null);
   const [contractorId, setContractorId] = useState("");
   const [breakdown, setBreakdown] = useState<Record<string, string>>({});
   const [extractText, setExtractText] = useState("");
@@ -137,6 +143,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
   const canSave = !!contractorId && !statedBad && unreadable.size === 0 && !!total.totalCents;
 
   const clearForm = () => {
+    setEditing(null);
     setContractorId(""); setBreakdown({}); setStatedTotal(""); setChoice(null);
     setExtractText(""); setExtractWarnings([]); setExtractConfidence(null); setExtractNotes(null); setPdfPreview(null);
   };
@@ -150,20 +157,44 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
     setExtractNotes(e.notes ?? null);
   };
 
-  const addBid = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", `/api/rehabs/${rehabId}/bids`, {
-        contractorId,
-        totalCents: total.totalCents,
-        categoryBreakdown: Object.fromEntries(priced),
-      }),
+  /** Puts a saved bid in the form as it was saved. */
+  const startEdit = (b: Bid) => {
+    const gap = savedBidGapCents(b);
+    clearForm();
+    setEditing(b);
+    setContractorId(b.contractorId ?? "");
+    setBreakdown(Object.fromEntries(Object.entries(b.categoryBreakdown ?? {}).map(([k, cents]) => [k, centsToInput(cents)])));
+    // A total that is the sum of its categories follows them as they change.
+    setStatedTotal(gap === 0 ? "" : centsToInput(b.totalCents));
+    setChoice(gap < 0 ? "stated" : null);
+    setShowAdd(true);
+  };
+
+  const saveBid = useMutation({
+    mutationFn: () => {
+      const body = { contractorId, totalCents: total.totalCents, categoryBreakdown: Object.fromEntries(priced) };
+      return editing
+        ? apiRequest("PATCH", `/api/bids/${editing.id}`, body)
+        : apiRequest("POST", `/api/rehabs/${rehabId}/bids`, body);
+    },
     onSuccess: () => {
-      toast({ title: "Bid added" });
+      toast({ title: editing ? "Bid changed" : "Bid added" });
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs", rehabId, "bids"] });
       setShowAdd(false);
       clearForm();
     },
     onError: (err) => toast({ title: "The bid was not saved", description: refusalMessage(err), variant: "destructive" }),
+  });
+
+  const removeBid = useMutation({
+    mutationFn: (bidId: string) => apiRequest("DELETE", `/api/bids/${bidId}`),
+    onSuccess: (_res, bidId) => {
+      toast({ title: "Bid removed" });
+      queryClient.invalidateQueries({ queryKey: ["/api/rehabs", rehabId, "bids"] });
+      if (editing?.id === bidId) { setShowAdd(false); clearForm(); }
+    },
+    onError: (err) => toast({ title: "The bid was not removed", description: refusalMessage(err), variant: "destructive" }),
+    onSettled: () => setRemoving(null),
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -278,7 +309,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
             Side-by-side comparison. Cells highlight cheapest & most expensive per category.
           </CardDescription>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setShowAdd((v) => !v)}>
+        <Button size="sm" variant="outline" onClick={() => { if (editing) clearForm(); setShowAdd((v) => !v); }}>
           <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
           {showAdd ? "Cancel" : "Add bid"}
         </Button>
@@ -286,8 +317,18 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
       <CardContent className="space-y-4">
         {showAdd && (
           <div className="border border-dashed rounded p-3 space-y-3">
+            {editing && (
+              <div className="text-sm" data-testid="bid-editing">
+                <p className="font-medium">Change {editing.contractorName}'s bid</p>
+                {editing.isAccepted && (
+                  <p className="text-xs text-muted-foreground">
+                    You accepted this bid. Committed amounts already on your lines stay as they are until you apply the bid again.
+                  </p>
+                )}
+              </div>
+            )}
             {/* CT-3: paste-and-extract */}
-            <div className="space-y-2 pb-3 border-b border-border/40">
+            {!editing && <div className="space-y-2 pb-3 border-b border-border/40">
               <Label className="text-xs flex items-center gap-1" htmlFor="bid-extract-text">
                 <Sparkles className="w-3 h-3 text-primary" aria-hidden="true" />
                 Paste contractor estimate text (PDF body, email, OCR…)
@@ -361,7 +402,7 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                   ))}
                 </ul>
               )}
-            </div>
+            </div>}
 
             <div>
               <Label className="text-xs" htmlFor="bid-contractor">Contractor</Label>
@@ -449,8 +490,8 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                 )}
               </div>
             </div>
-            <Button size="sm" disabled={!canSave || addBid.isPending} onClick={() => addBid.mutate()} data-testid="button-save-bid">
-              Save bid
+            <Button size="sm" disabled={!canSave || saveBid.isPending} onClick={() => saveBid.mutate()} data-testid="button-save-bid">
+              {editing ? "Save changes" : "Save bid"}
             </Button>
           </div>
         )}
@@ -490,6 +531,10 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
                         ) : (
                           <Button size="sm" variant="ghost" className="h-6 text-xs px-2" disabled={accept.isPending} onClick={() => accept.mutate(b.id)}>Accept</Button>
                         )}
+                        <span className="flex">
+                          <Button size="sm" variant="ghost" className="h-6 text-xs px-2" aria-label={`Edit ${b.contractorName}'s bid`} onClick={() => startEdit(b)}>{Verbs.EDIT}</Button>
+                          <Button size="sm" variant="ghost" className="h-6 text-xs px-2" aria-label={`Remove ${b.contractorName}'s bid`} onClick={() => setRemoving(b)}>Remove</Button>
+                        </span>
                       </div>
                     </th>
                   ))}
@@ -618,6 +663,19 @@ export function BidsSection({ rehabId }: { rehabId: string }) {
           </div>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(o) => { if (!o) setRemoving(null); }}
+        title={`Remove ${removing?.contractorName ?? "this"}'s bid?`}
+        description={
+          removing?.isAccepted
+            ? `This is the bid you accepted, at ${fmtUsd(removing.totalCents)}. Removing it can't be undone. The other bids open up again so you can accept one.`
+            : `Their bid of ${fmtUsd(removing?.totalCents ?? null)} leaves the comparison. This can't be undone.`
+        }
+        confirmLabel="Remove bid"
+        isLoading={removeBid.isPending}
+        onConfirm={() => { if (removing) removeBid.mutate(removing.id); }}
+      />
     </Card>
   );
 }

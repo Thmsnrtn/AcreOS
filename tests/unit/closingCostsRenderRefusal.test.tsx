@@ -137,6 +137,24 @@ describe("closing-costs page reads the route's real field names", () => {
     expect(container!.querySelector('[data-testid="closing-total"]')?.textContent).toBe("$730.00");
   });
 
+  it("says the figures are out of date once an entry changes, until they are worked out again", async () => {
+    serveRealRouter();
+    await mount(React.createElement(ClosingCostsPage));
+    await calculate("FL", "Leon", "100000");
+    const note = () => container!.querySelector('[data-testid="closing-out-of-date"]');
+    expect(note()).toBeNull();
+    const price = container!.querySelectorAll("input")[2] as HTMLInputElement;
+    await act(async () => { setInput(price, "200000"); });
+    expect(note()?.getAttribute("role")).toBe("status");
+    expect(note()?.textContent).toContain("They are for Leon, FL at $100,000");
+    // Typed back to what it was: the figures are right again.
+    await act(async () => { setInput(price, "100000"); });
+    expect(note()).toBeNull();
+    await calculate("FL", "Leon", "200000");
+    expect(note()).toBeNull();
+    expect(container!.querySelector('[data-testid="closing-transfer-tax"]')?.textContent).toBe("$1,400.00");
+  });
+
   it("NJ: 'Not estimated — <reason>', the total is the recording fee alone and says what it excludes", async () => {
     serveRealRouter();
     await mount(React.createElement(ClosingCostsPage));
