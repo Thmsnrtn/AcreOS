@@ -1330,10 +1330,15 @@ export function registerDocSystemRoutes(app: Express): void {
         }
         const roster = (held?.signers || []) as RosterSigner[];
         if (held) {
+          // Read from the signatures: a signer can be listed by name with no
+          // email, and then the roster has nothing to compare with the account.
+          const mine = (await storage.getSignatures(org.id, held.id, tx)).some((x) => x.signerEmail?.trim().toLowerCase() === sessionEmail);
           const before = await loadSigningProgress(org.id, held.id, roster, tx);
-          if (before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
+          if (mine || before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
             return void Errors.conflict(res, "You have already signed this document.");
           }
+          // The day it was completed is the day the last of them signed.
+          if (before.allSigned) return void Errors.conflict(res, "Everyone has already signed this document.");
         }
 
         const signature = await storage.createSignature({

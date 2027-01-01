@@ -133,6 +133,15 @@ export function CmaPanel({ dealId }: { dealId: number }) {
           />
         ) : data && data.status === "ok" ? (
           <CmaResult data={data} />
+        ) : data?.reason === "source_unreachable" ? (
+          <EmptyState
+            icon={PlugZap}
+            headline="No CMA right now"
+            subtitle={data.message}
+            actionIcon={null}
+            cta={{ label: "Try again", onClick: () => void refetch(), "data-testid": "cma-retry-cta" }}
+            testId="cma-unreachable"
+          />
         ) : data ? (
           // Honest degradation: ATTOM not connected, no coverage, or no subject.
           <EmptyState
