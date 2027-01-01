@@ -16,12 +16,12 @@ source in `valuation_predictions.model_version`.
 |---|---|---|
 | A house account (landlord, flips) | ATTOM's estimate | `attom_avm` |
 | Land with comparable sales | Their price per acre, times the adjustments shown | `hybrid_comps_ml` |
-| Land with none, and a trained model is installed | The model | `gbm_model` |
-| Land with none, and no model | No value. It says what is missing | none saved |
+| Land with none | No value. It says what is missing | none saved |
 
-No trained model ships with the app, so land values come from comparable sales
-unless someone installed one. `server/ml` is a separate Python script: nothing in
-the app calls it, and it saves a `.pkl` file the app can't read.
+The code can also load a trained model (`gbm_model`), but it never gives a value:
+the model needs a comparable price, and it is only asked when there is none. So
+installing or removing one changes nothing. `server/ml` is a separate Python
+script: nothing in the app calls it, and it saves a `.pkl` file the app can't read.
 
 ---
 
@@ -48,10 +48,6 @@ accuracy figure to read. `server/services/avmFeedback.ts` is a placeholder for i
   arrive with the nightly `county_assessor_ingest` job (23:00 UTC), which has no
   address to call; its runs are in the job health screen.
 - **`attom_avm`:** the figure is ATTOM's own. Compare it on their side.
-- **`gbm_model`:** remove the model and the app goes back to giving no value where
-  there are no comparable sales. It is read from the `GBM_MODEL_JSON` setting, or
-  from `server/ml/artifacts/gbm_valuation.json`, once per server start. So a change
-  needs a restart, and putting the earlier file back is how you undo one.
 
 ---
 
