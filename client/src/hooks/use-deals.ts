@@ -49,6 +49,8 @@ export interface DealAggregatesResponse {
     acquisitions: number;
     dispositions: number;
     totalPipelineValue: number;
+    /** Open deals with no agreed price and no offer: not in totalPipelineValue. */
+    openWithoutPriceCount?: number;
     closedValue: number;
     /** Closed deals with no agreed price: not in closedValue, so the tile says so. */
     closedWithoutPriceCount: number;
