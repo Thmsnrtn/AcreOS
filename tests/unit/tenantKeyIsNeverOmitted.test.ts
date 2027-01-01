@@ -104,7 +104,8 @@ const ROOT = path.resolve(__dirname, "../..");
  * a self-referential predicate that narrows nothing.
  * Measured by this test on this tree (17 hits).
  */
-const OMISSION_BASELINE = 17;
+// 17 -> 16 on 2027-01-01: signing names the organization it holds.
+const OMISSION_BASELINE = 16;
 
 /**
  * Call sites whose enclosing function never names an organization, so nothing

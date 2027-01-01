@@ -119,6 +119,7 @@ const H = vi.hoisted(() => {
           },
           orderBy: () => make(),
           limit: () => make(),
+          for: () => make(),
           groupBy: () => make(),
           then: (onF: any, onR: any) => {
             CALLS.push(`select:${name}`);
@@ -207,7 +208,8 @@ const H = vi.hoisted(() => {
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../../server/db", () => ({ db: H.dbMock }));
+// 2027-01-01: a signature is checked and saved in one transaction on the held document.
+vi.mock("../../server/db", () => ({ db: H.dbMock, withTransaction: (fn: (tx: unknown) => unknown) => fn(H.dbMock) }));
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
 vi.mock("../../server/services/signingTokens", () => ({
   // "valid" is the only accepted token — invalid-token refusal stays testable.

@@ -93,7 +93,7 @@ function fetchMock(url: string, init?: RequestInit) {
   }
   if (url.startsWith("/api/rehabs/")) return json({ totals: { budgetCents: 4_300_000 }, items: [{ budgetCents: 2_500_000 }] });
   if (url === "/api/rehabs")
-    return json({ rehabs: [{ id: "r1", propertyId: 7, name: "1 Main", status: "demo", startedAt: null, plannedListingDate: null, purchasePriceCents: 10_000_000, budgetTotalCents: 6_500_000, spentTotalCents: 1_000_000, arvCents: 24_500_000, updatedAt: "2026-07-01" }] });
+    return json({ rehabs: [{ id: "r1", propertyId: 7, name: "1 Main", status: "demo", startedAt: null, plannedListingDate: null, purchasePriceCents: 10_000_000, budget: { cents: 6_500_000, source: "typed" }, spentTotalCents: 1_000_000, arvCents: 24_500_000, updatedAt: "2026-07-01" }] });
   if (url === "/api/flip-analyzer/comps")
     return json({ status: "unavailable", reason: "provider_not_configured", message: "none", comps: [], subjectSqft: 1650 });
   return json([]);
