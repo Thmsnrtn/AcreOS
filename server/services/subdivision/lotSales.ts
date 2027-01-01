@@ -17,6 +17,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { lotBasisAllocations, properties, subdivisionPlans } from "@shared/schema";
+import { livePlan } from "./planVersions";
 import { realizeCogs } from "@shared/subdivision/basisAllocation";
 import { liveProperty } from "../../storage/liveBook";
 import { realProperty } from "../onboarding/sampleFilters";
@@ -86,7 +87,7 @@ export async function readLotEconomics(orgId: number): Promise<LotEconomics> {
   const [plans] = await db
     .select({ n: sql<number>`COUNT(*)::int` })
     .from(subdivisionPlans)
-    .where(and(eq(subdivisionPlans.organizationId, orgId), inArray(subdivisionPlans.parentParcelId, realParcels)));
+    .where(and(eq(subdivisionPlans.organizationId, orgId), inArray(subdivisionPlans.parentParcelId, realParcels), livePlan()));
 
   const parcels = await db
     .select({ id: properties.id, purchasePrice: properties.purchasePrice, sizeAcres: properties.sizeAcres })

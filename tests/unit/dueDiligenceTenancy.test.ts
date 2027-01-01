@@ -49,6 +49,9 @@ const ROOT = path.resolve(__dirname, "../..");
 const routes = stripComments(
   fs.readFileSync(path.join(ROOT, "server/routes-due-diligence.ts"), "utf8"),
 );
+const aiRoutes = stripComments(
+  fs.readFileSync(path.join(ROOT, "server/routes-ai-operations.ts"), "utf8"),
+);
 const service = stripComments(
   fs.readFileSync(path.join(ROOT, "server/services/dueDiligencePods.ts"), "utf8"),
 );
@@ -69,7 +72,7 @@ describe("every authenticated handler can see an organization", () => {
   it("finds the handlers (vacuity guard)", () => {
     expect(regs.length, "no route registrations parsed").toBeGreaterThan(10);
     expect(regs.map((r) => r.path)).toContain("/dossier/:id");
-    expect(regs.map((r) => r.path)).toContain("/:id/run");
+    expect(regs.map((r) => r.path)).toContain("/:propertyId/owner");
   });
 
   it("no authenticated handler is missing getOrCreateOrg", () => {
@@ -90,10 +93,10 @@ describe("every authenticated handler can see an organization", () => {
   });
 
   it("the dossier-keyed handlers pass the caller's org", () => {
-    for (const call of ["getDossier(id,", "runDossierPod(id,"]) {
-      const at = routes.indexOf(call);
-      expect(at, `${call} is gone — renamed?`).toBeGreaterThan(-1);
-    }
+    // 2026-12-31: runDossierPod left the routes; only startDossier calls it, on the row it just wrote.
+    expect(routes.indexOf("getDossier(id,"), "getDossier(id, is gone — renamed?").toBeGreaterThan(-1);
+    expect(routes).not.toContain("runDossierPod(");
+    expect(service).toContain("this.runDossierPod(dossier.id, organizationId)");
     // Only calls that pass an ID need the org. `aggregateToExecutiveSummary`
     // and `generateRecommendation` take an already-fetched dossier (or its
     // scores and findings), so the tenant question was answered before they
@@ -216,28 +219,14 @@ describe("the service filters on the organization", () => {
 });
 
 describe("a foreign id is answered as absent", () => {
+  // 2026-12-31: the request and run doors in routes-due-diligence.ts were removed,
+  // unused, and their refusal helper with them. The one door left answers the same.
   it("the refusal is 404, not 403", () => {
-    expect(routes).toContain("DueDiligenceNotInOrgError");
-    const at = routes.indexOf("function refuse(");
-    expect(at, "the refusal helper is gone").toBeGreaterThan(-1);
-    const body = routes.slice(at, routes.indexOf("\n}", at));
-    expect(body).toContain("Errors.notFound(");
-    expect(body).not.toContain("Errors.forbidden(");
-  });
-
-  it("the run endpoint routes its error through the refusal", () => {
-    // It is the only method here that throws on a foreign id. Its catch used
-    // `Errors.badRequest(res, err.message)`, which would have answered 400 with
-    // the words "not found in this organization" — a refusal that announces
-    // itself is not much better than no refusal.
-    const at = routes.indexOf('"/:id/run"');
-    expect(at).toBeGreaterThan(-1);
-    // Bounded at the NEXT registration, not at the first `});` — the handler
-    // body contains `res.json({ dossier });`, so the naive bound cut the window
-    // before the catch block and the assertion read an empty tail.
-    const next = routes.indexOf("router.", at);
-    const handler = routes.slice(at, next === -1 ? at + 900 : next);
-    expect(handler).toContain("refuse(res, err");
+    const at = aiRoutes.indexOf('"/due-diligence/request"');
+    expect(at, "the request door is gone").toBeGreaterThan(-1);
+    const handler = aiRoutes.slice(at, aiRoutes.indexOf("router.", at));
+    expect(handler).toContain("instanceof DueDiligenceNotInOrgError) return Errors.notFound(");
+    expect(handler).not.toContain("Errors.forbidden(");
   });
 
   it("runDossierPod throws the tenant-aware error", () => {

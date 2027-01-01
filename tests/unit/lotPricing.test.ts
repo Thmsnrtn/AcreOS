@@ -12,17 +12,21 @@ import { describe, it, expect } from "vitest";
 import {
   deriveBasePerAcreCents,
   evaluateRules,
-  computeLotPricingGrid,
+  planLotPrices,
   type LotPricingRule,
-  type LotPricingChild,
+  type LotToPrice,
 } from "../../shared/subdivision/lotPricing";
 
-function child(overrides: Partial<LotPricingChild> = {}): LotPricingChild {
+function child(overrides: Partial<LotToPrice> = {}): LotToPrice {
   return {
     id: 1,
     childLotNumber: "Lot 1",
     sizeAcres: 2,
     attributes: { acres: 2 },
+    name: "Lot 1",
+    status: "owned",
+    saleAgreed: false,
+    listPriceCents: null,
     ...overrides,
   };
 }
@@ -106,11 +110,12 @@ describe("deriveBasePerAcreCents — the parent's own value, or refuse", () => {
   });
 });
 
-describe("computeLotPricingGrid — premium math, base × (1 + premium)", () => {
+// 2026-12-31: through planLotPrices, which preview and lock both use.
+describe("planLotPrices — premium math, base × (1 + premium)", () => {
   const basePerAcre = 1_500_000; // $15,000/acre
 
   it("applies no premium when no rule matches (asking = base)", () => {
-    const grid = computeLotPricingGrid(basePerAcre, [child({ sizeAcres: 2 })], []);
+    const grid = planLotPrices(basePerAcre, [child({ sizeAcres: 2 })], []);
     expect(grid[0].basePriceCents).toBe(3_000_000); // 1.5M × 2ac
     expect(grid[0].premiumPct).toBe(0);
     expect(grid[0].askingPriceCents).toBe(3_000_000);
@@ -121,7 +126,7 @@ describe("computeLotPricingGrid — premium math, base × (1 + premium)", () => 
     const rules: LotPricingRule[] = [
       { attribute: "corner", operator: "==", threshold: true, premiumPct: 0.1 },
     ];
-    const grid = computeLotPricingGrid(
+    const grid = planLotPrices(
       basePerAcre,
       [child({ sizeAcres: 2, attributes: { acres: 2, corner: true } })],
       rules,
@@ -135,7 +140,7 @@ describe("computeLotPricingGrid — premium math, base × (1 + premium)", () => 
     const rules: LotPricingRule[] = [
       { attribute: "acres", operator: "<", threshold: 1.5, premiumPct: -0.1 },
     ];
-    const grid = computeLotPricingGrid(
+    const grid = planLotPrices(
       basePerAcre,
       [child({ sizeAcres: 1, attributes: { acres: 1 } })],
       rules,
@@ -150,7 +155,7 @@ describe("computeLotPricingGrid — premium math, base × (1 + premium)", () => 
       { attribute: "corner", operator: "==", threshold: true, premiumPct: 0.1 },
       { attribute: "view", operator: "==", threshold: "none", premiumPct: -0.05 },
     ];
-    const grid = computeLotPricingGrid(
+    const grid = planLotPrices(
       basePerAcre,
       [child({ sizeAcres: 2, attributes: { acres: 2, corner: true, view: "none" } })],
       rules,
@@ -164,7 +169,7 @@ describe("computeLotPricingGrid — premium math, base × (1 + premium)", () => 
     const rules: LotPricingRule[] = [
       { attribute: "water_feature", operator: "==", threshold: true, premiumPct: 0.15 },
     ];
-    const grid = computeLotPricingGrid(
+    const grid = planLotPrices(
       basePerAcre,
       [child({ sizeAcres: 2, attributes: { acres: 2 } })], // no water_feature fact
       rules,

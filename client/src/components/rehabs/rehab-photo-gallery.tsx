@@ -150,6 +150,10 @@ function GalleryBody({ rehabId }: { rehabId: string }) {
     },
     onSuccess: (r: any) => {
       toast({ title: `${r.photos?.length ?? 0} photo(s) uploaded` });
+    },
+    // Photos are saved one at a time, so a failure partway leaves some saved:
+    // show them either way, and let the same files be picked again.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs", rehabId, "photos"] });
       if (fileRef.current) fileRef.current.value = "";
     },

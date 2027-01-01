@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "wouter";
 import { DollarSign, Plus, Trash2, Lock, Sparkles } from "lucide-react";
 
@@ -29,17 +29,19 @@ import {
 } from "@/components/ui/select";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { TableScroll } from "@/components/ui/table";
-
-interface Rule {
-  attribute: string;
-  operator: "==" | ">" | "<" | ">=" | "<=";
-  threshold?: number | string | boolean;
-  premiumPct: number;
-  label?: string;
-}
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LotFactsCard, type PricedLot } from "@/components/parcels/lot-facts-card";
+import { useUserPermissions } from "@/hooks/use-organization";
+import { parseDollarsInput } from "@/lib/dollars-input";
+import {
+  LOT_FACTS,
+  lotPriceChanges,
+  type BasePriceFrom,
+  type LotPricingRule as Rule,
+  type PlannedLotPrice,
+} from "@shared/subdivision/lotPricing";
 
 interface RulesResponse {
   rules: {
@@ -48,35 +50,108 @@ interface RulesResponse {
     basePriceSource: string;
     fixedPerAcreCents: number | null;
     rules: Rule[];
-    lockedGrid: any | null;
     lockedAt: string | null;
   } | null;
-}
-
-interface PreviewRow {
-  childParcelId: number;
-  childLotNumber: string | null;
-  sizeAcres: number;
-  basePriceCents: number;
-  premiumPct: number;
-  askingPriceCents: number;
-  matchedRules: Array<{ attribute: string; premiumPct: number }>;
+  /** What the parcel's own value comes to per acre; null when there is nothing to work it out from. */
+  parentValue?: { perAcreCents: number; from: BasePriceFrom } | null;
+  lots?: PricedLot[];
 }
 
 interface PreviewResponse {
   basePerAcreCents: number;
-  basePriceSource: string;
-  grid: PreviewRow[];
+  basePriceFrom: BasePriceFrom;
+  grid: PlannedLotPrice[];
+}
+
+interface LockResponse {
+  lockedGrid: unknown[];
+  changed?: PlannedLotPrice[];
+  leftAlone?: PlannedLotPrice[];
+  decisionRecorded?: boolean;
+  decisionWhy?: string | null;
 }
 
 const ATTRIBUTE_OPTIONS = [
   { value: "acres", label: "Acreage" },
-  { value: "frontage", label: "Frontage (ft)" },
-  { value: "corner", label: "Corner lot (yes/no)" },
-  { value: "cul_de_sac", label: "Cul-de-sac (yes/no)" },
-  { value: "water_feature", label: "Water feature (yes/no)" },
-  { value: "wooded", label: "Wooded (yes/no)" },
+  ...LOT_FACTS.map((f) => ({ value: f.key as string, label: f.label as string })),
 ];
+const YES_NO = new Set<string>(LOT_FACTS.filter((f) => f.yesNo).map((f) => f.key));
+const RECORDED_BY_HAND = new Set<string>(LOT_FACTS.map((f) => f.key));
+
+const BASE_FROM: Record<BasePriceFrom, string> = {
+  fixed: "the fixed price you set",
+  market_value: "the parcel's market value",
+  purchase_price: "the parcel's purchase price, because no market value is recorded",
+};
+
+/** A rule as it is being typed: numbers stay text, so "7.5" can be typed through "7.". */
+interface RuleDraft {
+  attribute: string;
+  operator: Rule["operator"];
+  threshold: string;
+  premium: string;
+  label: string;
+}
+
+const toDraft = (r: Rule): RuleDraft => ({
+  attribute: r.attribute,
+  operator: r.operator,
+  threshold: String(r.threshold ?? ""),
+  premium: String(Number((r.premiumPct * 100).toFixed(4))),
+  label: r.label ?? "",
+});
+
+const typedNumber = (text: string): number | null => {
+  const n = text.trim() === "" ? NaN : Number(text);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** The rule to save, or what is wrong with it. */
+function fromDraft(d: RuleDraft): Rule | string {
+  const label = d.label || undefined;
+  const name = d.label || ATTRIBUTE_OPTIONS.find((o) => o.value === d.attribute)?.label || d.attribute;
+  const premium = typedNumber(d.premium);
+  if (premium === null) return `Enter a premium for the rule "${name}".`;
+  const premiumPct = Number((premium / 100).toFixed(6));
+  if (YES_NO.has(d.attribute)) return { attribute: d.attribute, operator: "==", threshold: d.threshold !== "false", premiumPct, label };
+  const threshold = typedNumber(d.threshold);
+  if (threshold !== null) return { attribute: d.attribute, operator: d.operator, threshold, premiumPct, label };
+  // Zoning is matched as text; acres and frontage are numbers.
+  if (d.attribute !== "acres" && !RECORDED_BY_HAND.has(d.attribute) && d.threshold.trim() !== "") {
+    return { attribute: d.attribute, operator: d.operator, threshold: d.threshold, premiumPct, label };
+  }
+  return `Enter a number to compare with for the rule "${name}".`;
+}
+
+/** One comparable text for a set of rules, so unsaved changes can be told from saved ones. */
+const comparable = (name: string, source: string, fixed: number | null, rules: Rule[]) =>
+  JSON.stringify([name, source, fixed, rules.map((r) => [r.attribute, r.operator, r.threshold ?? null, r.premiumPct, r.label || null])]);
+
+const DEFAULT_RULES: Rule[] = [
+  { attribute: "corner", operator: "==", threshold: true, premiumPct: 0.10, label: "Corner lot" },
+  { attribute: "frontage", operator: ">", threshold: 150, premiumPct: 0.08, label: "Frontage > 150ft" },
+  { attribute: "water_feature", operator: "==", threshold: true, premiumPct: 0.15, label: "Water feature" },
+  { attribute: "cul_de_sac", operator: "==", threshold: true, premiumPct: 0.05, label: "Cul-de-sac" },
+  { attribute: "acres", operator: "<", threshold: 1.5, premiumPct: -0.10, label: "Sub-1.5 acre lot" },
+];
+
+/** A request the server refused, with what it sent back. */
+class RequestFailed extends Error {
+  constructor(message: string, readonly status: number, readonly details: unknown) {
+    super(message);
+  }
+}
+
+async function send<T>(method: "PUT" | "POST", url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method, credentials: "include", headers: csrfHeader(), body: JSON.stringify(body) });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new RequestFailed(detail.message ?? `Failed (${res.status})`, res.status, detail.details);
+  }
+  return res.json();
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function fmtUsdCents(c: number | null | undefined): string {
   if (c === null || c === undefined) return "—";
@@ -93,23 +168,40 @@ export default function LotPricingPage() {
   // useLocation() is the path only, so the parcel in `?parcelId=` was never
   // found there and this page always opened with no parcel.
   const search = useSearch();
-  const { toast } = useToast();
   const parcelId = useMemo(() => {
     const params = new URLSearchParams(search);
     const id = parseInt(params.get("parcelId") ?? "0", 10);
     return Number.isFinite(id) && id > 0 ? id : null;
   }, [search]);
 
+  if (!parcelId) {
+    return (
+      <PageShell label="Lot pricing">
+        <Card>
+          <CardContent className="py-8 text-sm text-muted-foreground">
+            Open this page from a parent parcel: <code className="text-xs">/lot-pricing?parcelId=&lt;id&gt;</code>
+          </CardContent>
+        </Card>
+      </PageShell>
+    );
+  }
+  // Keyed, so one parcel's rules on screen are never saved onto another.
+  return <LotPricingEditor key={parcelId} parcelId={parcelId} />;
+}
+
+function LotPricingEditor({ parcelId }: { parcelId: number }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const rulesKey = ["/api/parcels", parcelId, "pricing-rules"];
+  // The server refuses these for a read-only member; the page says so first.
+  const readOnly = useUserPermissions().data?.permissions?.canEditProperties === false;
+
   const [name, setName] = useState("Standard rural");
   const [basePriceSource, setBasePriceSource] = useState<"avm_per_acre" | "fixed_per_acre">("avm_per_acre");
-  const [fixedPerAcreCents, setFixedPerAcreCents] = useState<string>("");
-  const [rules, setRules] = useState<Rule[]>([
-    { attribute: "corner", operator: "==", threshold: true, premiumPct: 0.10, label: "Corner lot" },
-    { attribute: "frontage", operator: ">", threshold: 150, premiumPct: 0.08, label: "Frontage > 150ft" },
-    { attribute: "water_feature", operator: "==", threshold: true, premiumPct: 0.15, label: "Water feature" },
-    { attribute: "cul_de_sac", operator: "==", threshold: true, premiumPct: 0.05, label: "Cul-de-sac" },
-    { attribute: "acres", operator: "<", threshold: 1.5, premiumPct: -0.10, label: "Sub-1.5 acre lot" },
-  ]);
+  const [fixedPerAcre, setFixedPerAcre] = useState("");
+  const [rules, setRules] = useState<RuleDraft[]>(() => DEFAULT_RULES.map(toDraft));
+  const editRule = (idx: number, change: Partial<RuleDraft>) =>
+    setRules((all) => all.map((r, i) => (i === idx ? { ...r, ...change } : r)));
 
   // The review date is the operator's OWN answer, and it is required: pick a
   // date, or say "no set date". There is deliberately no default — a date the
@@ -118,6 +210,11 @@ export default function LotPricingPage() {
   const [noReviewDate, setNoReviewDate] = useState(false);
   // Set from the lock response when prices saved but no decision was recorded.
   const [lockNotice, setLockNotice] = useState<string | null>(null);
+  // What locking would do, as the server last said it for the saved rules.
+  const [plan, setPlan] = useState<PreviewResponse | null>(null);
+  // Open while the person is asked about prices that would be replaced.
+  const [confirming, setConfirming] = useState<{ grid: PlannedLotPrice[]; note: string | null } | null>(null);
+  const [locked, setLocked] = useState<LockResponse | null>(null);
   const earliestReviewDate = useMemo(() => {
     const t = new Date();
     t.setDate(t.getDate() + 1);
@@ -131,8 +228,7 @@ export default function LotPricingPage() {
       : null;
 
   const existing = useQuery<RulesResponse>({
-    queryKey: ["/api/parcels", parcelId, "pricing-rules"],
-    enabled: parcelId !== null,
+    queryKey: rulesKey,
     queryFn: async () => {
       const res = await fetch(`/api/parcels/${parcelId}/pricing-rules`, { credentials: "include" });
       if (!res.ok) throw new Error(`Failed (${res.status})`);
@@ -140,94 +236,109 @@ export default function LotPricingPage() {
     },
   });
 
+  const savedRules = existing.data?.rules ?? null;
   useEffect(() => {
-    if (existing.data?.rules) {
-      setName(existing.data.rules.name);
-      setBasePriceSource(existing.data.rules.basePriceSource as any);
-      setFixedPerAcreCents(existing.data.rules.fixedPerAcreCents !== null ? String(existing.data.rules.fixedPerAcreCents) : "");
-      if (existing.data.rules.rules?.length) setRules(existing.data.rules.rules);
-    }
-  }, [existing.data?.rules?.id]);
+    if (!savedRules) return;
+    setName(savedRules.name);
+    setBasePriceSource(savedRules.basePriceSource === "fixed_per_acre" ? "fixed_per_acre" : "avm_per_acre");
+    setFixedPerAcre(savedRules.fixedPerAcreCents !== null ? String(savedRules.fixedPerAcreCents / 100) : "");
+    setRules((savedRules.rules ?? []).map(toDraft));
+    // Only when another set of rules arrives, never over what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedRules?.id]);
+
+  const fixed = parseDollarsInput(fixedPerAcre);
+  const fixedCents = basePriceSource === "fixed_per_acre" && fixed.kind === "amount" ? fixed.cents : null;
+  const typedRules = rules.map(fromDraft);
+  const goodRules = typedRules.filter((r): r is Rule => typeof r !== "string");
+  /** Why what is on the screen can't be saved, or null. */
+  const problem = !name.trim()
+    ? "Give the rules a name."
+    : basePriceSource === "fixed_per_acre" && !fixedCents
+      ? "Enter the fixed price per acre, in dollars."
+      : typedRules.find((r): r is string => typeof r === "string") ?? null;
+  const dirty = !savedRules || problem !== null
+    || comparable(name, basePriceSource, fixedCents, goodRules)
+      !== comparable(savedRules.name, savedRules.basePriceSource, savedRules.fixedPerAcreCents, savedRules.rules ?? []);
+
+  const saveRules = async () => {
+    if (problem) throw new Error(problem);
+    const saved = await send<{ rules: NonNullable<RulesResponse["rules"]> }>("PUT", `/api/parcels/${parcelId}/pricing-rules`, {
+      name, basePriceSource, fixedPerAcreCents: fixedCents, rules: goodRules,
+    });
+    queryClient.setQueryData<RulesResponse>(rulesKey, (old) => ({ ...old, rules: saved.rules }));
+  };
+  /** Preview and Lock work from the saved rules, so what is on the screen is saved first. A failed save stops them. */
+  const readPlan = async () => {
+    if (dirty) await saveRules();
+    const next = await send<PreviewResponse>("POST", `/api/parcels/${parcelId}/pricing-rules/preview`, {});
+    setPlan(next);
+    return next;
+  };
 
   const save = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/parcels/${parcelId}/pricing-rules`, {
-        method: "PUT",
-        credentials: "include",
-        headers: csrfHeader(),
-        body: JSON.stringify({
-          name,
-          basePriceSource,
-          fixedPerAcreCents: basePriceSource === "fixed_per_acre" ? parseInt(fixedPerAcreCents, 10) || 0 : null,
-          rules,
-        }),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.message ?? `Failed (${res.status})`);
-      }
-      return res.json();
-    },
+    mutationFn: saveRules,
     onSuccess: () => {
       toast({ title: "Pricing rules saved" });
-      queryClient.invalidateQueries({ queryKey: ["/api/parcels", parcelId, "pricing-rules"] });
+      queryClient.invalidateQueries({ queryKey: rulesKey });
     },
-    onError: (err: any) => toast({ title: "Save failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Save failed", description: err.message, variant: "destructive" }),
   });
 
-  // allow-no-invalidation: pricing preview renders from mutation.data — nothing persisted
-  const preview = useMutation<PreviewResponse, Error>({
-    mutationFn: async () => {
-      const res = await fetch(`/api/parcels/${parcelId}/pricing-rules/preview`, {
-        method: "POST",
-        credentials: "include",
-        headers: csrfHeader(),
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.message ?? `Failed (${res.status})`);
-      }
-      return res.json();
-    },
-    onError: (err: any) => toast({ title: "Preview failed", description: err.message, variant: "destructive" }),
+  const preview = useMutation({
+    mutationFn: readPlan,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: rulesKey }),
+    onError: (err: Error) => toast({ title: "Preview failed", description: err.message, variant: "destructive" }),
   });
 
   const lock = useMutation({
-    mutationFn: async () => {
+    // The last lock's result is not this one's.
+    onMutate: () => { setLocked(null); setLockNotice(null); },
+    /** `agreed` is the list the person confirmed; without it, prices that would be replaced are asked about first. */
+    mutationFn: async (agreed: PlannedLotPrice[] | null): Promise<LockResponse | null> => {
       if (!reviewAnswer) throw new Error("Choose a review date, or tick “No set date”, before locking.");
-      const res = await fetch(`/api/parcels/${parcelId}/pricing-rules/lock`, {
-        method: "POST",
-        credentials: "include",
-        headers: csrfHeader(),
-        body: JSON.stringify({ overrides: {}, reviewDueAt: reviewAnswer.value }),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.message ?? `Failed (${res.status})`);
+      const grid = agreed ?? (await readPlan()).grid;
+      const changes = lotPriceChanges(grid);
+      if (!agreed && changes.some((l) => l.currentPriceCents !== null)) {
+        setConfirming({ grid, note: null });
+        return null;
       }
-      return res.json();
+      try {
+        return await send<LockResponse>("POST", `/api/parcels/${parcelId}/pricing-rules/lock`, {
+          overrides: {},
+          confirmed: changes.map((l) => ({ lotId: l.childParcelId, fromCents: l.currentPriceCents, toCents: l.askingPriceCents })),
+          reviewDueAt: reviewAnswer.value,
+        });
+      } catch (err) {
+        // A price or a lot changed since the list was shown: show the new list.
+        const fresh = err instanceof RequestFailed && err.status === 409 ? (err.details as { grid?: PlannedLotPrice[] } | undefined)?.grid : undefined;
+        if (!fresh) throw err;
+        setConfirming({ grid: fresh, note: "Something changed since you last looked, so nothing was locked. Here is the list as it is now." });
+        return null;
+      }
     },
-    onSuccess: (r: any) => {
-      toast({ title: "Grid locked", description: `${r.lockedGrid.length} list prices updated` });
+    onSuccess: (r) => {
+      if (!r) return;
+      setConfirming(null);
+      setPlan(null);
+      setLocked(r);
+      const changed = r.changed?.length ?? 0;
+      toast({ title: "Grid locked", description: changed > 0 ? `${count(changed, "list price")} changed` : "No list price changed" });
       setLockNotice(r.decisionRecorded === false ? (r.decisionWhy ?? "Prices saved; no decision was recorded.") : null);
-      queryClient.invalidateQueries({ queryKey: ["/api/parcels", parcelId, "pricing-rules"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/parcels", parcelId, "subdivision"] });
+      for (const key of ["pricing-rules", "subdivision"]) queryClient.invalidateQueries({ queryKey: ["/api/parcels", parcelId, key] });
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
     },
-    onError: (err: any) => toast({ title: "Lock failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => {
+      setConfirming(null);
+      toast({ title: "Lock failed", description: err.message, variant: "destructive" });
+    },
   });
 
-  if (!parcelId) {
-    return (
-      <PageShell label="Lot pricing">
-        <Card>
-          <CardContent className="py-8 text-sm text-muted-foreground">
-            Open this page from a parent parcel: <code className="text-xs">/lot-pricing?parcelId=&lt;id&gt;</code>
-          </CardContent>
-        </Card>
-      </PageShell>
-    );
-  }
+  const lots = existing.data?.lots ?? [];
+  const parentValue = existing.data?.parentValue ?? null;
+  const busy = save.isPending || preview.isPending || lock.isPending;
+  // Until the saved rules are here, what is on the screen may not be them.
+  const ready = existing.isSuccess && !busy && !readOnly;
 
   return (
     <PageShell label="Lot pricing">
@@ -237,9 +348,8 @@ export default function LotPricingPage() {
           Lot pricing rules
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-          Define premium rules once, apply them to every child lot. Year three of
-          doing this with your own data and you should be able to predict sale
-          price within five percent on lot one of every new project.
+          Set a price per acre and what adds to it or takes from it, then apply it
+          to every lot that is still for sale.
         </p>
       </div>
 
@@ -247,6 +357,12 @@ export default function LotPricingPage() {
         <div className="mb-6">
           <QueryErrorFor q={existing} what="this parcel's saved pricing rules" />
         </div>
+      )}
+
+      {readOnly && (
+        <Alert className="mb-6" role="status">
+          <AlertDescription>Your role can look at lot pricing but not change it.</AlertDescription>
+        </Alert>
       )}
 
       {/* Rules editor */}
@@ -259,31 +375,40 @@ export default function LotPricingPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 max-w-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
             <div>
               <Label className="text-xs" htmlFor="lot-ruleset-name">Ruleset name</Label>
               <Input id="lot-ruleset-name" value={name} onChange={(e) => setName(e.target.value)} className="h-9" />
             </div>
             <div>
-              <Label className="text-xs">Base price source</Label>
-              <Select value={basePriceSource} onValueChange={(v) => setBasePriceSource(v as any)}>
-                <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+              <Label className="text-xs" htmlFor="lot-base-source">Base price source</Label>
+              <Select value={basePriceSource} onValueChange={(v) => setBasePriceSource(v === "fixed_per_acre" ? v : "avm_per_acre")}>
+                <SelectTrigger id="lot-base-source" className="h-9 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="avm_per_acre">Parent value / acre</SelectItem>
+                  <SelectItem value="avm_per_acre">
+                    {parentValue?.from === "purchase_price" ? "Purchase price / acre" : "Parent value / acre"}
+                  </SelectItem>
                   <SelectItem value="fixed_per_acre">Fixed $/acre</SelectItem>
                 </SelectContent>
               </Select>
+              {basePriceSource === "avm_per_acre" && existing.isSuccess && (
+                <p className="mt-1 text-xs text-muted-foreground" data-testid="lot-base-from">
+                  {parentValue
+                    ? `${fmtUsdCents(parentValue.perAcreCents)} an acre, from ${BASE_FROM[parentValue.from]}.`
+                    : "This parcel has no market value or purchase price, or its acres aren't recorded. Add them, or set a fixed price."}
+                </p>
+              )}
             </div>
             {basePriceSource === "fixed_per_acre" && (
-              <div className="col-span-2">
-                <Label className="text-xs" htmlFor="lot-fixed-per-acre">Fixed $ per acre (cents)</Label>
+              <div className="sm:col-span-2">
+                <Label className="text-xs" htmlFor="lot-fixed-per-acre">Fixed price per acre ($)</Label>
                 <Input
                   id="lot-fixed-per-acre"
-                  type="number"
-                  value={fixedPerAcreCents}
-                  onChange={(e) => setFixedPerAcreCents(e.target.value)}
+                  inputMode="decimal"
+                  value={fixedPerAcre}
+                  onChange={(e) => setFixedPerAcre(e.target.value)}
                   className="h-9"
-                  placeholder="3500000 = $35,000/acre"
+                  placeholder="35,000"
                 />
               </div>
             )}
@@ -293,13 +418,18 @@ export default function LotPricingPage() {
 
           <div className="space-y-2">
             {rules.map((r, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end">
-                <div className="col-span-3">
-                  <Label className="text-xs">Attribute</Label>
-                  <Select value={r.attribute} onValueChange={(v) => {
-                    const next = [...rules]; next[idx] = { ...next[idx], attribute: v }; setRules(next);
-                  }}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+              <div key={idx} className="grid grid-cols-2 gap-2 border-b border-border/40 pb-2 sm:grid-cols-12 sm:items-end sm:border-0 sm:pb-0">
+                <div className="sm:col-span-3">
+                  <Label className="text-xs" htmlFor={`lot-rule-${idx}-attribute`}>Attribute</Label>
+                  <Select
+                    value={r.attribute}
+                    onValueChange={(v) => editRule(idx, {
+                      attribute: v,
+                      // A yes/no rule has no number to compare with, and a number rule no yes/no.
+                      ...(YES_NO.has(v) === YES_NO.has(r.attribute) ? {} : YES_NO.has(v) ? { operator: "==", threshold: "true" } : { operator: ">", threshold: "" }),
+                    })}
+                  >
+                    <SelectTrigger id={`lot-rule-${idx}-attribute`} className="h-8 text-xs"><SelectValue placeholder={r.attribute} /></SelectTrigger>
                     <SelectContent>
                       {ATTRIBUTE_OPTIONS.map((o) => (
                         <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -307,68 +437,76 @@ export default function LotPricingPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="col-span-2">
-                  <Label className="text-xs">Operator</Label>
-                  <Select value={r.operator} onValueChange={(v) => {
-                    const next = [...rules]; next[idx] = { ...next[idx], operator: v as any }; setRules(next);
-                  }}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="==">=</SelectItem>
-                      <SelectItem value=">">&gt;</SelectItem>
-                      <SelectItem value="<">&lt;</SelectItem>
-                      <SelectItem value=">=">≥</SelectItem>
-                      <SelectItem value="<=">≤</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="col-span-2">
-                  <Label className="text-xs" htmlFor={`lot-rule-${idx}-threshold`}>Threshold</Label>
-                  <Input
-                    id={`lot-rule-${idx}-threshold`}
-                    value={String(r.threshold ?? "")}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      const parsed = v === "true" ? true : v === "false" ? false : !isNaN(parseFloat(v)) ? parseFloat(v) : v;
-                      const next = [...rules]; next[idx] = { ...next[idx], threshold: parsed }; setRules(next);
-                    }}
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="col-span-2">
+                {YES_NO.has(r.attribute) ? (
+                  <div className="sm:col-span-4">
+                    <Label className="text-xs" htmlFor={`lot-rule-${idx}-yes-no`}>Applies when</Label>
+                    <Select value={r.threshold === "false" ? "false" : "true"} onValueChange={(v) => editRule(idx, { threshold: v })}>
+                      <SelectTrigger id={`lot-rule-${idx}-yes-no`} className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="true">Yes</SelectItem>
+                        <SelectItem value="false">No</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <>
+                    <div className="sm:col-span-2">
+                      <Label className="text-xs" htmlFor={`lot-rule-${idx}-operator`}>Compare</Label>
+                      <Select value={r.operator} onValueChange={(v) => editRule(idx, { operator: v as Rule["operator"] })}>
+                        <SelectTrigger id={`lot-rule-${idx}-operator`} className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="==">=</SelectItem>
+                          <SelectItem value=">">&gt;</SelectItem>
+                          <SelectItem value="<">&lt;</SelectItem>
+                          <SelectItem value=">=">≥</SelectItem>
+                          <SelectItem value="<=">≤</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label className="text-xs" htmlFor={`lot-rule-${idx}-threshold`}>With</Label>
+                      <Input
+                        id={`lot-rule-${idx}-threshold`}
+                        value={r.threshold}
+                        onChange={(e) => editRule(idx, { threshold: e.target.value })}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="sm:col-span-2">
                   <Label className="text-xs" htmlFor={`lot-rule-${idx}-premium`}>Premium %</Label>
                   <Input
                     id={`lot-rule-${idx}-premium`}
-                    type="number"
-                    step="0.01"
-                    value={(r.premiumPct * 100).toFixed(2)}
-                    onChange={(e) => {
-                      const next = [...rules]; next[idx] = { ...next[idx], premiumPct: (parseFloat(e.target.value) || 0) / 100 }; setRules(next);
-                    }}
+                    value={r.premium}
+                    onChange={(e) => editRule(idx, { premium: e.target.value })}
                     className="h-8 text-xs"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <Label className="text-xs" htmlFor={`lot-rule-${idx}-label`}>Label</Label>
                   <Input
                     id={`lot-rule-${idx}-label`}
-                    value={r.label ?? ""}
-                    onChange={(e) => {
-                      const next = [...rules]; next[idx] = { ...next[idx], label: e.target.value }; setRules(next);
-                    }}
+                    value={r.label}
+                    onChange={(e) => editRule(idx, { label: e.target.value })}
                     className="h-8 text-xs"
                   />
                 </div>
-                <div className="col-span-1 flex justify-end">
+                <div className="col-span-2 flex justify-end sm:col-span-1">
                   <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
                     setRules(rules.filter((_, i) => i !== idx));
-                  }} aria-label="Remove rule">
+                  }} aria-label={`Remove rule ${r.label || idx + 1}`}>
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </Button>
                 </div>
+                {RECORDED_BY_HAND.has(r.attribute) && lots.length > 0 && lots.every((l) => l.attributes[r.attribute] === undefined) && (
+                  <p className="col-span-2 text-xs text-acr-warning sm:col-span-12" data-testid={`lot-rule-${idx}-unused`}>
+                    No lot has this recorded, so this rule changes nothing yet. Record it under Lot details below.
+                  </p>
+                )}
               </div>
             ))}
-            <Button variant="ghost" size="sm" onClick={() => setRules([...rules, { attribute: "acres", operator: ">", threshold: 0, premiumPct: 0 }])}>
+            <Button variant="ghost" size="sm" onClick={() => setRules([...rules, { attribute: "acres", operator: ">", threshold: "", premium: "", label: "" }])}>
               <Plus className="w-4 h-4 mr-1" aria-hidden="true" /> Add rule
             </Button>
           </div>
@@ -401,32 +539,52 @@ export default function LotPricingPage() {
             </div>
           </div>
 
-          <div className="flex gap-2 pt-2">
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>Save rules</Button>
-            <Button variant="outline" onClick={() => preview.mutate()} disabled={preview.isPending || !existing.data?.rules}>
+          {problem && existing.isSuccess && <p className="text-xs text-acr-warning" data-testid="lot-rules-problem">{problem}</p>}
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <Button onClick={() => save.mutate()} disabled={!ready || problem !== null}>Save rules</Button>
+            <Button variant="outline" onClick={() => preview.mutate()} disabled={!ready || problem !== null}>
               <Sparkles className="w-4 h-4 mr-1" aria-hidden="true" /> Preview grid
             </Button>
-            <Button variant="default" onClick={() => lock.mutate()} disabled={lock.isPending || !existing.data?.rules || !reviewAnswer}>
+            <Button variant="default" onClick={() => lock.mutate(null)} disabled={!ready || problem !== null || !reviewAnswer}>
               <Lock className="w-4 h-4 mr-1" aria-hidden="true" /> Lock grid
             </Button>
+            {dirty && existing.isSuccess && !readOnly && (
+              <span className="text-xs text-muted-foreground">Unsaved changes. Preview and Lock save them first.</span>
+            )}
           </div>
         </CardContent>
       </Card>
 
+      {existing.data && (
+        <LotFactsCard parcelId={parcelId} lots={lots} canEdit={!readOnly} onSaved={() => setPlan(null)} csrfHeader={csrfHeader} />
+      )}
+
+      {locked && (
+        <Alert className="mb-6" role="status" data-testid="lot-lock-result">
+          <AlertTitle>
+            {locked.changed?.length ? `${count(locked.changed.length, "list price")} changed` : "No list price changed"}
+          </AlertTitle>
+          <AlertDescription>
+            {locked.changed && locked.changed.length > 0 && <PriceChanges grid={locked.changed} />}
+            {locked.leftAlone && <LeftAlone lots={locked.leftAlone} />}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {lockNotice && (
-        <Alert role="status" data-testid="lot-lock-notice">
+        <Alert className="mb-6" role="status" data-testid="lot-lock-notice">
           <AlertTitle>Prices saved — no decision recorded</AlertTitle>
           <AlertDescription>{lockNotice}</AlertDescription>
         </Alert>
       )}
 
       {/* Preview / locked grid */}
-      {preview.data && (
+      {plan && !dirty && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Proposed asking-price grid</CardTitle>
             <CardDescription>
-              Base: {fmtUsdCents(preview.data.basePerAcreCents)} / acre ({preview.data.basePriceSource.replace(/_/g, " ")})
+              Base: {fmtUsdCents(plan.basePerAcreCents)} an acre, from {BASE_FROM[plan.basePriceFrom]}. Nothing changes until you lock.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -439,24 +597,30 @@ export default function LotPricingPage() {
                   <th className="px-2 py-2 text-right font-medium">Base</th>
                   <th className="px-2 py-2 text-right font-medium">Premium</th>
                   <th className="px-2 py-2 text-left font-medium">Matched</th>
+                  <th className="px-2 py-2 text-right font-medium">Now</th>
                   <th className="px-2 py-2 text-right font-medium">Asking</th>
                 </tr>
               </thead>
               <tbody>
-                {preview.data.grid.map((g) => (
+                {plan.grid.map((g) => (
                   <tr key={g.childParcelId} className="border-b border-border/40">
-                    <td className="px-2 py-2 font-medium">{g.childLotNumber ?? `#${g.childParcelId}`}</td>
-                    <td className="px-2 py-2 text-right">{g.sizeAcres.toFixed(2)}</td>
+                    <td className="px-2 py-2 font-medium">{g.name}</td>
+                    <td className="px-2 py-2 text-right">{g.sizeAcres > 0 ? g.sizeAcres.toFixed(2) : "—"}</td>
                     <td className="px-2 py-2 text-right text-muted-foreground">{fmtUsdCents(g.basePriceCents)}</td>
                     <td className={`px-2 py-2 text-right ${g.premiumPct > 0 ? "text-acr-pos" : g.premiumPct < 0 ? "text-acr-neg" : ""}`}>
                       {(g.premiumPct * 100).toFixed(1)}%
                     </td>
                     <td className="px-2 py-2 text-xs">
                       {g.matchedRules.map((m, i) => (
-                        <Badge key={i} variant="outline" className="mr-1 text-micro">{m.attribute} {(m.premiumPct * 100).toFixed(0)}%</Badge>
+                        <Badge key={i} variant="outline" className="mr-1 text-micro">{ATTRIBUTE_OPTIONS.find((o) => o.value === m.attribute)?.label ?? m.attribute} {(m.premiumPct * 100).toFixed(0)}%</Badge>
                       ))}
                     </td>
-                    <td className="px-2 py-2 text-right font-semibold">{fmtUsdCents(g.askingPriceCents)}</td>
+                    <td className="px-2 py-2 text-right text-muted-foreground">{fmtUsdCents(g.currentPriceCents)}</td>
+                    <td className="px-2 py-2 text-right font-semibold">
+                      {g.leftAlone === null ? fmtUsdCents(g.askingPriceCents) : (
+                        <span className="text-xs font-normal text-muted-foreground">Left alone: {g.leftAlone}</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -465,6 +629,73 @@ export default function LotPricingPage() {
           </CardContent>
         </Card>
       )}
+
+      {confirming && (
+        <ConfirmPrices
+          {...confirming}
+          isLoading={lock.isPending}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => lock.mutate(confirming.grid)}
+        />
+      )}
     </PageShell>
+  );
+}
+
+/** "Lot 1: $20,000 → $24,000", a line each. */
+function PriceChanges({ grid }: { grid: PlannedLotPrice[] }) {
+  return (
+    <ul className="space-y-1 text-sm">
+      {grid.map((l) => (
+        <li key={l.childParcelId}>
+          {l.name}: {l.currentPriceCents === null ? "no price" : fmtUsdCents(l.currentPriceCents)} → {fmtUsdCents(l.askingPriceCents)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LeftAlone({ lots }: { lots: PlannedLotPrice[] }) {
+  if (lots.length === 0) return null;
+  return (
+    <div className="mt-2 text-sm">
+      <p className="font-medium">Left alone</p>
+      <ul className="space-y-1 text-muted-foreground">
+        {lots.map((l) => <li key={l.childParcelId}>{l.name}: {l.leftAlone}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** Which prices locking would replace, with what, and which lots it leaves alone. */
+function ConfirmPrices({ grid, note, isLoading, onCancel, onConfirm }: {
+  grid: PlannedLotPrice[];
+  note: string | null;
+  isLoading: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const changes = lotPriceChanges(grid);
+  const replaced = changes.filter((l) => l.currentPriceCents !== null);
+  const first = changes.length - replaced.length;
+  const what = replaced.length > 0
+    ? `Locking replaces the list price on ${count(replaced.length, "lot")}${first > 0 ? ` and sets a first price on ${count(first, "lot")}` : ""}.`
+    : `Locking sets a first price on ${count(first, "lot")} and replaces none.`;
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => { if (!open && !isLoading) onCancel(); }}
+      title={replaced.length > 0 ? `Replace ${count(replaced.length, "price")}?` : "Lock these prices?"}
+      description={note ? `${note} ${what}` : what}
+      confirmLabel={replaced.length > 0 ? "Replace and lock" : "Lock"}
+      variant="default"
+      isLoading={isLoading}
+      onConfirm={onConfirm}
+    >
+      <div className="max-h-64 overflow-y-auto" data-testid="lot-lock-changes">
+        <PriceChanges grid={changes} />
+        <LeftAlone lots={grid.filter((l) => l.leftAlone !== null)} />
+      </div>
+    </ConfirmDialog>
   );
 }

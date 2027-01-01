@@ -40,7 +40,7 @@ const SPEND_WRITES: Array<[string, RegExp]> = [
   ["rehab", /\.(insert|update)\(rehabs\)/],
   ["rehab line items", /\.(insert|update)\(rehabLineItems\)/],
   ["DD assignment", /\b(createDDAssignment|updateDDAssignment)\(/],
-  ["DD dossier", /\b(requestDossier|runDossierPod)\(/],
+  ["DD dossier", /\b(startDossier|requestDossier|runDossierPod)\(/],
   ["property listing", /\bcreatePropertyListing\(/],
   ["ad posting", /\b(createAdPosting|updateAdPosting)\(/],
 ];

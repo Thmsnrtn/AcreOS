@@ -775,8 +775,10 @@ async function processCommunicationsImport(
   errors: Array<{ row: number; error: string }>;
   /** Leads whose own uploaded texts told the customer to stop. */
   optedOut: number;
-  /** The same, but with no phone number saved, so there was nothing to mark. */
+  /** The same, but with no phone number saved that a text can reach, so nothing was marked. The first fifty. */
   stopsWithoutPhone: string[];
+  /** How many more there were than the ones named. */
+  moreStopsWithoutPhone: number;
 }> {
   const rows = parseCSV(decodeCsvText(payload));
   let success = 0;
@@ -924,7 +926,7 @@ interface LastWord {
  * or took it back, in the uploaded texts decides; written permission given to this
  * company since then stands.
  */
-async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<number, LastWord>): Promise<{ optedOut: number; stopsWithoutPhone: string[] }> {
+async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<number, LastWord>): Promise<{ optedOut: number; stopsWithoutPhone: string[]; moreStopsWithoutPhone: number }> {
   let optedOut = 0;
   const stopsWithoutPhone: string[] = [];
   for (const [leadId, { phone, email, body, sentAt }] of lastWord) {
@@ -932,14 +934,13 @@ async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<
     const lead = await storage.getLead(organizationId, leadId);
     if (!lead || leadHasOptedOut(lead)) continue;
     if (hasWrittenSmsConsent(lead) && lead.consentDate && lead.consentDate > sentAt) continue;
-    if (!phone?.replace(/\D/g, "")) {
-      stopsWithoutPhone.push(email);
-      continue;
-    }
-    await processOptKeyword(organizationId, phone, body, `an imported text of ${sentAt.toISOString().slice(0, 10)}`);
-    optedOut++;
+    if (phone?.replace(/\D/g, "")) await processOptKeyword(organizationId, phone, body, `an imported text of ${sentAt.toISOString().slice(0, 10)}`);
+    // A STOP is recorded by number, and "555" matches nobody. Ask whether it took before saying it did.
+    const after = await storage.getLead(organizationId, leadId);
+    if (after && leadHasOptedOut(after)) optedOut++;
+    else stopsWithoutPhone.push(email);
   }
-  return { optedOut, stopsWithoutPhone: stopsWithoutPhone.slice(0, 50) };
+  return { optedOut, stopsWithoutPhone: stopsWithoutPhone.slice(0, 50), moreStopsWithoutPhone: Math.max(0, stopsWithoutPhone.length - 50) };
 }
 
 async function processDocumentImport(
@@ -1072,6 +1073,7 @@ async function markImportComplete(
     skipReasons?: ImportSkipReason[];
     optedOut?: number;
     stopsWithoutPhone?: string[];
+    moreStopsWithoutPhone?: number;
   }
 ): Promise<void> {
   const completed = await unscopedForPlatformOps(IMPORT_QUEUE_REASON)

@@ -48,8 +48,9 @@ interface ImportJob {
     undoneAt?: string;
     /** Messages: leads who had said stop in the uploaded texts. */
     optedOut?: number;
-    /** Messages: leads who had said stop but have no phone number saved, by email address. */
+    /** Messages: leads who had said stop but have no phone number that works, by email address. The first fifty, then how many more. */
     stopsWithoutPhone?: string[];
+    moreStopsWithoutPhone?: number;
   } | null;
   createdAt: string;
 }
@@ -331,8 +332,9 @@ export default function DataImportPage() {
                       )}
                       {!!job.result?.stopsWithoutPhone?.length && (
                         <p className="mt-2 text-xs text-destructive">
-                          These leads also asked you to stop, but have no phone number saved, so nothing was marked:{" "}
-                          {job.result.stopsWithoutPhone.join(", ")}. Add their number, then upload this file again.
+                          These leads also asked you to stop, but have no working phone number saved, so nothing was marked:{" "}
+                          {job.result.stopsWithoutPhone.join(", ")}
+                          {job.result.moreStopsWithoutPhone ? `, and ${job.result.moreStopsWithoutPhone.toLocaleString()} more, who show here once these are done` : ""}. Add their number, then upload this file again.
                         </p>
                       )}
                       {job.kind !== "documents" && !!job.errors?.length && (

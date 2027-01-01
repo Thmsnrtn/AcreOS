@@ -53,8 +53,13 @@ it("no sale has a price: the proceeds are not recorded, never $0", async () => {
 });
 
 it("every sale priced reads as before", async () => {
-  const text = await show(body([lot(1, "sold", "21000"), lot(3, "listed", null)], { soldChildCount: 1, soldWithoutPriceCount: 0, soldProceedsCents: 2_100_000 }));
-  expect(text).toContain("1 of 2 sold (42% recovered)");
+  // 2026-12-31: recovered is measured against the lots' share of the cost, as
+  // Breakeven beside it is. This pinned the whole parcel's cost.
+  const sale = { soldChildCount: 1, soldWithoutPriceCount: 0, soldProceedsCents: 2_100_000 };
+  const text = await show(body([lot(1, "sold", "21000"), lot(3, "listed", null)], { ...sale, lotsCostCents: 3_000_000 }));
+  expect(text).toContain("1 of 2 sold (70% recovered)");
+  await act(async () => root.render(<div />));
+  expect(await show(body([lot(1, "sold", "21000")], sale))).not.toContain("% recovered");
   expect(text).not.toMatch(/not recorded/i);
 });
 
@@ -97,10 +102,8 @@ it("the kept land has its own tile and row, each cost says how it was made, and 
   expect(container.querySelector('[data-testid="lot-cost-notes"]')?.textContent).toBe("Add the acres of Lot 2.");
   expect(container.textContent).toContain("Check the method with your accountant before using it on a tax return.");
   // Typing road feet is offered only for the lot whose cost is split, not the one with its own cost.
-  Element.prototype.scrollIntoView = () => {};
-  const press = (el: Element, key: string) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); await new Promise((r) => setTimeout(r, 20)); });
-  await press([...container.querySelectorAll('[role="combobox"]')].find((c) => c.textContent === "Acreage (default)")!, "ArrowDown");
-  await press([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === "Frontage (road feet)")!, "Enter");
+  // 2026-12-31: this picked Frontage from a form that always opened on Acreage.
+  // The form now opens with the saved method, which here is Frontage.
   expect([...container.querySelectorAll('input[aria-label^="Frontage feet"]')].map((i) => i.getAttribute("aria-label"))).toEqual(["Frontage feet for lot 1"]);
 });
 
