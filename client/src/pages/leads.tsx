@@ -8,6 +8,7 @@ import { clientLogger } from "@/lib/clientLogger";
 import "./today.css";
 import { PaxContextButton } from "@/components/pax-context-button";
 import { ListPagination, usePagination } from "@/components/list-pagination";
+import { teamMemberLabel } from "@/lib/team-members";
 import { useLeads, useLeadsPaginated, useCreateLead, useUpdateLead, useDeleteLead, useRescoreLead } from "@/hooks/use-leads";
 import { useScrollRestoration } from "@/hooks/use-scroll-restoration";
 import { PropertyCombobox } from "@/components/property-combobox";
@@ -1448,7 +1449,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                         <SelectItem value="unassigned">Unassigned</SelectItem>
                         {teamMembers.map((member) => (
                           <SelectItem key={member.id} value={String(member.id)}>
-                            {member.displayName || member.email || `Member #${member.id}`}
+                            {teamMemberLabel(member)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1554,7 +1555,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                               <SelectItem value="unassigned">Unassigned</SelectItem>
                               {teamMembers.map((member) => (
                                 <SelectItem key={member.id} value={String(member.id)}>
-                                  {member.displayName || member.email || `Member #${member.id}`}
+                                  {teamMemberLabel(member)}
                                 </SelectItem>
                               ))}
                             </SelectContent>

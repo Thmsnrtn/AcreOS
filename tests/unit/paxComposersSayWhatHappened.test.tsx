@@ -304,3 +304,25 @@ describe("knowledge and project uploads say why a file was not added", () => {
     expect(sent.filter((s) => s.url.endsWith("/api/ai/projects/3/files"))).toHaveLength(1);
   });
 });
+
+describe("the rail's live notes follow the company on screen", () => {
+  it("another company gets its own stream, and the last one's notes are gone", async () => {
+    const streams: Array<{ open: boolean; onmessage?: (e: { data: string }) => void }> = [];
+    vi.stubGlobal("EventSource", class { open = true; constructor() { streams.push(this); } close() { this.open = false; } });
+    const say = (i: number, title: string) => act(async () => streams[i].onmessage!({ data: JSON.stringify({ id: i + 1, type: "x", severity: "high", title, description: "d", createdAt: "2026-12-01" }) }));
+    const company = (id: number) => act(async () => { queryClient.setQueryData(["/api/organization"], { id }); await new Promise((r) => setTimeout(r, 20)); });
+    await company(1);
+    await render(<PaxCopilotRail />);
+    await company(1);
+    expect(streams.filter((x) => x.open)).toHaveLength(1);
+    const first = streams.findIndex((x) => x.open);
+    await say(first, "Alder note");
+    expect(document.body.textContent).toContain("Alder note");
+    await company(2);
+    expect(streams[first].open).toBe(false);
+    expect(streams.filter((x) => x.open)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("Alder note");
+    await say(streams.findIndex((x) => x.open), "Birch note");
+    expect(document.body.textContent).toContain("Birch note");
+  });
+});

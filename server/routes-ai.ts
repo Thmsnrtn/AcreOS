@@ -24,6 +24,7 @@ import { storage, db } from "./storage";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
 import { usersToSkip, type NoticeSubject } from "./services/noticeLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
+import { stillInCompany } from "./services/companyMembership";
 import { rowsInLeadScope } from "./storage/leadScope";
 import { mayActOnNudge, openNudgesFor } from "./services/paxNudges";
 import { promptTaskAsSeenBy, taskRunsAsSeenBy } from "./storage/agentWorkflowsRepo";
@@ -2131,11 +2132,20 @@ export function registerAIRoutes(app: Express): void {
       try { oldest?.end(); } catch {}
       if (oldest) orgSet.delete(oldest);
     }
-    orgSet.set(res, getUserId(req as AuthenticatedRequest));
+    const reader = { organizationId: org.id, userId: getUserId(req as AuthenticatedRequest) };
+    orgSet.set(res, reader.userId);
 
-    // Heartbeat every 25s
+    // Heartbeat every 25s. Each beat also ends the stream of someone who has
+    // left the company; if the team can't be read, the next beat asks again.
     const heartbeat = setInterval(() => {
       try { res.write(": heartbeat\n\n"); } catch { clearInterval(heartbeat); }
+      stillInCompany([reader])
+        .then((current) => {
+          if (current.size > 0) return;
+          obsClients.get(org.id)?.delete(res);
+          res.end();
+        })
+        .catch((err) => logger.warn("[pax] could not check an open stream against the team", { metadata: { error: err instanceof Error ? err.message : String(err) } }));
     }, 25_000);
 
     req.on("close", () => {

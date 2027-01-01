@@ -13,8 +13,8 @@
  *   sets a signed cookie which getOrCreateOrg honors on subsequent requests
  *   (re-verifying membership server-side every time — a revoked seat can't
  *   keep operating by holding the cookie).
- * - On success, every authenticated query is invalidated so dashboards
- *   refetch under the new org.
+ * - On success, what the page holds of the old org is dropped and the page asks
+ *   again under the new one. The live connection follows (use-realtime.ts).
  *
  * Visibility: hidden for users with only one org (no value to a switcher
  * that only shows the current org).
@@ -34,6 +34,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { setPageCompany } from "@/lib/page-company";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { teamRoleLabel } from "@shared/teamRoles";
@@ -86,9 +87,12 @@ export function OrgSwitcher({ compact = false }: { compact?: boolean }) {
         title: "Organization switched",
         description: target ? `Now working in ${target.name}` : "Active organization updated",
       });
-      // Refetch every authenticated query — every dashboard, lead list,
-      // deal pipeline etc. is org-scoped server-side.
-      queryClient.invalidateQueries();
+      // From here on this page's changes are made in the new org.
+      setPageCompany(orgId);
+      // Everything but who is signed in belongs to the org just left, so it is
+      // dropped, not shown until the new answer lands.
+      void queryClient.resetQueries({ predicate: (q) => !String(q.queryKey[0]).startsWith("/api/auth/") });
+      void queryClient.invalidateQueries({ queryKey: ["/api/auth/organizations"] });
       setOpen(false);
     },
     onError: (err: Error) => {

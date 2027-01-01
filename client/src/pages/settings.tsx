@@ -10,6 +10,7 @@ import {
   useUpdateOrganization,
   useUsageLimits,
   useTeamMembers,
+  useTeamMemberOpenWork,
   useUpdateTeamMemberRole,
   useRemoveTeamMember,
   useUpdateTeamMemberViewOnly,
@@ -21,6 +22,7 @@ import {
   getRoleBadgeStyle,
   type StripeProduct
 } from "@/hooks/use-organization";
+import { openWorkSentence } from "@/lib/team-members";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -320,6 +322,7 @@ export default function Settings() {
   const updateRoleMutation = useUpdateTeamMemberRole();
   const removeMemberMutation = useRemoveTeamMember();
   const [memberToRemove, setMemberToRemove] = useState<{ id: number; name: string } | null>(null);
+  const openWork = useTeamMemberOpenWork(memberToRemove?.id ?? null);
   const updateViewOnlyMutation = useUpdateTeamMemberViewOnly();
   const addCoOwnerMutation = useAddOrgCoOwner();
   const removeCoOwnerMutation = useRemoveOrgCoOwner();
@@ -1129,6 +1132,11 @@ export default function Settings() {
                 confirmLabel="Remove access"
                 variant="destructive"
                 isLoading={removeMemberMutation.isPending}
+                children={
+                  <p className="text-sm" role="status" data-testid="text-member-open-work">
+                    {openWorkSentence(openWork)}
+                  </p>
+                }
                 onConfirm={() => {
                   if (!memberToRemove) return;
                   const { id, name } = memberToRemove;
