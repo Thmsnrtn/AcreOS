@@ -80,6 +80,7 @@ const H = vi.hoisted(() => {
           },
           orderBy: () => chain(),
           limit: () => chain(),
+          for: () => chain(),
           then: (onF: any, onR: any) =>
             Promise.resolve(matching(tables[tableName(table)] ?? [], ctx.where).map((r) => ({ ...r }))).then(onF, onR),
         });
@@ -126,7 +127,8 @@ vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: a
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../../server/db", () => ({ db: H.dbMock }));
+// 2027-01-01: a signature is checked and saved in one transaction on the held document.
+vi.mock("../../server/db", () => ({ db: H.dbMock, withTransaction: (fn: (tx: unknown) => unknown) => fn(H.dbMock) }));
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
 vi.mock("../../server/middleware/idempotency", () => ({
   idempotencyMiddleware: (_req: any, _res: any, next: any) => next(),

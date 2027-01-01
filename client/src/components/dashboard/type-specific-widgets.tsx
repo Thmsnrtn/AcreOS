@@ -12,6 +12,7 @@ import { usePersona } from "@/hooks/use-persona";
 import { usd } from "@/lib/format";
 import type { DashboardNoteFiguresResponse } from "@shared/notes/dashboardNoteFigures";
 import { useNoteBookFigures } from "@/hooks/use-note-book-figures";
+import { REHAB_BUDGET_SOURCE_LABEL, type RehabBudgetSource } from "@shared/rehab/budget";
 import { SampleExcludedNote } from "@/components/finance/SampleExcludedNote";
 import {
   DollarSign,
@@ -348,21 +349,28 @@ export function WholesalerWidgets() {
 
 interface FlipperDashboard {
   hasData: boolean;
+  /** The latest few. `totals` covers every active project. */
   activeRehabs?: Array<{
     id: string;
     name: string;
     status: string;
-    budgetCents: number;
+    /** Null when nothing is typed or priced: no budget, not a $0 one. */
+    budgetCents: number | null;
+    budgetSource: RehabBudgetSource | null;
     spentCents: number;
-    spentPct: number;
+    spentPct: number | null;
     arvCents: number | null;
     /** Variance facts from the project's lines (Leg 2) — no threshold. */
     flags?: Array<{ kind: string; fact: string }>;
   }>;
   totals?: {
+    projectCount: number;
+    totalArvCents: number;
+    noArvCount: number;
     totalBudgetCents: number;
     totalSpentCents: number;
-    spentPct: number;
+    noBudgetCount: number;
+    spentPct: number | null;
   };
   stalledDraws?: number;
   necEligible?: number;
@@ -385,7 +393,9 @@ function FlipperWidgets() {
   if (isLoading) return <Skeleton className="h-32" />;
   if (!live?.hasData) return null;  // suppress widget when empty (Trey's W-5 lesson)
 
-  const totalArvCents = live.activeRehabs?.reduce((s, r) => s + (r.arvCents ?? 0), 0) ?? 0;
+  const projectCount = live.totals?.projectCount ?? 0;
+  const totalArvCents = live.totals?.totalArvCents ?? 0;
+  const listed = live.activeRehabs?.length ?? 0;
 
   return (
     <motion.div
@@ -394,25 +404,29 @@ function FlipperWidgets() {
       animate="visible"
       className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
     >
-      <motion.div variants={fadeInUp} className="md:col-span-2">
+      {projectCount > 0 && <motion.div variants={fadeInUp} className="md:col-span-2">
         <Card className="floating-window h-full">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
               <Hammer className="w-4 h-4 text-acr-warn" />
               Active rehabs
               <Badge variant="outline" className="ml-auto text-xs">
-                {live.activeRehabs?.length ?? 0} projects
+                {projectCount} {projectCount === 1 ? "project" : "projects"}
               </Badge>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {(live.activeRehabs ?? []).map((rehab) => {
               const spentDollars = rehab.spentCents / 100;
-              const budgetDollars = rehab.budgetCents / 100;
+              const budgetDollars = (rehab.budgetCents ?? 0) / 100;
               return (
                 <div key={rehab.id}>
                   <p className="text-xs font-medium mb-1">{rehab.name} <span className="text-muted-foreground">· {rehab.status.replace(/_/g, " ")}</span></p>
-                  <BudgetBar label={`$${spentDollars.toLocaleString()} / $${budgetDollars.toLocaleString()}`} spent={spentDollars} budget={budgetDollars} />
+                  {budgetDollars > 0 ? (
+                    <BudgetBar label={rehab.budgetSource ? `Budget ${REHAB_BUDGET_SOURCE_LABEL[rehab.budgetSource]}` : "Budget"} spent={spentDollars} budget={budgetDollars} />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">${spentDollars.toLocaleString()} spent, no budget yet</p>
+                  )}
                   {rehab.flags && rehab.flags.length > 0 ? (
                     <Link
                       href={`/rehabs/${rehab.id}`}
@@ -426,11 +440,16 @@ function FlipperWidgets() {
                 </div>
               );
             })}
+            {projectCount > listed && (
+              <Link href="/rehabs" className="block text-xs text-primary underline-offset-2 hover:underline focus-visible:underline">
+                Showing the latest {listed} of {projectCount}. See all
+              </Link>
+            )}
           </CardContent>
         </Card>
-      </motion.div>
+      </motion.div>}
 
-      <motion.div variants={fadeInUp}>
+      {projectCount > 0 && <motion.div variants={fadeInUp}>
         <Card className="floating-window h-full">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
@@ -441,11 +460,15 @@ function FlipperWidgets() {
           <CardContent>
             <p className="text-2xl font-bold">{totalArvCents > 0 ? `$${(totalArvCents / 100_000).toFixed(0)}K` : "—"}</p>
             <p className="text-xs text-muted-foreground mt-1">
-              {live.totals ? `${live.totals.spentPct}% of budget spent` : ""}
+              {live.totals?.spentPct != null ? `${live.totals.spentPct}% of budget spent` : "No budgets yet"}
+              {live.totals?.spentPct != null && live.totals.noBudgetCount > 0 ? ` (${live.totals.noBudgetCount} without a budget left out)` : ""}
             </p>
+            {live.totals && live.totals.noArvCount > 0 && totalArvCents > 0 && (
+              <p className="text-xs text-muted-foreground">{live.totals.noArvCount} without an ARV left out</p>
+            )}
           </CardContent>
         </Card>
-      </motion.div>
+      </motion.div>}
 
       <motion.div variants={fadeInUp}>
         <Card className="floating-window h-full">
@@ -461,7 +484,7 @@ function FlipperWidgets() {
               <span className="text-xs text-muted-foreground ml-2">1099-NEC eligible</span>
             </p>
             <p className="text-xs text-acr-warn mt-1">
-              {live.stalledDraws ? `${live.stalledDraws} stalled draws` : "draws on track"}
+              {live.stalledDraws ? `${live.stalledDraws} stalled draws` : "no stalled draws"}
             </p>
           </CardContent>
         </Card>

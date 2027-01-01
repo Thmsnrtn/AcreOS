@@ -53,6 +53,7 @@
  */
 
 import { storage } from "../../storage";
+import type { PrimaryDb } from "../../db";
 import type { Signature } from "@shared/schema";
 import { clock } from "../../utils/clock";
 
@@ -113,14 +114,16 @@ function matches(sig: Pick<Signature, "signerEmail" | "signerName">, s: RosterSi
  *
  * `roster` is passed in rather than re-read so callers that already hold the
  * document do not fetch it twice, and so this stays usable from a path that has
- * the roster but not the row.
+ * the roster but not the row. `tx` is the transaction a signature is being
+ * saved in, so the one just written is counted.
  */
 export async function loadSigningProgress(
   organizationId: number,
   documentId: number,
   roster: RosterSigner[],
+  tx?: PrimaryDb,
 ): Promise<SigningProgress> {
-  const rows = await storage.getSignatures(organizationId, documentId);
+  const rows = await storage.getSignatures(organizationId, documentId, tx);
 
   const perSigner: SignerProgress[] = roster.map((signer) => {
     const row = rows.find((r) => matches(r, signer));

@@ -121,11 +121,12 @@ describe.runIf(realDbAvailable)("parked-vertical raw-query reads — real databa
     const res = await request(app).get("/api/flipper/dashboard");
     expect(res.status).toBe(200);
     expect(res.body.hasData).toBe(true);
+    // 2027-01-01: the budget is the priced lines ($15,000 + $5,000), not the $40,000 typed before them.
     const mine = (res.body.activeRehabs as Array<Record<string, unknown>>).find((r) => r.id === rehabA);
-    expect(mine).toMatchObject({ id: rehabA, name: "PRQ Maple St", status: "planning", budgetCents: 4_000_000, spentCents: 1_000_000, spentPct: 25 });
+    expect(mine).toMatchObject({ id: rehabA, name: "PRQ Maple St", status: "planning", budgetCents: 2_000_000, budgetSource: "lines", spentCents: 1_000_000, spentPct: 50 });
     expect(typeof mine?.id).toBe("string");
     // This org has one active project, so the totals are its figures.
-    expect(res.body.totals).toMatchObject({ totalBudgetCents: 4_000_000, totalSpentCents: 1_000_000, spentPct: 25 });
+    expect(res.body.totals).toMatchObject({ projectCount: 1, totalBudgetCents: 2_000_000, totalSpentCents: 1_000_000, spentPct: 50 });
   });
 
   it("draws take the next sequence, starting from 1", async () => {
