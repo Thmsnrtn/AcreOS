@@ -58,7 +58,7 @@ import {
 } from "@shared/schema";
 import { eq, and, gte, lt, lte, desc, count, sql, not, isNull, ne } from "drizzle-orm";
 import { subDays, subHours, addDays, format, differenceInDays } from "date-fns";
-import { emailService } from "../services/emailService";
+import { emailService, type EmailResult } from "../services/emailService";
 import { PLAN_LIMITS } from "../services/planLimits";
 import { isOnTrial } from "../services/effectiveTier";
 import { routeComplexTask } from "../services/aiRouter";
@@ -123,6 +123,15 @@ async function wasRecentlyEmailed(orgId: number): Promise<boolean> {
       sql`intervention_type LIKE 'growth_%'`,
     ));
   return Number(recent[0]?.c || 0) > 0;
+}
+
+/**
+ * A refused send answers `success: false`; it does not throw. Without this it
+ * was logged as sent and started the wait before the next email. Throwing lands
+ * in each sender's own catch: nothing is logged, and the next run tries again.
+ */
+function requireSent(result: EmailResult): void {
+  if (!result.success) throw new Error(result.error ?? "the email was not sent");
 }
 
 async function logGrowthEmail(orgId: number, type: string, notes: string): Promise<void> {
@@ -199,7 +208,7 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
     const billingUrl = `${CONFIG.APP_URL}/settings#billing`;
 
     try {
-      await emailService.sendEmail({
+      const result = await emailService.sendEmail({
         to: contact.email,
         organizationId: org.id,
         subject: `You've used ${usagePct}% of your ${limits.name} plan's ${hitResource} — here's what's next`,
@@ -217,7 +226,7 @@ async function runUpsellEngine(): Promise<{ sent: number }> {
         </div>`,
         text: `You have ${closest.current.toLocaleString("en-US")} of the ${closest.limit.toLocaleString("en-US")} ${hitResource} your ${limits.name} plan allows (${usagePct}%). ${nextTier} allows ${planAllowance(limits.nextTier)}. ${billingUrl}`,
       });
-
+      requireSent(result);
       await logGrowthEmail(org.id, `growth_upsell_${limits.nextTier}`, `Sent upsell email at ${usagePct}% ${hitResource} usage`);
       sent++;
     } catch (err: any) {
@@ -330,7 +339,8 @@ async function runWinBackEngine(): Promise<{ sent: number }> {
         textBody = `Last note from RangeMeridian. We'd love to have you back — reply to this email if you want to reconnect.`;
       }
 
-      await emailService.sendEmail({ to: contact.email, organizationId: orgId, subject, html: htmlBody, text: textBody });
+      const result = await emailService.sendEmail({ to: contact.email, organizationId: orgId, subject, html: htmlBody, text: textBody });
+      requireSent(result);
       await logGrowthEmail(orgId, touchType, `Win-back touch ${touchNumber} sent (${daysSinceCancel}d post-cancel)`);
       sent++;
     } catch (err: any) {
@@ -408,7 +418,7 @@ async function runReferralActivation(): Promise<{ sent: number }> {
     if (!contact) continue;
 
     try {
-      await emailService.sendEmail({
+      const result = await emailService.sendEmail({
         to: contact.email,
         organizationId: user.orgId,
         subject: "You've been active — want to earn rewards for it?",
@@ -433,7 +443,7 @@ async function runReferralActivation(): Promise<{ sent: number }> {
         </div>`,
         text: `Hey ${contact.name}, you're one of our most active users. Our referral program pays a ${rewardUsd} account credit to your referral at their first paid invoice, and ${rewardUsd} to you once they've stayed a subscriber for ${REFERRAL_RETENTION_HOLD_DAYS} days. Get your link: ${CONFIG.APP_URL}/settings?tab=account`,
       });
-
+      requireSent(result);
       await logGrowthEmail(user.orgId, "growth_referral_invite", `Referral program invitation sent to power user (${user.activityCount} actions/30d)`);
       sent++;
     } catch (err: any) {
@@ -507,13 +517,13 @@ async function runEngagementReactivation(): Promise<{ sent: number }> {
     if (expiringDealCount > 0) urgentItems.push(`${expiringDealCount} deal(s) in negotiation — response pending`);
 
     try {
-      await emailService.sendEmail({
+      const result = await emailService.sendEmail({
         to: contact.email,
         organizationId: org.orgId,
         subject: `${urgentItems.length} item(s) need your attention in RangeMeridian`,
         html: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
           <h2 style="color:#1e3a5f;">Hey ${contact.name},</h2>
-          <p>It's been ${daysSinceActivity} days since you last logged in — a few things have been piling up:</p>
+          <p>It's been ${daysSinceActivity} days since the last activity in your account, and a few things have been piling up:</p>
           <ul style="line-height:1.8;color:#374151;">
             ${urgentItems.map(i => `<li><strong>${i}</strong></li>`).join("")}
           </ul>
@@ -522,9 +532,9 @@ async function runEngagementReactivation(): Promise<{ sent: number }> {
             <a href="${CONFIG.APP_URL}/dashboard" style="background:#1e3a5f;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Open RangeMeridian →</a>
           </div>
         </div>`,
-        text: `Hey ${contact.name}, ${daysSinceActivity} days inactive — ${urgentItems.join("; ")}. Log in: ${CONFIG.APP_URL}`,
+        text: `Hey ${contact.name}, ${daysSinceActivity} days since the last activity in your account: ${urgentItems.join("; ")}. Log in: ${CONFIG.APP_URL}`,
       });
-
+      requireSent(result);
       await logGrowthEmail(org.orgId, "growth_reengagement", `Re-engagement sent (${daysSinceActivity}d inactive, ${hotLeadCount} hot leads, ${expiringDealCount} expiring deals)`);
       sent++;
     } catch (err: any) {
@@ -564,7 +574,7 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
       if (!contact) continue;
 
       try {
-        await emailService.sendEmail({
+        const result = await emailService.sendEmail({
           to: contact.email,
           organizationId: orgId,
           subject: `${contact.name}, your RangeMeridian account needs attention`,
@@ -584,6 +594,7 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
           </div>`,
           text: `Hi ${contact.name}, your RangeMeridian activity has slowed down. Log back in to see what's new: ${CONFIG.APP_URL}/dashboard`,
         });
+        requireSent(result);
         await logGrowthEmail(orgId, "growth_churn_reengagement", `Churn re-engagement sent (risk score: ${risk})`);
         reengaged++;
       } catch (err: any) {
@@ -630,7 +641,7 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
       if (!contact) continue;
 
       try {
-        await emailService.sendEmail({
+        const result = await emailService.sendEmail({
           to: contact.email,
           organizationId: orgId,
           subject: `${contact.name}, we'd like to hear how RangeMeridian is working for you`,
@@ -645,6 +656,7 @@ async function runChurnRiskInterventions(): Promise<{ reengaged: number; alerted
           </div>`,
           text: `Hi ${contact.name}, we noticed you haven't been using RangeMeridian as much lately. If something isn't working for you, reply to this email and tell us. ${CONFIG.APP_URL}/dashboard`,
         });
+        requireSent(result);
         await logGrowthEmail(orgId, "growth_churn_save_offer", `Save offer sent (risk score: ${risk}, health: ${health.healthScore})`);
         saveOffers++;
       } catch (err: any) {

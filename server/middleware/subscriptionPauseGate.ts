@@ -38,6 +38,7 @@ import type { AuthenticatedRequest } from "../types/request";
 import { logger } from "../utils/logger";
 import { orgActRefusal } from "../services/orgOperating";
 import { pathIsExempt } from "./gateExemptions";
+import { requestOnlyStopsOutreach } from "./stopsOutreach";
 
 import { sendErrorWithFields } from "../utils/errors";
 /**
@@ -54,6 +55,7 @@ export const PAUSE_GATE_EXEMPT_PREFIXES = [
   "/api/webhook/",            // Stripe → us, never gated
   "/api/founder/",            // founder dashboard never gated
   "/api/audit/export",        // user data export (right to access)
+  "/api/export/",             // "Export everything": a copy of their own records, changes nothing
   "/api/support/",            // contact / ticket
   "/api/health",              // liveness
 ];
@@ -135,6 +137,8 @@ export function subscriptionPauseGate(
 
   // Servicing continuations on existing notes stay open (see header).
   if (pathIsServicingContinuation(path)) return next();
+  // Stopping a send is always allowed; starting or editing one is not.
+  if (requestOnlyStopsOutreach(req)) return next();
 
   logger.info(
     `[pause-gate] org=${org.id} blocked ${req.method} ${path} (paused until ${

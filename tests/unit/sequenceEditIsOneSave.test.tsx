@@ -132,3 +132,13 @@ it("a new sequence is one POST carrying every step, and trying again is the same
   expect(keys[0]).toBeTruthy();
   expect(keys[1]).toBe(keys[0]);
 });
+
+// 2027-01-01: a read-only account may stop a sequence but not edit one, and the
+// only switch was inside the editor, which sends the whole sequence.
+it("Turn off on the card sends that one change and nothing else", async () => {
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><SequencesContent /></QueryClientProvider>));
+  await until(() => el<HTMLButtonElement>("button-turn-off-sequence-1")?.disabled === false);
+  await click("button-turn-off-sequence-1");
+  await until(() => writes.length > 0);
+  expect(writes).toEqual([{ method: "PUT", url: "/api/sequences/1", body: { isActive: false } }]);
+});

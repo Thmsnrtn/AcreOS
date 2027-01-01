@@ -5,7 +5,7 @@
 // into DatabaseStorage.prototype at construction time; `this` refers to the
 // full DatabaseStorage instance.
 
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, lte, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -13,6 +13,7 @@ import {
   agentMemory,
   agentTasks,
   agentFeedback,
+  organizations,
   workflows,
   workflowRuns,
   scheduledTasks,
@@ -35,6 +36,8 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { scheduledWorkMayRunFilter } from "../services/orgOperating";
+import { SERVICING_WORKFLOW_EVENTS } from "@shared/workflows/servicingEvents";
 import { WORKFLOW_TURNED_OFF } from "@shared/workflows/runGaps";
 
 /**
@@ -354,12 +357,23 @@ export const agentWorkflowsRepo = {
   // The workflow_delay_resume job sweeps for due parked runs and continues
   // them. See server/services/workflow-engine.ts (executeDelay / resumeRun).
 
-  /** Parked runs whose wake time has passed, oldest wake first. */
+  /**
+   * Parked runs whose wake time has passed, oldest wake first. A read-only
+   * account's runs stay parked and out of this list until it may act again, so
+   * they neither run nor take up the batch. Runs a loan or rent payment started
+   * are servicing and go on.
+   */
   async getDueWaitingWorkflowRuns(this: DatabaseStorage, now: Date, limit: number = 25): Promise<WorkflowRun[]> {
-    return await db.select().from(workflowRuns)
+    return await db.select(getTableColumns(workflowRuns)).from(workflowRuns)
+      .innerJoin(workflows, eq(workflowRuns.workflowId, workflows.id))
+      .innerJoin(organizations, eq(workflows.organizationId, organizations.id))
       .where(and(
         eq(workflowRuns.status, "waiting"),
         lte(workflowRuns.resumeAt, now),
+        or(
+          scheduledWorkMayRunFilter(),
+          inArray(sql`${workflowRuns.triggerData}->>'event'`, [...SERVICING_WORKFLOW_EVENTS]),
+        ),
       ))
       .orderBy(workflowRuns.resumeAt)
       .limit(limit);
@@ -398,9 +412,12 @@ export const agentWorkflowsRepo = {
     return task;
   },
 
+  /** Tasks due now. A read-only account's tasks stay due, untouched, until it may act again. */
   async getDueScheduledTasks(this: DatabaseStorage, now: Date): Promise<ScheduledTask[]> {
-    return await db.select().from(scheduledTasks)
+    return await db.select(getTableColumns(scheduledTasks)).from(scheduledTasks)
+      .innerJoin(organizations, eq(scheduledTasks.organizationId, organizations.id))
       .where(and(
+        scheduledWorkMayRunFilter(),
         eq(scheduledTasks.status, "active"),
         lte(scheduledTasks.nextRunAt, now)
       ))

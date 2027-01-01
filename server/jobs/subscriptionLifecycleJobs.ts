@@ -1,6 +1,6 @@
 /**
  * Subscription lifecycle jobs, carved out of runScheduledJobs.ts:
- *   - trial expiry (daily 09:00 UTC): reminders and follow-ups, runTrialExpiryCycle;
+ *   - trial expiry (hourly, 09:00-20:00 UTC): reminders and follow-ups, runTrialExpiryCycle;
  *   - the yearly-plan pre-renewal notice (daily 10:00 UTC).
  *
  * The yearly-plan pre-renewal notice: Cal. Bus. & Prof.
@@ -32,7 +32,7 @@ export function startSubscriptionLifecycleJobs() {
   startConnectOnboardingStallJob(); // every 24h — lender Connect onboarding-stall aging (7-day founder alert + lender notice, once per episode)
 }
 
-// ── Trial expiry automation (daily 9am UTC) ─────────────────────────────────
+// ── Trial expiry automation (hourly, 9am to 8pm UTC) ─────────────────────────────────
 async function processTrialExpiryJob() {
   try {
     const { runTrialExpiryCycle } = await import("../services/trialEngine");
@@ -49,11 +49,14 @@ async function processTrialExpiryJob() {
 }
 
 function startTrialExpiryJob() {
-  log("Starting trial-expiry job (daily at 9am UTC)", "trial-engine");
+  // Every hour rather than once: each notice still goes out once (trialEngine
+  // records it), and a restart at 09:00 or a failed send is caught an hour
+  // later instead of losing the day.
+  log("Starting trial-expiry job (hourly, 9am to 8pm UTC)", "trial-engine");
   trackInterval(() => {
     const now = clock.now();
-    if (now.getUTCHours() === 9 && now.getUTCMinutes() < 5) {
-      withJobLock("trial_engine", 23 * 60 * 60, processTrialExpiryJob).catch((err) => {
+    if (now.getUTCHours() >= 9 && now.getUTCHours() <= 20 && now.getUTCMinutes() < 5) {
+      withJobLock("trial_engine", 30 * 60, processTrialExpiryJob).catch((err) => {
         log(`Trial engine lock error: ${err}`, "trial-engine");
       });
     }

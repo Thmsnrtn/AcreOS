@@ -31,6 +31,7 @@ import { leadMayBeMailedSql } from "../leadContactability";
 import { mergeMailCopy } from "@shared/parcel/ownerName";
 import type { ReturnAddress } from "@shared/outreach/returnAddress";
 import { returnAddressChangedSince } from "./returnAddress";
+import { scheduledWorkMayRunFilter } from "../orgOperating";
 import { clock } from "../../utils/clock";
 
 /** Minimal shipment shape the flusher needs (raw claim row OR a mapped row). */
@@ -614,11 +615,14 @@ export async function flushDueMailShipments(now: Date = clock.now(), limit = 50)
     return { claimed: 0, sent: 0, failed: 0 };
   }
 
+  // A read-only account's mailings are not claimed: they stay 'queued', paid
+  // for and cancellable, and go out when the account is back.
   const claimed = await db.execute(sql`
     UPDATE mail_shipments SET status = 'sending'
     WHERE id IN (
       SELECT id FROM mail_shipments
       WHERE status = 'queued' AND leaves_at <= ${now}
+        AND organization_id IN (${db.select({ id: organizations.id }).from(organizations).where(scheduledWorkMayRunFilter())})
       ORDER BY leaves_at ASC
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED

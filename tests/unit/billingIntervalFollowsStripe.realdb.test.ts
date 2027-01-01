@@ -77,7 +77,7 @@ describe.runIf(realDbAvailable)("the org's billing interval follows its Stripe s
         getSubscription: async (id) =>
           id === `sub_${tag}` ? { items: { data: [{ current_period_end: RENEWS, quantity: 1, price: { unit_amount: 99_000, currency: "usd" } }] } } : null,
         ownerEmail: async () => "owner@example.test",
-        send: async (o) => { sent.push(o.organizationId); },
+        send: async (o) => { sent.push(o.organizationId); return { success: true }; },
       },
     });
     expect(sent).toEqual([orgId]);

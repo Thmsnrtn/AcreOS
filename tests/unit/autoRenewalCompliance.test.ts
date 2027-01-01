@@ -141,7 +141,7 @@ describe("the annual-notice job", () => {
     };
     J.orgs = [{ id: 1, tier: "pro", subId: "sub_in" }, { id: 2, tier: "pro", subId: "sub_far" }, { id: 3, tier: "pro", subId: "sub_cancel" }];
     const sent: any[] = [];
-    const deps = { getSubscription: async (id: string) => subs[id], ownerEmail: async () => "owner@x.test", send: async (o: any) => { sent.push(o); } };
+    const deps = { getSubscription: async (id: string) => subs[id], ownerEmail: async () => "owner@x.test", send: async (o: any) => { sent.push(o); return { success: true }; } };
     const r1 = await runAnnualRenewalNotices({ deps, nowMs: now });
     expect(r1.sent).toBe(1);
     expect(sent[0].subject).toMatch(/renews on/);
@@ -166,7 +166,7 @@ describe("the annual-notice job", () => {
     };
     J.orgs = [{ id: 7, tier: "pro", subId: "sub_ma" }, { id: 8, tier: "pro", subId: "sub_late" }];
     const sent: any[] = [];
-    const deps = { getSubscription: async (id: string) => subs[id], ownerEmail: async () => "owner@x.test", send: async (o: any) => { sent.push(o); } };
+    const deps = { getSubscription: async (id: string) => subs[id], ownerEmail: async () => "owner@x.test", send: async (o: any) => { sent.push(o); return { success: true }; } };
     const r1 = await runAnnualRenewalNotices({ deps, nowMs: now });
     expect(r1.sent).toBe(1);
     expect(sent).toHaveLength(1);
@@ -181,6 +181,26 @@ describe("the annual-notice job", () => {
     J.orgs = [J.orgs[0]];
     const r2 = await runAnnualRenewalNotices({ deps, nowMs: now + DAY });
     expect(r2.sent).toBe(0);
+  });
+
+  it("a notice that was refused is not recorded as sent: it is counted failed and goes out on the next run", async () => {
+    const { runAnnualRenewalNotices } = await import("../../server/services/annualRenewalNotice");
+    const now = Date.UTC(2026, 9, 9);
+    J.orgs = [{ id: 9, tier: "pro", subId: "sub_r" }];
+    const keys: string[] = [];
+    let up = false;
+    const deps = {
+      getSubscription: async () => ({ current_period_end: (now + 20 * DAY) / 1000, cancel_at_period_end: false, items: { data: [{ price: { unit_amount: 99_000, currency: "usd" } }] } }) as any,
+      ownerEmail: async () => "owner@x.test",
+      send: async (o: { idempotencyKey: string }) => { keys.push(o.idempotencyKey); return up ? { success: true } : { success: false, error: "provider down" }; },
+    };
+    expect(await runAnnualRenewalNotices({ deps, nowMs: now })).toMatchObject({ sent: 0, failed: 1 });
+    expect(J.inserted).toEqual([]);
+    up = true;
+    expect(await runAnnualRenewalNotices({ deps, nowMs: now + DAY })).toMatchObject({ sent: 1, failed: 0 });
+    expect(J.inserted).toHaveLength(1);
+    // Same key both times, so a first send that did get through is never repeated.
+    expect(new Set(keys).size).toBe(1);
   });
 
   it("the job is on the deadman roster and started by the scheduler under its lock", async () => {
