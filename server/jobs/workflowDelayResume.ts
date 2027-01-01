@@ -14,6 +14,9 @@
  * variables accumulated so far (migration 0210). This job is the other half —
  * every minute it sweeps parked runs whose wake time has passed and continues
  * them from exactly where they stopped, in whichever process is alive.
+ * The same sweep takes over runs whose process died in the middle (2027-01-01,
+ * server/services/workflowRunLease.ts): those go on when no step had started,
+ * and end as failed, naming the step, when one had.
  *
  * Concurrency: the sweep runs under `withJobLock('workflow_delay_resume', …)`
  * so only one process ticks at a time, and each run is additionally claimed
@@ -41,7 +44,7 @@ export async function runWorkflowDelayResume(): Promise<{
   const result = await workflowEngine.resumeDueWorkflowRuns(RESUME_BATCH_SIZE);
 
   if (result.due > 0) {
-    logger.info("[WorkflowDelayResume] resumed parked workflow runs", {
+    logger.info("[WorkflowDelayResume] resumed parked and cut-off workflow runs", {
       metadata: {
         due: result.due,
         resumed: result.resumed,

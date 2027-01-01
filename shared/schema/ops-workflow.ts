@@ -1542,12 +1542,13 @@ export const WORKFLOW_RUN_STATUSES = ["pending", "running", "waiting", "complete
 export type WorkflowRunStatus = typeof WORKFLOW_RUN_STATUSES[number];
 
 /**
- * Everything the engine needs to pick a parked run back up in a DIFFERENT
- * process than the one that parked it. Persisted on the run row, so a deploy,
- * crash, or machine swap mid-delay does not lose the workflow.
+ * Everything the engine needs to pick a run back up in a DIFFERENT process
+ * than the one that had it. Persisted on the run row when it parks, and before
+ * and after every step while it runs, so a deploy, crash, or machine swap does
+ * not lose the workflow.
  */
 export type WorkflowRunResumeState = {
-  /** Index of the `delay` action the run parked on. */
+  /** Index of the `delay` action the run parked on; -1 when it did not stop on one. */
   delayActionIndex: number;
   /** Index of the action to execute when the run resumes. */
   nextActionIndex: number;
@@ -1562,6 +1563,8 @@ export type WorkflowRunResumeState = {
   actions?: WorkflowAction[];
   /** The run was started on purpose (a scheduled task, a test) while the workflow was off. */
   startedWhileOff?: boolean;
+  /** While the run is `running`: who is working on it (server/services/workflowRunLease.ts). */
+  worker?: string;
 };
 
 // Workflows table
@@ -1612,9 +1615,9 @@ export const workflowRuns = pgTable("workflow_runs", {
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   error: text("error"),
-  // Durable `delay` (Wave B). Set together with status "waiting"; both are
-  // cleared when the run resumes. Indexed for the due-sweep in
-  // server/jobs/workflowDelayResume.ts.
+  // Waiting: when the run wakes, and where it picks up. Running: until when its
+  // worker is known to be alive, and the step it has reached. Cleared when the
+  // run ends. Indexed for the sweep in server/jobs/workflowDelayResume.ts.
   resumeAt: timestamp("resume_at"),
   resumeState: jsonb("resume_state").$type<WorkflowRunResumeState>(),
 });

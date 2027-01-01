@@ -73,15 +73,19 @@ describe("the wording", () => {
 
 describe("the delivery, on both chat routes", () => {
   const src = stripCommentsPreservingLines(fs.readFileSync(path.join(ROOT, "server/routes-ai.ts"), "utf8")) as string;
-  const branches = [...src.matchAll(/if \(!guard\.allowed\) \{([\s\S]*?)\n {8}\}/g)].map((m) => m[1]);
+  const branches = [...src.matchAll(/if \(!guard\.allowed\) \{([\s\S]*?)\n {6}\}/g)].map((m) => m[1]);
 
   it("vacuity: both refusal branches are found", () => {
     expect(branches.length).toBe(2);
   });
 
   it("each branch words the refusal and still returns without running the chat", () => {
+    // The screen hands back the words with its refusal (2027-01-01: one screen for both routes and scheduled prompts).
+    expect(src.match(/const guard = await screenPaxPrompt\(/g)).toHaveLength(2);
+    const screen = stripCommentsPreservingLines(fs.readFileSync(path.join(ROOT, "server/services/paxPromptScreen.ts"), "utf8")) as string;
+    expect(screen).toContain("customerRefusalMessage(");
     for (const b of branches) {
-      expect(b).toContain("paxRefusalFor(");
+      expect(b).toContain("guard.message");
       expect(b).toMatch(/\breturn\b/);
       expect(b).not.toMatch(/processChat/);
     }
@@ -89,7 +93,7 @@ describe("the delivery, on both chat routes", () => {
 
   it("the streaming branch writes a typed content event the client renders", () => {
     const stream = branches.find((b) => b.includes("text/event-stream"))!;
-    expect(stream).toMatch(/type: "content", content: refusal\.message/);
+    expect(stream).toMatch(/type: "content", content: guard\.message/);
     expect(stream).not.toMatch(/event: error/);
   });
 

@@ -162,6 +162,8 @@
     "promptError": "Error",
     "promptSkippedPaused": "Skipped — paused",
     "promptSkippedOff": "Skipped — off",
+    "promptSkippedLimit": "Skipped — limit reached",
+    "promptPersonLeft": "Off — teammate left",
     "runHistoryIntro": "The last 20 runs of this prompt.",
     "runHistoryEmpty": "No runs recorded yet.",
     "leadScoring": "Lead scoring",

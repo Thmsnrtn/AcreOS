@@ -6,7 +6,8 @@
  * reads the whole of server/ so a new writer cannot skip the rule:
  *   - an `ai_request` event, or any event whose type is not a plain string, is
  *     written only by paxMessageCount.ts; nothing else inserts usage events;
- *   - every caller of countPaxMessage is listed here, and takes back on the
+ *   - every place that is handed a counted message, by countPaxMessage or by a
+ *     function that passes one on, is listed here, and takes it back on the
  *     ordinary path and in its catch.
  * Parsed, not searched, so a comment naming a call is not a call.
  */
@@ -21,8 +22,12 @@ vi.setConfig({ testTimeout: REPO_SWEEP_TIMEOUT_MS });
 const ROOT = path.resolve(__dirname, "../..");
 const OWNER = "server/services/paxMessageCount.ts";
 const REPO = "server/storage/workspaceActivityRepo.ts";
-/** file → how many places in it count a message. */
+/** Functions that hand their caller a counted message, and the file of each that passes one on. */
+const COUNTS = ["countPaxMessage", "startPaxTurn", "startScheduledTurn"];
+const PASSES_ON = ["server/services/paxTurnStart.ts", "server/services/scheduledPromptStops.ts"];
+/** file → how many places in it are handed a counted message and keep it. */
 const COUNTED: Record<string, number> = {
+  "server/services/task-runner.ts": 1,
   "server/routes-ai.ts": 2,
   "server/routes-campaigns.ts": 1,
   "server/routes-document-intelligence.ts": 1,
@@ -52,7 +57,7 @@ function scan(file: string, text: string) {
       const isStorage = ts.isPropertyAccessExpression(node.expression) && node.expression.expression.kind !== ts.SyntaxKind.ThisKeyword;
       if (name === "trackUsage" && isStorage && !(type && ts.isStringLiteralLike(type) && type.text !== "ai_request")) writers.push("trackUsage");
       if (name === "insert" && first?.getText(sf).endsWith("usageEvents")) writers.push("insert");
-      if (name === "countPaxMessage") {
+      if (COUNTS.includes(name)) {
         let t: ts.Node | undefined = node.parent;
         while (t && !(ts.isTryStatement(t) && node.pos >= t.tryBlock.pos && node.end <= t.tryBlock.end)) t = t.parent;
         const settles = (block: ts.Node | undefined, after = 0) => {
@@ -90,7 +95,8 @@ describe("every counted Pax message can be taken back", () => {
   });
 
   it("every place that counts one is listed, and settles on both ways out", () => {
-    const callers = found.filter((f) => f.counts.length);
+    for (const rel of PASSES_ON) expect(found.find((f) => f.rel === rel)?.counts, rel).toHaveLength(1);
+    const callers = found.filter((f) => f.counts.length && !PASSES_ON.includes(f.rel));
     expect(Object.fromEntries(callers.map((f) => [f.rel, f.counts.length])), "a new caller: prove its failure path, then list it").toEqual(COUNTED);
     for (const f of callers) {
       for (const c of f.counts) expect(c, f.rel).toEqual({ onPath: true, inCatch: true });
