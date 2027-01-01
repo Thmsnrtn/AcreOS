@@ -51,6 +51,8 @@ import {
   defaultPaxLimits,
   defaultPaxRails,
   normalizeSiteHost,
+  normalizeSitePage,
+  siteKey,
   type PaxControls,
   type PaxLimits,
   type PaxMemberOverride,
@@ -168,7 +170,7 @@ const storedMemberOverrideSchema = z
 const storedMembersSchema = z.record(z.string().min(1), storedMemberOverrideSchema);
 /**
  * PX-7. `mySites` is OPTIONAL in the stored row — every row written before
- * PX-7 has none and reads as []. Each entry is strict { host, label }, and a
+ * PX-7 has none and reads as []. Each entry is strict { host, label, page? }, and a
  * stored host must ALREADY be a normalised bare host: a scheme, a path,
  * credentials or an unnormalised value is a parse failure (→ the whole column
  * fails closed), never something quietly rewritten into a host that then gets
@@ -178,6 +180,7 @@ const storedMySiteEntry = z
   .object({
     host: z.string().refine((h) => normalizeSiteHost(h) === h, { message: "not a bare normalised host" }),
     label: z.string().min(1).max(PAX_SITE_LABEL_MAX),
+    page: z.string().refine((p) => normalizeSitePage(p) === p, { message: "not a normalised page" }).optional(),
   })
   .strict();
 const storedMySitesSchema = z.array(storedMySiteEntry).max(PAX_MY_SITES_MAX);
@@ -243,9 +246,9 @@ function resolveStoredMySites(stored: z.infer<typeof storedMySitesSchema> | unde
   const seen = new Set<string>();
   const out: PaxSiteEntry[] = [];
   for (const s of stored ?? []) {
-    if (seen.has(s.host)) continue;
-    seen.add(s.host);
-    out.push({ host: s.host, label: s.label });
+    if (seen.has(siteKey(s))) continue;
+    seen.add(siteKey(s));
+    out.push({ host: s.host, label: s.label, ...(s.page ? { page: s.page } : {}) });
   }
   return out;
 }

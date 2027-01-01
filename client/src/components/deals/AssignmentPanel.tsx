@@ -35,6 +35,7 @@
  * never hidden by a persona toggle).
  */
 import { useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
@@ -759,7 +760,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
               </div>
             ) : previewQuery.isError ? (
               <p className="text-sm text-muted-foreground" role="alert">
-                {(previewQuery.error as Error).message} — nothing was created.
+                {refusalMessage(previewQuery.error)} Nothing was created.
               </p>
             ) : previewQuery.data ? (
               <div className="space-y-4">

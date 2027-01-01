@@ -125,27 +125,31 @@ export function UtilityBillbackDialog({
   };
   const why = notReady();
 
+  const common = { utilityKind: utility, periodStart, periodEnd };
+  /** What the form asks for right now. */
+  const asked = JSON.stringify(
+    method === "submeter"
+      ? { ...common, method: "submeter", ratePerUnitCents: rateCents }
+      : method === "fixed_share"
+        ? {
+            ...common,
+            method: "fixed_share",
+            masterBillCents: billCents,
+            fixedShareBpsByUnitId: Object.fromEntries(pads.map((p, i) => [p.id, shareBps[i]])),
+          }
+        : { ...common, method: "rubs", basis: "equal", masterBillCents: billCents },
+  );
   const generate = useMutation({
-    mutationFn: async (): Promise<GenerateResult> => {
-      const common = { utilityKind: utility, periodStart, periodEnd };
-      const body =
-        method === "submeter"
-          ? { ...common, method: "submeter", ratePerUnitCents: rateCents }
-          : method === "fixed_share"
-            ? {
-                ...common,
-                method: "fixed_share",
-                masterBillCents: billCents,
-                fixedShareBpsByUnitId: Object.fromEntries(pads.map((p, i) => [p.id, shareBps[i]])),
-              }
-            : { ...common, method: "rubs", basis: "equal", masterBillCents: billCents };
-      return (await apiRequest("POST", `/api/properties/${propertyId}/utility-billback/generate`, body)).json();
-    },
+    mutationFn: async (request: string): Promise<GenerateResult> =>
+      (await apiRequest("POST", `/api/properties/${propertyId}/utility-billback/generate`, JSON.parse(request))).json(),
     // Generating freezes a statement per billed pad: the property's saved bills are stale now.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [`/api/properties/${propertyId}/utility-bills`] }),
   });
 
-  const result = generate.data;
+  // An answer belongs to what was asked. Once the form says something else, the
+  // split and its statements are off the screen, so they can't be printed for it.
+  const outOfDate = generate.variables !== undefined && generate.variables !== asked;
+  const result = outOfDate ? undefined : generate.data;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -243,12 +247,19 @@ export function UtilityBillbackDialog({
               <p id="billback-why" role="status" className="text-micro text-muted-foreground" data-testid="billback-why">
                 {why ?? "A statement is saved for each billed pad. Nothing is posted."}
               </p>
-              <Button size="sm" disabled={why !== null || generate.isPending} onClick={() => generate.mutate()} aria-describedby="billback-why" data-testid="billback-generate">
+              <Button size="sm" disabled={why !== null || generate.isPending} onClick={() => generate.mutate(asked)} aria-describedby="billback-why" data-testid="billback-generate">
                 Work out the split
               </Button>
             </div>
 
-            {generate.isError && (
+            {outOfDate && generate.data && (
+              <p role="status" className="text-xs text-acr-warning" data-testid="billback-out-of-date">
+                You changed something after working out the split, so it was taken off the screen. Work it out again to
+                see and print it. The statements saved before stay saved until you do.
+              </p>
+            )}
+
+            {generate.isError && !outOfDate && (
               <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="billback-refusal">
                 <p className="font-medium">This split can't be produced</p>
                 <p className="mt-1">{serverWords(generate.error)}</p>

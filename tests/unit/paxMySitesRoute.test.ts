@@ -141,6 +141,55 @@ describe("PATCH /controls { mySites }", () => {
     expect((written()[0].rails as { sends: string }).sends).toBe("draft");
   });
 
+  it("keeps each site's page, and two counties on one website", async () => {
+    const res = await patch({
+      mySites: [
+        { host: "records.example.com", label: "Cochise", page: "/cochise/search?by=owner" },
+        { host: "records.example.com", label: "Pima", page: "/pima/x/../search" },
+        { host: "records.example.com", label: "Pima again", page: "/pima/search" },
+        { host: "recorder.example.gov", label: "Recorder", page: "/" },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const kept = [
+      { host: "records.example.com", label: "Cochise", page: "/cochise/search?by=owner" },
+      { host: "records.example.com", label: "Pima", page: "/pima/search" },
+      { host: "recorder.example.gov", label: "Recorder" },
+    ];
+    expect(written()[0].mySites).toEqual(kept);
+
+    // A later change to something else keeps the pages, and the screen gets them back.
+    H.current.mySites = kept;
+    await patch({ leadScoring: true });
+    expect(written()[1].mySites).toEqual(kept);
+    const got = stubRes();
+    await handlerFor("get", "/controls")(req(undefined), got);
+    expect((got.body as { mySites: unknown }).mySites).toEqual(kept);
+  });
+
+  it.each(["//evil.example/x", "/\\evil.example", "https://evil.example/", "search", ""])("refuses a page of %j (422) and writes nothing", async (page) => {
+    const res = await patch({ mySites: [{ host: "assessor.example.gov", label: "A", page }] });
+    expect(res.statusCode).toBe(422);
+    expect(H.set).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second site with a name already taken, and writes nothing", async () => {
+    const pima = { host: "records.example.com", label: "Pima", page: "/pima" };
+    H.current.mySites = [pima];
+    const res = await patch({ mySites: [pima, { host: "recorder.example.gov", label: " pIMA " }] });
+    expect(res.statusCode).toBe(400);
+    expect((res.body as { message: string }).message).toContain("Another site on your list has that name");
+    expect(H.set).not.toHaveBeenCalled();
+  });
+
+  it("a list that already has two sites with one name can still be changed", async () => {
+    const twins = [{ host: "a.example.gov", label: "Pima" }, { host: "b.example.gov", label: "Pima" }];
+    H.current.mySites = twins;
+    const res = await patch({ mySites: [...twins, { host: "c.example.gov", label: "Gila" }] });
+    expect(res.statusCode).toBe(200);
+    expect(written()[0].mySites).toHaveLength(3);
+  });
+
   it("an empty list clears the sites", async () => {
     H.current.mySites = [{ host: "assessor.example.gov", label: "A" }];
     const res = await patch({ mySites: [] });

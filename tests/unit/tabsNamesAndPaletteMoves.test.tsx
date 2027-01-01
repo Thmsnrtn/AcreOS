@@ -241,3 +241,15 @@ describe("moving a deal from ⌘K", () => {
     expect(writes.map((w) => w.body)).toEqual([{ status: "negotiating" }]);
   });
 });
+
+describe("asking Pax from ⌘K", () => {
+  it("a refused question shows the reason, without its code", async () => {
+    answer = { status: 400, body: { error: "BAD_REQUEST", message: "Ask something shorter.", statusCode: 400 } };
+    await mount(<CommandPalette />, "/today");
+    await act(async () => { window.dispatchEvent(new CustomEvent("acreos:open-command-palette")); });
+    await settle();
+    await type(document.querySelector<HTMLInputElement>("[cmdk-input]")!, "is this right?");
+    await click("command-palette-ask-pax");
+    await vi.waitFor(() => expect(document.querySelector("[role=alert]")?.textContent).toBe("Ask something shorter."));
+  });
+});

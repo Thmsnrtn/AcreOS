@@ -62,6 +62,7 @@ import { Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
+import { serverSentence } from "@/lib/error-utils";
 import { detectImportFormat, UNVERIFIED_SOURCES, type ImportFormatPreset } from "@shared/leads/importFormats";
 import {
   CSV_IMPORT_MAX_ROWS_PER_REQUEST,
@@ -247,7 +248,7 @@ export function CsvImportSheet({ open, onOpenChange, onImported, onLeadsChanged 
               ? "Re-importing the same file is safe — rows already imported are skipped by APN."
               : `Take rows 1–${batch.offset.toLocaleString()} out of the file before importing it again: ${noApn.toLocaleString()} of them ${noApn === 1 ? "has" : "have"} no APN, so ${noApn === 1 ? "it" : "they"} would be added twice.`;
           throw new Error(
-            `${done}Rows ${first.toLocaleString()}–${mappedRows.length.toLocaleString()} were not imported: ${err?.message ?? "the request failed"}. ${next}`,
+            `${done}Rows ${first.toLocaleString()}–${mappedRows.length.toLocaleString()} were not imported: ${(serverSentence(err) ?? "the request failed").replace(/[.!?]$/, "")}. ${next}`,
           );
         }
         total.imported += data.imported;

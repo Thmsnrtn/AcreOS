@@ -65,6 +65,7 @@ vi.mock("../../server/db", () => {
   function buildDb() {
     const db: any = {
       transaction: async (fn: (tx: any) => Promise<any>) => fn(db),
+      execute: async () => ({ rows: [] }),
       update(_table: any) {
         // .update(table).set(values).where(filter).returning(?)
         let updateValues: Partial<ByokRow> = {};
@@ -171,7 +172,8 @@ vi.mock("drizzle-orm", async () => {
       return (r: any) => r[fieldNameToProp(String(field))] == null;
     },
     desc: (_col: any) => () => 0,
-    sql: { raw: (s: string) => s },
+    // 2027-01-01: a save takes a lock first, written as sql`…`.
+    sql: Object.assign((parts: TemplateStringsArray) => parts.join("?"), { raw: (s: string) => s }),
   };
 });
 
