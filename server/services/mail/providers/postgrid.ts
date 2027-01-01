@@ -126,15 +126,10 @@ export const postgridAdapter: MailProvider = {
       throw new ProviderNotContactedError("Your own PostGrid key could not be read, so nothing was mailed.");
     }
 
-    const { storage } = await import("../../../storage");
-    const identities = await storage.getMailSenderIdentities(shipment.organizationId);
-    const senderIdentity = Array.isArray(identities)
-      ? identities.find((i) => i.isDefault && i.isActive) ?? identities[0]
-      : null;
+    const { NO_RETURN_ADDRESS, returnAddressInUse } = await import("../returnAddress");
+    const senderIdentity = await returnAddressInUse(shipment.organizationId);
     if (!senderIdentity) {
-      throw new Error(
-        `PostGrid send requires a verified mail_sender_identity for org ${shipment.organizationId}; none found.`,
-      );
+      throw Object.assign(new Error(NO_RETURN_ADDRESS), { providerNotBilled: true });
     }
 
     const fromAddress = {

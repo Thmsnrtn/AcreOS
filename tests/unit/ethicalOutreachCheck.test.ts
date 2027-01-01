@@ -50,11 +50,12 @@ const Q = vi.hoisted(() => ({ writes: 0, reads: [] as any[][] }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/db", () => {
   const chain = (): any => {
-    const c: any = { select: () => c, from: () => c, where: () => c, orderBy: () => c, limit: () => c, then: (ok: any, no: any) => Promise.resolve(Q.reads.shift() ?? []).then(ok, no) };
+    const c: any = { select: () => c, from: () => c, innerJoin: () => c, where: () => c, orderBy: () => c, limit: () => c, then: (ok: any, no: any) => Promise.resolve(Q.reads.shift() ?? []).then(ok, no) };
     return c;
   };
   return {
-    db: { select: () => chain(), insert: () => { Q.writes++; return { values: () => ({ returning: async () => [] }) }; }, update: () => { Q.writes++; return { set: () => ({ where: async () => [] }) }; } },
+    // 2026-12-31: the quote also asks who was mailed recently (selectDistinct).
+    db: { select: () => chain(), selectDistinct: () => chain(), insert: () => { Q.writes++; return { values: () => ({ returning: async () => [] }) }; }, update: () => { Q.writes++; return { set: () => ({ where: async () => [] }) }; } },
     withTransaction: async (fn: any) => { Q.writes++; return fn(chain()); },
   };
 });
@@ -95,6 +96,7 @@ describe("adoption", () => {
   });
 
   it("a send by template id has the TEMPLATE's copy checked: deceptive template copy is refused though the typed copy is clean", async () => {
+    // 2026-12-31: a mailing needs its own message, so the clean copy is now really sent.
     const express = (await import("express")).default;
     const request = (await import("supertest")).default;
     const { registerOutreachMailRoutes } = await import("../../server/routes-outreach-mail");
@@ -106,7 +108,7 @@ describe("adoption", () => {
     const res = await request(app)
       .post("/api/outreach/mail/queue")
       .set("Idempotency-Key", "k-2")
-      .send({ audienceFilter: { states: ["TN"] }, pieceType: "postcard_4x6", speed: "standard", templateId: 3, expectedAudienceDigest: "x" });
+      .send({ audienceFilter: { states: ["TN"] }, pieceType: "postcard_4x6", speed: "standard", templateId: 3, copy: "We buy land.", expectedAudienceDigest: "x" });
     expect(res.status, JSON.stringify(res.body)).toBe(400);
     expect(res.body.message).toMatch(/can't be mailed/);
     expect(Q.writes).toBe(0);
@@ -123,7 +125,7 @@ describe("adoption", () => {
     const res = await request(app)
       .post("/api/outreach/mail/queue")
       .set("Idempotency-Key", "k-3")
-      .send({ audienceFilter: { states: ["TN"] }, pieceType: "postcard_4x6", speed: "standard", templateId: 3, expectedAudienceDigest: "x" });
+      .send({ audienceFilter: { states: ["TN"] }, pieceType: "postcard_4x6", speed: "standard", templateId: 3, copy: "We buy land.", expectedAudienceDigest: "x" });
     expect(res.body.message ?? "").not.toMatch(/can't be mailed/);
   });
 
