@@ -31,7 +31,7 @@
 import { useEffect, useState } from "react";
 import { APP_ORIGIN } from "@shared/brand";
 import { Link } from "wouter";
-import { usePageDescription } from "@/hooks/use-document-title";
+import { usePageDescription, usePageMeta } from "@/hooks/use-document-title";
 import { SkipToContent } from "@/components/skip-to-content";
 import { OpenGraph } from "@/components/seo/OpenGraph";
 import { SITE } from "@/lib/jsonld-schemas";
@@ -226,7 +226,8 @@ function EmbedThisBox() {
 export default function LandCreditScorePage() {
   const { data, error } = useLandingCopy();
   const c = data?.landCreditScore;
-  usePageDescription(
+  usePageMeta(
+    "The Land Credit Score",
     "The Land Credit Score is a 300–850 read on a parcel as an investment — graded A+ through F across six weighted dimensions. It scores land, not people, and is not a consumer credit report.",
   );
   useEffect(() => {

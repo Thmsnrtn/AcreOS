@@ -149,6 +149,8 @@ function primeProposalReads(lateFeeCents: number, lockedAs?: Record<string, unkn
     .mockReturnValueOnce(chain([LEASE]))
     .mockReturnValueOnce(chain([RULE_ROW]))
     .mockReturnValueOnce(chain([]))
+    // 2027-01-01: the lease's scheduled rent changes (none).
+    .mockReturnValueOnce(chain([]))
     // The locked re-read inside the apply's transaction: unchanged by default.
     .mockReturnValueOnce(chain([lockedAs ?? chargeWithFee(lateFeeCents)]));
   dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
@@ -263,6 +265,8 @@ describe("a late fee never stacks past the rule's total", () => {
   it("the org-wide queue nets the same way", async () => {
     dbMock.select
       .mockReturnValueOnce(chain([{ charge: chargeWithFee(5_000), lease: LEASE }]))
+      // 2027-01-01: the lease's scheduled rent changes (none).
+      .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([RULE_ROW]))
       .mockReturnValueOnce(chain([]));
     dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });

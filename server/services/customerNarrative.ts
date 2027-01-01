@@ -2,14 +2,13 @@
  * Customer Narrative — the per-Land-Investor monthly letter.
  *
  * Mirror of the founder letter, but written for each organization's
- * principal (the Land Investor using RangeMeridian). Generated in Pax's
+ * owner, whichever business they run. Generated in Pax's
  * voice — the customer-facing AI copilot that knows their account.
  *
  * Each letter synthesizes the org's past month:
  *   - Portfolio delta (leads, properties, deals, revenue)
  *   - Campaign results
  *   - Pipeline velocity (deals moving through stages)
- *   - Churn-risk/engagement state (framed positively)
  *   - One recommended action for next month
  *
  * The letter is the single biggest retention + engagement lever in
@@ -24,7 +23,7 @@
  *
  * Voice rules (enforced by system prompt):
  *   - "Pax" first-person — never "the RangeMeridian team"
- *   - Land Investors (never real estate professionals, users, or clients)
+ *   - "You", or the reader's own trade (never users, clients or customers)
  *   - Plain English, no CRM jargon
  *   - No competitor references
  *   - No emojis
@@ -33,9 +32,11 @@
  *
  * Safety:
  *   - Letters never trigger real emails when SIMULATION_MODE=true.
- *   - Delivery is opt-in through the customer's notification settings.
- *   - Letters stored in `customer_letters` whether delivered or not,
- *     so the customer can always view them in-app.
+ *   - The account owner can turn it off in Settings → Notifications
+ *     (`summary.monthly_letter`), or from the link in the letter itself.
+ *   - Letters stored in `customer_letters` whether delivered or not.
+ *   - Our own guess at who may leave is never in the letter or what it is
+ *     written from: it is about the customer's month, not about ours.
  */
 
 import { db } from "../db";
@@ -48,9 +49,10 @@ import {
   properties,
   campaigns,
   payments,
-  churnRiskScores,
 } from "@shared/schema";
 import { countedPayment } from "../storage/countedPayments";
+import { liveProperty } from "../storage/liveBook";
+import { realDeal, realLead, realPayment, realProperty } from "./onboarding/sampleFilters";
 import { and, desc, eq, gte, lt, sql, isNull } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { routeCriticalTask } from "./aiRouter";
@@ -79,11 +81,6 @@ export interface CustomerMonthlySummary {
   campaigns: {
     active: number;
     totalReach: number;
-  };
-  engagement: {
-    lastActivity: Date | null;
-    churnRiskBand: string | null;
-    churnRiskScore: number | null;
   };
 }
 
@@ -129,19 +126,30 @@ export async function generateCustomerLetter(
   };
 }
 
+/** Letters go out on the 1st from 15:00 UTC, and are caught up for the rest of that day. */
+export function monthlyLettersDue(now: Date): boolean {
+  return now.getUTCDate() === 1 && now.getUTCHours() >= 15;
+}
+
 export async function runMonthlyCustomerLetters(explicitMonthKey?: string): Promise<{
   monthKey: string;
   orgsProcessed: number;
   succeeded: number;
   failed: number;
 }> {
-  const { key } = resolveMonth(explicitMonthKey);
-  // Generate for every active organization. Skip free-tier orgs if desired
-  // in future; for now, everyone gets one.
+  const { key, end } = resolveMonth(explicitMonthKey);
+  // Every active organization that was here during the month and has no letter
+  // for it yet: a run that was cut short carries on where it stopped.
   const orgs = await db
     .select({ id: organizations.id })
     .from(organizations)
-    .where(sql`${organizations.subscriptionStatus} IN ('active', 'trialing', 'past_due')`);
+    .where(
+      and(
+        sql`${organizations.subscriptionStatus} IN ('active', 'trialing', 'past_due')`,
+        lt(organizations.createdAt, end),
+        sql`NOT EXISTS (SELECT 1 FROM ${customerLetters} WHERE ${customerLetters.organizationId} = ${organizations.id} AND ${customerLetters.monthKey} = ${key})`,
+      ),
+    );
 
   let succeeded = 0;
   let failed = 0;
@@ -254,10 +262,15 @@ export async function deliverCustomerLetter(
     .where(eq(users.id, org.ownerId))
     .limit(1);
   if (!user?.email) return { success: false, skipped: "owner has no email" };
+  const { notificationPrefsService } = await import("./notificationPreferences");
+  if (!(await notificationPrefsService.shouldNotify(org.ownerId, organizationId, "summary.monthly_letter", "email"))) {
+    return { success: false, skipped: "turned off in Settings" };
+  }
 
   const { emailService } = await import("./emailService");
   const html = markdownToEmailHtml(letter.letterMarkdown);
-  const subject = `Your ${new Date(letter.generatedAt).toLocaleString("en-US", { month: "long", year: "numeric" })} at ${org.name ?? "RangeMeridian"}`;
+  // The month the letter is about, not the one it was written in.
+  const subject = `Your ${resolveMonth(monthKey).label} at ${org.name ?? "RangeMeridian"}`;
 
   const result = await emailService.sendEmail({
     to: user.email,
@@ -266,6 +279,8 @@ export async function deliverCustomerLetter(
     text: letter.letterMarkdown,
     fromName: "Pax at RangeMeridian",
     organizationId,
+    idempotencyKey: `monthly-letter:${organizationId}:${monthKey}`,
+    ownSwitch: { eventId: "summary.monthly_letter", label: "Your monthly letter from Pax" },
     tags: { type: "customer_monthly_letter", monthKey },
   });
 
@@ -342,7 +357,7 @@ function markdownToEmailHtml(md: string): string {
     })
     .join("\n");
   const appUrl = appOrigin();
-  return `<!doctype html><html><body style="max-width:640px;margin:0 auto;padding:24px;background:#fafafa"><div style="background:#fff;padding:32px;border:1px solid #eee;border-radius:8px">${body}<p style="margin-top:32px;color:#999;font-size:12px;font-family:Georgia,serif">This letter is personalized for your account. <a href="${appUrl}/my-letter" style="color:#666;text-decoration:underline">View it in the app →</a></p></div></body></html>`;
+  return `<!doctype html><html><body style="max-width:640px;margin:0 auto;padding:24px;background:#fafafa"><div style="background:#fff;padding:32px;border:1px solid #eee;border-radius:8px">${body}<p style="margin-top:32px;color:#999;font-size:12px;font-family:Georgia,serif">This letter is personalized for your account. <a href="${appUrl}/today" style="color:#666;text-decoration:underline">Open RangeMeridian →</a></p></div></body></html>`;
 }
 
 function inlineMd(text: string): string {
@@ -362,7 +377,7 @@ async function buildSummary(
   // below as bound parameters — no deal-status literal is spelled in SQL.
   const closedStatuses = sql.join(CLOSED_DEAL_STATUSES.map((v) => sql`${v}`), sql`, `);
   const activeStatuses = sql.join(ACTIVE_DEAL_STATUSES.map((v) => sql`${v}`), sql`, `);
-  const [orgRow, leadStats, propStats, dealStats, campaignStats, paymentStats, churnRow] =
+  const [orgRow, leadStats, propStats, dealStats, campaignStats, paymentStats] =
     await Promise.all([
       db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1),
       db
@@ -371,14 +386,14 @@ async function buildSummary(
           total: sql<number>`count(*)::int`,
         })
         .from(leads)
-        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt))),
+        .where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), realLead())),
       db
         .select({
           added: sql<number>`sum(case when created_at >= ${start} and created_at < ${end} then 1 else 0 end)::int`,
           total: sql<number>`count(*)::int`,
         })
         .from(properties)
-        .where(eq(properties.organizationId, orgId)),
+        .where(and(eq(properties.organizationId, orgId), liveProperty(), realProperty())),
       db
         .select({
           // WAS `status = 'closed_won'` / `'closed_lost'` / `not in
@@ -392,12 +407,14 @@ async function buildSummary(
           // These are aggregate CASE expressions, so they stay in SQL — but
           // every value is interpolated from the vocabulary as a bound
           // parameter rather than spelled, so the lists cannot drift again.
-          won: sql<number>`sum(case when status in (${closedStatuses}) and updated_at >= ${start} and updated_at < ${end} then 1 else 0 end)::int`,
+          // Closed in the month by its own closing date. Without one, when it
+          // was last saved is the nearest thing on record.
+          won: sql<number>`sum(case when status in (${closedStatuses}) and coalesce(closing_date, updated_at) >= ${start} and coalesce(closing_date, updated_at) < ${end} then 1 else 0 end)::int`,
           lost: sql<number>`sum(case when status = ${"cancelled"} and updated_at >= ${start} and updated_at < ${end} then 1 else 0 end)::int`,
           active: sql<number>`sum(case when status in (${activeStatuses}) then 1 else 0 end)::int`,
         })
         .from(deals)
-        .where(eq(deals.organizationId, orgId)),
+        .where(and(eq(deals.organizationId, orgId), realDeal())),
       db
         .select({
           active: sql<number>`sum(case when status = 'active' then 1 else 0 end)::int`,
@@ -415,14 +432,9 @@ async function buildSummary(
             gte(payments.createdAt, start),
             lt(payments.createdAt, end),
             countedPayment(),
+            realPayment(),
           ),
         ),
-      db
-        .select()
-        .from(churnRiskScores)
-        .where(eq(churnRiskScores.organizationId, orgId))
-        .orderBy(desc(churnRiskScores.createdAt))
-        .limit(1),
     ]);
 
   const org = orgRow[0];
@@ -449,11 +461,6 @@ async function buildSummary(
     campaigns: {
       active: Number(campaignStats[0]?.active ?? 0),
       totalReach: 0,
-    },
-    engagement: {
-      lastActivity: org?.updatedAt ?? null,
-      churnRiskBand: churnRow[0]?.riskBand ?? null,
-      churnRiskScore: churnRow[0]?.riskScore ?? null,
     },
   };
 }
@@ -504,9 +511,7 @@ async function writeLetter(s: CustomerMonthlySummary): Promise<{
     });
     return {
       markdown: buildFallbackLetter(s),
-      recommendedAction: s.engagement.churnRiskBand === "critical"
-        ? "Let's get on a call — your account has some early warning signals I'd like to walk through together."
-        : "Review your top 3 leads and move them to the next stage before Friday.",
+      recommendedAction: "Review your top 3 leads and move them to the next stage before Friday.",
     };
   }
 }
@@ -524,10 +529,6 @@ function buildLetterContext(s: CustomerMonthlySummary): string {
   lines.push(`- Revenue: $${(s.portfolio.revenueThisMonthCents / 100).toFixed(0)}`);
   lines.push("");
   lines.push(`CAMPAIGNS: ${s.campaigns.active} active`);
-  lines.push("");
-  lines.push(`ENGAGEMENT:`);
-  lines.push(`- Churn risk band: ${s.engagement.churnRiskBand ?? "unknown"}`);
-  lines.push(`- Churn risk score: ${s.engagement.churnRiskScore ?? "unknown"}`);
   lines.push("");
   lines.push(
     `Write the monthly customer letter. Return JSON { markdown, recommendedAction }.`,
@@ -560,7 +561,7 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
     "",
     `## Your month`,
     "",
-    `You added ${s.portfolio.leadsAdded} leads, ${s.portfolio.propertiesAdded} properties, and closed ${s.portfolio.dealsClosedWon} ${s.portfolio.dealsClosedWon === 1 ? "deal" : "deals"}. ${s.portfolio.dealsInPipeline > 0 ? `You have ${s.portfolio.dealsInPipeline} ${s.portfolio.dealsInPipeline === 1 ? "deal" : "deals"} still in the pipeline.` : ""}`,
+    `You added ${s.portfolio.leadsAdded} ${s.portfolio.leadsAdded === 1 ? "lead" : "leads"}, ${s.portfolio.propertiesAdded} ${s.portfolio.propertiesAdded === 1 ? "property" : "properties"}, and closed ${s.portfolio.dealsClosedWon} ${s.portfolio.dealsClosedWon === 1 ? "deal" : "deals"}. ${s.portfolio.dealsInPipeline > 0 ? `You have ${s.portfolio.dealsInPipeline} ${s.portfolio.dealsInPipeline === 1 ? "deal" : "deals"} still in the pipeline.` : ""}`,
     "",
     s.portfolio.revenueThisMonthCents > 0
       ? `Revenue this month: **$${(s.portfolio.revenueThisMonthCents / 100).toFixed(0)}**.`
@@ -568,11 +569,9 @@ function buildFallbackLetter(s: CustomerMonthlySummary): string {
     "",
     `## What I recommend next month`,
     "",
-    s.engagement.churnRiskBand === "critical"
-      ? `Let's get on a quick call. Your account has a few early warning signals I'd like to walk through — it's easier over a conversation than by email.`
-      : s.portfolio.dealsInPipeline > 0
-        ? `Focus on moving your top 3 pipeline deals to the next stage. Start with the one that has gone longest without an update.`
-        : `Start a new direct-mail campaign if you haven't in the last 30 days. Lead flow is the engine; the rest follows.`,
+    s.portfolio.dealsInPipeline > 0
+      ? `Focus on moving your top 3 pipeline deals to the next stage. Start with the one that has gone longest without an update.`
+      : `Start a new direct-mail campaign if you haven't in the last 30 days. Lead flow is the engine; the rest follows.`,
   ].join("\n");
 }
 
@@ -600,11 +599,11 @@ function resolveMonth(
   return { key, start, end, label };
 }
 
-const CUSTOMER_LETTER_SYSTEM_PROMPT = `You are Pax, the Land Investor's AI copilot, writing the monthly letter to the Land Investor about their business.
+const CUSTOMER_LETTER_SYSTEM_PROMPT = `You are Pax, an investor's AI copilot, writing the monthly letter to them about their business.
 
 Voice rules (non-negotiable):
 - First-person "I" as Pax. Never "we" or "the RangeMeridian team" or "the platform."
-- Refer to the reader as a Land Investor. Never "user," "customer," "client," or "real estate professional."
+- Address the reader as "you." If they need a name, use the one in READER CONTEXT below, or "investor" when there is none. Never "user," "customer," "client," or "real estate professional."
 - Specific over generic. Cite exact numbers. Never "great month" or "keep up the good work."
 - Unflinching when the data is bad. If deals are drying up, say so — and suggest what to do.
 - No competitor references (Land Geek, GeekPay, LG Pass, Mark Podolsky, etc. do not exist to you).
@@ -631,7 +630,7 @@ Letter structure (markdown headings):
 
 ## What I recommend next month
 
-(The single most valuable next move. One clear action with a specific outcome. If churn risk is elevated, offer a call.)
+(The single most valuable next move. One clear action with a specific outcome. Never offer a call or a meeting: you cannot hold one.)
 
 ---
 

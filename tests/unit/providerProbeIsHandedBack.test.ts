@@ -19,7 +19,7 @@ const SRC = stripComments(
 
 describe("every exit between the breaker gate and the vendor call hands the probe back", () => {
   it("each return/continue after the gate (other than the denied branch) releases a claimed probe", () => {
-    const gateAt = SRC.indexOf("const gate = await this.breaker.shouldAllow(provider.name);");
+    const gateAt = SRC.indexOf("const gate = await this.breaker.shouldAllow(breakerName);");
     const lookupAt = SRC.indexOf("await provider.lookup(", gateAt);
     expect(gateAt).toBeGreaterThan(0);
     expect(lookupAt).toBeGreaterThan(gateAt);
@@ -38,7 +38,9 @@ describe("every exit between the breaker gate and the vendor call hands the prob
       expect(before, `exit "${e[0]}" does not release the probe`).toMatch(
         // …naming the claim it was granted, so a late hand-back from a
         // superseded probe is refused (DEFECT-0258 (5)).
-        /if \(gate\.probe\) this\.breaker\.releaseProbe\(provider\.name, gate\.claim\);\s*$/,
+        // 2027-01-01: a provider that fronts several outside sources has one
+        // breaker per source, so the name is the one the gate was asked about.
+        /if \(gate\.probe\) this\.breaker\.releaseProbe\(breakerName, gate\.claim\);\s*$/,
       );
     }
   });

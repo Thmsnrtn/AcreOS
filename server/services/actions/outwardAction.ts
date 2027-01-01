@@ -170,6 +170,27 @@ export class ActionKeyReusedError extends OutwardActionError {
 // ── Request hashing ───────────────────────────────────────────────────────
 
 /**
+ * Whether this action was already performed, is under way, or may have been:
+ * every case but a proven failure. For a job that resumes, so it can pass over
+ * what is done without building the message again. `withOutwardAction` is still
+ * what makes the send safe.
+ */
+export async function outwardActionOnRecord(organizationId: number, actionKind: string, idempotencyKey: string): Promise<boolean> {
+  const [row] = await db
+    .select({ status: outwardActions.status })
+    .from(outwardActions)
+    .where(
+      and(
+        eq(outwardActions.organizationId, organizationId),
+        eq(outwardActions.actionKind, actionKind),
+        eq(outwardActions.idempotencyKey, idempotencyKey),
+      ),
+    )
+    .limit(1);
+  return row !== undefined && row.status !== "failed";
+}
+
+/**
  * Stable hash of a request payload.
  *
  * Object keys are sorted recursively so that two structurally identical

@@ -228,6 +228,30 @@ describe.runIf(realDbAvailable)("a document comes back from signing — real dat
       expect((await sign(x.links[0], x.id)).body.allSigned).toBe(true);
     });
 
+    it("counts once when the signer is listed by name, with no email", async () => {
+      const x = await outForSignature();
+      const mine = () => request(app).post("/api/signatures").set("x-test-user", OWNER).set("x-test-email", EMAIL)
+        .send({ documentId: x.id, signerName: "Test Org", signerEmail: EMAIL, signatureData: "data:,x", signatureType: "typed" });
+      expect((await mine()).status).toBe(200);
+      const again = await mine();
+      expect([again.status, again.body.message]).toEqual([409, "You have already signed this document."]);
+      expect(await signaturesOn(x.id)).toHaveLength(1);
+      expect((await sign(x.links[0], x.id)).body.allSigned).toBe(true);
+    });
+
+    it("isn't taken once everyone listed has signed, and the day it was completed stays", async () => {
+      const x = await outForSignature();
+      for (const l of x.links) expect((await sign(l, x.id)).status).toBe(200);
+      const { db, s, eq } = await tables();
+      const completed = async () => (await db.select({ at: s.generatedDocuments.completedAt }).from(s.generatedDocuments).where(eq(s.generatedDocuments.id, x.id)))[0].at;
+      const day = await completed();
+      expect(day).toBeInstanceOf(Date);
+      const late = await signMine(x.id);
+      expect([late.status, late.body.message]).toEqual([409, "Everyone has already signed this document."]);
+      expect(await completed()).toEqual(day);
+      expect(await signaturesOn(x.id)).toHaveLength(2);
+    });
+
     it("can't finish a half-signed document that was taken back", async () => {
       const x = await outToMe();
       expect((await sign(x.links[0], x.id)).status).toBe(200);
@@ -244,6 +268,15 @@ describe.runIf(realDbAvailable)("a document comes back from signing — real dat
       const r = await whileHeld((tx) => withdrawFromSigning(tx, orgId, x.id), () => signMine(x.id));
       expect([r.status, r.body.message]).toEqual([409, "This document is cancelled, so it can't be signed."]);
       expect(await statusOf(x.id)).toBe("cancelled");
+    });
+
+    it("can't sign one that was filed away", async () => {
+      const x = await outToMe();
+      const { db, s, eq } = await tables();
+      await db.update(s.generatedDocuments).set({ status: "archived" }).where(eq(s.generatedDocuments.id, x.id));
+      const r = await signMine(x.id);
+      expect([r.status, r.body.message]).toEqual([409, "This document is archived, so it can't be signed."]);
+      expect(await signaturesOn(x.id)).toHaveLength(0);
     });
   });
 
