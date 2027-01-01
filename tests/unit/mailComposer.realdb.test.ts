@@ -196,6 +196,8 @@ describe.runIf(realDbAvailable)("mail composer (real DB)", () => {
       absentee: { state: "CA", county: "Hidalgo", propertyAddress: "Lot 7 CR 210, TX" },
       noted: { state: "CA", county: "Hidalgo", notes: "Owes 2 years\nProperty State: TX" },
       spelled: { state: "Texas", county: "Hidalgo County" },
+      // 2026-12-31: the address spells the state out.
+      written: { state: "NV", county: "Starr", propertyAddress: "Lot 9, Roma, Texas" },
       // Lives in Texas; the land is in Hidalgo County, New Mexico.
       elsewhere: { state: "TX", county: "Hidalgo", propertyAddress: "Off Hwy 9, NM" },
       // The import said the list did not name the land's state.
@@ -321,7 +323,9 @@ describe.runIf(realDbAvailable)("mail composer (real DB)", () => {
   describe("who is mailed", () => {
     it("'land is in' reads the parcel: owners who live elsewhere are in, land elsewhere or unknown is out, buyers are out", async () => {
       expect(await who(HIDALGO)).toEqual(["absentee", "local", "noted", "spelled"]);
+      expect(await who({ states: ["TX"], counties: ["Starr"] })).toEqual(["written"]);
       expect(await who({ states: ["NM"] })).toEqual(["elsewhere"]);
+      expect(await who({ states: ["NV"] })).toEqual([]);
     });
 
     it("'owner lives in' is its own filter, alone or with the land's", async () => {

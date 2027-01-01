@@ -32,7 +32,7 @@ import { Errors, sendError } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { leadMayBeMailedSql } from "./services/leadContactability";
 import { leadsMailedSince } from "./services/preMailDedupe";
-import { PROPERTY_STATE_NOTE_LABEL, parcelStateOfLead, stateCodeOf } from "@shared/leads/parcelState";
+import { PROPERTY_STATE_NOTE_LABEL, parcelStateOfLead, spellingsOfState, stateCodeOf } from "@shared/leads/parcelState";
 import { returnAddressOf } from "@shared/outreach/returnAddress";
 import { returnAddressInUse } from "./services/mail/returnAddress";
 import { creditsReturnedFor } from "./services/mail/mailRefundState";
@@ -386,7 +386,7 @@ async function resolveAudience(
     conditions.push(
       sql`(${or(
         mailStateMayBe(states),
-        sql`${leads.propertyAddress} ~* ${states.join("|")}`,
+        sql`${leads.propertyAddress} ~* ${states.flatMap(spellingsOfState).join("|")}`,
         like(leads.notes, `%${PROPERTY_STATE_NOTE_LABEL}%`),
       )})`,
     );

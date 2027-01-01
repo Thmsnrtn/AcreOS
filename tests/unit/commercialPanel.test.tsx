@@ -48,7 +48,7 @@ for (const p of ["units-panel", "expenses-panel", "t12-workspace", "bookings-pan
   }));
 }
 
-import { getQueryFn } from "../../client/src/lib/queryClient";
+import { getQueryFn, queryClient } from "../../client/src/lib/queryClient";
 import { CommercialPanel } from "../../client/src/components/rentals/commercial-panel";
 
 const LEASE = {
@@ -168,6 +168,27 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     expect(q("commercial-steps")!.textContent).toContain("$10,300.00");
   });
 
+  // 2027-01-01: the other screens show the rent now, which a new step can change.
+  it("the steps start from the starting rent, and a new one makes the lease list read again", async () => {
+    routes["GET /api/leases"] = { status: 200, body: { leases: [{ ...LEASE, currentRentCents: 1_030_000 }] } };
+    routes["POST /api/leases/lease-1/rent-schedule"] = { status: 200, body: {} };
+    // The app's own query client: the one every other screen reads from.
+    queryClient.clear();
+    await act(async () => { root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CommercialPanel))); });
+    await settle();
+    await pickLease();
+    expect(container.textContent).toContain("Starting rent $10,000.00/month");
+    setValue(container.querySelector("#rs-month") as HTMLInputElement, "2027-06");
+    setValue(container.querySelector("#rs-pct") as HTMLInputElement, "3");
+    const reads = () => calls.filter((c) => c.method === "GET" && c.url === "/api/leases").length;
+    const before = reads();
+    await act(async () => { q("commercial-step-add")!.click(); });
+    await settle();
+    expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/rent-schedule"))?.body).toMatchObject({ effectiveMonth: "2027-06-01", pctBps: 300 });
+    expect(reads()).toBe(before + 1);
+    queryClient.clear();
+  });
+
   it("a rent step can be removed after a question, and a refusal says what used it", async () => {
     const kept = "Rent for 2026-01 was charged with this step, so it was kept.";
     routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 409, body: { error: "CONFLICT", message: kept } };
@@ -184,8 +205,12 @@ describe("with a lease: the real endpoints, the server's figures", () => {
     await yes();
     expect(q("commercial-step-refusal")!.textContent).toBe(kept);
     routes["DELETE /api/leases/lease-1/rent-schedule/s1"] = { status: 200, body: { removed: true, id: "s1" } };
+    // 2027-01-01: the lease list shows today's rent, which the step was part of.
+    const listRead = vi.spyOn(queryClient, "invalidateQueries");
     await ask();
     await yes();
+    expect(listRead.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(["/api/leases"]);
+    listRead.mockRestore();
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(Array(2).fill("/api/leases/lease-1/rent-schedule/s1"));
     expect(q("commercial-step-refusal")).toBeNull();
   });

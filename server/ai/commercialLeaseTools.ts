@@ -38,6 +38,7 @@ import {
   rentalLeases,
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import { currentLeaseRents } from "../services/rental/leaseRent";
 import { computePerSqftMetrics, type PerSqftMetrics } from "@shared/rental/perSqft";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { clock } from "../utils/clock";
@@ -202,7 +203,8 @@ export async function paxGetLeaseAbstract(orgId: number, leaseId: unknown): Prom
         status: lease.status,
         startDate: lease.startDate,
         endDate: lease.endDate ?? null,
-        monthlyRentCents: lease.monthlyRentCents,
+        monthlyRentCents: (await currentLeaseRents(orgId, [lease])).get(lease.id) ?? null,
+        startingMonthlyRentCents: lease.monthlyRentCents,
         rentDueDayOfMonth: lease.rentDueDayOfMonth,
         securityDepositCents: lease.securityDepositCents,
         state: lease.state,

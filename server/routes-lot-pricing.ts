@@ -61,7 +61,8 @@ const FEASIBILITY_ENGINE = "subdivision_feasibility";
  * instant it was recorded.
  */
 const lockBodySchema = z.object({
-  overrides: z.record(z.string(), z.unknown()).optional(),
+  // A typed price of $0 or less is refused, never frozen into the grid.
+  overrides: z.record(z.string(), z.number().positive("Enter a price above $0.")).optional(),
   // The changes the person was shown and agreed to. A price already on a lot is
   // replaced only when its lot, old price and new price are all in here.
   confirmed: z.array(z.object({
@@ -203,7 +204,7 @@ async function loadBaseArgs(
 }
 
 /** A parcel's saved rules, its base price and what locking would do to each lot. Preview and lock both ask here. */
-async function readPricing(orgId: number, parentId: number, overrides: Record<string, unknown> = {}, on: Db = db, hold = false) {
+async function readPricing(orgId: number, parentId: number, overrides: Record<string, number> = {}, on: Db = db, hold = false) {
   const saved = on
     .select()
     .from(lotPricingRules)
@@ -412,7 +413,7 @@ export function registerLotPricingRoutes(app: Express): void {
         const parsedBody = lockBodySchema.safeParse(req.body ?? {});
         if (!parsedBody.success) return Errors.validationFailed(res, parsedBody.error.issues);
         // Allow operator-supplied overrides — { childParcelId: askingCents }.
-        const overrides = (parsedBody.data.overrides ?? {}) as Record<string, unknown>;
+        const overrides = parsedBody.data.overrides ?? {};
         // The operator's answer, verbatim. Never defaulted.
         const reviewDueAt = parsedBody.data.reviewDueAt ? new Date(parsedBody.data.reviewDueAt) : null;
 
