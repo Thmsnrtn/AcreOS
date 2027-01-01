@@ -6,7 +6,7 @@
 // (the cross-repo self-call this.getActiveNotesValue resolves against the
 // composed prototype — it lives in noteRepo).
 
-import { and, count, eq, gte, inArray, lt, lte, notInArray, sum, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, lte, notInArray, sql, sum, isNull } from "drizzle-orm";
 import { ACTIVE_DEAL_STATUSES, ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { db } from "../db";
 import { campaignReplyRate } from "@shared/outreach/campaignReplies";
@@ -23,6 +23,7 @@ import { dayIn, dayStartsAt } from "@shared/dates/periods";
 import { centsFromDecimal } from "@shared/finance/cents";
 import { clock } from "../utils/clock";
 import { resolveOrgTimeZone } from "../utils/orgTimeZone";
+import { dealValueCentsSql } from "./dealValueSql";
 import { averagePrices, firstCloseByLead, readClosedDeals } from "./closedSales";
 import { countedPayment } from "./countedPayments";
 import type { DatabaseStorage } from "../storage";
@@ -280,7 +281,8 @@ export const analyticsRepo = {
     const stageResults = await db.select({
       stage: deals.status,
       count: count(),
-      value: sum(deals.acceptedAmount),
+      // An open deal at its value (dealValue.ts); a closed or cancelled one at its agreed price only.
+      valueCents: sql<string>`coalesce(sum(case when ${inArray(deals.status, ACTIVE_DEAL_STATUSES)} then ${dealValueCentsSql()} else round(${deals.acceptedAmount} * 100) end), 0)`,
     })
       .from(deals)
       .where(and(eq(deals.organizationId, orgId), notInArray(deals.status, [...ADMINISTRATIVE_DEAL_STATUSES])))
@@ -289,7 +291,7 @@ export const analyticsRepo = {
     const dealsByStage = stageResults.map(r => ({
       stage: r.stage,
       count: Number(r.count),
-      value: Number(r.value || 0),
+      value: Number(r.valueCents) / 100,
     }));
     
     return {
@@ -370,7 +372,7 @@ export const analyticsRepo = {
   async getPipelineValue(this: DatabaseStorage, orgId: number) {
     const stageResults = await db.select({
       stage: deals.status,
-      value: sum(deals.acceptedAmount),
+      valueCents: sql<string>`coalesce(sum(${dealValueCentsSql()}), 0)`,
       count: count(),
     })
       .from(deals)
@@ -385,7 +387,7 @@ export const analyticsRepo = {
     
     const stageValues = stageResults.map(r => ({
       stage: r.stage,
-      value: Number(r.value || 0),
+      value: Number(r.valueCents) / 100,
       count: Number(r.count),
     }));
     

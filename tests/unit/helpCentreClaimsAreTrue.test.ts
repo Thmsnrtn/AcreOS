@@ -40,7 +40,9 @@ const HELP_SURFACES: Record<string, number> = {
   // file → floor on the number of copy strings it yields
   "client/src/data/help-content-data.ts": 40,
   "client/src/components/help-content.tsx": 15,
-  "client/src/lib/glossary.ts": 50,
+  // 2027-01-01: 50 → 45. Five terms about running a software business (MRR,
+  // ARR, NRR, churn risk, dunning) left the land glossary.
+  "client/src/lib/glossary.ts": 45,
 };
 
 /** The served mirrors, read as JSON (pinned deep-equal to the modules elsewhere). */

@@ -43,6 +43,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { getClientIp } from "./utils/clientIp";
 import { clock } from "./utils/clock";
+import type { LookupMissKind } from "@shared/parcel/lookupMiss";
 
 const router = Router();
 
@@ -80,9 +81,10 @@ interface GeocodeResult {
 /**
  * Census onelineaddress geocoder — free, no key, US coverage. Returns the
  * first match's coordinates and the canonicalized address string. Never throws
- * into the caller; returns null on any failure so the route degrades honestly.
+ * into the caller: null means the geocoder answered with no match, "unreachable"
+ * that it did not answer.
  */
-async function geocodeAddress(address: string): Promise<GeocodeResult | null> {
+async function geocodeAddress(address: string): Promise<GeocodeResult | "unreachable" | null> {
   try {
     const url =
       "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress" +
@@ -91,17 +93,34 @@ async function geocodeAddress(address: string): Promise<GeocodeResult | null> {
       headers: { "User-Agent": "AcreOS Real Estate Platform" },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return "unreachable";
     const data = await res.json();
-    const match = data?.result?.addressMatches?.[0];
+    const matches = data?.result?.addressMatches;
+    if (!Array.isArray(matches)) return "unreachable";
+    const match = matches[0];
     if (!match?.coordinates) return null;
     const lat = Number(match.coordinates.y);
     const lng = Number(match.coordinates.x);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
     return { lat, lng, matchedAddress: match.matchedAddress ?? address };
   } catch {
-    return null;
+    return "unreachable";
   }
+}
+
+/** What to say when an address gave no coordinates. */
+function addressMiss(geo: "unreachable" | null): { reason: string; message: string } {
+  if (geo === "unreachable") {
+    return {
+      reason: "geocoder_unreachable",
+      message: "We couldn't reach the Census address lookup just now. Try again later, or paste coordinates.",
+    };
+  }
+  return {
+    reason: "address_not_found",
+    message:
+      "Could not locate that address in the Census geocoder. Try a more complete street address, or paste coordinates.",
+  };
 }
 
 /**
@@ -160,6 +179,10 @@ interface PublicCategoryResult {
   classification: "authoritative" | "estimate" | "modeled" | "unknown";
   confidence: number | null;
   fromCache: boolean;
+  /** Why there is no value; "unreachable" beside a value means it is the last one we read. */
+  miss: LookupMissKind | null;
+  /** When the value was read from its source (ISO). */
+  retrievedAt: string | null;
 }
 
 // Primary key: client session id. Fallback: rounded coordinate so a single
@@ -228,12 +251,10 @@ async function resolveCoordinates(
 
   if ((lat === undefined || lng === undefined) && address) {
     const geo = await geocodeAddress(address);
-    if (!geo) {
+    if (!geo || geo === "unreachable") {
       return {
         ok: false,
-        reason: "address_not_found",
-        message:
-          "Could not locate that address in the Census geocoder. Try a more complete street address, or paste coordinates.",
+        ...addressMiss(geo),
         query: { address },
       };
     }
@@ -267,6 +288,9 @@ function toPublicResult(
         data: unknown;
         source: string | null;
         fromCache: boolean;
+        stale: boolean;
+        miss: LookupMissKind | null;
+        retrievedAt: string | null;
       }
     | undefined,
 ): PublicCategoryResult {
@@ -276,14 +300,16 @@ function toPublicResult(
     available: ok,
     data: ok ? r!.data : null,
     // Provenance survives an empty result: name the broker's actual source when
-    // it carries one, else the canonical source for this category. The tile can
-    // then render "<source> returned no record here" instead of an anonymous
-    // empty — an absence stays attributable (honesty contract).
+    // it carries one, else the canonical source for this category. `miss` says
+    // whether that source has no record here or could not be reached.
     source: r?.source ?? PUBLIC_SOURCE_NAMES[category] ?? null,
     sourceAsOf: SOURCE_AS_OF[category] ?? null,
     classification: classificationFor(category),
     confidence: null,
     fromCache: ok ? r!.fromCache : false,
+    // Nothing back at all (the lookup broke) is not an answer either.
+    miss: ok ? (r!.stale ? "unreachable" : null) : r?.miss ?? "unreachable",
+    retrievedAt: ok ? r!.retrievedAt : null,
   };
 }
 
@@ -439,12 +465,10 @@ router.get("/", ipCeiling, sessionLimiter, async (req: Request, res: Response) =
 
     if ((lat === undefined || lng === undefined) && address) {
       const geo = await geocodeAddress(address);
-      if (!geo) {
+      if (!geo || geo === "unreachable") {
         return res.json({
           resolved: false,
-          reason: "address_not_found",
-          message:
-            "Could not locate that address in the Census geocoder. Try a more complete street address, or paste coordinates.",
+          ...addressMiss(geo),
           query: { address },
           results: [],
         });

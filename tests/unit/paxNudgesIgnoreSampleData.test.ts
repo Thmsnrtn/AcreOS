@@ -33,6 +33,14 @@ describe("DEFECT-0147 — nudges exclude the sample book", () => {
     expect(offenders).toEqual([]);
   });
 
+  // 2027-01-01: it summed offers alone, so Pax and the Deals page disagreed.
+  it("values open deals by the shared rule, and says how many have no price", () => {
+    expect(body).toMatch(/const open = openDealsValue\(allDeals\)/);
+    expect(body).toContain("acceptedAmount: deals.acceptedAmount");
+    expect(body).toContain("open.withoutPrice");
+    expect(body).not.toMatch(/Number\(d\.offerAmount/);
+  });
+
   it("states no unmeasured benchmark", () => {
     expect(body).not.toMatch(/typically close/i);
   });

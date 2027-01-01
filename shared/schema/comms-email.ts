@@ -252,6 +252,8 @@ export const unsubscribeTokens = pgTable(
     organizationId: integer("organization_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
+    /** Set: the link turns off this one email (a NOTIFICATION_SCHEMA event), not every email. */
+    notificationEvent: text("notification_event"),
   },
   (table) => ({
     byEmail: index("idx_unsubscribe_tokens_email").on(table.email),

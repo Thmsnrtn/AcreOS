@@ -17,9 +17,11 @@ import { useToast } from "@/hooks/use-toast";
 import { usd, percent } from "@/lib/format";
 import { trackCanonicalEvent } from "@/lib/analytics";
 import {
+  changeInput,
   computeLandDeal,
   dollarsToCentsInput,
   encodeInputsToQuery,
+  ownClosingCosts,
   decodeInputsFromQuery,
   DEFAULT_INPUTS_DOLLARS,
   type CalculatorInputsDollars,
@@ -54,9 +56,11 @@ function urlSearch(): string {
 export function LandDealCalculator({ embed = false }: Props) {
   const { toast } = useToast();
   // Seed from URL on first render so a shared link round-trips.
-  const [inputs, setInputs] = useState<CalculatorInputsDollars>(() =>
-    decodeInputsFromQuery(urlSearch(), DEFAULT_INPUTS_DOLLARS),
-  );
+  const [form, setForm] = useState(() => {
+    const inputs = decodeInputsFromQuery(urlSearch(), DEFAULT_INPUTS_DOLLARS);
+    return { inputs, own: ownClosingCosts(inputs) };
+  });
+  const { inputs } = form;
 
   // Debounced inputs feed the math + URL serialization. The form itself
   // updates immediately for visual responsiveness.
@@ -106,13 +110,13 @@ export function LandDealCalculator({ embed = false }: Props) {
     (key: keyof CalculatorInputsDollars, raw: string) => {
       const n = raw === "" ? 0 : Number(raw);
       if (!Number.isFinite(n) || n < 0) return; // ≥0 validation; ignore garbage
-      setInputs((prev) => ({ ...prev, [key]: n }));
+      setForm((prev) => changeInput(prev, key, n));
     },
     [],
   );
 
   const reset = useCallback(() => {
-    setInputs(DEFAULT_INPUTS_DOLLARS);
+    setForm({ inputs: DEFAULT_INPUTS_DOLLARS, own: ownClosingCosts(DEFAULT_INPUTS_DOLLARS) });
     toast({ title: "Calculator reset", description: "Defaults restored." });
   }, [toast]);
 
