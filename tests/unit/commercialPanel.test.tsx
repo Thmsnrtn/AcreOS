@@ -212,6 +212,101 @@ describe("with a lease: the real endpoints, the server's figures", () => {
   });
 });
 
+/** Dialogs are drawn outside the panel. */
+const inDialog = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const press = async (el: HTMLElement | null) => {
+  expect(el, "element to press").not.toBeNull();
+  await act(async () => { el!.click(); });
+  await settle();
+};
+const sent = (method: string) => calls.filter((c) => c.method === method);
+
+describe("a CAM pool's gross-up, and taking a wrong pool back (2026-12-31)", () => {
+  const COSTS = "GET /api/properties/11/cam-pools/recorded-costs?from=2026-01-01&to=2026-12-31&categories=repairs";
+  const openForm = async () => {
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    await press(q("commercial-pool-new"));
+    setValue(container.querySelector("#cp-from") as HTMLInputElement, "2026-01-01");
+    setValue(container.querySelector("#cp-to") as HTMLInputElement, "2026-12-31");
+    const repairs = [...q("commercial-pool-form")!.querySelectorAll("label")].find((l) => /repair/i.test(l.textContent ?? ""))!;
+    await press(repairs.querySelector("input"));
+  };
+  const setGrossUp = async (v: string) => { setValue(container.querySelector("#cp-grossup") as HTMLInputElement, v); await settle(); };
+
+  it("says it is added on top, and shows the pool's total before it is saved", async () => {
+    routes[COSTS] = { status: 200, body: { poolActualCents: 1_000_000 } };
+    routes["POST /api/properties/11/cam-pools"] = { status: 200, body: { pool: POOL } };
+    await openForm();
+    expect(container.querySelector('label[for="cp-grossup"]')!.textContent).toBe("Gross-up: percent to add to the costs");
+    expect(q("commercial-grossup-help")!.textContent).toMatch(/It isn't an occupancy.*80% full.*enter 18\.75/);
+    expect(container.querySelector("#cp-grossup")!.getAttribute("aria-describedby")).toBe("cp-grossup-help");
+    expect(q("commercial-pool-total")!.textContent).toContain("$10,000.00 is recorded so far, and that is this pool's total");
+    await setGrossUp("18.75");
+    expect(q("commercial-pool-total")!.textContent).toContain("Adding 18.75% makes this pool's total $11,875.00");
+    await press(q("commercial-pool-save"));
+    expect(sent("POST")[0].body).toMatchObject({ grossUpPct: 18.75, recoverableCategories: ["repairs"] });
+    expect(sent("POST")[0].body, "an ordinary figure is not confirmed on anyone's behalf").not.toHaveProperty("grossUpConfirmed");
+  });
+
+  it("asks before saving a figure that reads like an occupancy, and lets a real one through", async () => {
+    routes[COSTS] = { status: 200, body: { poolActualCents: 1_000_000 } };
+    routes["POST /api/properties/11/cam-pools"] = { status: 200, body: { pool: POOL } };
+    await openForm();
+    await setGrossUp("95");
+    await press(q("commercial-pool-save"));
+    expect(sent("POST"), "nothing saved yet").toHaveLength(0);
+    expect(inDialog("confirm-dialog-description")!.textContent).toMatch(/adds 95% on top.*\$1,000 becomes \$1,950.*grossed up to 95% occupancy.*total \$19,500\.00/);
+    await press(inDialog("button-confirm-cancel"));
+    expect(sent("POST")).toHaveLength(0);
+    await press(q("commercial-pool-save"));
+    await press(inDialog("button-confirm-action"));
+    expect(sent("POST")[0].body).toMatchObject({ grossUpPct: 95, grossUpConfirmed: true });
+  });
+
+  it("with nothing recorded yet it says so, and a refused save says why", async () => {
+    routes[COSTS] = { status: 200, body: { poolActualCents: 0 } };
+    routes["POST /api/properties/11/cam-pools"] = { status: 400, body: { error: "BAD_REQUEST", message: "A CAM pool of this kind already exists for this property and period" } };
+    await openForm();
+    await setGrossUp("20");
+    expect(q("commercial-pool-total")!.textContent).toBe("No costs are recorded yet in these categories for this period. Every $1,000 you record will count as $1,200.00.");
+    await press(q("commercial-pool-save"));
+    expect(q("commercial-pool-refusal")!.textContent).toMatch(/already exists for this property/);
+    await setGrossUp("120");
+    expect(q("commercial-grossup-range")!.textContent).toBe("Enter a gross-up from 0 to 100.");
+    expect((q("commercial-pool-save") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a saved pool says what its gross-up does, and flags one that reads like an occupancy", async () => {
+    routes["GET /api/properties/11/cam-pools"] = { status: 200, body: { pools: [{ ...POOL, grossUpPct: "95" }], count: 1 } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    expect(q("commercial-pool-pool-1")!.textContent).toContain("gross-up adds 95% on top of the costs");
+    expect(q("commercial-pool-occupancy-pool-1")!.textContent).toContain("this pool's total is too high");
+  });
+
+  it("deletes a pool after a confirmation, and shows what to undo first when it is refused", async () => {
+    const refusal = "This pool was kept, because a statement was made from it: Suite 200. Open that lease and delete its statement for this pool first.";
+    routes["DELETE /api/cam-pools/pool-1"] = { status: 409, body: { error: "CONFLICT", message: refusal } };
+    routes["DELETE /api/cam-pools/pool-1/reconciliations/lease-1"] = { status: 200, body: { deleted: true } };
+    routes["GET /api/cam-pools/pool-1/reconciliations"] = { status: 200, body: { reconciliations: [
+      { id: "r1", leaseId: "lease-1", statementMarkdown: "## CAM reconciliation", generatedBy: "engine", generatedAt: "2026-11-06T00:00:00Z" },
+    ], count: 1 } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    await press(q("commercial-pool-delete-pool-1"));
+    expect(sent("DELETE"), "asked first").toHaveLength(0);
+    await press(inDialog("button-confirm-action"));
+    expect(q("commercial-pool-delete-refusal")!.textContent).toBe(refusal);
+
+    await press(q("commercial-statement-delete-pool-1"));
+    expect(inDialog("confirm-dialog-description")!.textContent).toMatch(/already sent it to the tenant, tell them/);
+    await press(inDialog("button-confirm-action"));
+    expect(sent("DELETE").map((c) => c.url)).toEqual(["/api/cam-pools/pool-1", "/api/cam-pools/pool-1/reconciliations/lease-1"]);
+    expect(q("commercial-pool-delete-refusal"), "the old refusal no longer stands").toBeNull();
+  });
+});
+
 describe("percentage rent and the contractual late fee (no screen before)", () => {
   const PCT_LEASE = { ...LEASE, pctRentBps: 600, pctRentBreakpointType: "natural", pctRentFrequency: "annual", lateFeeType: "flat", lateFeeFlatCents: 25_000, lateFeeGraceDays: 5 };
   beforeEach(() => {
@@ -282,6 +377,45 @@ describe("percentage rent and the contractual late fee (no screen before)", () =
     expect(q("pct-result")!.textContent).toContain("nothing was posted or billed");
     // Record-and-compute only: the only POST the screen made is the compute.
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual(["/api/leases/lease-1/percentage-rent/compute"]);
+  });
+
+  it("names the reports a figure was worked out from and the ones left out, and drops the figure when a report is removed (2026-12-31)", async () => {
+    const report = (id: string, periodStart: string, periodEnd: string, grossSalesCents: number) => ({ id, periodStart, periodEnd, grossSalesCents, reportedBy: null, reportSource: null });
+    routes["POST /api/leases/lease-1/percentage-rent/compute"] = { status: 200, body: {
+      percentageRent: { applicable: true, breakpointCents: 1, breakpointBasis: "natural", reportedGrossSalesCents: 90_000_000, overageSalesCents: 1, percentageRentCents: 780_000, refusedReason: null },
+      period: { start: "2026-01-01", end: "2026-12-31", months: 12 }, salesReportCount: 2,
+      reportsCounted: [report("a", "2026-01-01", "2026-03-31", 40_000_000), report("b", "2026-04-01", "2026-06-30", 50_000_000)],
+      reportsLeftOut: [report("c", "2026-12-01", "2027-01-31", 7_000_000)] } };
+    routes["DELETE /api/leases/lease-1/sales-reports/sr1"] = { status: 200, body: { removed: true } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    setValue(container.querySelector("#pr-from") as HTMLInputElement, "2026-01-01");
+    setValue(container.querySelector("#pr-to") as HTMLInputElement, "2026-12-31");
+    await press(q("pct-compute"));
+    expect(q("pct-counted")!.textContent).toBe("Sales reports counted: 2026-01-01 to 2026-03-31 ($400,000.00) and 2026-04-01 to 2026-06-30 ($500,000.00).");
+    expect(q("pct-left-out")!.textContent).toContain("2026-12-01 to 2027-01-31 ($70,000.00)");
+
+    const remove = q("pct-report-remove-sr1")!;
+    expect(remove.getAttribute("aria-label")).toBe("Remove the sales report for 2026-01-01 to 2026-12-31");
+    await press(remove);
+    expect(sent("DELETE"), "asked first").toHaveLength(0);
+    await press(inDialog("button-confirm-action"));
+    expect(sent("DELETE").map((c) => c.url)).toEqual(["/api/leases/lease-1/sales-reports/sr1"]);
+    expect(q("pct-result"), "the figure counted that report").toBeNull();
+  });
+
+  it("says when reports overlap, and why one can't be removed (2026-12-31)", async () => {
+    routes["GET /api/leases/lease-1/sales-reports"] = { status: 200, body: { salesReports: [
+      { id: "q1", periodStart: "2026-01-01", periodEnd: "2026-03-31", grossSalesCents: 1, reportedBy: null, reportSource: null },
+      { id: "yr", periodStart: "2026-01-01", periodEnd: "2026-12-31", grossSalesCents: 2, reportedBy: null, reportSource: null },
+    ], count: 2 } };
+    routes["DELETE /api/leases/lease-1/sales-reports/q1"] = { status: 409, body: { error: "CONFLICT", message: "Percentage rent was already charged for 2026-01." } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    expect(q("pct-reports-overlap")!.textContent).toMatch(/2026-01-01 to 2026-03-31 and 2026-01-01 to 2026-12-31 overlap/);
+    await press(q("pct-report-remove-q1"));
+    await press(inDialog("button-confirm-action"));
+    expect(q("pct-remove-refusal")!.textContent).toBe("Percentage rent was already charged for 2026-01.");
   });
 
   it("a percentage-rent refusal is shown as the server's sentence, no status prefix", async () => {
