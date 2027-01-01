@@ -402,9 +402,7 @@ export function useResultsFunnel(shipmentId: number | null) {
 export interface ResponseTimelinePoint {
   day: string;
   qrScans: number;
-  calls: number;
   cumulativeQr: number;
-  cumulativeCalls: number;
 }
 
 export function useResponseTimeline(shipmentId: number | null) {
@@ -426,8 +424,9 @@ export interface TemplateCompareRow {
   name: string;
   shipments: number;
   totalSent: number;
-  totalResponses: number;
-  responseRatePct: number;
+  /** Null when no piece carried a code to scan: not measured. */
+  totalResponses: number | null;
+  responseRatePct: number | null;
 }
 
 export function useTemplateCompare(days = 90) {
@@ -447,9 +446,10 @@ export interface CohortRow {
   month: string;
   shipments: number;
   sent: number;
-  delivered: number;
-  qrScans: number;
-  calls: number;
+  /** Null when the mail company reported nothing that month. */
+  delivered: number | null;
+  /** Null when no piece carried a code to scan. */
+  qrScans: number | null;
   spendCents: number;
 }
 

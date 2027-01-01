@@ -77,6 +77,7 @@ import { readRecents, recordRecency } from "@/lib/cmdkRecency";
 import { isFrozenRoute } from "@shared/feature-freeze";
 import { looseApn } from "@shared/parcel/parcelRef";
 import { Kbd } from "@/components/ui/kbd";
+import { refusalMessage } from "@/lib/error-utils";
 import {
   Command,
   CommandEmpty,
@@ -1053,7 +1054,7 @@ export function CommandPalette() {
                   )}
                   {aiMutation.isError ? (
                     <p role="alert" className="text-xs text-destructive m-0">
-                      {aiMutation.error.message || "Pax couldn't answer. Try again."}
+                      {refusalMessage(aiMutation.error)}
                     </p>
                   ) : !aiResponse && !aiMutation.isPending && (
                     <p className="text-xs text-muted-foreground m-0">Press Enter or click the send button to ask</p>

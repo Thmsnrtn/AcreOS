@@ -5,6 +5,7 @@
  * The server re-runs every gate on that press; nothing here decides.
  */
 import { useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PhoneOutgoing } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,7 @@ export function ClickToCallAction({ leadId, leadName }: { leadId: number; leadNa
               {place.isSuccess
                 ? place.data.reason
                 : place.error
-                  ? (place.error as Error).message
+                  ? refusalMessage(place.error)
                   : verdict.data?.reason}
             </p>
           )}

@@ -1068,6 +1068,13 @@ export function registerIntegrationRoutes(app: Express): void {
       const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
       
       const { inboundSmsWebhook, whyNotBought } = await import("./services/sms/orgPhoneNumbers");
+      // Once asked, Twilio may have sold the number even if its answer is lost or
+      // our own list can't be written. Only then does the customer have to look
+      // there before trying again, so it is said here and not by the outer catch.
+      const unsure = (err: unknown) => {
+        logger.error("[Twilio] Phone purchase ended without a clear answer", err instanceof Error ? err : undefined);
+        return null;
+      };
       const purchaseResponse = await fetch(
         twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers.json"),
         {
@@ -1085,16 +1092,18 @@ export function registerIntegrationRoutes(app: Express): void {
             SmsMethod: "POST",
           }).toString(),
         }
-      );
-      
+      ).catch(unsure);
+      if (!purchaseResponse) return Errors.badRequest(res, whyNotBought(0));
+
       if (!purchaseResponse.ok) {
         const errText = await purchaseResponse.text();
         logger.error("[Twilio] Phone purchase failed", { detail: errText });
         return Errors.badRequest(res, whyNotBought(purchaseResponse.status));
       }
       
-      const purchaseData = await purchaseResponse.json();
-      
+      const purchaseData = await purchaseResponse.json().catch(unsure);
+      if (!purchaseData) return Errors.badRequest(res, whyNotBought(0));
+
       const newPhone = await storage.createProvisionedPhoneNumber({
         organizationId: org.id,
         phoneNumber: purchaseData.phone_number,
@@ -1108,7 +1117,8 @@ export function registerIntegrationRoutes(app: Express): void {
         status: 'active',
         isDefault: false,
         purchasedAt: clock.now(),
-      });
+      }).catch(unsure);
+      if (!newPhone) return Errors.badRequest(res, whyNotBought(0));
 
       try {
         const user = req.user;

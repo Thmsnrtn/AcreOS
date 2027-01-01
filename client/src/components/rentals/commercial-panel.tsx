@@ -14,7 +14,7 @@
  *   - the lease's commercial terms — PATCH /api/leases/:id/commercial-terms, the
  *     only writer of the inputs every figure below needs;
  *   - $/sqft/yr — GET /api/leases/:id/per-sqft;
- *   - rent escalation steps — GET/POST /api/leases/:id/rent-schedule;
+ *   - rent escalation steps — GET/POST/DELETE /api/leases/:id/rent-schedule;
  *   - CAM pools for the lease's property and this lease's reconciliation —
  *     GET/POST /api/properties/:id/cam-pools, POST /api/cam-pools/:id/
  *     reconciliations/generate, GET /api/cam-pools/:id/reconciliations;
@@ -39,6 +39,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
@@ -51,6 +52,7 @@ import {
   PROPERTY_EXPENSE_CATEGORY_LABELS,
   isOperatingCategory,
 } from "@shared/rental/propertyExpense";
+import { grossUpCents, looksLikeOccupancy, occupancyQuestion } from "@shared/rental/camReconciliation";
 import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import { effectiveBaseRentForMonth, type RentScheduleStepInput } from "@shared/rental/rentEscalation";
 
@@ -285,8 +287,16 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
       queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
     },
   });
+  const [removing, setRemoving] = useState<ScheduleStepRow | null>(null);
+  const remove = useMutation({
+    mutationFn: (stepId: string) => apiRequest("DELETE", `${key}/${stepId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [key] });
+      queryClient.invalidateQueries({ queryKey: [`/api/leases/${lease.id}/per-sqft`] });
+    },
+  });
   // The rent each step produces, by the same engine the rent-charge generator bills with.
-  const steps: RentScheduleStepInput[] = (q.data?.steps ?? []).map((s) => ({
+  const steps = (q.data?.steps ?? []).map((s) => ({
     ...s,
     effectiveMonth: String(s.effectiveMonth).slice(0, 10),
     cpiIndexBase: s.cpiIndexBase == null ? null : Number(s.cpiIndexBase),
@@ -308,16 +318,33 @@ function ScheduleCard({ lease }: { lease: CommercialLease }) {
           <p className="text-sm text-muted-foreground" data-testid="commercial-no-steps">No steps — this lease bills its flat monthly rent.</p>
         ) : (
           <ul className="text-sm divide-y divide-border/40" data-testid="commercial-steps">
-            {steps.map((s) => (
-              <li key={s.effectiveMonth} className="py-1.5 flex justify-between gap-3">
+            {steps.map((s, i) => (
+              <li key={s.id} className="py-1.5 flex flex-wrap items-center justify-between gap-x-3">
                 <span>
                   {s.effectiveMonth.slice(0, 7)} · {s.stepType === "fixed_amount" ? `set to ${$(s.amountCents)}` : s.stepType === "fixed_pct" ? `+${(s.pctBps ?? 0) / 100}%` : `CPI ${s.cpiIndexBase} → ${s.cpiIndexCurrent}`}
                 </span>
-                <span className="tabular-nums">{$(effectiveBaseRentForMonth(lease.monthlyRentCents, steps, s.effectiveMonth))}/month</span>
+                <span className="flex items-center gap-2">
+                  <span className="tabular-nums">{$(effectiveBaseRentForMonth(lease.monthlyRentCents, steps, s.effectiveMonth))}/month</span>
+                  <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setRemoving(q.data!.steps[i])} aria-label={`Remove the ${s.effectiveMonth.slice(0, 7)} rent step`} data-testid={`commercial-step-remove-${s.id}`}>
+                    Remove
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
         )}
+        {remove.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-step-refusal">{msg(remove.error)}</p>}
+        <ConfirmDialog
+          open={removing !== null}
+          onOpenChange={(open) => { if (!open) setRemoving(null); }}
+          title="Remove this rent step?"
+          description={removing ? `The rent will no longer change from ${String(removing.effectiveMonth).slice(0, 7)}. To put the step back you would add it again.` : ""}
+          confirmLabel="Remove step"
+          onConfirm={() => {
+            if (removing) remove.mutate(removing.id);
+            setRemoving(null);
+          }}
+        />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
           <Field id="rs-month" label="From month" type="month" value={month} onChange={setMonth} />
           <Pick id="rs-type" label="Step" value={type} options={STEP_TYPES} onChange={setType} />
@@ -351,8 +378,17 @@ function CamCard({ lease }: { lease: CommercialLease }) {
   const [sqft, setSqft] = useState("");
   const [fee, setFee] = useState("");
   const [grossUp, setGrossUp] = useState("");
+  const [asking, setAsking] = useState(false);
+  const adds = grossUp.trim() === "" ? null : Number(grossUp);
+  const addsReadable = adds === null || (adds >= 0 && adds <= 100);
+  // What the pool would start from, read off the recorded expenses.
+  const costs = useQuery<{ poolActualCents: number }>({
+    queryKey: [`${key}/recorded-costs?from=${from}&to=${to}&categories=${cats.join(",")}`],
+    enabled: open && from !== "" && to !== "" && to >= from && cats.length > 0,
+    staleTime: 0, // an expense added on the next tab changes it
+  });
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (grossUpConfirmed: boolean) =>
       apiRequest("POST", key, {
         poolKind: kind,
         periodStart: from,
@@ -360,7 +396,8 @@ function CamCard({ lease }: { lease: CommercialLease }) {
         recoverableCategories: cats,
         totalRentableSqft: parse(sqft),
         adminFeeBps: parse(fee, 100),
-        grossUpPct: grossUp.trim() === "" ? null : Number(grossUp),
+        grossUpPct: adds,
+        ...(grossUpConfirmed ? { grossUpConfirmed } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [key] });
@@ -384,7 +421,7 @@ function CamCard({ lease }: { lease: CommercialLease }) {
         ) : pools.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="commercial-no-pools">No CAM pools for this property yet.</p>
         ) : (
-          pools.map((p) => <PoolRow key={p.id} pool={p} leaseId={lease.id} />)
+          pools.map((p) => <PoolRow key={p.id} pool={p} leaseId={lease.id} poolsKey={key} />)
         )}
         {open ? (
           <div className="rounded-md border border-border p-3 space-y-3" data-testid="commercial-pool-form">
@@ -394,8 +431,12 @@ function CamCard({ lease }: { lease: CommercialLease }) {
               <Field id="cp-to" label="Period end" type="date" value={to} onChange={setTo} />
               <Field id="cp-sqft" label="Building rentable sqft" value={sqft} onChange={setSqft} />
               <Field id="cp-fee" label="Admin fee (%)" value={fee} onChange={setFee} />
-              <Field id="cp-grossup" label="Gross-up (%)" value={grossUp} onChange={setGrossUp} />
+              <Field id="cp-grossup" label="Gross-up: percent to add to the costs" value={grossUp} onChange={setGrossUp} describedBy="cp-grossup-help" />
             </div>
+            <p id="cp-grossup-help" className="text-xs text-muted-foreground" data-testid="commercial-grossup-help">
+              This is added on top of the recorded costs. It isn't an occupancy. If your lease says "grossed up to 95%
+              occupancy" and the building was 80% full, the costs go up by 95 ÷ 80, so enter 18.75. Leave it blank to add nothing.
+            </p>
             <fieldset>
               <legend className="text-xs mb-1">Recoverable categories (the lease decides which — none are preselected)</legend>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-1">
@@ -411,10 +452,35 @@ function CamCard({ lease }: { lease: CommercialLease }) {
                 ))}
               </div>
             </fieldset>
-            <p className="text-xs text-muted-foreground">A pool's definition cannot be edited after it is saved — check it first.</p>
-            <Button size="sm" disabled={!from || !to || cats.length === 0 || create.isPending} onClick={() => create.mutate()} data-testid="commercial-pool-save">
+            {!addsReadable ? (
+              <p className="text-xs text-destructive" role="alert" data-testid="commercial-grossup-range">Enter a gross-up from 0 to 100.</p>
+            ) : costs.isError ? (
+              <QueryErrorState error={costs.error instanceof Error ? costs.error : null} onRetry={() => costs.refetch()} compact title="Couldn't add up the recorded costs" />
+            ) : costs.isLoading ? <Skeleton className="h-9" /> : costs.data && (
+              <p className="text-sm" role="status" data-testid="commercial-pool-total">{poolTotalText(costs.data.poolActualCents, adds)}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              A pool can't be edited after it is saved, so check it first. A wrong one can be deleted while no statement has been made from it.
+            </p>
+            <Button
+              size="sm"
+              disabled={!from || !to || cats.length === 0 || !addsReadable || create.isPending}
+              onClick={() => (adds !== null && looksLikeOccupancy(adds) ? setAsking(true) : create.mutate(false))}
+              data-testid="commercial-pool-save"
+            >
               Save pool
             </Button>
+            {create.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-pool-refusal">{msg(create.error)}</p>}
+            <ConfirmDialog
+              open={asking}
+              onOpenChange={setAsking}
+              title={`Add ${adds ?? 0}% on top of the costs?`}
+              description={`${occupancyQuestion(adds ?? 0)}${costs.data && costs.data.poolActualCents > 0 ? ` ${poolTotalText(costs.data.poolActualCents, adds)}` : ""}`}
+              confirmLabel={`Add ${adds ?? 0}%`}
+              cancelLabel="Change it"
+              variant="default"
+              onConfirm={() => { setAsking(false); create.mutate(true); }}
+            />
           </div>
         ) : (
           <Button size="sm" variant="outline" onClick={() => setOpen(true)} data-testid="commercial-pool-new">New pool</Button>
@@ -424,7 +490,17 @@ function CamCard({ lease }: { lease: CommercialLease }) {
   );
 }
 
-function PoolRow({ pool, leaseId }: { pool: CamPool; leaseId: string }) {
+/** The pool's total as it stands: the recorded costs, and what the gross-up makes of them. */
+function poolTotalText(actualCents: number, adds: number | null): string {
+  if (actualCents === 0) {
+    return `No costs are recorded yet in these categories for this period.${adds ? ` Every $1,000 you record will count as ${$(grossUpCents(100_000, adds))}.` : ""}`;
+  }
+  return adds
+    ? `${$(actualCents)} is recorded so far. Adding ${adds}% makes this pool's total ${$(grossUpCents(actualCents, adds))}, before any admin fee.`
+    : `${$(actualCents)} is recorded so far, and that is this pool's total before any admin fee.`;
+}
+
+function PoolRow({ pool, leaseId, poolsKey }: { pool: CamPool; leaseId: string; poolsKey: string }) {
   const key = `/api/cam-pools/${pool.id}/reconciliations`;
   const q = useQuery<{ reconciliations: CamReconciliation[] }>({ queryKey: [key] });
   const [billed, setBilled] = useState("");
@@ -432,6 +508,20 @@ function PoolRow({ pool, leaseId }: { pool: CamPool; leaseId: string }) {
     mutationFn: () => apiRequest("POST", `${key}/generate`, { leaseId, estimatedBilledCents: parse(billed, 100) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [key] }),
   });
+  const [deleting, setDeleting] = useState<"pool" | "statement" | null>(null);
+  const deletePool = useMutation({
+    mutationFn: () => apiRequest("DELETE", `/api/cam-pools/${pool.id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [poolsKey] }),
+  });
+  const deleteStatement = useMutation({
+    mutationFn: () => apiRequest("DELETE", `${key}/${leaseId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [key] });
+      run.reset();
+      deletePool.reset();
+    },
+  });
+  const adds = pool.grossUpPct != null ? Number(pool.grossUpPct) : null;
   const mine = q.data?.reconciliations.find((r) => r.leaseId === leaseId);
   const kindLabel = POOL_KINDS.find(([k]) => k === pool.poolKind)?.[1] ?? pool.poolKind;
   return (
@@ -441,8 +531,13 @@ function PoolRow({ pool, leaseId }: { pool: CamPool; leaseId: string }) {
         Recovers: {pool.recoverableCategories.map((c) => PROPERTY_EXPENSE_CATEGORY_LABELS[c as keyof typeof PROPERTY_EXPENSE_CATEGORY_LABELS] ?? c).join(", ")}
         {pool.totalRentableSqft != null && ` · building ${pool.totalRentableSqft.toLocaleString("en-US")} sqft`}
         {pool.adminFeeBps != null && ` · admin fee ${pool.adminFeeBps / 100}%`}
-        {pool.grossUpPct != null && ` · gross-up ${Number(pool.grossUpPct)}%`}
+        {adds !== null && ` · gross-up adds ${adds}% on top of the costs`}
       </p>
+      {adds !== null && looksLikeOccupancy(adds) && (
+        <p className="text-xs text-acr-warning" data-testid={`commercial-pool-occupancy-${pool.id}`}>
+          Check the {adds}%: it is added to the costs. If your lease says "up to {adds}% occupancy", this pool's total is too high. Delete the pool and add it again.
+        </p>
+      )}
       {q.isLoading ? <Skeleton className="h-9" /> : q.isError ? (
         <QueryErrorState error={q.error instanceof Error ? q.error : null} onRetry={() => q.refetch()} compact title="Couldn't load this pool's reconciliations" />
       ) : mine ? (
@@ -465,6 +560,41 @@ function PoolRow({ pool, leaseId }: { pool: CamPool; leaseId: string }) {
         </Button>
       </div>
       {run.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-reconcile-refusal">{msg(run.error)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {mine && (
+          <Button size="sm" variant="ghost" disabled={deleteStatement.isPending} onClick={() => setDeleting("statement")} data-testid={`commercial-statement-delete-${pool.id}`}>
+            Delete this lease's statement
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={deletePool.isPending}
+          onClick={() => setDeleting("pool")}
+          aria-label={`Delete the ${kindLabel} pool for ${pool.periodStart} to ${pool.periodEnd}`}
+          data-testid={`commercial-pool-delete-${pool.id}`}
+        >
+          Delete pool
+        </Button>
+      </div>
+      {deleteStatement.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-statement-delete-refusal">{msg(deleteStatement.error)}</p>}
+      {deletePool.isError && <p className="text-xs text-destructive" role="alert" data-testid="commercial-pool-delete-refusal">{msg(deletePool.error)}</p>}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        title={deleting === "statement" ? "Delete this lease's statement?" : "Delete this pool?"}
+        description={
+          deleting === "statement"
+            ? "The statement is removed from RangeMeridian and can't be brought back. If you already sent it to the tenant, tell them it is withdrawn."
+            : `${kindLabel}, ${pool.periodStart} to ${pool.periodEnd}. The expenses it recovers stay on the Expenses tab. A pool that a statement was made from is kept.`
+        }
+        confirmLabel={deleting === "statement" ? "Delete statement" : "Delete pool"}
+        onConfirm={() => {
+          if (deleting === "statement") deleteStatement.mutate();
+          else deletePool.mutate();
+          setDeleting(null);
+        }}
+      />
     </div>
   );
 }

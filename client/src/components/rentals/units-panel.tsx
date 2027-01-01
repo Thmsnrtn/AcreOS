@@ -1059,6 +1059,30 @@ function BulkCreateDialog({
 // headers or guess column meanings — a mis-guessed column here would silently
 // write the wrong rent onto somebody's tenancy.
 
+/** A row the import does not bring in whole, in the server's words. */
+interface RowLeftOut {
+  /** Counted from 1, as the rows were read. */
+  row: number;
+  unit: string;
+  message: string;
+}
+
+const LEFT_OUT_SHOWN = 10;
+
+function RowsLeftOut({ rows, title, testId }: { rows: RowLeftOut[]; title: string; testId: string }) {
+  if (rows.length === 0) return null;
+  const more = rows.length - LEFT_OUT_SHOWN;
+  return (
+    <div className="mt-1 text-acr-warning" data-testid={testId}>
+      <p>{title}</p>
+      <ul className="list-disc pl-4">
+        {rows.slice(0, LEFT_OUT_SHOWN).map((r) => <li key={r.row}>{`Row ${r.row}, ${r.unit}: ${r.message}`}</li>)}
+      </ul>
+      {more > 0 && <p>{`And ${more} more ${more === 1 ? "row" : "rows"}.`}</p>}
+    </div>
+  );
+}
+
 /** What the import answers with, as far as this dialog reads it. */
 interface RentRollImportSummary {
   createdUnits?: number;
@@ -1070,7 +1094,7 @@ interface RentRollImportSummary {
   endedLeases?: number;
   futureStartLeases?: number;
   partialPeriodLeases?: number;
-  skippedRows?: unknown[];
+  rowsLeftOut?: RowLeftOut[];
   leadPaint?: Parameters<typeof ImportedLeadPaint>[0]["notice"] | null;
 }
 
@@ -1119,19 +1143,21 @@ function RentRollImportDialog({
   const hasTenants = parsed.rows.some((r) => !r.isVacant);
   const over = parsed.rows.filter(leaseIsOver).length;
 
+  const roll = {
+    state: state.toUpperCase(),
+    // The roll-level default for every row that does not carry its own
+    // kind. This is the field that finally lets a park be imported AS a
+    // park instead of as 60 apartments.
+    unitKind: kind,
+    currentMonthRent: monthRent ?? undefined,
+    units: parsed.rows,
+  };
+  const readable = parsed.rows.length > 0 && parsed.errors.length === 0 && stateCodeOf(state) !== null;
   // onDone() invalidates the unit list and the occupancy snapshot; the leases
   // it created are on the Leases tab beside this one.
   const run = useMutation({
-    mutationFn: () =>
-      postJson<RentRollImportSummary>(`/api/parcels/${propertyId}/rent-roll/import`, {
-        state: state.toUpperCase(),
-        // The roll-level default for every row that does not carry its own
-        // kind. This is the field that finally lets a park be imported AS a
-        // park instead of as 60 apartments.
-        unitKind: kind,
-        currentMonthRent: monthRent ?? undefined,
-        units: parsed.rows,
-      }),
+    // The rows as typed, so the screen knows which ones its answer is about.
+    mutationFn: (_rows: string) => postJson<RentRollImportSummary>(`/api/parcels/${propertyId}/rent-roll/import`, roll),
     onSuccess: (result) => {
       setSummary(result);
       toast({
@@ -1142,6 +1168,21 @@ function RentRollImportDialog({
       onDone();
     },
     onError: (e) => toast({ title: getErrorTitle(e), description: getErrorMessage(e), variant: "destructive" }),
+  });
+  // Which rows would be left out, before anything is saved. Once these rows are
+  // in, the result below says it instead.
+  const checking = open && hasTenants && readable && !run.isPending && !(summary && run.variables === text);
+  const check = useQuery({
+    queryKey: [`/api/parcels/${propertyId}/rent-roll/preview`, text, state, run.submittedAt],
+    enabled: checking,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      // A pause in typing first; another key press starts this over.
+      await new Promise((r) => setTimeout(r, 400));
+      if (signal.aborted) throw new Error("The rows changed.");
+      return postJson<{ rowsLeftOut?: RowLeftOut[] }>(`/api/parcels/${propertyId}/rent-roll/preview`, roll);
+    },
   });
 
   return (
@@ -1210,6 +1251,12 @@ function RentRollImportDialog({
                 never charged rent. If the tenant stayed on, write MTM as the lease end.
               </p>
             )}
+            {checking && check.data && <RowsLeftOut rows={check.data.rowsLeftOut ?? []} title="These rows won't come in whole:" testId="import-preview-left-out" />}
+            {checking && check.isError && (
+              <p className="text-acr-warning" data-testid="import-preview-failed">
+                Couldn't check which of these rows will be left out. The import names them when it is done.
+              </p>
+            )}
           </div>
 
           {hasTenants && (
@@ -1248,11 +1295,7 @@ function RentRollImportDialog({
               ] as const).filter(([n]) => !!n).map(([n, why]) => (
                 <p key={why} className="mt-1" data-testid="import-result-uncharged">{`${n} of the leases: ${why}.`}</p>
               ))}
-              {Array.isArray(summary.skippedRows) && summary.skippedRows.length > 0 && (
-                <p className="text-muted-foreground mt-1">
-                  {summary.skippedRows.length} rows were skipped, so no tenancy was created for them.
-                </p>
-              )}
+              <RowsLeftOut rows={summary.rowsLeftOut ?? []} title="These rows did not come in whole:" testId="import-result-left-out" />
               {asksLeadPaint && summary.leadPaint && <ImportedLeadPaint propertyId={propertyId} notice={summary.leadPaint} />}
             </div>
           )}
@@ -1265,7 +1308,7 @@ function RentRollImportDialog({
             // quietly bring in fewer tenancies than the operator pasted. Fix
             // the named lines first.
             disabled={parsed.rows.length === 0 || parsed.errors.length > 0 || stateCodeOf(state) === null || (hasTenants && monthRent === null) || run.isPending}
-            onClick={() => run.mutate()}
+            onClick={() => run.mutate(text)}
             data-testid="button-import-rent-roll-submit"
           >
             {Verbs.IMPORT} {parsed.rows.length} rows

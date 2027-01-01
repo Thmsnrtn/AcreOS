@@ -18,7 +18,10 @@
  *   browse    activity_log receipts (agent 'pax', action 'browse_web') today —
  *             every outcome counts; an attempted visit is a call.
  *   batchRows rows created by create_properties_batch today, read from the
- *             `rowsCreated` its receipt carries in `after`.
+ *             `rowsCreated` its receipt carries in `after`, plus the rows in
+ *             batches asked today that still wait for a tap. The tap itself is
+ *             not judged, so without them several batches could each fit the
+ *             cap and together go far past it.
  *
  * BOUNDARIES (consistent on purpose):
  *   asks / browse   deny when used >= cap BEFORE the action, so the cap-th
@@ -37,7 +40,7 @@
  * and this module never touches the platform's own AI-cost accounting.
  */
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { activityLog, paxSends, pendingActions } from "@shared/schema";
 import type { PaxLimits, PaxStance } from "@shared/pax-controls";
 import { PAX_LIMIT_COPY } from "@shared/pax-glossary";
@@ -120,7 +123,21 @@ const realSeams: PaxUsageSeams = {
           gte(activityLog.createdAt, since),
         ),
       );
-    return Number(row?.n ?? 0);
+    const asked = sql`${pendingActions.args}->'properties'`;
+    const [waiting] = await db
+      .select({ n: sql<number>`coalesce(sum(case when jsonb_typeof(${asked}) = 'array' then jsonb_array_length(${asked}) else 0 end), 0)::int` })
+      .from(pendingActions)
+      .where(
+        and(
+          eq(pendingActions.organizationId, orgId),
+          eq(pendingActions.toolName, "create_properties_batch"),
+          // "approved" is one being carried out now: its receipt is not written yet.
+          inArray(pendingActions.status, ["pending", "approved"]),
+          gt(pendingActions.expiresAt, clock.now()),
+          gte(pendingActions.createdAt, since),
+        ),
+      );
+    return Number(row?.n ?? 0) + Number(waiting?.n ?? 0);
   },
   async creditsSince(orgId, since) {
     // pax_sends rows exist only for sends that went out; the join reads each
