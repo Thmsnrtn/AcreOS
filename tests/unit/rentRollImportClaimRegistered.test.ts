@@ -183,15 +183,20 @@ describe("buy_and_hold (g) B-1: each behaviour the source names is where the cod
   it("the import writes in one transaction, and a stated lease's charge is the platform planner's verdict", () => {
     const [imp] = postHandlers("/rent-roll/import");
     expect(imp.match(/db\.transaction\(/g)?.length).toBe(1);
-    expect(imp).toMatch(/const planned = planCurrentMonthCharge\(\{/);
+    // 2027-01-01: the preview asks the same question, so the verdict is in one function both call.
+    expect(imp).toMatch(/const planned = importedMonthCharge\(u, today\);/);
     expect(imp).toMatch(/seed = planned\.charge;/);
-    expect(constInit("planCurrentMonthCharge") === "", "planCurrentMonthCharge is a function, not a const").toBe(true);
-    let plannerBody = "";
-    routeSf().forEachChild(function walk(n): void {
-      if (ts.isFunctionDeclaration(n) && n.name?.text === "planCurrentMonthCharge" && n.body) plannerBody = stripComments(n.body.getText());
-      ts.forEachChild(n, walk);
-    });
-    expect(plannerBody).toMatch(/planRentCharges\(\{/);
+    const body = (name: string) => {
+      let found = "";
+      routeSf().forEachChild(function walk(n): void {
+        if (ts.isFunctionDeclaration(n) && n.name?.text === name && n.body) found = stripComments(n.body.getText());
+        ts.forEachChild(n, walk);
+      });
+      return found;
+    };
+    expect(body("rowsToBeLeftOut")).toMatch(/importedMonthCharge\(u, args\.today\)/);
+    expect(body("importedMonthCharge")).toMatch(/return planCurrentMonthCharge\(\{/);
+    expect(body("planCurrentMonthCharge")).toMatch(/planRentCharges\(\{/);
   });
 
   it("the units panel is the client caller: it posts the pasted roll to the import", () => {

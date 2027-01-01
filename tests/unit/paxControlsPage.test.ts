@@ -566,16 +566,16 @@ describe("My county sites", () => {
     expect(text('[data-testid="my-sites-empty"]')).toBe(PAX_MY_SITES_COPY.empty);
   });
 
-  it("adding extracts the host from a pasted address and PATCHes the whole list", async () => {
+  it("adding keeps the pasted page with its host and PATCHes the whole list", async () => {
     serveSites(SITES);
     await mount();
     await typeInto(q('[data-testid="input-site-label"]'), "Cochise treasurer");
     await typeInto(q('[data-testid="input-site-address"]'), "https://Treasurer.Example.gov/search?x=1");
     await submitForm();
     expect(sitePatches()).toHaveLength(1);
-    expect(sitePatches()[0][2]).toEqual({ mySites: [...SITES, { host: "treasurer.example.gov", label: "Cochise treasurer" }] });
+    expect(sitePatches()[0][2]).toEqual({ mySites: [...SITES, { host: "treasurer.example.gov", page: "/search?x=1", label: "Cochise treasurer" }] });
     expect(toasts.map((t) => t.title)).toContain(PAX_MY_SITES_COPY.added("Cochise treasurer"));
-    expect(q('[data-testid="my-site-treasurer.example.gov"]')).not.toBeNull();
+    expect(text('[data-testid="my-site-treasurer.example.gov/search?x=1"]')).toContain("treasurer.example.gov/search?x=1");
   });
 
   it("a site added without a name is listed under its host", async () => {
@@ -600,13 +600,34 @@ describe("My county sites", () => {
     expect(sitePatches()).toHaveLength(0);
   });
 
-  it("does not add a site twice", async () => {
+  // 2026-12-31: another page on a listed website used to be refused as a repeat,
+  // which kept out a second county on a shared records site. Only the same page is.
+  it.each([
+    ["the same page twice", "https://assessor.example.gov/", "", "alreadyListed"],
+    ["a name that is taken", "https://assessor.example.gov/other", "COCHISE assessor ", "nameTaken"],
+    ["an address with a port", "https://assessor.example.gov:8443/other", "", "hasPort"],
+    ["an address that is too long", `https://assessor.example.gov/?q=${"a".repeat(600)}`, "", "tooLong"],
+  ] as const)("refuses %s, says why, and sends nothing", async (_name, address, name, line) => {
     serveSites(SITES);
     await mount();
-    await typeInto(q('[data-testid="input-site-address"]'), "https://assessor.example.gov/other");
+    await typeInto(q('[data-testid="input-site-label"]'), name);
+    await typeInto(q('[data-testid="input-site-address"]'), address);
     await submitForm();
-    expect(text('[data-testid="my-sites-problem"]')).toBe(PAX_MY_SITES_COPY.alreadyListed);
+    expect(text('[data-testid="my-sites-problem"]')).toBe(PAX_MY_SITES_COPY[line]);
     expect(sitePatches()).toHaveLength(0);
+  });
+
+  it("a second county on a listed website is added, and removing one leaves the other", async () => {
+    serveSites([{ host: "records.example.com", label: "Cochise" }]);
+    await mount();
+    await typeInto(q('[data-testid="input-site-label"]'), "Pima");
+    await typeInto(q('[data-testid="input-site-address"]'), "https://records.example.com/pima/search");
+    await submitForm();
+    expect(sitePatches()[0][2]).toEqual({
+      mySites: [{ host: "records.example.com", label: "Cochise" }, { host: "records.example.com", page: "/pima/search", label: "Pima" }],
+    });
+    await click(q('[data-testid="button-remove-site-records.example.com"]'));
+    expect(sitePatches()[1][2]).toEqual({ mySites: [{ host: "records.example.com", page: "/pima/search", label: "Pima" }] });
   });
 
   it("removing PATCHes the list without that site, and the icon button has a label", async () => {

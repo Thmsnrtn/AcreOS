@@ -18,9 +18,11 @@
  *     an amount.
  * A late fee, and any charge that is not rent, is the tenant's.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { TenantPart } from "@shared/rental/lateFeeProposal";
 import { rentCharges, rentPayments, rentalLeases } from "@shared/schema";
 import { db } from "../../db";
+import type { RentLedgerTx } from "./paymentPosting";
 import { totalOutstandingCents } from "./rentCollection";
 
 export interface SharedCharge {
@@ -80,6 +82,57 @@ export function tenantShareOf(input: {
   const tenantCents = left(owed.reduce((s, o) => s + o.tenant, 0), paid - input.hapPaidCents, balanceCents);
   const housingAuthorityCents = left(owed.reduce((s, o) => s + o.hap, 0), input.hapPaidCents, balanceCents - tenantCents);
   return { subsidised, balanceCents, tenantCents, housingAuthorityCents, unassignedCents: balanceCents - tenantCents - housingAuthorityCents };
+}
+
+/** A charge as the late-fee reckoning reads it. */
+type DatedCharge = SharedCharge & { id: string; dueDate: string; chargedForMonth: string; balanceCents: number };
+
+/**
+ * The tenant's own part of each charge, for a late fee: a tenant is late only on
+ * their own part, and a percentage is a percentage of that part.
+ *
+ * The tenant's money (everything paid that the housing authority didn't pay)
+ * goes to their part of the rent, oldest first, before any late fee, wherever
+ * the payment itself landed. What is left unpaid is never more than the charge
+ * still owes. Rent with no recorded split is not known to be anyone's.
+ */
+function tenantPartsOf(charges: readonly DatedCharge[], hapPaidCents: number): Map<string, TenantPart> {
+  const oldestFirst = [...charges].sort((a, b) => `${a.dueDate}${a.chargedForMonth}`.localeCompare(`${b.dueDate}${b.chargedForMonth}`));
+  let money = Math.max(0, charges.reduce((s, c) => s + c.paidCents, 0) - Math.max(0, hapPaidCents));
+  const parts = new Map<string, TenantPart>();
+  for (const c of oldestFirst) {
+    const known = c.chargeType !== "base_rent" || c.hapPortionCents !== null || c.tenantPortionCents !== null;
+    const shareCents = sides(c).tenant - Math.max(0, c.lateFeeCents);
+    const paid = Math.min(money, shareCents);
+    money -= paid;
+    parts.set(c.id, { known, shareCents, unpaidCents: Math.min(shareCents - paid, Math.max(0, c.balanceCents)) });
+  }
+  return parts;
+}
+
+/** A housing authority pays part of this charge. Every other charge keeps the rules it always had. */
+export const hasHousingAuthorityPart = (lease: { isSection8?: boolean | null }, charge: { hapPortionCents?: number | null }) =>
+  lease.isSection8 === true || (charge.hapPortionCents ?? 0) > 0;
+
+/** `tenantPartsOf` for every charge on these leases, by charge id. */
+export async function loadTenantParts(organizationId: number, leaseIds: readonly string[], from: Pick<RentLedgerTx, "select"> = db): Promise<Map<string, TenantPart>> {
+  const parts = new Map<string, TenantPart>();
+  const ids = [...new Set(leaseIds)];
+  if (ids.length === 0) return parts;
+  const hap = await from
+    .select({ leaseId: rentPayments.leaseId, cents: sql<string>`coalesce(sum(${rentPayments.allocatedCents}), 0)` })
+    .from(rentPayments)
+    .where(and(eq(rentPayments.organizationId, organizationId), inArray(rentPayments.leaseId, ids), eq(rentPayments.payorType, "hap")))
+    .groupBy(rentPayments.leaseId);
+  const charges = await from
+    .select()
+    .from(rentCharges)
+    .where(and(eq(rentCharges.organizationId, organizationId), inArray(rentCharges.leaseId, ids)));
+  const paidByAuthority = new Map(hap.map((h) => [h.leaseId, Number(h.cents)]));
+  for (const id of ids) {
+    for (const [chargeId, part] of tenantPartsOf(charges.filter((c) => c.leaseId === id), paidByAuthority.get(id) ?? 0)) parts.set(chargeId, part);
+  }
+  return parts;
 }
 
 /** The housing authority's payments are read before the charges: one that lands in between then counts as the tenant's, which asks for less. */

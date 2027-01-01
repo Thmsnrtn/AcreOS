@@ -48,9 +48,13 @@ import { queryClient } from "../../client/src/lib/queryClient";
 
 let root: Root;
 let box: HTMLDivElement;
+const scrolled: Element[] = [];
 let answer: (url: string) => { status?: number; body: unknown };
 beforeEach(() => {
   answer = () => ({ body: {} });
+  scrolled.length = 0;
+  // jsdom has no scrolling of its own.
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const { status = 200, body } = answer(String(input));
     return new Response(JSON.stringify(body), { status });
@@ -81,12 +85,14 @@ describe("the phone property page", () => {
     await act(async () => at("mobile-property-comps")!.click());
     await settle();
     expect(box.textContent).toContain("the comparables");
+    expect(scrolled.map((el) => el.textContent)).toEqual(["Comparables"]);
   });
   it("the full page opened any other way starts on Overview, and does not run a search", async () => {
     window.history.pushState({}, "", "/parcels/7?desktop=1");
     await show(<ParcelDetailPage />);
     expect(box.textContent).toContain("Comparables");
     expect(box.textContent).not.toContain("the comparables");
+    expect(scrolled).toEqual([]);
   });
 });
 
