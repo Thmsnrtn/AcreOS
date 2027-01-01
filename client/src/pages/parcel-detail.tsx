@@ -14,44 +14,22 @@
  * Auth: gated via App.tsx ProtectedRoute wrapper.
  */
 
-import { useState } from "react";
 import { useRoute, useSearch, Link } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobilePropertyDetail } from "@/components/mobile/MobilePropertyDetail";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useTerm } from "@/hooks/use-persona";
 import { useOrganization } from "@/hooks/use-organization";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
 import { usd } from "@/lib/format";
 import {
   ArrowLeft,
@@ -70,6 +48,7 @@ import {
 import type { Property, LandStatus } from "@shared/schema";
 import { buildBlindOfferPrefillSearch } from "@shared/blindOfferPrefill";
 import { landStatusCategory, landStatusHoldReason } from "@shared/land-status-copy";
+import { LAND_STATUS_LABELS, LandStatusVerificationCard } from "@/components/parcels/land-status-card";
 import { SubdivisionTab } from "@/components/parcels/subdivision-tab";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { CompsAnalysis } from "@/components/comps-analysis";
@@ -92,28 +71,6 @@ const STATUS_LABELS: Record<string, string> = {
   listed: "Listed",
   sold: "Sold",
 };
-
-// Aniyah §2 — Indian-Country / federal trust land status. Display labels
-// for the seven landStatus values defined in shared/schema.ts.
-const LAND_STATUS_LABELS: Record<LandStatus, string> = {
-  fee: "Fee simple",
-  tribal_trust: "Tribal trust",
-  individual_trust: "Individual trust (allotment)",
-  restricted_fee: "Restricted fee",
-  fee_within_reservation: "Fee within reservation",
-  off_reservation_trust: "Off-reservation trust",
-  unknown: "Not yet verified",
-};
-
-const LAND_STATUS_OPTIONS: LandStatus[] = [
-  "fee",
-  "tribal_trust",
-  "individual_trust",
-  "restricted_fee",
-  "fee_within_reservation",
-  "off_reservation_trust",
-  "unknown",
-];
 
 const STATUS_TONES: Record<string, string> = {
   prospect: "bg-muted text-muted-foreground",
@@ -639,153 +596,5 @@ function LandStatusBanner({ property }: { property: Property }) {
         </p>
       </div>
     </div>
-  );
-}
-
-// ─── Aniyah §2 — Land Status Verification Card ──────────────────────────────
-// Manual-verify dropdown + confirmation dialog. POSTs PATCH
-// /api/properties/:id/land-status with audit logging on the server.
-// TODO(LAR-overlay): Phase B will pre-fill this from the BIA Land Area
-// Representations shapefile. Phase A is manual only.
-function LandStatusVerificationCard({ property }: { property: Property }) {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const currentStatus = (property.landStatus ?? "unknown") as LandStatus;
-  const [pending, setPending] = useState<LandStatus | null>(null);
-  const [notes, setNotes] = useState("");
-
-  const mutation = useMutation({
-    mutationFn: async (next: { landStatus: LandStatus; verificationNotes?: string }) => {
-      const res = await apiRequest("PATCH", `/api/properties/${property.id}/land-status`, next);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/properties/${property.id}`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
-      toast({
-        title: "Land status updated",
-        description: "Audit log entry recorded.",
-      });
-      setPending(null);
-      setNotes("");
-    },
-    onError: (err: Error) => {
-      toast({
-        title: "Couldn't update land status",
-        description: err.message,
-        variant: "destructive",
-      });
-    },
-  });
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-          Land status verification
-        </CardTitle>
-        <CardDescription>
-          Required before auto-valuation, auto-offer, or auto-contract will run on this parcel.
-          Tribal trust and restricted-fee parcels (25 USC §177, 25 CFR §152) require BIA approval
-          for any title transfer. When in doubt, leave as &quot;Not yet verified&quot; — automation
-          stays blocked.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-1.5">
-          <Label className="text-xs uppercase tracking-wide text-muted-foreground">
-            Current status
-          </Label>
-          <div className="text-sm font-medium">{LAND_STATUS_LABELS[currentStatus]}</div>
-        </div>
-
-        <div className="grid gap-1.5">
-          <Label htmlFor="land-status-select" className="text-sm font-medium">
-            Set verified land status
-          </Label>
-          <Select
-            value={pending ?? currentStatus}
-            onValueChange={(v) => setPending(v as LandStatus)}
-          >
-            <SelectTrigger id="land-status-select" data-testid="land-status-select">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {LAND_STATUS_OPTIONS.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {LAND_STATUS_LABELS[s]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {pending && pending !== currentStatus ? (
-          <div className="grid gap-1.5">
-            <Label htmlFor="land-status-notes" className="text-sm font-medium">
-              Verification notes (optional, recorded in audit log)
-            </Label>
-            <Textarea
-              id="land-status-notes"
-              data-testid="land-status-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Confirmed via BIA realty office records 2026-04-30 — fee patent recorded 1956."
-              rows={3}
-            />
-          </div>
-        ) : null}
-      </CardContent>
-
-      <AlertDialog
-        open={pending !== null && pending !== currentStatus}
-        onOpenChange={(open) => {
-          if (!open) setPending(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirm land status change</AlertDialogTitle>
-            <AlertDialogDescription>
-              You are setting parcel #{property.id} to{" "}
-              <strong>{pending ? LAND_STATUS_LABELS[pending] : ""}</strong>. This is a regulated
-              decision and will be recorded in the audit log. Auto-valuation, auto-offer, and
-              auto-contract will{" "}
-              {pending === "fee" ? "BE ENABLED" : "remain BLOCKED"} for this parcel.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="px-0 pb-2 text-xs text-muted-foreground">
-            Regulatory basis: 25 USC §177, 25 CFR §152, applicable tribal law.
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={mutation.isPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              data-testid="land-status-confirm"
-              disabled={mutation.isPending}
-              onClick={(e) => {
-                e.preventDefault();
-                if (pending) {
-                  mutation.mutate({
-                    landStatus: pending,
-                    verificationNotes: notes.trim() || undefined,
-                  });
-                }
-              }}
-            >
-              {mutation.isPending ? "Saving…" : "Confirm"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/*
-        Phase A ships manual verification. Phase B will auto-resolve from
-        the BIA Land Area Representations shapefile overlay; tracked in
-        docs/archive/exhaustive-completion/founder-dashboard-extraction-queue.md.
-        Removed customer-facing "TODO" footer 2026-05-26 — internal-only
-        note now lives here as a code comment.
-      */}
-    </Card>
   );
 }
