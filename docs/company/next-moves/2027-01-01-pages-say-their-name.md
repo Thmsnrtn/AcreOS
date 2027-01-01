@@ -15,6 +15,8 @@
 
 **Proof.** New tests: `topBarNamesThePage`, `everyPageNamesItself` (parses every app shell in the client and fails on a page with no name) and `phoneLayoutFaults`. Opened again after the change, the 194 pages have no squeezed button and no misplaced icon, and "Accept" ends 9 pixels before the round button at 320, 375 and 390 wide. 12 deliberate breaks were each caught by a test. The tests around it: 2428 passed. Every lint and ratchet step of `npm run check` passes and the commit hook type-checked it. CI runs the rest.
 
+One repo-wide test, `financeLadderAsksThroughKernel.test.ts`, ran past its two-minute limit on the busy coverage run. It parsed every file to drop comments. It now parses only files that hold one of the names it looks for. A live name still fails it, and a name in a comment still doesn't. The tests around the audit's fixes: 979 passed.
+
 **Left open.**
 - The tests pin the styles that decide each size. They don't measure a layout, so a new squeezed button needs another look in a browser.
 - Pages that need a record's number in their address were not part of this pass.
