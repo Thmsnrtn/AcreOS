@@ -9,6 +9,8 @@ import { db } from "../db";
 import { sql, type SQL } from "drizzle-orm";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
+import { DOCUMENT_IMPORTED } from "../services/importedDocuments";
+import { pgErrorCode } from "../storage/pgErrorCode";
 
 /**
  * Retention rules: each entry defines a table, the timestamp column to check,
@@ -35,6 +37,30 @@ import { clock } from "../utils/clock";
  * correspondence against BOTH files, so a reader that widens what it returns
  * without widening what is kept fails rather than silently losing rows.
  */
+
+/**
+ * ── THE SAME DEFECT, THREE MORE TIMES (2027-01-01) ─────────────────────────
+ * Receipts were not the only records kept in this table. The purge was also
+ * deleting, 90 days on:
+ *   - the files a customer imported onto a lead. The `document_imported` row IS
+ *     the document: the lead's list, the download, the export and the import's
+ *     undo all read it, and nothing else points at the stored file;
+ *   - the texts people sent to opt out or back in, word for word, which is the
+ *     evidence that a stop was honoured;
+ *   - a report that a deal's wiring instructions changed, which the deal's fraud
+ *     check reads for as long as the deal is open.
+ * `action` is NOT NULL, so NOT IN is safe. retentionKeepsRecords.test.ts finds
+ * the writers and the readers itself and fails when one is missing here.
+ */
+const KEPT_ACTIVITY_ACTIONS = [
+  DOCUMENT_IMPORTED,
+  "tcpa_opt_out",
+  "tcpa_opt_in",
+  "tcpa_opt_in_not_applied",
+  "tcpa_carrier_opt_in_not_applied",
+  "wire_change_reported",
+];
+
 const retentionRules: Array<{
   table: string;
   column: string;
@@ -60,9 +86,10 @@ const retentionRules: Array<{
     retainDays: 90,
     label: "Activity logs",
     orgColumn: "organization_id",
-    // Pax receipts live in this table and are never purged. See the block above.
-    keepWhere: sql` AND agent_type IS DISTINCT FROM 'pax'`,
-    keepReason: "Pax receipts (agent_type = 'pax') are the autopilot's accountability record and are retained indefinitely",
+    // Pax receipts and the records named above live in this table and are never purged.
+    keepWhere: sql` AND agent_type IS DISTINCT FROM 'pax' AND action NOT IN (${sql.join(KEPT_ACTIVITY_ACTIONS.map((a) => sql`${a}`), sql`, `)})`,
+    keepReason:
+      "Pax receipts (agent_type = 'pax') are the autopilot's accountability record; imported documents, opt-out texts and wire-change reports are the customer's own records",
   },
   // 2026-07 audit: activity_events (the polymorphic customer timeline) is a
   // DIFFERENT table from activity_log and was growing forever — the deal/
@@ -235,8 +262,10 @@ export async function runDataRetention(): Promise<{
       // table that had not been created, in a job whose whole purpose is
       // deleting rows. A destructive job that cannot fail loudly is a
       // destructive job nobody is watching.
-      const code = (err as { code?: string })?.code;
-      if (code === UNDEFINED_TABLE) {
+      // Through pgErrorCode: Drizzle hands on its own error with Postgres's
+      // inside, so the code is not on `err` itself. Read there, a missing table
+      // counted as a failure and every nightly run reported one (2027-01-01).
+      if (pgErrorCode(err) === UNDEFINED_TABLE) {
         logger.debug(`[data-retention] ${rule.label}: table ${rule.table} does not exist yet, skipped`);
       } else {
         failures.push({ label: rule.label, error: err instanceof Error ? err.message : String(err) });

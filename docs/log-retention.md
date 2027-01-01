@@ -20,7 +20,7 @@ provider default).
 | Sentry error events | **90 days** | Sentry (managed) | Sentry plan default |
 | Application logs (Fly.io stdout) | **~3 days** (Fly default) | Fly.io log shipper | Provider default — **extend via log drain in production** |
 | `audit_events` table | **Indefinite** (append-only, never auto-purged) | PostgreSQL | DB constraint: append-only triggers (migration 0049) |
-| `activity_log` table | **90 days** | PostgreSQL | `server/jobs/dataRetention.ts` (nightly 03:00 UTC) |
+| `activity_log` table | **90 days**, except Pax receipts, imported documents, texts to opt out or back in, and wire-change reports, which are kept | PostgreSQL | `server/jobs/dataRetention.ts` (nightly 03:00 UTC) |
 | `job_health_logs` table | **30 days** | PostgreSQL | `server/jobs/dataRetention.ts` |
 | `agent_events` table | **60 days** | PostgreSQL | `server/jobs/dataRetention.ts` |
 | `ai_telemetry_events` table | **30 days** | PostgreSQL | `server/jobs/dataRetention.ts` |

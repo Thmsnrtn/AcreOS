@@ -22,6 +22,7 @@ import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { buyBoxCriteriaSchema } from "@shared/wholesale/buyBox";
 import { buyBoxVersionsFor, triageForOrg } from "./services/wholesale/buyBoxTriage";
+import { pgErrorCode } from "./storage/pgErrorCode";
 
 const router = Router();
 
@@ -58,7 +59,7 @@ router.post("/buy-box", async (req: AuthenticatedRequest, res: Response) => {
     } catch (err) {
       // Two saves raced for the same next version: the unique constraint
       // refused the second, which is the append-only guarantee working.
-      if ((err as { code?: string })?.code === "23505") {
+      if (pgErrorCode(err) === "23505") {
         return sendError(res, 409, "CONFLICT", "Your buy box was saved from another tab at the same moment. Reload and save again.");
       }
       throw err;

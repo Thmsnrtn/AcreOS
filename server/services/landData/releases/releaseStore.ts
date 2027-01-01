@@ -22,6 +22,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { datasetReleasePointer, datasetReleases } from "@shared/schema";
 import { DATASET, releaseIdOf, summarizeRelease, validateManifest, verifyReleaseId, type ReleaseManifest } from "./releaseManifest";
 import { currentRelease, promote, rollback, type PointerEntry, type PointerHistory, type PointerMove } from "./releasePointer";
+import { pgErrorCode } from "../../../storage/pgErrorCode";
 
 async function conn() {
   return (await import("../../../db")).db;
@@ -103,7 +104,7 @@ export async function loadPointerHistory(dataset: string = DATASET): Promise<Poi
 
 export type PointerRequest = { kind: "promote"; releaseId: string } | { kind: "rollback"; toReleaseId?: string };
 
-const isUniqueViolation = (err: unknown): boolean => (err as { code?: string } | null)?.code === "23505";
+const isUniqueViolation = (err: unknown): boolean => pgErrorCode(err) === "23505";
 
 /**
  * Move the pointer: promote a stored release (minting its name) or roll back

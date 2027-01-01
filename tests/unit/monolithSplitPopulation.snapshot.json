@@ -1509,6 +1509,7 @@
       "orgsStillServiced",
       "persistMorningPulse",
       "pgEnvFromDatabaseUrl",
+      "pgErrorCode",
       "pgMajorFromVersionNum",
       "pipeline",
       "planAllowance",
