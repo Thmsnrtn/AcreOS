@@ -40,6 +40,7 @@ import { usePaxNeedsYou } from "@/hooks/usePaxNeedsYou";
 import { ReceiptsStrip, type ReceiptItem } from "@/components/today/ReceiptsStrip";
 import { trackEvent } from "@/lib/telemetry";
 import { CashStrip, type AcquiredBookToday } from "@/components/today/CashStrip";
+import type { RentSnapshot } from "@shared/rental/rentSnapshot";
 import { TodayActivityFeed } from "@/components/today/ActivityFeed";
 import { MorningBrief, type BriefCard } from "@/components/today/MorningBrief";
 import { ParcelAlerts } from "@/components/today/ParcelAlerts";
@@ -75,6 +76,10 @@ interface TodayPayload {
     pendingPayments30: number;
     lateCount: number;
     acquired?: AcquiredBookToday | null;
+    agreedDealsCount?: number;
+    openNotesCount?: number;
+    rent?: RentSnapshot | null;
+    rentUnavailable?: boolean;
     /** 90-day weekly series for the cash strip's sparklines (may be absent). */
     cashHistory?: number[];
     openDealsValueHistory?: number[];
@@ -866,6 +871,10 @@ export default function TodayPage() {
             acquired: cash?.acquired,
             openDealsCount: cash?.openDealsCount ?? 0,
             openDealsValue: cash?.openDealsValue ?? 0,
+            agreedDealsCount: cash?.agreedDealsCount ?? 0,
+            openNotesCount: cash?.openNotesCount,
+            rent: cash?.rent,
+            rentUnavailable: cash?.rentUnavailable,
           }}
         />
       )}

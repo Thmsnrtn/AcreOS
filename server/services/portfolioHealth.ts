@@ -21,13 +21,20 @@ import {
 } from '../../shared/schema';
 import { and, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 
-import { TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { RESOLVED_DEAL_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "../utils/clock";
-import { alertRecords } from "@shared/portfolio-health/alertRecords";
+import { alertRecords, type AlertRecords } from "@shared/portfolio-health/alertRecords";
+import { liveDeal, liveProperty } from "../storage/liveBook";
 import { liveNote } from "../storage/liveNotes";
 import { openNote } from "../storage/openNotes";
 import { customerAlertOnly, toCustomerAlert } from "./customerAlerts";
 import { alertsVisibleTo, type LeadViewer } from "./noticeLeadScope";
+/** The newest maturity date a note alert has held, or null for an alert without one. */
+const latestOf = (metadata: unknown): string | null => {
+  const latest = (metadata as { latest?: unknown } | null)?.latest;
+  return typeof latest === "string" ? latest : null;
+};
+
 const STALE_LEAD_DAYS = 90;
 const STUCK_DEAL_DAYS = 45;
 const STALE_AVM_DAYS = 90;
@@ -45,6 +52,8 @@ type HealthAlertType = (typeof PORTFOLIO_HEALTH_ALERT_TYPES)[number];
  * - condition present, alert DISMISSED: nothing is inserted. A dismissal holds
  *   for as long as the condition does. (Before, the dedupe read only open
  *   alerts, so the next Today load re-inserted every dismissed alert.)
+ *   One exception: another note passing maturity after a dismissal is news, so
+ *   that alert opens again (`latest` is the newest maturity date it has held);
  * - condition present, no alert: one is inserted;
  * - condition gone: every open or dismissed alert of that type is resolved, so
  *   a recurrence raises a fresh alert instead of reviving an old one.
@@ -63,7 +72,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
   // 2026-12-20 item 5): a delinquent note past maturity is the most at risk,
   // and an active-only read left it out of the alert.
   const overdueNotes = await db
-    .select({ id: notes.id })
+    .select({ id: notes.id, maturityDate: notes.maturityDate })
     .from(notes)
     .where(
       and(
@@ -84,7 +93,10 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       organizationId: orgId,
       relatedEntityType: 'note',
       status: 'new',
-      metadata: alertRecords(overdueNotes.map(n => n.id)),
+      metadata: {
+        ...alertRecords(overdueNotes.map(n => n.id)),
+        latest: new Date(Math.max(...overdueNotes.map((n) => n.maturityDate?.getTime() ?? 0))).toISOString(),
+      },
     });
   }
 
@@ -127,8 +139,8 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
     .where(
       and(
         eq(deals.organizationId, orgId),
-        ne(deals.status, 'closed'),
-        ne(deals.status, 'cancelled'),
+        notInArray(deals.status, [...RESOLVED_DEAL_STATUSES]),
+        liveDeal(),
         lt(deals.updatedAt, stuckDealThreshold),
       )
     );
@@ -156,6 +168,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
       and(
         eq(properties.organizationId, orgId),
         ne(properties.status, 'sold'),
+        liveProperty(),
         lt(properties.updatedAt, staleAvmThreshold),
       )
     );
@@ -177,7 +190,7 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`portfolio_health:${orgId}`}))`);
     const live = await tx
-      .select({ id: systemAlerts.id, type: systemAlerts.type, status: systemAlerts.status })
+      .select({ id: systemAlerts.id, type: systemAlerts.type, status: systemAlerts.status, metadata: systemAlerts.metadata })
       .from(systemAlerts)
       .where(
         and(
@@ -198,6 +211,22 @@ export async function runPortfolioHealthJob(orgId: number): Promise<void> {
             .where(and(eq(systemAlerts.organizationId, orgId), inArray(systemAlerts.id, rows.map((r) => r.id))));
         }
         continue;
+      }
+      const held = rows.map((r) => latestOf(r.metadata)).filter((d): d is string => d !== null).sort().at(-1) ?? null;
+      const latest = latestOf(current.metadata);
+      if (latest !== null) {
+        // It never moves back: paying off the newest note is not news.
+        const newest = held !== null && held > latest ? held : latest;
+        current.metadata = { ...(current.metadata as AlertRecords), latest: newest };
+        const dismissed = rows.filter((r) => r.status === 'dismissed');
+        if (dismissed.length > 0) {
+          const joined = held !== null && latest > held;
+          await tx
+            .update(systemAlerts)
+            .set({ title: current.title, message: current.message, metadata: current.metadata, ...(joined ? { status: 'new' } : {}) })
+            .where(and(eq(systemAlerts.organizationId, orgId), inArray(systemAlerts.id, dismissed.map((r) => r.id))));
+          continue;
+        }
       }
       const open = rows.filter((r) => r.status !== 'dismissed');
       if (open.length > 0) {

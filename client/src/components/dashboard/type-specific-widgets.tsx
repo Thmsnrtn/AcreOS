@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import type { RentSnapshot } from "@shared/rental/rentSnapshot";
 import { motion } from "@/lib/motion-features";
 import { useQuery } from "@tanstack/react-query";
 import { okOrThrow, listFrom } from "@/lib/fetch-honesty";
@@ -496,12 +497,7 @@ function FlipperWidgets() {
 interface LandlordDashboard {
   hasData: boolean;
   activeLeases?: number;
-  rent?: {
-    mtdCollectedCents: number;
-    mtdBilledCents: number;
-    mtdCollectedPct: number;
-    lateCount: number;
-  };
+  rent?: RentSnapshot;
   maintenanceOpenCount?: number;
   expiringNext30Count?: number;
 }
@@ -529,7 +525,8 @@ function BuyAndHoldWidgets() {
   if (isLoading) return <Skeleton className="h-32" />;
   if (!live?.hasData) return null;  // Trey's W-5 lesson: hide widget when empty
 
-  const collectedPct = live.rent?.mtdCollectedPct ?? 0;
+  const billed = live.rent?.billedCents ?? 0;
+  const collectedPct = billed > 0 ? Math.round(((live.rent?.collectedCents ?? 0) / billed) * 100) : 0;
   return (
     <motion.div
       variants={staggerContainer}
@@ -546,9 +543,9 @@ function BuyAndHoldWidgets() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{fmtUsdK(live.rent?.mtdCollectedCents ?? 0)}</p>
+            <p className="text-2xl font-bold">{fmtUsdK(live.rent?.collectedCents ?? 0)}</p>
             <p className="text-xs text-muted-foreground mt-1">
-              {collectedPct}% of {fmtUsdK(live.rent?.mtdBilledCents ?? 0)} billed
+              {collectedPct}% of {fmtUsdK(billed)} billed
             </p>
           </CardContent>
         </Card>
@@ -563,8 +560,8 @@ function BuyAndHoldWidgets() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{live.rent?.lateCount ?? 0}</p>
-            <p className="text-xs text-muted-foreground mt-1">unpaid past due date</p>
+            <p className="text-2xl font-bold">{live.rent?.lateLeases ?? 0}</p>
+            <p className="text-xs text-muted-foreground mt-1">leases with rent past due</p>
           </CardContent>
         </Card>
       </motion.div>

@@ -734,12 +734,13 @@ export type AutopilotSend = typeof autopilotSends.$inferSelect;
 // the GET payload can subtract resolved/snoozed items and shrink the queue
 // toward the rewarding "you're clear for today" zero-state.
 //
-//   • status "done"      — handled in place; hide permanently.
-//   • status "dismissed" — not relevant; hide permanently.
+//   • status "done"      — handled in place; hide for as long as it is this event.
+//   • status "dismissed" — not relevant; hide for as long as it is this event.
 //   • status "snoozed"   — hide until snoozedUntil, then re-surface.
 //
 // The item id is the SAME synthetic string the queue builder emits
-// (e.g. "stale-lead-42", "priority-follow-up"). It is intentionally NOT a FK —
+// (e.g. "stale-lead-42.2026-11-02", "priority-follow-up"); the day names the
+// event, so a later one is a new id. It is intentionally NOT a FK —
 // the underlying entity may be a lead, deal, observation, task, or a purely
 // computed priority with no row at all. Leading-org composite index keeps the
 // per-tenant subtract a single index probe (Tahoe shard-readiness).

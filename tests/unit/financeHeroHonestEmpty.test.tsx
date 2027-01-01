@@ -20,7 +20,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const P = vi.hoisted(() => ({ persona: "wholesaler" as string }));
+const P = vi.hoisted(() => ({ persona: "wholesaler" as string, rent: null as unknown }));
 vi.mock("@/hooks/use-persona", () => ({
   usePersona: () => P.persona,
   useTerm: (k: string) => (k === "entity.property.plural" ? "Properties" : k),
@@ -35,6 +35,7 @@ import { PersonaFinanceHero } from "../../client/src/components/finance/PersonaF
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 afterEach(() => {
+  P.rent = null;
   act(() => root?.unmount());
   host?.remove();
   root = null;
@@ -50,7 +51,11 @@ async function render(persona: string, summary: unknown | "fail", key: string[] 
     defaultOptions: {
       queries: {
         retry: false,
-        queryFn: async () => {
+        queryFn: async ({ queryKey }) => {
+          if (queryKey[0] === "/api/landlord/dashboard") {
+            if (P.rent === "fail") throw new Error("500: boom");
+            return P.rent;
+          }
           if (summary === "fail") throw new Error("500: boom");
           return summary;
         },
@@ -121,7 +126,7 @@ describe("wholesaler hero — the average fee", () => {
 
 describe("projects hero — the margin", () => {
   it("nothing sold: the margin is '—' with its reason, never 0.0%", async () => {
-    const h = await render("landlord", {
+    const h = await render("fix_flipper", {
       ...BASE,
       projects: { netMtd: 0, grossMarginPct: null, top: [] },
     });
@@ -157,6 +162,52 @@ describe("projects hero — the margin", () => {
     const h = await render("landlord", { ...BASE, projects: null });
     expect(byTestId(h, "projects-pnl-error")).toBeTruthy();
     expect(byTestId(h, "text-projects-net-mtd")).toBeNull();
+  });
+});
+
+describe("landlord hero — this month's rent", () => {
+  const RENT = { activeLeases: 3, sampleLeases: 0, collectedCents: 240_000, billedCents: 360_000, lateCents: 125_050, lateLeases: 1 };
+  const SOLD_NOTHING = { ...BASE, projects: { netMtd: null, grossMarginPct: null, top: [] } };
+  const hero = async (rent: unknown, summary: unknown = SOLD_NOTHING) => {
+    P.rent = rent;
+    const h = await render("landlord", summary);
+    for (let i = 0; i < 200 && h.querySelector("[aria-busy]"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    return h;
+  };
+
+  it("rent in, rent charged and what is late, with the rent roll one tap away", async () => {
+    const h = await hero({ hasData: true, rent: RENT });
+    expect(byTestId(h, "text-rent-collected")?.textContent).toBe("$2,400");
+    expect(byTestId(h, "text-rent-billed")?.textContent).toBe("$3,600");
+    expect(byTestId(h, "text-rent-late")?.textContent).toBe("$1,250.50");
+    expect(h.textContent).toContain("On 1 lease, from any month");
+    expect(byTestId(h, "link-finance-rent-roll")?.getAttribute("href")).toBe("/rent-roll");
+    expect(byTestId(h, "text-projects-margin"), "no project card for a landlord who sells nothing").toBeNull();
+  });
+
+  it("a landlord who has sold still gets the project figures, under the rent", async () => {
+    const h = await hero({ hasData: true, rent: RENT }, { ...BASE, projects: { netMtd: 1000, grossMarginPct: 33.3, top: [] } });
+    expect(byTestId(h, "text-projects-margin")?.textContent).toBe("33.3%");
+    expect(h.textContent!.indexOf("Collected this month")).toBeLessThan(h.textContent!.indexOf("33.3%"));
+  });
+
+  it("no lease, and only the sample one: said so, never three zeros", async () => {
+    expect(byTestId(await hero({ hasData: false }), "text-rent-empty")).toBeTruthy();
+    act(() => root?.unmount());
+    const h = await hero({ hasData: true, rent: { activeLeases: 0, sampleLeases: 1, collectedCents: 0, billedCents: 0, lateCents: 0, lateLeases: 0 } });
+    expect(byTestId(h, "text-rent-empty")).toBeTruthy();
+    expect(byTestId(h, "text-rent-sample-excluded")?.textContent).toContain("1 sample lease");
+  });
+
+  it("rent still owed on ended leases is shown though no lease is active", async () => {
+    const h = await hero({ hasData: true, rent: { ...RENT, activeLeases: 0 } });
+    expect(byTestId(h, "text-rent-late")).toBeTruthy();
+  });
+
+  it("rent that could not be read: an error with retry, not zeros", async () => {
+    const h = await hero("fail");
+    expect(byTestId(h, "finance-rent-error")).toBeTruthy();
+    expect(byTestId(h, "text-rent-collected")).toBeNull();
   });
 });
 

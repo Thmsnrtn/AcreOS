@@ -384,7 +384,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
     });
 
     it("recent offers: only those on a property Ana may know about", async () => {
-      const offers = async (who: string) => ids((await as(who).get("/api/pax/insights")).body.expiringOffers).sort();
+      const offers = async (who: string) => ids((await as(who).get("/api/pax/insights")).body.unansweredOffers).sort();
       expect(await offers(ANA)).toEqual([deal.ana]);
       expect(await offers(OWNER)).toEqual([deal.ana, deal.ben].sort());
     });
