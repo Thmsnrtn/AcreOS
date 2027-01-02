@@ -257,7 +257,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   const [isExporting, setIsExporting] = useState(false);
   const { mutate: deleteNote, isPending: isDeleting } = useDeleteNote();
   const { toast } = useToast();
-  const { data: portfolioSummary } = useQuery<{
+  const { data: portfolioSummary, isLoading: summaryLoading } = useQuery<{
     totalNotes: number;
     activeNotes: number;
     totalPortfolioValue: number;
@@ -330,6 +330,32 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
   // delinquent or defaulted note is the one a customer most needs to post to.
   const payableNotes = enrichedNotes.filter(n => NOTE_STATUSES_TAKING_PAYMENT.has(String(n.status)));
   const totalPortfolio = book?.openBalance ?? 0;
+  // H-DEF-4 — the acquired book on this shared surface, labelled as its own
+  // book and never merged into the figures of the loans the lender wrote.
+  const acquired = portfolioSummary?.byBook?.acquired;
+  // Every note here was bought and none written: the figures below would all
+  // read zero over a book that is not empty, so the acquired book leads.
+  const onlyAcquired = notes !== undefined && notes.length === 0 && (acquired?.totalNotes ?? 0) > 0;
+  const acquiredBookCard = acquired && acquired.totalNotes > 0 && (
+    <Card className="mb-6" data-testid="acquired-book-summary">
+      <CardHeader className="pb-2">
+        <CardTitle className="acr-section-h2 text-section-h2">Acquired book</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-sm text-muted-foreground">
+          {acquired.activeNotes} active of {acquired.totalNotes} acquired notes ·{" "}
+          {usd(acquired.totalPortfolioValue)} outstanding ·{" "}
+          {usd(acquired.totalMonthlyPayment)}/mo scheduled
+          {acquired.delinquentCount > 0
+            ? ` · ${acquired.delinquentCount} past due`
+            : ""}
+        </p>
+        <Button asChild size="sm" variant="outline" className="mt-3">
+          <Link href="/notes" data-testid="link-acquired-book">Open your acquired notes</Link>
+        </Button>
+      </CardContent>
+    </Card>
+  );
   const monthlyIncome = book?.performingMonthly ?? 0;
   const totalPrincipal = figures?.totalPrincipal ?? 0;
 
@@ -452,27 +478,10 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               the entry point. For note_investor / wholesaler / flipper
               the hero is the entry point and the area chart is
               suppressed in favor of the persona-shaped representation. */}
-          <PersonaFinanceHero />
+          {onlyAcquired && acquiredBookCard}
+          {!(onlyAcquired && persona === "note_investor") && <PersonaFinanceHero />}
 
-          {/* H-DEF-4 — the acquired book on this shared surface, labelled
-              as its own book (never merged into the serviced figures). */}
-          {portfolioSummary?.byBook?.acquired && portfolioSummary.byBook.acquired.totalNotes > 0 && (
-            <Card className="mb-6" data-testid="acquired-book-summary">
-              <CardHeader className="pb-2">
-                <CardTitle className="acr-section-h2 text-section-h2">Acquired book</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  {portfolioSummary.byBook.acquired.activeNotes} active of {portfolioSummary.byBook.acquired.totalNotes} acquired notes ·{" "}
-                  {usd(portfolioSummary.byBook.acquired.totalPortfolioValue)} outstanding ·{" "}
-                  {usd(portfolioSummary.byBook.acquired.totalMonthlyPayment)}/mo scheduled
-                  {portfolioSummary.byBook.acquired.delinquentCount > 0
-                    ? ` · ${portfolioSummary.byBook.acquired.delinquentCount} past due`
-                    : ""}
-                </p>
-              </CardContent>
-            </Card>
-          )}
+          {!onlyAcquired && acquiredBookCard}
 
           {/* W5b — deals closed and realised profit, from closed-deal records
               only; refuses the profit figure when a cost basis is missing. */}
@@ -553,7 +562,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
           {/* The four note totals belong to a note book: a landlord or a
               wholesaler with none was shown four zeros. */}
-          {showNoteLedger && (
+          {showNoteLedger && !onlyAcquired && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-6">
@@ -675,7 +684,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               {/* Loading + empty states render outside the scrolling table
                   container so their content doesn't get clipped by the
                   horizontal-overflow behavior used for the desktop table. */}
-              {isLoading ? (
+              {isLoading || (notes?.length === 0 && summaryLoading) ? (
                 <div className="space-y-2 p-4" aria-busy="true" aria-label="Loading notes">
                   {Array.from({ length: 3 }).map((_, i) => (
                     <div key={i} className="flex items-center gap-3">
@@ -692,6 +701,14 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
                 <p className="p-6 text-sm text-muted-foreground" role="status" data-testid="text-notes-unavailable">
                   Your notes are unavailable until they load. Use Try again above — nothing was lost.
                 </p>
+              ) : onlyAcquired ? (
+                <EmptyState
+                  icon={FileText}
+                  headline="No loans of your own yet"
+                  subtitle={`This list holds the loans you write yourself. The ${acquired?.totalNotes === 1 ? "note" : `${acquired?.totalNotes} notes`} you acquired ${acquired?.totalNotes === 1 ? "is" : "are"} on the Acquired notes page.`}
+                  cta={{ label: "Open your acquired notes", onClick: () => navigate("/notes"), "data-testid": "finance-open-acquired" }}
+                  actionIcon={null}
+                />
               ) : !enrichedNotes || enrichedNotes.length === 0 ? (
                 <EmptyState
                   icon={FileText}
