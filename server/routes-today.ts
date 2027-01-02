@@ -67,6 +67,7 @@ import { inLeadScope, type AssignedLeadScope } from "./storage/leadScope";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { observationsVisibleTo, type LeadViewer } from "./services/noticeLeadScope";
 import { tasksVisibleTo } from "./services/recordsForViewer";
+import { withDeletedRecords } from "./services/deletedTaskRecords";
 import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./storage/todayPropertyReads";
 
 import { ACTIVE_DEAL_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
@@ -84,6 +85,8 @@ import { routeParam } from "./utils/routeParams";
 const router = Router();
 
 const priorityRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
+/** A task also has "urgent". The queue shows it as high and puts it first among them. */
+const taskRank: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 type DecisionSource =
   | "pax-priority"
@@ -1232,25 +1235,27 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
 
   // Today's tasks → ai-queue rows (mirrors today.tsx todayActions block).
   const today = await orgToday(orgId, now);
-  const taskItems: DecisionItem[] = tasks
-    .filter((t) => {
-      if (t.status === "completed" || t.status === "done") return false;
-      if (!t.dueDate) return false;
-      return taskDueState(new Date(t.dueDate), today) !== "later";
-    })
+  // Only open work: the same two statuses the Tasks page counts as due.
+  const dueTasks = tasks.filter((t) => {
+    if (t.status !== "pending" && t.status !== "in_progress") return false;
+    if (!t.dueDate) return false;
+    return taskDueState(new Date(t.dueDate), today) !== "later";
+  });
+  const taskItems: DecisionItem[] = (await withDeletedRecords(orgId, dueTasks))
     .map((t) => {
       const overdue = t.dueDate ? taskDueState(new Date(t.dueDate), today) === "overdue" : false;
       return {
         id: eventId(`task-${t.id}`, t.dueDate),
         source: "ai-queue" as const,
-        priority: (t.priority as "high" | "medium" | "low") ?? "medium",
+        priority: t.priority === "urgent" || t.priority === "high" ? "high" : t.priority === "low" ? "low" : "medium",
         title: t.title,
-        description: t.dueDate
-          ? `${overdue ? "Overdue · " : ""}Due ${taskDueLabel(new Date(t.dueDate))}`
-          : (t.description ?? ""),
+        description: [
+          t.dueDate ? `${overdue ? "Overdue · " : ""}Due ${taskDueLabel(new Date(t.dueDate))}` : (t.description ?? ""),
+          ...(t.recordDeleted ? [`The ${t.entityType} was deleted`] : []),
+        ].join(" · "),
         actionLabel: "Open task",
-        actionUrl: "/pipeline",
-        rank: 100 + (overdue ? 0 : 10) + (priorityRank[t.priority] ?? 1),
+        actionUrl: `/tasks?task=${t.id}`,
+        rank: 100 + (overdue ? 0 : 10) + (taskRank[t.priority] ?? taskRank.medium),
         // The only class that can honestly claim "overdue": a real dueDate
         // already in the past. Due-today tasks are time-sensitive.
         urgency: (overdue ? "overdue" : "time") as QueueUrgency,

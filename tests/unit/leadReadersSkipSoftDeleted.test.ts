@@ -189,6 +189,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/dataPortability.ts", owner: "generateFullExport", shape: "builder", n: 1, cls: "deliberate", why: "the org's full export includes its trash (restorable rows are still its data)" },
   { file: "server/services/dealMachineFeedstock.ts", owner: "matchOrgTaxListings", shape: "builder", n: 1, cls: "compliance", why: "skips listings already among the org's leads: a deleted (possibly opted-out) owner is not re-proposed as new" },
   { file: "server/services/dealPatternCloning.ts", owner: "extractPattern", shape: "builder", n: 1, cls: "by-id", why: "a property's seller of record" },
+  { file: "server/services/deletedTaskRecords.ts", owner: "withDeletedRecords", shape: "builder", n: 1, cls: "deliberate", why: "says on a task that its lead was deleted: reads ONLY deleted leads (IS NOT NULL)" },
   { file: "server/services/dueDiligencePods.ts", owner: "researchOwner", shape: "builder", n: 1, cls: "by-id", why: "a property's seller of record" },
   { file: "server/services/executionEngine.ts", owner: "update_lead_status", shape: "builder", n: 1, cls: "by-id", why: "one lead by id" },
   { file: "server/services/expansionRadar.ts", owner: "scoreOrg", shape: "builder", n: 2, cls: "deliberate", why: "founder expansion radar: leads created per window is an activity count" },
