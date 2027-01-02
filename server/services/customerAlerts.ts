@@ -26,7 +26,9 @@ export function customerAlertOnly(): SQL | undefined {
 /**
  * The row as a customer is served it:
  *  - `metadata` carries only the record count and its bounded id sample (all
- *    the alert page reads); whatever else a writer put there stays on the server;
+ *    the alert page reads) and, for matured notes, the newest maturity date
+ *    (Today's row is tied to it); whatever else a writer put there stays on the
+ *    server;
  *  - the tax-certificate alerts keep a dedupe marker in `message` and their
  *    words in `metadata.summary`, so the words are served;
  *  - the blocked-statement alert is written for the founder (rule numbers, a
@@ -38,7 +40,13 @@ export function toCustomerAlert(row: SystemAlert): SystemAlert {
   const served: SystemAlert = {
     ...row,
     message: typeof meta.summary === "string" && meta.summary.trim() !== "" ? meta.summary : row.message,
-    metadata: count > 0 ? { count, sampleIds: Array.isArray(meta.sampleIds) ? meta.sampleIds : [] } : null,
+    metadata: count > 0
+      ? {
+          count,
+          sampleIds: Array.isArray(meta.sampleIds) ? meta.sampleIds : [],
+          ...(typeof meta.latest === "string" ? { latest: meta.latest } : {}),
+        }
+      : null,
   };
   if (row.type === "periodic_statement_blocked_no_org_identity") {
     const n = typeof meta.statementsBlocked === "number" ? meta.statementsBlocked : null;

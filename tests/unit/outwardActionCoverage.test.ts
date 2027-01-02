@@ -160,7 +160,9 @@ const PROTECTABLE_SENDS = [
 // its checkout session, so a redelivered webhook replays instead of resending.
 // 50 -> 49 on 2027-01-01: the daily briefing passes a key made of the account and
 // the day, so a job that restarts part-way sends nobody a second copy.
-const UNPROTECTED_SEND_SITES_BASELINE = 49;
+// 49 -> 48 on 2027-01-01: a reply from the Inbox carries the key its page holds for
+// those words, so Send pressed again after a lost answer replays.
+const UNPROTECTED_SEND_SITES_BASELINE = 48;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

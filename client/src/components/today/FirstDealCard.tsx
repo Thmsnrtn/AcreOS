@@ -3,8 +3,9 @@
  * toward the org's first closed deal, derived server-side from its real
  * records (shared/growth/firstDeal.ts). "Ask Pax" opens the existing Pax rail
  * with a mentor question — Pax is not a new destination. Renders nothing once
- * the first deal has closed.
+ * the first deal has closed, or once this person has put the card away.
  */
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,18 +13,29 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/query-error-state";
-import { CheckCircle2, Circle, Flag } from "lucide-react";
+import { CheckCircle2, Circle, Flag, X } from "lucide-react";
 import { usePaxRail } from "@/contexts/pax-rail-context";
 import { usePersona, useVocabulary } from "@/hooks/use-persona";
 import { firstDealLadderFits } from "@/lib/personaFit";
 import { FIRST_DEAL_PROGRAM_DAYS, FIRST_DEAL_STEP_COUNT, type FirstDealStep } from "@shared/growth/firstDeal";
 
+const PUT_AWAY_KEY = "acreos-today-first-deal-put-away";
+const readPutAway = () => {
+  try {
+    return localStorage.getItem(PUT_AWAY_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 export function FirstDealCard() {
+  const [putAway, setPutAway] = useState(readPutAway);
   const q = useQuery<FirstDealStep>({ queryKey: ["/api/today/first-deal"] });
   const pax = usePaxRail();
   const persona = usePersona();
   const term = useVocabulary();
 
+  if (putAway) return null;
   if (q.isLoading) {
     return (
       <Card className="rounded-card shadow-acr-1" data-testid="card-first-deal-loading">
@@ -54,9 +66,27 @@ export function FirstDealCard() {
             <Flag className="w-4 h-4 text-primary" aria-hidden="true" />
             Your first deal
           </CardTitle>
-          <Badge variant="outline" className="tabular-nums" data-testid="first-deal-day">
-            {step.withinProgram ? `Day ${step.day} of ${FIRST_DEAL_PROGRAM_DAYS}` : `Day ${step.day}`}
-          </Badge>
+          <div className="flex items-center gap-1">
+            <Badge variant="outline" className="tabular-nums" data-testid="first-deal-day">
+              {step.withinProgram ? `Day ${step.day} of ${FIRST_DEAL_PROGRAM_DAYS}` : `Day ${step.day}`}
+            </Badge>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Put away the first deal card"
+              onClick={() => {
+                setPutAway(true);
+                try {
+                  localStorage.setItem(PUT_AWAY_KEY, "1");
+                } catch {
+                  // Private browsing: it stays away until the page is reloaded.
+                }
+              }}
+              data-testid="first-deal-put-away"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">

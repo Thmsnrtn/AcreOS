@@ -550,6 +550,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
           <DisclaimerBanner type="finance" />
 
+          {/* The four note totals belong to a note book: a landlord or a
+              wholesaler with none was shown four zeros. */}
+          {showNoteLedger && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-6">
@@ -622,6 +625,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
               </CardContent>
             </Card>
           </div>
+          )}
           {/* Real book only (founder ruling 2026-12-20, item 6): the tiles leave
               the "Try with sample data" notes out and say how many. */}
           <SampleExcludedNote
@@ -638,7 +642,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
             />
           )}
 
-          {figuresError && !figures && (
+          {showNoteLedger && figuresError && !figures && (
             <QueryErrorState
               error={figuresError as Error}
               onRetry={() => refetchFigures()}

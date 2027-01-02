@@ -12,13 +12,16 @@
  *                    to an engaged status (responded, negotiating, accepted…)
  *   accepted deal    the oldest real deal at accepted / in_escrow
  *   closed deals     real deals at a closed status
+ *   holdings         real leases and tax certificates: a landlord or tax
+ *                    investor with one is past the first deal, though no deal
+ *                    was ever closed here
  */
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { campaignDeliveryEvents, campaigns, conversations, deals, leads, mailShipments, messages, organizations } from "@shared/schema";
+import { campaignDeliveryEvents, campaigns, conversations, deals, leads, mailShipments, messages, organizations, rentalLeases, taxCertificates } from "@shared/schema";
 import { CLOSED_DEAL_STATUSES, ENGAGED_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { nextFirstDealStep, type FirstDealState, type FirstDealStep } from "@shared/growth/firstDeal";
-import { realDeal, realLead } from "../onboarding/sampleFilters";
+import { realDeal, realLead, realLease, realTaxCertificate } from "../onboarding/sampleFilters";
 import { clock } from "../../utils/clock";
 import { liveDeal } from "../../storage/liveBook";
 
@@ -32,7 +35,7 @@ async function firstDealStateForOrg(organizationId: number): Promise<FirstDealSt
     .limit(1);
   if (!org) return null;
 
-  const [leadRow, mailRow, campaignRow, outboundRow, repliedRow, closedRow, accepted] = await Promise.all([
+  const [leadRow, mailRow, campaignRow, outboundRow, repliedRow, closedRow, leaseRow, certificateRow, accepted] = await Promise.all([
     db
       .select({ c: sql<number>`count(*)::int` })
       .from(leads)
@@ -68,6 +71,14 @@ async function firstDealStateForOrg(organizationId: number): Promise<FirstDealSt
       .select({ c: sql<number>`count(*)::int` })
       .from(deals)
       .where(and(eq(deals.organizationId, organizationId), inArray(deals.status, [...CLOSED_DEAL_STATUSES]), liveDeal(), realDeal())),
+    db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(rentalLeases)
+      .where(and(eq(rentalLeases.organizationId, organizationId), realLease())),
+    db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(taxCertificates)
+      .where(and(eq(taxCertificates.organizationId, organizationId), realTaxCertificate())),
     db
       .select({
         id: deals.id,
@@ -110,6 +121,7 @@ async function firstDealStateForOrg(organizationId: number): Promise<FirstDealSt
     repliedLeadCount: n(repliedRow[0]?.c),
     acceptedDeal,
     closedDealCount: n(closedRow[0]?.c),
+    holdings: { leases: n(leaseRow[0]?.c), certificates: n(certificateRow[0]?.c) },
   };
 }
 
