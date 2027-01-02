@@ -259,8 +259,9 @@ export default function NotesTaxReadinessPage() {
                 {filingRefusal.message}
               </p>
               <p className="text-xs text-muted-foreground mt-2">
-                Your payment ledger and per-note interest totals are unaffected; the annual interest
-                report under Finance still shows what each borrower paid. Nothing here needs fixing on
+                Your payment ledger and per-note interest totals are unaffected; the{" "}
+                <Link href="/bookkeeping" className="text-primary underline underline-offset-4" data-testid="link-annual-interest-report">annual interest report</Link>{" "}
+                still shows what each borrower paid on the notes you wrote (not on notes you bought). Nothing here needs fixing on
                 your side — the form's direction is what is under review
                 {filingRefusal.details?.defect ? ` (${filingRefusal.details.defect})` : ""}.
               </p>
