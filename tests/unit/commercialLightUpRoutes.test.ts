@@ -188,7 +188,9 @@ describe("POST /api/cam-pools/:poolId/reconciliations/generate — a record, or 
   });
 
   it("uses the ledger's CAM charges when the period has any", async () => {
-    h.rowsByTable.set(rentCharges, [{ amountCents: 20_000 }, { amountCents: 12_000 }]);
+    // 2027-01-02: a charge names its lease, as the ledger's own rows do. The
+    // statement asks when only some of a renewed tenant's leases were charged.
+    h.rowsByTable.set(rentCharges, [{ leaseId: LEASE.id, amountCents: 20_000 }, { leaseId: LEASE.id, amountCents: 12_000 }]);
     const res = await runGenerate({});
     expect(res.statusCode).toBe(200);
     expect(h.inserts[0].values.estimatedBilledBasis).toBe("from_charges");

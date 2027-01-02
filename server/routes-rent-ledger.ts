@@ -121,7 +121,7 @@ import {
 } from "./services/customerMoneyRouting";
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
-import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { leaseLabels, leasesOnProperty, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { currentLeaseRents, leaseRentForMonths } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
 import { ledgerPartMonths, PartMonthRefused, postPartMonthRent } from "./services/rental/partMonthCharge";
@@ -150,6 +150,7 @@ import {
   looksLikeOccupancy,
   occupancyQuestion,
 } from "@shared/rental/camReconciliation";
+import { camBilledOnSomeLeasesOnly, camLeaseForPeriod, camTenancy } from "@shared/rental/camTenancy";
 import { computePercentageRent } from "@shared/rental/percentageRent";
 import { sumEffectiveBaseRentOverPeriod } from "@shared/rental/rentEscalation";
 import {
@@ -2792,14 +2793,19 @@ export function registerRentLedgerRoutes(app: Express): void {
   });
 
   // Delete one lease's statement in a pool: the step before the pool itself can go.
+  // A renewed tenant's statement is kept under one of their leases and can be deleted from any of them.
   app.delete("/api/cam-pools/:poolId/reconciliations/:leaseId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
+      const [lease] = await db.select().from(rentalLeases)
+        .where(and(eq(rentalLeases.id, routeParam(req.params.leaseId)), eq(rentalLeases.organizationId, orgId)));
+      if (!lease) return Errors.notFound(res, "Statement");
+      const { leases } = camTenancy(lease, await leasesOnProperty(orgId, lease.propertyId));
       const [gone] = await db.delete(camReconciliations)
         .where(and(
           eq(camReconciliations.organizationId, orgId),
           eq(camReconciliations.poolId, routeParam(req.params.poolId)),
-          eq(camReconciliations.leaseId, routeParam(req.params.leaseId)),
+          inArray(camReconciliations.leaseId, leases.map((l) => l.id)),
         ))
         .returning();
       if (!gone) return Errors.notFound(res, "Statement");
@@ -2821,6 +2827,8 @@ export function registerRentLedgerRoutes(app: Express): void {
   // the period, or a RECORD of what was billed (ledger CAM charges, else the
   // landlord's stated total) — and when the lease is already reconciled for the
   // same expenses in an overlapping pool. Provenance: generatedBy "engine".
+  // A tenant who renewed during the period has one statement over both leases,
+  // the same one from either (shared/rental/camTenancy.ts).
   // (The Stage-1 operator-entered writer was deleted — see camGenerateSchema.)
   app.post("/api/cam-pools/:poolId/reconciliations/generate", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -2842,6 +2850,11 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.badRequest(res, "This lease is not on the pool's property");
       }
 
+      const tenancy = camTenancy(lease, await leasesOnProperty(orgId, pool.propertyId));
+      const settled = camLeaseForPeriod(tenancy, pool);
+      if (settled.refusedReason !== null) return Errors.badRequest(res, settled.refusedReason);
+      const tenancyIds = tenancy.leases.map((l) => l.id);
+
       // The pool actual: recoverable OPERATING spend on the pool's property over
       // the period. The engine re-filters to operating + recoverable categories;
       // we hand it every row in the window.
@@ -2850,13 +2863,14 @@ export function registerRentLedgerRoutes(app: Express): void {
       // What the tenant was billed in CAM estimates over the period — a RECORD
       // only: the ledger's CAM charges, else the landlord's own stated total, else
       // nothing (the engine refuses). Never an assumed $0, never the lease's
-      // monthly estimate × the pool's months (resolveCamEstimatedBilled).
+      // monthly estimate × the pool's months (resolveCamEstimatedBilled). Every
+      // lease of the tenancy counts: some months were billed before the renewal.
       const camCharges = await db
-        .select({ amountCents: rentCharges.amountCents })
+        .select({ leaseId: rentCharges.leaseId, amountCents: rentCharges.amountCents })
         .from(rentCharges)
         .where(and(
           eq(rentCharges.organizationId, orgId),
-          eq(rentCharges.leaseId, lease.id),
+          inArray(rentCharges.leaseId, tenancyIds),
           eq(rentCharges.chargeType, "cam"),
           // A voided estimate was not billed: with none left, that is "no record", not $0.
           isNull(rentCharges.voidedAt),
@@ -2868,9 +2882,12 @@ export function registerRentLedgerRoutes(app: Express): void {
         statedCents: parsed.data.estimatedBilledCents ?? null,
       });
       if (billed.conflict) return Errors.badRequest(res, billed.conflict);
+      // The landlord entering the same total is them saying that it is all of it.
+      const partlyBilled = parsed.data.estimatedBilledCents == null ? camBilledOnSomeLeasesOnly(settled.terms, camCharges) : null;
+      if (partlyBilled) return Errors.badRequest(res, partlyBilled);
 
       // One expense recovers once: the other pools on this property that this
-      // lease already has a frozen reconciliation in.
+      // tenancy already has a frozen reconciliation in.
       const reconciledElsewhere = await db
         .select({
           poolKind: camExpensePools.poolKind,
@@ -2882,7 +2899,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         .innerJoin(camExpensePools, eq(camExpensePools.id, camReconciliations.poolId))
         .where(and(
           eq(camReconciliations.organizationId, orgId),
-          eq(camReconciliations.leaseId, lease.id),
+          inArray(camReconciliations.leaseId, tenancyIds),
           eq(camExpensePools.organizationId, orgId),
           eq(camExpensePools.propertyId, pool.propertyId),
           ne(camExpensePools.id, pool.id),
@@ -2908,12 +2925,12 @@ export function registerRentLedgerRoutes(app: Express): void {
           periodEnd: pool.periodEnd,
         },
         lease: {
-          camProRataBps: lease.camProRataBps,
-          rentableSqft: lease.rentableSqft,
-          camBaseYearStopCents: lease.camBaseYearStopCents,
-          leaseType: lease.leaseType,
-          termStart: String(lease.startDate),
-          termEnd: lease.endDate ? String(lease.endDate) : null,
+          camProRataBps: settled.lease.camProRataBps,
+          rentableSqft: settled.lease.rentableSqft,
+          camBaseYearStopCents: settled.lease.camBaseYearStopCents,
+          leaseType: settled.lease.leaseType,
+          termStart: settled.termStart,
+          termEnd: settled.termEnd,
         },
         rows: expenseRows,
         estimatedBilledCents: billed.cents,
@@ -2930,12 +2947,13 @@ export function registerRentLedgerRoutes(app: Express): void {
         periodEnd: pool.periodEnd,
         poolKind: pool.poolKind,
         estimatedBilledBasis,
+        terms: settled.terms,
       });
 
       const frozen = {
         organizationId: orgId,
         poolId: pool.id,
-        leaseId: lease.id,
+        leaseId: settled.lease.id,
         periodStart: pool.periodStart,
         periodEnd: pool.periodEnd,
         proRataBpsUsed: result.proRataBps,
@@ -2951,18 +2969,31 @@ export function registerRentLedgerRoutes(app: Express): void {
         coverageMonths: result.coverageMonths,
         coverageComplete: result.coverageComplete,
         statementMarkdown,
-        statementVersion: "cam-v1",
+        statementVersion: "cam-v2",
         generatedAt: clock.now(),
         generatedBy: "engine",
       };
 
       const saved = await db.transaction(async (tx) => {
         // Held until the statement is saved: a pool deleted since it was read above is
-        // gone here, and one being deleted now finds this statement and is kept.
+        // gone here, and one being deleted now finds this statement and is kept. Statements
+        // in one pool take turns, so a tenant's two leases can't each save one.
         const [stillThere] = await tx.select({ id: camExpensePools.id }).from(camExpensePools)
           .where(and(eq(camExpensePools.id, pool.id), eq(camExpensePools.organizationId, orgId)))
-          .for("share");
-        if (!stillThere) return null;
+          .for("update");
+        if (!stillThere) return "pool gone" as const;
+        // A renewal since the leases were read could change which of them the statement belongs to.
+        const now = camTenancy(lease, await leasesOnProperty(orgId, pool.propertyId, tx)).leases.map((l) => l.id);
+        if (now.join() !== tenancyIds.join()) return "renewed" as const;
+        // One statement per tenancy: one made before a renewal, under the older lease, is replaced.
+        const others = tenancyIds.filter((id) => id !== frozen.leaseId);
+        if (others.length > 0) {
+          await tx.delete(camReconciliations).where(and(
+            eq(camReconciliations.organizationId, orgId),
+            eq(camReconciliations.poolId, pool.id),
+            inArray(camReconciliations.leaseId, others),
+          ));
+        }
         const [row] = await tx.insert(camReconciliations).values(frozen).onConflictDoUpdate({
           target: [camReconciliations.poolId, camReconciliations.leaseId],
           set: {
@@ -2988,12 +3019,15 @@ export function registerRentLedgerRoutes(app: Express): void {
         }).returning();
         return row;
       });
-      if (!saved) {
+      if (saved === "renewed") {
+        return Errors.conflict(res, "This lease was renewed while its statement was being made. Nothing was saved. Settle it again.", { reason: "lease_renewed" });
+      }
+      if (saved === "pool gone") {
         return Errors.conflict(res, "That pool is gone: it was deleted while this statement was being made. Nothing was saved.", { reason: "pool_gone" });
       }
 
       logger.info("[W4] CAM reconciliation generated", {
-        orgId, poolId: pool.id, leaseId: lease.id, reconciliationId: saved.id,
+        orgId, poolId: pool.id, leaseId: saved.leaseId, reconciliationId: saved.id,
         deltaCents: result.deltaCents, coverageComplete: result.coverageComplete,
       });
       return res.json({
@@ -3012,18 +3046,24 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/cam-pools/:poolId/reconciliations", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [pool] = await db.select({ id: camExpensePools.id }).from(camExpensePools)
+      const [pool] = await db.select({ id: camExpensePools.id, propertyId: camExpensePools.propertyId }).from(camExpensePools)
         .where(and(
           eq(camExpensePools.id, routeParam(req.params.poolId)),
           eq(camExpensePools.organizationId, orgId),
         ));
       if (!pool) return Errors.notFound(res, "CAM pool");
 
-      const reconciliations = await db.select().from(camReconciliations)
+      const rows = await db.select().from(camReconciliations)
         .where(and(
           eq(camReconciliations.organizationId, orgId),
           eq(camReconciliations.poolId, pool.id),
         ));
+      const leases = rows.length > 0 ? await leasesOnProperty(orgId, pool.propertyId) : [];
+      // A statement belongs to the whole tenancy, so each says every lease it is shown on.
+      const reconciliations = rows.map((r) => {
+        const lease = leases.find((l) => l.id === r.leaseId);
+        return { ...r, leaseIds: lease ? camTenancy(lease, leases).leases.map((l) => l.id) : [r.leaseId] };
+      });
       return res.json({ reconciliations, count: reconciliations.length });
     } catch (err) {
       return Errors.internal(res, err);
