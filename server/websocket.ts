@@ -20,6 +20,7 @@ import { logger } from "./utils/logger";
 import { isFounderEmail } from "./services/founder";
 import { clock } from "./utils/clock";
 import { checkFallbackTokenClaims } from "./auth/tokenClaims";
+import { companyPersonKey, stillInCompany } from "./services/companyMembership";
 
 /** Inline cookie parser — avoids requiring @types/cookie. */
 function parseCookies(header: string): Record<string, string> {
@@ -171,10 +172,18 @@ interface WSEvent {
 // the effective global limit = MAX_WS_CONNECTIONS × replica count.
 const MAX_WS_CONNECTIONS = parseInt(process.env.MAX_WS_CONNECTIONS ?? "1000", 10);
 
+/**
+ * How often an open connection is checked against the team again. Removing
+ * someone closes their connections at once on this server, and on the others
+ * when they share Redis; this covers the rest.
+ */
+const MEMBER_CHECK_MS = 45_000;
+
 class AcreOSWebSocketServer {
   private wss: WebSocketServer | null = null;
   private clients: Map<string, WSClient> = new Map();
   private pingInterval: NodeJS.Timeout | null = null;
+  private memberInterval: NodeJS.Timeout | null = null;
 
   initialize(httpServer: Server): void {
     this.wss = new WebSocketServer({ server: httpServer, path: '/ws' });
@@ -185,6 +194,7 @@ class AcreOSWebSocketServer {
 
     // Ping clients every 30 seconds to keep connections alive
     this.pingInterval = setInterval(() => this.pingClients(), 30_000);
+    this.memberInterval = setInterval(() => void this.dropFormerMembers(), MEMBER_CHECK_MS);
 
     logger.info('[WebSocket] Server initialized on /ws');
   }
@@ -345,6 +355,34 @@ class AcreOSWebSocketServer {
     }
   }
 
+  /** Close a person's connections to one company. Their other companies stay open. */
+  disconnectMember(organizationId: number, userId: string): void {
+    for (const client of [...this.clients.values()]) {
+      if (client.organizationId === organizationId && client.userId === userId) this.drop(client);
+    }
+  }
+
+  /** Taken off the list first: a slow peer must not be sent anything while the close is on its way. */
+  private drop(client: WSClient): void {
+    this.clients.delete(client.id);
+    client.ws.close(4003, 'No longer in this company');
+  }
+
+  /** Close every connection whose person has left the company it is open for. */
+  private async dropFormerMembers(): Promise<void> {
+    const open = [...this.clients.values()];
+    if (open.length === 0) return;
+    try {
+      const current = await stillInCompany(open);
+      for (const client of open) {
+        if (!current.has(companyPersonKey(client))) this.drop(client);
+      }
+    } catch (err) {
+      // Nobody is cut off because the database did not answer; asked again next time.
+      logger.warn('[WebSocket] Could not check open connections against the team', { metadata: { error: err instanceof Error ? err.message : String(err) } });
+    }
+  }
+
   /**
    * Broadcast an event to all clients subscribed to a channel.
    */
@@ -432,6 +470,9 @@ class AcreOSWebSocketServer {
   shutdown(): void {
     if (this.pingInterval) {
       clearInterval(this.pingInterval);
+    }
+    if (this.memberInterval) {
+      clearInterval(this.memberInterval);
     }
     for (const client of this.clients.values()) {
       client.ws.close();

@@ -124,7 +124,7 @@ function mayBeSent(entry) {
 // promise; a trigger arriving after a drain completes starts a fresh drain.
 let replayInFlight = null;
 // OFF-DEF-2 §2C auth-blocked ceiling and OFF-DEF-1 §2A drain-pass bound.
-// Module scope so reQueueAuthBlocked (a sibling function) can read them.
+// Module scope so reQueueHeldBack (a sibling function) can read them.
 const MAX_AUTH_RETRIES = 10;
 const AUTH_RETRY_WINDOW_DAYS = 7;
 const MAX_DRAIN_PASSES = 3;
@@ -473,7 +473,7 @@ async function replayOfflineQueue() {
         console.log(`[SW] Auth failure ${response.status} on ${entry.url} — retrying with fresh header`);
         return sendClaimed(entry, false);
       }
-      await reQueueAuthBlocked(entry);
+      await reQueueHeldBack(entry, 'OFFLINE_SYNC_AUTH_BLOCKED');
       return 'handled';
     }
     if (response.status === 409) {
@@ -481,6 +481,10 @@ async function replayOfflineQueue() {
       if (body && body.error === 'IDEMPOTENCY_IN_PROGRESS') {
         console.log(`[SW] Idempotency in-progress for ${entry.url} — will retry`);
         await reQueueRetryable(entry);
+      } else if (body && body.error === 'COMPANY_CHANGED') {
+        // It was made in another company than the one now open. Kept, and sent
+        // when that company is open again (shared/pageCompany.ts).
+        await reQueueHeldBack(entry, 'OFFLINE_SYNC_OTHER_COMPANY');
       } else {
         await notifyPermanentFailure(entry, 409);
       }
@@ -516,8 +520,9 @@ async function replayOfflineQueue() {
     seen.add(await queueOfflineRequest({ ...entry, retries }));
   }
 
-  // Helper: re-queue an auth-blocked entry with tracking
-  async function reQueueAuthBlocked(entry) {
+  // Helper: re-queue an entry the server will take later (signed in again, or
+  // back in its own company), with tracking
+  async function reQueueHeldBack(entry, type) {
     const retries = (entry.retries || 0) + 1;
     const authRetries = (entry.authRetries || 0) + 1;
     const lastAuthFailureAt = Date.now();
@@ -541,11 +546,14 @@ async function replayOfflineQueue() {
       firstAuthFailureAt,
     }));
 
-    // Distinct message for auth-blocked (not permanent failure)
+    // Said once: the person may work in the other company all day.
+    if (type === 'OFFLINE_SYNC_OTHER_COMPANY' && authRetries > 1) return;
+
+    // Distinct message for a held-back save (not permanent failure)
     const clients = await self.clients.matchAll({ type: 'window' });
     clients.forEach((client) => {
       client.postMessage({
-        type: 'OFFLINE_SYNC_AUTH_BLOCKED',
+        type,
         url: entry.url,
         authRetries,
         data: entry.data,

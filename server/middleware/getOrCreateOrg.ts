@@ -18,6 +18,7 @@ import { assignedLeadScopeGate } from "./assignedLeadScopeGate";
 import { dunningAccessGate } from "./dunningAccessGate";
 import { getClerkAuth } from "../types/request";
 import { clock } from "../utils/clock";
+import { COMPANY_CHANGED, PAGE_COMPANY_HEADER } from "@shared/pageCompany";
 
 /**
  * Cookie name + options for the per-session "active organization" override.
@@ -151,6 +152,15 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
     } catch {
       /* non-fatal; fall through to shadow-org creation below */
     }
+  }
+
+  // A page says which company it was loaded for (client/src/lib/page-company.ts).
+  // When that is no longer the one open, its change is refused here, before
+  // anything is written or a company is made. A request that names none, such as
+  // an older open tab or another program, is served as it always was.
+  const pageCompany = req.headers?.[PAGE_COMPANY_HEADER];
+  if (pageCompany !== undefined && pageCompany !== String(org?.id ?? "")) {
+    return sendError(res, 409, COMPANY_CHANGED, "This page was showing another company. Reload it before saving.");
   }
 
   // A signup's first screen fires its queries in parallel, and each of them
@@ -377,6 +387,8 @@ export async function getOrCreateOrg(req: Request, res: Response, next: NextFunc
   req.organizationId = org.id;
   // Legacy alias — will be removed once all route files use AuthenticatedRequest
   (req as Request & { org?: Organization }).org = org;
+  // The page reads it to know which company it is showing.
+  res.setHeader(PAGE_COMPANY_HEADER, String(org.id));
 
   // Activity heartbeat: stamp lastActiveAt so churn/health signals reflect real
   // last-seen time (it was never written, so every org read as "no activity" /

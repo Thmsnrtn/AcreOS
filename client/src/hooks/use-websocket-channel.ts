@@ -29,7 +29,7 @@ export function useWebSocketChannel(
   channel: string,
   onEvent?: (event: WSEvent) => void,
 ): UseWebSocketChannelResult {
-  const { connected, subscribe, on, send } = useRealtime();
+  const { connected, subscribe, release, on, send } = useRealtime();
   const [lastEvent, setLastEvent] = useState<WSEvent | null>(null);
   const callbackRef = useRef(onEvent);
   callbackRef.current = onEvent;
@@ -40,6 +40,10 @@ export function useWebSocketChannel(
       subscribe(channel);
     }
   }, [connected, channel, subscribe]);
+
+  // A channel that changes (another company is opened) is let go of, so it is
+  // not asked for again on the next connection.
+  useEffect(() => () => release(channel), [channel, release]);
 
   // Listen for ALL events and filter by channel
   useEffect(() => {

@@ -253,9 +253,11 @@ export function NotificationPreferences() {
               <p className="text-xs text-muted-foreground">
                 {push.permission === "denied"
                   ? "Blocked in your browser settings — allow notifications for this site to turn this on."
-                  : push.isSubscribed
-                    ? "This device receives urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap."
-                    : "Get urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap, even when RangeMeridian is closed."}
+                  : push.isLoadingError
+                    ? "We couldn't check whether this device is on for this company. Reload the page to try again."
+                    : push.isSubscribed
+                    ? "This device receives this company's urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap."
+                    : "Get this company's urgent Pax cards, 7-day redemption alerts and borrower reminders that are ready for your tap, even when RangeMeridian is closed."}
               </p>
             </div>
             <Switch
@@ -263,7 +265,7 @@ export function NotificationPreferences() {
               onCheckedChange={(v) => {
                 void (v ? push.subscribe() : push.unsubscribe());
               }}
-              disabled={push.isLoading || push.permission === "denied"}
+              disabled={push.isLoading || push.isLoadingError || push.permission === "denied"}
               data-testid="notification-push-device"
               aria-labelledby="push-device-label"
             />

@@ -278,7 +278,7 @@ export function useUpdateLead() {
         body: JSON.stringify(updates),
         credentials: "include",
       });
-      if (!res.ok) throw new Error(`${res.status}: Failed to update lead`);
+      if (!res.ok) await throwIfResNotOk(res);
       return api.leads.update.responses[200].parse(await res.json());
     },
     listKeys: [[api.leads.list.path]],
@@ -288,6 +288,7 @@ export function useUpdateLead() {
     detailKey: ({ id }) => [api.leads.get.path, id],
     getId: ({ id }) => id,
     successToast: { title: "Success", description: "Lead updated successfully." },
+    describeError: refusalMessage,
   });
 }
 

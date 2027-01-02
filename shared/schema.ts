@@ -2543,7 +2543,7 @@ export const leadsRelations = relations(leads, ({ one, many }) => ({
 // INSERT SCHEMAS
 // ============================================
 
-export const insertOrganizationSchema = createInsertSchema(organizations).omit({ 
+const insertOrganizationSchema = createInsertSchema(organizations).omit({ 
   id: true, createdAt: true, updatedAt: true 
 });
 export const insertTeamMemberSchema = createInsertSchema(teamMembers).omit({ 
