@@ -80,9 +80,13 @@ const H = vi.hoisted(() => {
     getSignatures: async () => [],
     getDocumentSignatures: async () => [],
   };
-  // 2027-01-02: sending a draft reads it again inside a transaction. Each case here has one document.
+  // 2027-01-02: sending a draft reads it, and the deal it belongs to, again inside a
+  // transaction: a draft whose deal is gone is not sent. The newest document is the one sent.
   const chain = (table?: any): any => {
-    const rows = table?.[Symbol.for("drizzle:Name")] === "generated_documents" ? [...store.documents.values()] : [];
+    const name = table?.[Symbol.for("drizzle:Name")];
+    const sent = [...store.documents.values()].at(-1);
+    const rows = name === "generated_documents" ? (sent ? [sent] : [])
+      : name === "deals" ? [store.deals.get(sent?.dealId)].filter(Boolean) : [];
     const c: any = {};
     for (const m of ["where", "limit", "orderBy", "innerJoin", "leftJoin", "for"]) c[m] = () => c;
     c.then = (f: any, r: any) => Promise.resolve(rows).then(f, r);

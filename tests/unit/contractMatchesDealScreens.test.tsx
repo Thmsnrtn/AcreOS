@@ -74,6 +74,7 @@ let sent: { method: string; url: string; body: Record<string, unknown> }[];
 let onWrite: (url: string) => void;
 /** The server asks first, unless it is told to send it as written. */
 let changedTerms: string[] | null;
+let calledOff: boolean;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const flush = (ms = 60) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -104,6 +105,7 @@ beforeEach(() => {
   documents = [];
   onWrite = () => {};
   changedTerms = null;
+  calledOff = false;
   queryClient.clear();
   Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true, writable: true });
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia;
@@ -116,7 +118,7 @@ beforeEach(() => {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       sent.push({ method, url, body });
       if (url.endsWith("/request-signature")) {
-        if (changedTerms && !body.sendAsWritten) return json({ error: "CONFLICT", message: "Nothing was sent.", statusCode: 409, details: { code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms } }, 409);
+        if (changedTerms && !body.sendAsWritten) return json({ error: "CONFLICT", message: "Nothing was sent.", statusCode: 409, details: { code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms, ...(calledOff && { calledOff }) } }, 409);
         return json({ signingLinks: [{ signerId: "s1", name: "John", email: "john@example.test", role: "seller", url: "https://example.test/s1" }] });
       }
       onWrite(url);
@@ -258,6 +260,18 @@ describe("sending a draft with old details", () => {
     await until(() => sends().length === 2, "the second send");
     expect(sends()).toEqual([undefined, true]);
     expect(tid("confirm-dialog-description")).toBeNull();
+  });
+
+  it("says the deal was called off, and doesn't say to make a new one from it", async () => {
+    changedTerms = ["This deal was called off."];
+    calledOff = true;
+    await screens[0][1]();
+    await until(() => tid("confirm-dialog-description"), "the question");
+    expect(tid("confirm-dialog-title")!.textContent).toBe("Send it even though the deal was called off?");
+    expect(tid("confirm-dialog-description")!.textContent).toBe("This deal was called off. Nothing was sent. Send it only if it still needs to be signed.");
+    await click("button-confirm-action");
+    await until(() => sends().length === 2, "the second send");
+    expect(sends()).toEqual([undefined, true]);
   });
 
   it("No sends nothing", async () => {

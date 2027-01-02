@@ -57,8 +57,8 @@ describe.runIf(realDbAvailable)("a contract and its deal (real DB)", () => {
     })).id;
     return { dealId, propertyId, sellerId };
   }
-  async function draft(dealId: number, template = templateId): Promise<{ id: number; content: string }> {
-    const res = await request(app).post("/api/generated-documents").send({ templateId: template, dealId });
+  async function draft(dealId: number, template = templateId, variables?: Record<string, string>): Promise<{ id: number; content: string }> {
+    const res = await request(app).post("/api/generated-documents").send({ templateId: template, dealId, variables });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return res.body;
   }
@@ -161,6 +161,55 @@ describe.runIf(realDbAvailable)("a contract and its deal (real DB)", () => {
     expect(await marks(`dealId=${dealId}`)).toEqual([[PRICE]]);
   });
 
+  it("a value typed while making it is not a change, until the deal moves on", async () => {
+    const { dealId, sellerId } = await newDeal();
+    const typed = { closing_date: "3/1/27", seller_name: "Estate of John Smth", seller_address: "5 Elm St, Waco TX", purchase_price: "49500" };
+    const { id } = await draft(dealId, templateId, typed);
+    // The template's own name for a field is the same field.
+    await draft(dealId, await newTemplate("<p>By {{deal.closingDate}}.</p>"), { "deal.closingDate": "2027-04-20" });
+    expect(await marks(`dealId=${dealId}`)).toEqual([undefined, undefined]);
+    expect((await send(id)).status).toBe(200);
+
+    await correct(dealId, { acceptedAmount: "45000", closingDate: DAY("2027-03-15") });
+    await storage.updateLead(sellerId, { lastName: "Smith", address: "9 Oak" }, org.id);
+    const now = (await marks(`dealId=${dealId}`)).map((m) => [...(m ?? [])].sort()).sort((a, b) => a.length - b.length);
+    expect(now).toEqual([
+      ["This contract says the closing date is April 20, 2027. The deal now says March 15, 2027."],
+      [
+        "This contract gives the seller's address as 5 Elm St, Waco TX. The deal now says 9 Oak, Waco, TX, 76701.",
+        "This contract names Estate of John Smth as the seller. The deal now says John Smith.",
+        "This contract says $49,500. The deal now says $45,000.",
+        "This contract says the closing date is March 1, 2027. The deal now says March 15, 2027.",
+      ],
+    ]);
+    // Corrected to what was typed, they agree.
+    await correct(dealId, { acceptedAmount: "49500", closingDate: DAY("2027-04-20") });
+    await storage.updateLead(sellerId, { firstName: "Estate of John", lastName: "Smth", address: "5 Elm St.", zip: null }, org.id);
+    expect((await marks(`dealId=${dealId}`)).filter(Boolean)).toEqual([["This contract says the closing date is March 1, 2027. The deal now says April 20, 2027."]]);
+  });
+
+  it("a year of two digits is this century, typed where the deal had none", async () => {
+    const { dealId } = await newDeal({ closingDate: null });
+    await draft(dealId, templateId, { closing_date: "3/1/27" });
+    await correct(dealId, { closingDate: DAY("2027-03-01") });
+    expect(await marks(`dealId=${dealId}`)).toEqual([undefined]);
+    await correct(dealId, { closingDate: DAY("2027-03-02") });
+    expect(await marks(`dealId=${dealId}`)).toEqual([["This contract says the closing date is March 1, 2027. The deal now says March 2, 2027."]]);
+  });
+
+  it("a price of $0 is no price, and a sale's price is not the purchase price an assignment names", async () => {
+    const free = await newDeal();
+    await draft(free.dealId);
+    await correct(free.dealId, { acceptedAmount: "0", offerAmount: null });
+    expect(await marks(`dealId=${free.dealId}`)).toEqual([undefined]);
+
+    const { dealId } = await newDeal({ type: "disposition" });
+    const assignment = await newTemplate("<p>{{assignor_name}} assigns to {{assignee_name}} the purchase for {{purchase_price}}.</p>", "addendum");
+    await draft(dealId, assignment, { assignor_name: "Longview Land LLC", assignee_name: "Ann Buyer", purchase_price: "$30,000" });
+    await correct(dealId, { acceptedAmount: "45000" });
+    expect(await marks(`dealId=${dealId}`)).toEqual([undefined]);
+  });
+
   it("marks only what is still open", async () => {
     const { dealId } = await newDeal();
     const { id } = await draft(dealId);
@@ -204,6 +253,37 @@ describe.runIf(realDbAvailable)("a contract and its deal (real DB)", () => {
 
     expect((await send(id, { sendAsWritten: true }, door)).status).toBe(200);
     expect(await saved(id)).toMatchObject({ status: "pending_signature", content });
+  });
+
+  it("asks before sending for a deal that was called off, and sends nothing for a deleted one", async () => {
+    const { dealId } = await newDeal();
+    const { id } = await draft(dealId);
+    const late = await draft(dealId);
+    await db.update(s.deals).set({ status: "cancelled" }).where(eq(s.deals.id, dealId));
+    const asked = await send(id);
+    expect(asked.status).toBe(409);
+    expect(asked.body.details).toEqual({ code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms: ["This deal was called off."], calledOff: true });
+    expect((await saved(id)).status).toBe("draft");
+    expect((await send(id, { sendAsWritten: true })).status).toBe(200);
+
+    await correct(dealId, { acceptedAmount: "45000" });
+    expect((await send(late.id)).body.details.changedTerms).toEqual(["This deal was called off.", PRICE]);
+
+    await storage.bulkDeleteDeals(org.id, [dealId]);
+    const refused = await send(late.id, { sendAsWritten: true });
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toBe("The deal this document belongs to was deleted, so it can't be sent for signature.");
+    expect(refused.body.details?.code).toBeUndefined();
+    expect(await saved(late.id)).toMatchObject({ status: "draft", sentAt: null });
+  });
+
+  it("a deal deleted while its contract is being sent keeps it from going out", async () => {
+    const { dealId } = await newDeal();
+    const { id } = await draft(dealId);
+    const { waited, res } = await whileSending(id, (tx) => tx.update(s.deals).set({ status: "deleted" }).where(eq(s.deals.id, dealId)));
+    expect(waited).toBe(true);
+    expect(res.status).toBe(409);
+    expect((await saved(id)).status).toBe("draft");
   });
 
   it("a contract that agrees goes out without a question, and a later change withdraws nothing", async () => {

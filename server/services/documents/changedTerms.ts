@@ -8,7 +8,8 @@
  *
  * It answers only what it can know. A value is compared when the document kept
  * it, its own words print it, and the deal has one to compare with; anything
- * else says nothing. A signed, filed or withdrawn document is history and is
+ * else says nothing. A value somebody typed over the deal's while making the
+ * document is not a change: it is said only once the deal itself moves on. A signed, filed or withdrawn document is history and is
  * never compared.
  *
  * What it says names amounts and people, so a caller passes only documents the
@@ -87,12 +88,16 @@ const cents = (text: string): number | null => {
 const day = (text: string): Date | null => {
   for (const shape of ["MMMM d, yyyy", "yyyy-MM-dd", "M/d/yyyy"]) {
     const read = parse(text, shape, clock.now());
-    if (isValid(read)) return read;
+    if (!isValid(read)) continue;
+    // "3/1/27" is this century.
+    if (read.getFullYear() < 100) read.setFullYear(read.getFullYear() + 2000);
+    return read;
   }
   return null;
 };
 const longDay = (date: Date): string => format(date, "MMMM d, yyyy");
-const plain = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
+/** A name or address without what doesn't change it: capitals, spacing, commas and full stops. */
+const plain = (text: string): string => text.replace(/[.,]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Is this value printed in these words, as itself and not as part of a longer number or name? */
 function prints(content: string, value: string): boolean {
@@ -128,6 +133,19 @@ function difference(field: keyof DealNow, says: string, now: DealNow, it: string
 }
 
 const FIELDS = ["purchase_price", "accepted_amount", "offer_amount", "closing_date", "seller_name", "seller_address"] as const satisfies readonly (keyof DealNow)[];
+
+/** Kept beside a typed value: what the deal said when it was typed over. */
+const DEAL_SAID = "deal_said.";
+
+/** What the deal said for each compared value somebody typed over while making a document. Kept with the document. */
+export function whatTheDealSaid(known: Readonly<Record<string, string>>, typed: Iterable<readonly [name: string, value: string]>): Record<string, string> {
+  const said: Record<string, string> = {};
+  for (const [name, value] of typed) {
+    const field = FIELDS.find((f) => f === storedNameOf(name));
+    if (field && known[field] && known[field] !== value) said[`${DEAL_SAID}${field}`] = known[field];
+  }
+  return said;
+}
 
 /** Not sent yet, or sent and still open to be signed. */
 function isStillOpen(document: Compared): boolean {
@@ -199,6 +217,8 @@ async function changedTermsOf(organizationId: number, documents: readonly Compar
     const it = /contract|agreement|assign/.test(document.type.toLowerCase()) ? "This contract" : "This document";
     const sentences = printed.flatMap(([field, says]) => {
       if (!says || !prints(document.content ?? "", says)) return [];
+      const said = kept.get(`${DEAL_SAID}${field}`);
+      if (said && difference(field, said, now, it) === null) return [];
       return difference(field, says, now, it) ?? [];
     });
     if (sentences.length > 0) changed.set(document.id, [...new Set(sentences)]);
@@ -224,7 +244,7 @@ export async function dealsFromSeller(organizationId: number, leadId: number): P
 
 /** A draft that did not go out. `details` is for the screen that asks. */
 export class DraftNotSentError extends Error {
-  constructor(message: string, readonly details?: { code: "CONTRACT_DIFFERS_FROM_DEAL"; changedTerms: string[] }) {
+  constructor(message: string, readonly details?: { code: "CONTRACT_DIFFERS_FROM_DEAL"; changedTerms: string[]; calledOff?: true }) {
     super(message);
     this.name = "DraftNotSentError";
   }
@@ -232,7 +252,9 @@ export class DraftNotSentError extends Error {
 
 /**
  * Send a draft out with `write`, unless it says something its deal no longer
- * does and the person hasn't said to send it as it is written.
+ * does, or the deal was called off, and the person hasn't said to send it as it
+ * is written. A release is signed after a deal is called off, so that asks; a
+ * deleted deal can't come back, so nothing goes out for one.
  *
  * The deal is held while the two are compared and the draft goes out, so a
  * price saved at the same moment is either seen here, or finds the document
@@ -248,16 +270,24 @@ export async function sendDraft<T>(
   if (!dealId) return write(db);
   return withTransaction(async (tx) => {
     // The deal first, then the document: the order calling a deal off takes them in.
-    await tx.select({ id: deals.id }).from(deals).where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId))).for("share");
+    const [deal] = await tx.select({ status: deals.status }).from(deals).where(and(eq(deals.organizationId, organizationId), eq(deals.id, dealId))).for("share");
     const [now] = await tx.select().from(generatedDocuments)
       .where(and(eq(generatedDocuments.organizationId, organizationId), eq(generatedDocuments.id, draft.id))).for("update");
     if (now?.status !== "draft") throw new DraftNotSentError("This document has already been sent, signed or filed.");
-    const changedTerms = (await changedTermsOf(organizationId, [now], tx)).get(draft.id);
-    if (changedTerms && !asWritten) {
-      throw new DraftNotSentError(
-        `${changedTerms.join(" ")} Nothing was sent. Make a new one from the deal, or send this one as it is written.`,
-        { code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms },
-      );
+    if (!deal || deal.status === "deleted") throw new DraftNotSentError("The deal this document belongs to was deleted, so it can't be sent for signature.");
+    if (!asWritten) {
+      const changedTerms = (await changedTermsOf(organizationId, [now], tx)).get(draft.id) ?? [];
+      if (deal.status === "cancelled") {
+        throw new DraftNotSentError("This deal was called off. Nothing was sent. Send this only if it still needs to be signed.", {
+          code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms: ["This deal was called off.", ...changedTerms], calledOff: true,
+        });
+      }
+      if (changedTerms.length > 0) {
+        throw new DraftNotSentError(
+          `${changedTerms.join(" ")} Nothing was sent. Make a new one from the deal, or send this one as it is written.`,
+          { code: "CONTRACT_DIFFERS_FROM_DEAL", changedTerms },
+        );
+      }
     }
     return write(tx);
   });
