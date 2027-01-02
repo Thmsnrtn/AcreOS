@@ -29,6 +29,9 @@
  *            ok → late (a charge already under notice/eviction keeps its
  *            stronger posture — the trigger never weakens one).
  *
+ *        (c) the landlord's team gets one notice for each charge that just went
+ *            late (teamNotices.ts), each person by their own switch.
+ *
  *      The trigger does NOT charge a late fee. Fees stay what they have
  *      always been in this vertical: a statutory proposal an operator
  *      confirms (routes-rent-ledger late-fee endpoints). The trigger is the
@@ -49,6 +52,7 @@ import { generatableLease, generateScheduledCharges, leaseOnLiveProperty } from 
 import { outstandingCentsForCharge } from "./rental/rentCollection";
 import { clock } from "../utils/clock";
 import { realLease } from "./onboarding/sampleFilters";
+import { tellTeamRentLate, type LateRent } from "./teamNotices";
 
 export const RENT_LATE_CHANNEL = "rent:late";
 
@@ -70,6 +74,8 @@ export interface LateRentChargeRow {
   /** Stored balance cache — carried for the payload; the DECISION derives. */
   balanceCents: number;
   legalPosture: string;
+  /** "base_rent", or another charge on the lease. */
+  chargeType: string;
   /** The lease's own stated grace (commercial terms), or null. */
   leaseGraceDays: number | null;
   /** The state rule's grace for the lease's state, or null when unseeded. */
@@ -218,6 +224,7 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
         paidCents: rentCharges.paidCents,
         balanceCents: rentCharges.balanceCents,
         legalPosture: rentCharges.legalPosture,
+        chargeType: rentCharges.chargeType,
         leaseGraceDays: rentalLeases.lateFeeGraceDays,
         leaseState: rentalLeases.state,
       })
@@ -291,6 +298,7 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
     }
   }
 
+  const newlyLate: LateRent[] = [];
   for (const f of selectNewLateFindings(findings, alreadyPublished)) {
     try {
       await eventMeshPublisher.publish(
@@ -315,6 +323,15 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
         },
       );
       result.latePublished += 1;
+      newlyLate.push({
+        orgId: f.orgId,
+        chargeId: f.chargeId,
+        leaseId: f.leaseId,
+        chargeType: f.row.chargeType,
+        dueDate: f.dueDate,
+        daysLate: f.daysPastDue,
+        outstandingCents: f.outstandingCents,
+      });
 
       // The visible ledger state, flipped only after a successful publish
       // (so a publish failure retries both together next run) and only from
@@ -342,6 +359,8 @@ export async function runRentCycle(now: Date = clock.now()): Promise<RentCycleRe
       );
     }
   }
+
+  await tellTeamRentLate(newlyLate);
 
   logger.info("[rentCycle] daily rent cycle complete", { metadata: { ...result, throughDate: todayIso } });
   return result;

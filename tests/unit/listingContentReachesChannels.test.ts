@@ -101,6 +101,32 @@ describe("the customer's listing content reaches the channel", () => {
   });
 });
 
+describe("a buyer can reach the seller", () => {
+  const craigslist = async (settings?: Record<string, unknown>) => {
+    const n = await buildNormalizedListing(property, { ...org, settings } as typeof org, listingContentForChannels(listingRow({})));
+    return (await syndicateListing(n, ["craigslist"]))[0];
+  };
+
+  it("the text carries the phone and email saved for the company", async () => {
+    const r = await craigslist({ companyPhone: " (555) 010-0100 ", companyEmail: "sales@seller.test" });
+    expect(r.preformattedText).toContain("Phone: (555) 010-0100");
+    expect(r.preformattedText).toContain("Email: sales@seller.test");
+    expect(r.manualInstructions).not.toMatch(/No phone or email/);
+  });
+
+  it("with neither saved, the customer is told and the buyer's text says nothing of it", async () => {
+    for (const settings of [undefined, {}, { companyPhone: "  " }]) {
+      const r = await craigslist(settings);
+      expect(r.manualInstructions).toMatch(/No phone or email is saved for your company.*Company contact details/);
+      expect(r.preformattedText).not.toMatch(/Phone:|Email:|No phone or email/);
+    }
+  });
+
+  it("one of the two is enough", async () => {
+    expect((await craigslist({ companyEmail: "sales@seller.test" })).manualInstructions).not.toMatch(/No phone or email/);
+  });
+});
+
 describe("seller financing is claimed only when the seller offers it", () => {
   it("a listing without the flag set publishes no financing claim", async () => {
     for (const flag of [false, null, undefined] as const) {
@@ -125,10 +151,51 @@ describe("seller financing is claimed only when the seller offers it", () => {
   });
 
   it("when the seller offers terms, the terms they entered are what publish", async () => {
+    // (2026-12-30) The row stores a percent of the price; this fed 1500 dollars
+    // and so agreed with the ad that printed the percent as dollars. 6% of
+    // $25,000 is the same $1,500, and $372.15 is what the rest costs a month.
     const content = listingContentForChannels(
-      listingRow({ sellerFinancingAvailable: true, downPaymentMin: "1500", monthlyPaymentMin: "350", interestRate: "8.5", termMonths: 84 }),
+      listingRow({ sellerFinancingAvailable: true, downPaymentMin: "6", monthlyPaymentMin: "372", interestRate: "8.5", termMonths: 84 }),
     );
-    expect(content).toMatchObject({ sellerFinancingAvailable: true, downPaymentMin: 1500, monthlyPaymentMin: 350, interestRate: 8.5, termYears: 7 });
+    expect(content).toMatchObject({ sellerFinancingAvailable: true, downPaymentMin: 1500, monthlyPaymentMin: 372, interestRate: 8.5, termMonths: 84, termYears: 7 });
+  });
+
+  describe("the pasted text states the terms in a buyer's words", () => {
+    const paste = async (over: Partial<PropertyListing>) => {
+      const row = listingRow({ sellerFinancingAvailable: true, askingPrice: "59000", ...over });
+      const [r] = await syndicateListing(await buildNormalizedListing(property, org, listingContentForChannels(row)), ["craigslist"]);
+      const lines = r.preformattedText!.split("\n");
+      const from = lines.indexOf("SELLER FINANCING AVAILABLE");
+      return { lines: lines.slice(from + 1, lines.indexOf("", from)), note: r.manualInstructions ?? "", text: r.preformattedText! };
+    };
+
+    it("10% down on $59,000 is $5,900, with the payment and term that go with it", async () => {
+      const { lines } = await paste({ downPaymentMin: "10", interestRate: "9.5", termMonths: 120 });
+      expect(lines).toEqual(["• Down Payment: $5,900", "• Monthly Payments: $687.10/month", "• Interest Rate: 9.5%", "• Term: 120 months"]);
+    });
+    it("a 0% rate is a rate", async () => {
+      const { lines } = await paste({ downPaymentMin: "10", interestRate: "0", termMonths: 120 });
+      expect(lines).toEqual(["• Down Payment: $5,900", "• Monthly Payments: $442.50/month", "• Interest Rate: 0%", "• Term: 120 months"]);
+    });
+    it("leaves out a line it can't back up", async () => {
+      expect((await paste({})).lines).toEqual([]);
+      expect((await paste({ interestRate: "9.5", termMonths: 120 })).lines).toEqual(["• Interest Rate: 9.5%", "• Term: 120 months"]);
+      expect((await paste({ askingPrice: "0", downPaymentMin: "10" })).lines).toEqual([]);
+      expect((await paste({ downPaymentMin: "10", termMonths: 120 })).lines).toEqual(["• Down Payment: $5,900", "• Term: 120 months"]);
+      expect((await paste({ monthlyPaymentMin: "250" })).lines).toEqual(["• Monthly Payments: $250/month"]);
+      expect((await paste({})).text).not.toMatch(/[Cc]all for details|undefined|NaN/);
+    });
+    it("a monthly payment that doesn't fit the other terms is left out, and the customer is told", async () => {
+      const { lines, note, text } = await paste({ downPaymentMin: "10", monthlyPaymentMin: "250", interestRate: "9.5", termMonths: 120 });
+      expect(lines).toEqual(["• Down Payment: $5,900", "• Interest Rate: 9.5%", "• Term: 120 months"]);
+      expect(note).toContain("You entered $250 a month, but these terms work out to $687.10");
+      expect(text).not.toContain("You entered");
+    });
+    it("a down payment saved in dollars isn't read as a percent", async () => {
+      const { lines, note } = await paste({ downPaymentMin: "5900" });
+      expect(lines).toEqual([]);
+      expect(note).toContain("isn't a share of the price");
+    });
   });
 
   it("the column defaults to false, and a migration sets it on existing databases", () => {

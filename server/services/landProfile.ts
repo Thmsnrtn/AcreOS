@@ -231,9 +231,8 @@ function soilCapabilityClass(env: EnrichmentResult["environment"]): string | nul
  */
 function buildableEstimate(enrichment: EnrichmentResult): number | null {
   const landCover = enrichment.landCover;
-  const wetlandsPct = enrichment.hazards?.wetlandsPercentage;
-  if (landCover?.isWetland || (typeof wetlandsPct === "number" && wetlandsPct >= 50)) {
-    return 20; // Wetland-dominated — limited buildable area
+  if (landCover?.isWetland || enrichment.hazards?.wetlandsPresent) {
+    return 20; // A wetland at the pin — limited buildable area
   }
   if (landCover?.isDeveloped) return 90;
   if (landCover?.isForested) return 70; // clearing likely required
@@ -323,9 +322,9 @@ export function assembleLandProfile(
     classification: "authoritative",
   });
 
-  // ── Wetlands % (USFWS NWI) ────────────────────────────────────
-  fields.wetlandsPercentage = field<number>(
-    enrichment?.hazards?.wetlandsPercentage,
+  // ── Wetlands at the pin (USFWS NWI) ───────────────────────────
+  fields.wetlandsAtPin = field<boolean>(
+    enrichment?.hazards?.wetlandsPresent,
     prov["wetlands"],
     { fallbackSource: "USFWS NWI", classification: "authoritative" }
   );
@@ -415,15 +414,7 @@ export function assembleLandProfile(
   // parcel has legal ingress/egress — a landlocked tract can sit beside an
   // interstate. Proximity is a measurement, not an access verdict; only a
   // real landlocked / frontage check may populate this field.
-  // (nearestHighwayMiles stays on the enrichment result as the measurement.)
-  // Water access: nearest stream/water body within reach.
-  const waterMiles =
-    enrichment?.water?.nearestStreamMiles ?? enrichment?.water?.nearestWaterBodyMiles;
-  fields.waterAccess = field<boolean>(
-    typeof waterMiles === "number" ? waterMiles <= 0.25 : null,
-    prov["water_resources"],
-    { fallbackSource: "USGS NHD", classification: "estimate", confidence: 55 }
-  );
+  // Water access: no free source we ask answers it, so it is a gap too.
   // Power access is not in any free coordinate layer — intentionally omitted
   // (it lands in `gaps`). We never guess utility availability.
 
@@ -504,9 +495,9 @@ function gapReason(
     // Sampling not attempted on this (sync/cached) path.
     return "not_looked_up";
   }
-  // Road access is never derived from the coordinate layers (proximity is
-  // not access) — it is "not looked up", not "no data at this location".
-  if (fieldKey === "roadAccess") return "not_looked_up";
+  // Road and water access are never derived from the coordinate layers: they are
+  // "not looked up", not "no data at this location".
+  if (fieldKey === "roadAccess" || fieldKey === "waterAccess") return "not_looked_up";
   const category = FIELD_TO_CATEGORY[fieldKey];
   if (!enrichment) return "not_looked_up";
   if (category && errors[category]) return "lookup_failed";
@@ -545,14 +536,13 @@ const FIELD_TO_CATEGORY: Partial<Record<keyof LandProfileFields, string>> = {
   legalDescription: "parcel_data",
   plss: "plss",
   floodZone: "flood_zone",
-  wetlandsPercentage: "wetlands",
+  wetlandsAtPin: "wetlands",
   soilCapabilityClass: "soil",
   septicSuitability: "soil",
   wildfireHazard: "wildfire_hazard",
   broadband: "broadband",
   buildablePercentage: "land_cover",
   roadAccess: "transportation",
-  waterAccess: "water_resources",
   landCover: "land_cover",
   agValuePerAcre: "agricultural_values",
 };

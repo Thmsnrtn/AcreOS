@@ -35,8 +35,10 @@
  * never hidden by a persona toggle).
  */
 import { useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRightLeft, Banknote, Copy, FileSignature, FileText, Info, Link2, ScrollText, ShieldAlert } from "lucide-react";
@@ -228,7 +230,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
   const queryClient = useQueryClient();
   const { data: org } = useOrganization();
 
-  const { data: assignments, isLoading } = useQuery<Assignment[]>({
+  const { data: assignments, isLoading, isLoadingError, error, refetch } = useQuery<Assignment[]>({
     queryKey: [`/api/deals/${dealId}/assignments`],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/deals/${dealId}/assignments`);
@@ -236,8 +238,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
     },
   });
 
-  const businessType = (org?.settings as { businessType?: string } | null | undefined)?.businessType;
-  const isWholesaler = businessType === "residential_wholesaler";
+  const isWholesaler = org?.onboardingData?.businessType === "residential_wholesaler";
   const hasRecords = (assignments?.length ?? 0) > 0;
 
   // Local flow state
@@ -497,6 +498,15 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-2/3" />
           </div>
+        ) : isLoadingError ? (
+          // Whether this deal is already assigned is unknown, so no form that would record a second one.
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load this deal's assignment"
+            testId="error-state-assignment"
+          />
         ) : !active ? (
           <form
             className="space-y-3"
@@ -750,7 +760,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
               </div>
             ) : previewQuery.isError ? (
               <p className="text-sm text-muted-foreground" role="alert">
-                {(previewQuery.error as Error).message} — nothing was created.
+                {refusalMessage(previewQuery.error)} Nothing was created.
               </p>
             ) : previewQuery.data ? (
               <div className="space-y-4">

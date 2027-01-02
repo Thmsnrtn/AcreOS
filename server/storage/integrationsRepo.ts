@@ -244,8 +244,23 @@ export const integrationsRepo = {
   },
 
   async createProvisionedPhoneNumber(this: DatabaseStorage, data: InsertProvisionedPhoneNumber): Promise<ProvisionedPhoneNumber> {
-    const [phone] = await db.insert(provisionedPhoneNumbers).values(data).returning();
-    return phone;
+    // One active row per number, even when the same form is saved twice at once.
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`phone_number:${data.organizationId}:${data.phoneNumber}`}))`);
+      const [listed] = await tx.select().from(provisionedPhoneNumbers)
+        .where(and(eq(provisionedPhoneNumbers.organizationId, data.organizationId), eq(provisionedPhoneNumbers.phoneNumber, data.phoneNumber), eq(provisionedPhoneNumbers.status, "active")))
+        .limit(1);
+      if (listed) {
+        // Bought again after it was given up in Twilio, it has a new record there.
+        const [known] = await tx.update(provisionedPhoneNumbers)
+          .set({ twilioSid: data.twilioSid ?? listed.twilioSid, updatedAt: clock.now() })
+          .where(and(eq(provisionedPhoneNumbers.id, listed.id), eq(provisionedPhoneNumbers.organizationId, data.organizationId)))
+          .returning();
+        return known;
+      }
+      const [phone] = await tx.insert(provisionedPhoneNumbers).values(data).returning();
+      return phone;
+    });
   },
 
   async updateProvisionedPhoneNumber(this: DatabaseStorage, id: number, data: Partial<InsertProvisionedPhoneNumber>, organizationId?: number): Promise<ProvisionedPhoneNumber> {

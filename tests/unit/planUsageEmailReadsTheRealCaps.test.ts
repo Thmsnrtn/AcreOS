@@ -42,7 +42,7 @@ vi.mock("../../server/services/usageLimits", () => ({
   }),
 }));
 vi.mock("../../server/services/emailService", () => ({
-  emailService: { sendEmail: async (m: (typeof S.sent)[number]) => { S.sent.push(m); } },
+  emailService: { sendEmail: async (m: (typeof S.sent)[number]) => { S.sent.push(m); return { success: true }; } },
 }));
 
 async function run(tier: SubscriptionTier, used: Record<string, number>) {

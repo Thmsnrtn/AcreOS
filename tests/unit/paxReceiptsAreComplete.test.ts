@@ -129,6 +129,7 @@ vi.mock("../../server/db", () => {
     leftJoin: () => chain,
     where: () => chain,
     limit: async () => H.dbSelectRows,
+    orderBy: async () => H.dbSelectRows,
     insert: () => chain,
     // Chainable, as drizzle's insert is: the sales-report writer (the lease /
     // commercial family) composes insert → values → onConflictDoUpdate →
@@ -147,6 +148,8 @@ vi.mock("../../server/db", () => {
 // prove the writer against the allocation rule).
 vi.mock("../../server/services/rental/paymentPosting", () => ({
   PartialPaymentUnderNoticeError: class extends Error { code = "PARTIAL_PAYMENT_VOIDS_NOTICE"; },
+  // Held while a sales report is saved (services/rental/salesReports.ts, 2026-12-31).
+  lockRentLedger: vi.fn(async () => undefined),
   recordRentPayment: vi.fn(async () => ({
     payment: { id: "pay-1" },
     allocation: { appliedCents: 150000, unappliedCents: 0, allocations: [], explanation: "stub", orderRule: "stub" },
@@ -161,6 +164,8 @@ vi.mock("../../server/services/rental/rentChargeGenerator", () => ({
     leasesConsidered: 1, inserted: 2, skippedDuplicate: 0, skippedPartialPeriods: [], insertedTotalCents: 300000, creditAppliedCents: 0,
   })),
 }));
+// Asked before rent is generated since 2026-12-30; no property here is sold (rentStopsWhenSold.realdb.test.ts).
+vi.mock("../../server/services/rental/leaseDirectory", () => ({ leasesOnSoldProperty: vi.fn(async () => new Map()) }));
 vi.mock("../../server/services/rentalEvents", () => ({
   emitRentPaymentReceived: vi.fn(),
   emitRentReceived: vi.fn(),

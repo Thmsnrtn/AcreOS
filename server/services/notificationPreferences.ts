@@ -137,6 +137,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         defaultChannels: { email: true, sms: false, push: true, inApp: true },
       },
       {
+        id: "campaign.mail_failed",
+        label: "A mailing didn't go out",
+        description: "When letters or postcards you queued could not be mailed, or only some of them were",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+      {
         id: "campaign.low_performance",
         label: "A campaign is underperforming",
         description: "When far fewer people than usual are opening or replying",
@@ -188,6 +194,12 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         label: "A borrower's payment is disputed or returned",
         description: "When a borrower opens a chargeback on a payment for a note you hold, as its response deadline approaches, and when the bank declines or takes back an autopay payment",
         defaultChannels: { email: false, sms: false, push: true, inApp: true },
+      },
+      {
+        id: "finance.rent_late",
+        label: "Rent is late",
+        description: "When rent on one of your leases is past due and past any grace period",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
       },
       {
         // 2026-12-29: its own switch, not the borrower's. A landlord with no
@@ -257,6 +269,31 @@ export const NOTIFICATION_SCHEMA: NotificationCategory[] = [
         label: "An ask expired unanswered",
         description: "When something waiting for your tap expired — ask Pax to draft it again",
         defaultChannels: { email: false, sms: false, push: false, inApp: true },
+      },
+      {
+        id: "pax.prompt_stopped",
+        label: "A scheduled prompt stopped running",
+        description: "When a plan limit stops your scheduled prompts, or one is turned off because the person who set it up left your team",
+        defaultChannels: { email: true, sms: false, push: false, inApp: true },
+      },
+    ],
+  },
+  {
+    id: "summaries",
+    label: "Summary emails",
+    description: "How your business is doing, sent to the account owner",
+    events: [
+      {
+        id: "summary.daily_briefing",
+        label: "Your daily email",
+        description: "Every morning: your open deals, leads to call and what to do first. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
+      },
+      {
+        id: "summary.monthly_letter",
+        label: "Your monthly letter from Pax",
+        description: "On the 1st: what happened last month, and one thing to do next. Sent to the account owner",
+        defaultChannels: { email: true, sms: false, push: false, inApp: false },
       },
     ],
   },

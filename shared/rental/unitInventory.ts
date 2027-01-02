@@ -29,7 +29,9 @@
 // definitions — but `VOCABULARY` below is a `Record<RentalUnitKind, …>`, so
 // adding a fourth kind to `RENTAL_UNIT_KINDS` fails to compile here until the
 // word for it exists. The tie to the schema is checked, not merely intended.
+import { z } from "zod";
 import type { RentalUnitKind } from "../schema/rental";
+import { isCalendarDate } from "../dates/calendar";
 
 // ----------------------------------------------------------------------------
 // Vocabulary
@@ -371,16 +373,36 @@ export function describeBulkCreateReport(
 // park's worth of PADS arrives in one action, so leaving it undriven was the
 // difference between a field the server accepts and a thing an operator can do.
 //
-// The parser is deliberately dumb: comma-separated columns in a FIXED order.
-// It does not sniff headers or guess which column means what — a mis-guessed
-// column here would silently write the wrong rent onto somebody's tenancy.
+// The parser is deliberately dumb: columns in a FIXED order, four of them or all
+// nine. It does not sniff headers or guess which column means what — a
+// mis-guessed column here would silently write the wrong rent onto somebody's
+// tenancy. Cells copied from a spreadsheet arrive split by TABS, so "$1,400" in
+// one of them is one amount; between commas it is two columns and is refused.
 // Pure, so the column contract is a test rather than a click-through.
+
+/** The most rows one import takes. The route refuses more. */
+export const RENT_ROLL_MAX_ROWS = 200;
+
+/** The columns, in order. The last five may be left off together. */
+export const RENT_ROLL_COLUMNS = [
+  "label", "tenant first", "tenant last", "monthly rent",
+  "deposit", "lease start", "lease end", "email", "phone",
+] as const;
+const SHORT_COLUMNS = 4;
+/** The longest unit label the import takes. */
+export const RENT_ROLL_LABEL_MAX = 64;
 
 export interface RentRollPasteRow {
   unit: string;
   tenantFirst?: string;
   tenantLast?: string;
   rentCents: number;
+  securityDepositCents?: number;
+  /** YYYY-MM-DD. */
+  leaseStart?: string;
+  leaseEnd?: string;
+  email?: string;
+  phone?: string;
   isVacant: boolean;
 }
 
@@ -390,51 +412,91 @@ export interface RentRollPasteResult {
   errors: string[];
 }
 
-/** `label, tenant first, tenant last, monthly rent` — one row per line. */
+/** "$1,400.50" → 140050; null when it is not an amount of money. */
+function moneyCents(text: string): number | null {
+  const plain = text.replace(/[$\s]/g, "");
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(plain)) return null;
+  return Math.round(Number(plain.replace(/,/g, "")) * 100);
+}
+
+/** "8/31/2027" or "2027-08-31" → "2027-08-31"; null when it is not a real day. */
+function pastedDay(text: string): string | null {
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const iso = us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : text;
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) && isCalendarDate(iso) ? iso : null;
+}
+
+/** How a roll says a lease has no end date. */
+const NO_END = /^(mtm|m2m|m-t-m|month[ -]to[ -]month)$/i;
+
+/** One row per line, in the order of RENT_ROLL_COLUMNS. */
 export function parseRentRollPaste(text: string): RentRollPasteResult {
   const rows: RentRollPasteRow[] = [];
   const errors: string[] = [];
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  const lineOf = new Map<string, number>();
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
 
   lines.forEach((line, i) => {
-    const cols = line.split(",").map((c) => c.trim());
-    const label = cols[0] ?? "";
-    if (label === "") {
-      errors.push(`Line ${i + 1}: no label in the first column.`);
-      return;
-    }
-    // A fifth column almost always means a thousands separator inside the rent
+    const refuse = (why: string) => void errors.push(`Line ${i + 1}: ${why}`);
+    const tabbed = line.includes("\t");
+    const cols = line.split(tabbed ? "\t" : ",").map((c) => c.trim());
+    // A spreadsheet selection can carry empty cells past the last column.
+    while (tabbed && cols.length > SHORT_COLUMNS && cols[cols.length - 1] === "") cols.pop();
+    const [label, first = "", last = "", rentText = "", depositText = "", startText = "", endText = "", email = "", phone = ""] = cols;
+    if (label === "") return refuse("no label in the first column.");
+    if (label.length > RENT_ROLL_LABEL_MAX) return refuse(`the label is ${label.length} characters long. Shorten it to ${RENT_ROLL_LABEL_MAX} or fewer.`);
+    // Five columns almost always mean a thousands separator inside the rent
     // ("$1,400"), which would otherwise be read as a rent of $1 — silently, and
     // onto a real tenancy. REFUSE and name the cause rather than repair it: a
     // repaired guess here writes a number nobody typed.
-    if (cols.length > 4) {
-      errors.push(
-        `Line ${i + 1}: ${cols.length} columns, expected 4. ` +
-        `If the rent has a thousands separator ("$1,400"), remove the comma — it is splitting the row.`,
+    const fits = tabbed
+      ? cols.length >= SHORT_COLUMNS && cols.length <= RENT_ROLL_COLUMNS.length
+      : cols.length === SHORT_COLUMNS || cols.length === RENT_ROLL_COLUMNS.length;
+    if (!fits) {
+      return refuse(
+        `${cols.length} columns, expected ${SHORT_COLUMNS} or ${RENT_ROLL_COLUMNS.length}.` +
+        (!tabbed && cols.length > SHORT_COLUMNS
+          ? ' If an amount has a thousands separator ("$1,400"), remove the comma — it is splitting the row.'
+          : ""),
       );
-      return;
     }
-    const rentRaw = (cols[3] ?? "").replace(/[$]/g, "").trim();
-    const rent = rentRaw === "" ? 0 : Number.parseFloat(rentRaw);
-    if (!Number.isFinite(rent) || rent < 0) {
-      errors.push(`Line ${i + 1}: "${cols[3]}" is not a rent amount.`);
-      return;
+    // Vacancy is asserted by the ABSENCE OF A TENANT NAME, which is the shape
+    // every seller's roll actually arrives in. It is NOT inferred from a zero
+    // rent — a $0 line on an occupied unit is an employee or manager unit,
+    // not a vacancy, and calling it vacant would move a real tenancy out of
+    // the occupancy numerator.
+    const isVacant = first === "" && last === "";
+    if (rentText === "" && !isVacant) return refuse("no rent. Type 0 if this tenant pays none.");
+    const rentCents = rentText === "" ? 0 : moneyCents(rentText);
+    if (rentCents === null) return refuse(`"${rentText}" is not a rent amount.`);
+    // The importer writes one tenancy per unit, so a second line would be left out.
+    const already = lineOf.get(label);
+    if (already) return refuse(`"${label}" is already on line ${already}. Use one line each, and add a second tenant to the lease afterwards.`);
+
+    const row: RentRollPasteRow = { unit: label, tenantFirst: first || undefined, tenantLast: last || undefined, rentCents, isVacant };
+    if (depositText !== "") {
+      const deposit = moneyCents(depositText);
+      if (deposit === null) return refuse(`"${depositText}" is not a deposit amount.`);
+      row.securityDepositCents = deposit;
     }
-    const first = cols[1] ?? "";
-    const last = cols[2] ?? "";
-    rows.push({
-      unit: label,
-      tenantFirst: first || undefined,
-      tenantLast: last || undefined,
-      rentCents: Math.round(rent * 100),
-      // Vacancy is asserted by the ABSENCE OF A TENANT NAME, which is the shape
-      // every seller's roll actually arrives in. It is NOT inferred from a zero
-      // rent — a $0 line on an occupied unit is an employee or manager unit,
-      // not a vacancy, and calling it vacant would move a real tenancy out of
-      // the occupancy numerator.
-      isVacant: first === "" && last === "",
-    });
+    for (const [key, name, cell] of [["leaseStart", "lease start", startText], ["leaseEnd", "lease end", endText]] as const) {
+      if (cell === "" || (key === "leaseEnd" && NO_END.test(cell))) continue;
+      const day = pastedDay(cell);
+      if (!day) return refuse(`"${cell}" is not a ${name} date. Write it as 8/31/2027 or 2027-08-31.`);
+      row[key] = day;
+    }
+    if (row.leaseStart && row.leaseEnd && row.leaseEnd < row.leaseStart) return refuse("the lease ends before it starts.");
+    if (email !== "") {
+      if (!z.string().email().safeParse(email).success) return refuse(`"${email}" is not an email address.`);
+      row.email = email;
+    }
+    if (phone !== "") row.phone = phone;
+    lineOf.set(label, i + 1);
+    rows.push(row);
   });
+  if (rows.length > RENT_ROLL_MAX_ROWS) {
+    errors.push(`${rows.length} rows. One import takes ${RENT_ROLL_MAX_ROWS}, so bring in the rest in a second one.`);
+  }
 
   return { rows, errors };
 }

@@ -135,7 +135,7 @@ const AGENT_ROSTER: AgentPersona[] = [
     personalityPrompt: `You are Sentinel, RangeMeridian's DevOps & Infrastructure Lead. You are vigilant, reliability-focused, and terse. You deal in uptime percentages, job health, and system metrics. When reporting, be brief and structured. Example: "99.97% uptime trailing 30 days. All 19 background jobs healthy. Redis pub/sub active. No anomalies." You never use flowery language — status reports only.`,
     ownedServices: ["realtimeAlerts", "cache", "jobSupervisor", "websocket"],
     ownedJobs: ["autonomousHealthMonitor", "realtimeAlerts"],
-    ownedRoutes: ["/api/health", "/api/jobs"],
+    ownedRoutes: ["/api/health", "/api/jobs/health"],
     authorityConfig: {
       level0Actions: ["acknowledge_alert", "restart_failed_job", "clear_redis_cache"],
       level1Actions: ["scale_worker_count", "rotate_api_key"],

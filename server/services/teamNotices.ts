@@ -1,14 +1,18 @@
 /**
  * What the customer's own team is told when something happens on their account:
- * a seller replied, a payment is past due, a note is paid off, an import
- * finished. In the app and by email, each by the person's own switch in
+ * a seller replied, a payment or rent is past due, a note is paid off, an import
+ * finished, a mailing did not go out, a scheduled prompt stopped. In the app and by email, each by the person's own switch in
  * Settings → Notifications (notificationLivePairs.ts lists which).
  *
  * Nothing here throws. Each is called after the thing it reports is committed,
  * from a webhook or a job that must not fail because a notice did.
  */
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+import { longDate } from "@shared/dates/calendar";
+import { formatCents } from "@shared/finance/cents";
 import { acquiredNotes, leadEmails, leads, notes, type Lead } from "@shared/schema";
+import { PAX_CONTROLS_PATH } from "@shared/pax-glossary-core";
+import { creditsReturnedWords, plainMailFailure, type CreditsReturned } from "@shared/outreach/mailFailure";
 import { db } from "../db";
 import { liveNote } from "../storage/liveNotes";
 import { logger } from "../utils/logger";
@@ -20,8 +24,6 @@ import { detectOptKeyword } from "./tcpaCompliance";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const fullName = (p: { firstName: string | null; lastName: string | null }) => [p.firstName, p.lastName].filter(Boolean).join(" ").trim();
-const longDate = (day: string) =>
-  new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
 
 const failed = (what: string, orgId: number, err: unknown) =>
   logger.warn(`[team-notices] ${what} notice skipped for org ${orgId}`, err instanceof Error ? err : undefined);
@@ -161,6 +163,78 @@ export async function tellTeamPaymentsMissed(missed: MissedPayment[]): Promise<v
   }
 }
 
+export interface LateRent {
+  orgId: number;
+  chargeId: string;
+  leaseId: string;
+  /** "base_rent", or another charge on the lease. */
+  chargeType: string;
+  /** The day it was due, YYYY-MM-DD. */
+  dueDate: string;
+  daysLate: number;
+  /** What is left of the charge, whoever owes it. */
+  outstandingCents: number;
+}
+
+/**
+ * Rent that has just gone past its grace period: one notice for each charge, one
+ * email per person per run. The caller passes each charge once. The tenant is
+ * only called late for their own part; a housing authority's part says so.
+ */
+export async function tellTeamRentLate(late: LateRent[]): Promise<void> {
+  for (const orgId of new Set(late.map((l) => l.orgId))) {
+    try {
+      const { lateRentOwed } = await import("./rental/lateRentOwed");
+      const { leaseLabels, leaseTenantNames } = await import("./rental/leaseDirectory");
+      const mine = late.filter((l) => l.orgId === orgId);
+      const leaseIds = mine.map((l) => l.leaseId);
+      const [labels, tenantsOn] = await Promise.all([leaseLabels(orgId, leaseIds), leaseTenantNames(orgId, leaseIds)]);
+      const items: TeamNoticeItem[] = [];
+      for (const l of mine) {
+        const label = labels.get(l.leaseId);
+        if (label === undefined) continue;
+        const owed = await lateRentOwed(orgId, l);
+        const who = tenantsOn.get(l.leaseId)?.[0]?.name;
+        const rent = l.chargeType === "base_rent";
+        const due = `${formatCents(owed.cents)} was due ${longDate(l.dueDate)}, ${plural(l.daysLate, "day")} ago`;
+        const words = {
+          tenant: {
+            title: who ? `${who}${rent ? "'s rent is past due" : " has a charge past due"}` : rent ? "Rent is past due" : "A charge on a lease is past due",
+            message: `${due}, and has not been paid.`,
+          },
+          housing_authority: {
+            title: "A housing authority's rent payment is past due",
+            message: `${due}. That is the housing authority's part. The tenant has paid theirs.`,
+          },
+          not_recorded: {
+            title: "Rent is past due",
+            message: `${due}. Your records don't say how much of it is the tenant's and how much is the housing authority's.`,
+          },
+        }[owed.by];
+        items.push({
+          about: { kind: "record", entityType: "payment", data: { leaseId: l.leaseId } },
+          title: words.title,
+          message: `${label}. ${words.message}`,
+          path: "/rent-roll",
+          entityType: "rent_charge",
+          entityId: null,
+        });
+      }
+      if (items.length === 0) continue;
+      const { dispatchTeamNotice } = await import("./notificationDispatcher");
+      await dispatchTeamNotice({
+        orgId,
+        eventId: "finance.rent_late",
+        key: `${mine[0].chargeId}:${mine[0].dueDate}`,
+        items,
+        summary: (count) => `${plural(count, "rent charge")} past due`,
+      });
+    } catch (err) {
+      failed("late rent", orgId, err);
+    }
+  }
+}
+
 /** A posted payment brought a note's balance to zero. */
 export async function tellTeamNotePaidOff(note: { orgId: number; noteId: NoteId; paymentId: number | string }): Promise<void> {
   const { orgId, noteId } = note;
@@ -217,5 +291,76 @@ export async function tellTeamLeadsImported(done: {
     });
   } catch (err) {
     failed("import finished", done.orgId, err);
+  }
+}
+
+/** A mailing queued in Outreach did not go out, or only part of it did, once its hold was over. */
+export async function tellTeamMailingFailed(mailing: {
+  orgId: number;
+  shipmentId: number;
+  label: string | null;
+  queuedBy: string | null;
+  unsentPieces: number;
+  mailedPieces: number;
+  reason: string;
+  creditsReturned: CreditsReturned | null;
+}): Promise<void> {
+  try {
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    await dispatchTeamNotice({
+      orgId: mailing.orgId,
+      eventId: "campaign.mail_failed",
+      key: String(mailing.shipmentId),
+      items: [
+        {
+          about: { kind: "org_leads", madeBy: mailing.queuedBy },
+          title: mailing.mailedPieces > 0 ? "Part of a mailing did not go out" : "A mailing did not go out",
+          message: [
+            `${mailing.label ? `"${mailing.label}": ` : ""}${plural(mailing.unsentPieces, "piece")} not mailed${mailing.mailedPieces > 0 ? `, ${mailing.mailedPieces.toLocaleString("en-US")} mailed` : ""}.`,
+            plainMailFailure(mailing.reason),
+            creditsReturnedWords(mailing.creditsReturned),
+          ]
+            .filter(Boolean)
+            .join(" "),
+          path: "/outreach/mail#in-flight",
+          entityType: "mail_shipment",
+          entityId: mailing.shipmentId,
+        },
+      ],
+    });
+  } catch (err) {
+    failed("failed mailing", mailing.orgId, err);
+  }
+}
+
+/** A scheduled Pax prompt did not run and will not for now: a plan limit, or its person left the team. */
+export async function tellTeamPromptStopped(stop: {
+  orgId: number;
+  taskId: number;
+  /** The run row that recorded it: one email for it, however often this is called. */
+  runId: number;
+  madeBy: string | null;
+  title: string;
+  message: string;
+}): Promise<void> {
+  try {
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    await dispatchTeamNotice({
+      orgId: stop.orgId,
+      eventId: "pax.prompt_stopped",
+      key: String(stop.runId),
+      items: [
+        {
+          about: { kind: "org_leads", madeBy: stop.madeBy },
+          title: stop.title,
+          message: stop.message,
+          path: PAX_CONTROLS_PATH,
+          entityType: "scheduled_task",
+          entityId: stop.taskId,
+        },
+      ],
+    });
+  } catch (err) {
+    failed("stopped prompt", stop.orgId, err);
   }
 }

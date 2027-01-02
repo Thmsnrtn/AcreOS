@@ -751,38 +751,27 @@ export default function ResellerDashboardPage() {
   useDocumentTitle("Reseller dashboard");
   const queryClient = useQueryClient();
 
-  const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError, error: analyticsErr, refetch: refetchAnalytics, isRefetching: analyticsRefetching } = useQuery({
+  // The app's own request code: a refused read throws instead of reading as empty.
+  const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError, error: analyticsErr, refetch: refetchAnalytics, isRefetching: analyticsRefetching } = useQuery<{ analytics: ResellerAnalytics }>({
     queryKey: ["/api/white-label/analytics"],
-    queryFn: async () => {
-      const res = await fetch("/api/white-label/analytics", { credentials: "include" });
-      return res.json();
-    },
   });
 
-  const { data: tenantsData, isLoading: tenantsLoading } = useQuery({
+  const tenantsQuery = useQuery<{ tenants: Tenant[] }>({
     queryKey: ["/api/white-label/tenants"],
-    queryFn: async () => {
-      const res = await fetch("/api/white-label/tenants?limit=100", { credentials: "include" });
-      return res.json();
-    },
   });
 
-  const { data: trendData, isLoading: trendLoading } = useQuery({
+  const trendQuery = useQuery<{ trend: RevenueTrendPoint[] }>({
     queryKey: ["/api/white-label/revenue-trend"],
-    queryFn: async () => {
-      const res = await fetch("/api/white-label/revenue-trend", { credentials: "include" });
-      return res.json();
-    },
   });
 
   const analytics: ResellerAnalytics | null = analyticsData?.analytics ?? null;
-  const tenants: Tenant[] = tenantsData?.tenants ?? [];
-  const revenueTrend: RevenueTrendPoint[] = trendData?.trend ?? [];
+  const tenants: Tenant[] = tenantsQuery.data?.tenants ?? [];
+  const revenueTrend: RevenueTrendPoint[] = trendQuery.data?.trend ?? [];
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Building2 className="w-7 h-7 text-primary" aria-hidden="true" /> Reseller dashboard
@@ -791,7 +780,7 @@ export default function ResellerDashboardPage() {
             Tenant management, usage analytics, and white-label configuration
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["/api/white-label/tenants"] });
             queryClient.invalidateQueries({ queryKey: ["/api/white-label/analytics"] });
@@ -823,14 +812,18 @@ export default function ResellerDashboardPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <TenantTable tenants={tenants} loading={tenantsLoading} />
+              {tenantsQuery.isLoadingError
+                ? <QueryErrorFor q={tenantsQuery} what="tenants" />
+                : <TenantTable tenants={tenants} loading={tenantsQuery.isLoading} />}
             </CardContent>
           </Card>
         </TabsContent>
 
         <TabsContent value="analytics" className="mt-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <RevenueTrendChart data={revenueTrend} loading={trendLoading} />
+            {trendQuery.isLoadingError
+              ? <QueryErrorFor q={trendQuery} what="the revenue trend" />
+              : <RevenueTrendChart data={revenueTrend} loading={trendQuery.isLoading} />}
             <UsageBreakdown tenants={tenants} />
           </div>
         </TabsContent>

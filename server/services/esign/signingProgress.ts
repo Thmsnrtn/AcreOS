@@ -53,6 +53,7 @@
  */
 
 import { storage } from "../../storage";
+import type { PrimaryDb } from "../../db";
 import type { Signature } from "@shared/schema";
 import { clock } from "../../utils/clock";
 
@@ -109,18 +110,46 @@ function matches(sig: Pick<Signature, "signerEmail" | "signerName">, s: RosterSi
 }
 
 /**
+ * Why a signature typed in the app can't be saved on this list of signers, or
+ * null when it can. It has to count for the person signed in and for nobody
+ * else: a name that isn't on the list would be saved and count for no one, and
+ * a name listed with no email is matched by that name alone, so it must be the
+ * account's own name or its company's.
+ */
+export function ownSignatureRefusal(
+  progress: SigningProgress,
+  who: { email: string; signerName: string; ownNames: Array<string | null | undefined> },
+): { code: "not_listed" | "someone_else" | "already_signed"; message: string } | null {
+  if (progress.roster.length === 0) return null;
+  const plain = (v: string | null | undefined) => v?.trim().toLowerCase() || null;
+  const listed = progress.perSigner.filter((p) => matches({ signerEmail: who.email, signerName: who.signerName }, p.signer));
+  if (listed.length === 0) {
+    return { code: "not_listed", message: `${who.signerName.trim()} isn't on this document's list of signers. Sign with your name as it is listed.` };
+  }
+  const own = new Set(who.ownNames.map(plain).filter((n) => n !== null));
+  const other = listed.find((p) => plain(p.signer.email) !== plain(who.email) && !own.has(plain(p.signer.name)!));
+  if (other) {
+    return { code: "someone_else", message: `${other.signer.name} is listed without an email, and that isn't your name or your company's. Send them a signing link instead.` };
+  }
+  const done = listed.find((p) => p.signed);
+  return done ? { code: "already_signed", message: `${done.signer.name} has already signed this document.` } : null;
+}
+
+/**
  * Compute signing progress for one document.
  *
  * `roster` is passed in rather than re-read so callers that already hold the
  * document do not fetch it twice, and so this stays usable from a path that has
- * the roster but not the row.
+ * the roster but not the row. `tx` is the transaction a signature is being
+ * saved in, so the one just written is counted.
  */
 export async function loadSigningProgress(
   organizationId: number,
   documentId: number,
   roster: RosterSigner[],
+  tx?: PrimaryDb,
 ): Promise<SigningProgress> {
-  const rows = await storage.getSignatures(organizationId, documentId);
+  const rows = await storage.getSignatures(organizationId, documentId, tx);
 
   const perSigner: SignerProgress[] = roster.map((signer) => {
     const row = rows.find((r) => matches(r, signer));

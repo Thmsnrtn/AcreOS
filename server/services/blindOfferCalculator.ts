@@ -35,7 +35,8 @@
  */
 
 import { getCachedCountySnapshot, getCachedLandTrend } from "./usdaNassService";
-import { compExclusion, describeCompExclusion, type CompExclusion } from "@shared/blindOfferComps";
+import { compExclusion, describeCompExclusion, OFFER_TIER_PCT, type CompExclusion, type OfferTierKey } from "@shared/blindOfferComps";
+import { median } from "@shared/median";
 import { dollarsInWords } from "@shared/blindOfferWords";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,8 @@ import {
   type LandDealDefaults,
 } from "./landDealDefaults";
 import { computeLandDeal } from "@shared/calculators/landDeal";
+import { calculateMonthlyPayment } from "@shared/notes/monthlyPayment";
+import { monthlyInterestCents } from "@shared/notes/installmentDue";
 import { clock } from "../utils/clock";
 
 const LAND_DEFAULT_KEYS = Object.keys(PLATFORM_LAND_DEFAULTS) as Array<
@@ -74,7 +77,6 @@ export interface BlindOfferInput {
   targetAcres: number; // Acres of the parcel you're offering on
   comps?: CompData[]; // Optional manual comps (if available)
   marketCondition?: "buyers_market" | "balanced" | "sellers_market" | "hot"; // Override auto-detect
-  ownerFinanceGoal?: boolean; // True = optimize for note income
   preferredDownPayment?: number; // Override default (default = acquisition cost)
   // Per-org owner-finance underwriting defaults (Hank fix). When
   // provided, replaces the legacy 9% / 84 months hardcode in
@@ -125,14 +127,22 @@ export interface OfferTier {
 
 export interface OwnerFinanceScenario {
   salePrice: number; // What you list it for
-  downPayment: number; // Down = acquisition cost (capital recovery day 1)
+  downPayment: number; // The org's saved percent, or the acquisition cost when nothing is saved
   loanAmount: number; // What the buyer finances
-  interestRate: number; // 9% per industry-standard methodology
-  termMonths: number; // 84 months (7 years) standard
+  interestRate: number; // The org's saved rate, or 9%
+  termMonths: number; // The org's saved term, or 84 months
+  /** True: the payments are interest only and the whole loan is due at the end. */
+  balloon: boolean;
   monthlyPayment: number;
-  totalCollected: number; // Down + all monthly payments
-  netProfit: number; // Total collected − acquisition cost
-  roi: number; // Net profit / acquisition cost × 100
+  totalCollected: number; // Down + all monthly payments + the balloon, when there is one
+  /** Total collected, less the same costs the cash flip carries (resale costs on this sale price). */
+  netProfit: number;
+  /**
+   * Percent return on TOTAL COST IN, the same base as the cash flip's `roi`.
+   * Null when there is no cost. Until 2026-12-30 it was a return on the
+   * purchase price alone, compared with a flip return on every cost.
+   */
+  roi: number | null;
   passiveIncomeYears: number; // Years of monthly payments
   breakEvenMonth: number; // Month when cumulative payments exceed acquisition cost
   noteValue: number; // Fair market value of the note (if sold to note buyer)
@@ -168,8 +178,8 @@ export interface CashFlipScenario {
   roi: number | null;
   holdingPeriodDays: number;
   annualizedROI: number | null;
-  /** Sale gross needed to break even, given the costs above. */
-  breakevenSale: number;
+  /** Lowest sale price that covers every cost. Null when no price does. */
+  breakevenSale: number | null;
   /**
    * Every cost rule this scenario rests on, and whether the operator set it.
    *
@@ -199,7 +209,25 @@ export interface MarketBenchmarks {
   };
 }
 
-export interface BlindOfferReport {
+/** What follows from the amount offered, so it can follow the tier the customer picks. */
+interface OfferExits {
+  cashFlipScenario: CashFlipScenario;
+  ownerFinanceScenario: OwnerFinanceScenario;
+  /** The two exits side by side. It names no winner: they run for different lengths of time. */
+  exitComparison: string;
+  letterVariables: {
+    offerAmount: number;
+    offerAmountWords: string; // "two thousand five hundred dollars", equal to offerAmount to the dollar
+    countyName: string;
+    stateName: string;
+    acquisitionType: "cash" | "both_options"; // Include owner-finance option?
+    urgencyLanguage: string;
+    closingTimeline: string; // "30 days or less"
+  };
+}
+
+/** The exits and letter at the top level are the recommended tier's. */
+export interface BlindOfferReport extends OfferExits {
   /** Discriminant. An offer report only ever exists with real comp data. */
   status: "ok";
 
@@ -229,21 +257,8 @@ export interface BlindOfferReport {
   recommendedOfferTotal: number;
   recommendationReason: string;
 
-  // Exit strategy modeling
-  cashFlipScenario: CashFlipScenario;
-  ownerFinanceScenario: OwnerFinanceScenario;
-  hybridRecommendation: string; // Preferred hybrid approach
-
-  // Letter generation inputs
-  letterVariables: {
-    offerAmount: number;
-    offerAmountWords: string; // "two thousand five hundred dollars", equal to offerAmount to the dollar
-    countyName: string;
-    stateName: string;
-    acquisitionType: "cash" | "both_options"; // Include owner-finance option?
-    urgencyLanguage: string;
-    closingTimeline: string; // "30 days or less"
-  };
+  /** The same figures for each tier, for when the customer picks another one. */
+  exitsByTier: Record<OfferTierKey, OfferExits>;
 
   // Market context
   marketContext: {
@@ -305,7 +320,7 @@ export function isBlindOfferRefusal(o: BlindOfferOutcome): o is BlindOfferRefusa
 // ---------------------------------------------------------------------------
 
 export async function calculateBlindOffer(input: BlindOfferInput): Promise<BlindOfferOutcome> {
-  const { state, county, targetAcres, comps = [], marketCondition, ownerFinanceGoal } = input;
+  const { state, county, targetAcres, comps = [], marketCondition } = input;
 
   // Enrich with USDA NASS data
   const [nassSnapshot, nassTrend] = await Promise.allSettled([
@@ -414,30 +429,27 @@ export async function calculateBlindOffer(input: BlindOfferInput): Promise<Blind
   );
   const recommendedOfferTotal = offerTiers[recommendedTier].offerTotal;
 
-  // Exit scenarios
-  const acquisition = recommendedOfferTotal;
-  const cashFlipScenario = buildCashFlipScenario(
-    acquisition,
-    medianCompPerAcre,
-    targetAcres,
-    input.landDealDefaults,
-  );
-  const ownerFinanceScenario = buildOwnerFinanceScenario(
-    acquisition,
-    medianCompPerAcre,
-    targetAcres,
-    input.ownerFinanceDefaults,
-  );
-
-  // Hybrid recommendation
-  const hybridRecommendation = buildHybridRecommendation(cashFlipScenario, ownerFinanceScenario, ownerFinanceGoal);
-
-  // Letter variables
-  const letterVariables = buildLetterVariables(
-    recommendedOfferTotal,
-    county,
-    state
-  );
+  const exitsAt = (offer: number): OfferExits => {
+    const cashFlipScenario = buildCashFlipScenario(offer, medianCompPerAcre, targetAcres, input.landDealDefaults);
+    const ownerFinanceScenario = buildOwnerFinanceScenario(
+      offer,
+      medianCompPerAcre,
+      targetAcres,
+      input.landDealDefaults,
+      input.ownerFinanceDefaults,
+    );
+    return {
+      cashFlipScenario,
+      ownerFinanceScenario,
+      exitComparison: compareExits(cashFlipScenario, ownerFinanceScenario),
+      letterVariables: buildLetterVariables(offer, county, state),
+    };
+  };
+  const exitsByTier: BlindOfferReport["exitsByTier"] = {
+    aggressive: exitsAt(offerTiers.aggressive.offerTotal),
+    standard: exitsAt(offerTiers.standard.offerTotal),
+    competitive: exitsAt(offerTiers.competitive.offerTotal),
+  };
 
   return {
     status: "ok",
@@ -453,10 +465,8 @@ export async function calculateBlindOffer(input: BlindOfferInput): Promise<Blind
     recommendedTier,
     recommendedOfferTotal: Math.round(recommendedOfferTotal),
     recommendationReason: reason,
-    cashFlipScenario,
-    ownerFinanceScenario,
-    hybridRecommendation,
-    letterVariables,
+    ...exitsByTier[recommendedTier],
+    exitsByTier,
     marketContext,
     warnings,
   };
@@ -554,7 +564,6 @@ export function analyzeComps(input: CompData[], now: Date = clock.now()): CompAn
   const prices = comps.map(c => c.pricePerAcre).sort((a, b) => a - b);
   const lowest = prices[0];
   const highest = prices[prices.length - 1];
-  const median = prices[Math.floor(prices.length / 2)];
 
   const domValues = comps.filter(c => c.daysOnMarket !== undefined).map(c => c.daysOnMarket!);
   const avgDom = domValues.length > 0
@@ -597,7 +606,7 @@ export function analyzeComps(input: CompData[], now: Date = clock.now()): CompAn
     allComps: comps,
     sourceBreakdown,
     lowestSalePerAcre: lowest,
-    medianSalePerAcre: median,
+    medianSalePerAcre: median(prices),
     highestSalePerAcre: highest,
     avgDaysOnMarket: avgDom,
     compCount,
@@ -619,27 +628,27 @@ function buildOfferTiers(
   return {
     aggressive: {
       name: "Low (20%)",
-      offerPerAcre: Math.round(lowestCompPerAcre * 0.20),
-      offerTotal: Math.round(lowestCompPerAcre * 0.20 * acres),
-      pctOfLowestComp: 20,
+      offerPerAcre: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.aggressive / 100)),
+      offerTotal: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.aggressive / 100) * acres),
+      pctOfLowestComp: OFFER_TIER_PCT.aggressive,
       description: "20 cents on the dollar — maximum margin, expect fewer acceptances",
       bestFor: "Slow counties with plenty of similar land for sale",
       acceptanceRateForecast: null,
     },
     standard: {
       name: "Standard (25%)",
-      offerPerAcre: Math.round(lowestCompPerAcre * 0.25),
-      offerTotal: Math.round(lowestCompPerAcre * 0.25 * acres),
-      pctOfLowestComp: 25,
+      offerPerAcre: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.standard / 100)),
+      offerTotal: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.standard / 100) * acres),
+      pctOfLowestComp: OFFER_TIER_PCT.standard,
       description: "25 cents on the dollar — the conventional land-investing formula",
       bestFor: "Most counties and balanced markets",
       acceptanceRateForecast: null,
     },
     competitive: {
       name: "Competitive Market (33%)",
-      offerPerAcre: Math.round(lowestCompPerAcre * 0.33),
-      offerTotal: Math.round(lowestCompPerAcre * 0.33 * acres),
-      pctOfLowestComp: 33,
+      offerPerAcre: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.competitive / 100)),
+      offerTotal: Math.round(lowestCompPerAcre * (OFFER_TIER_PCT.competitive / 100) * acres),
+      pctOfLowestComp: OFFER_TIER_PCT.competitive,
       description: "33 cents on the dollar — for counties where land sells quickly",
       bestFor: "Sellers markets, fast-appreciating counties, urban-adjacent parcels",
       acceptanceRateForecast: null,
@@ -766,7 +775,7 @@ function buildCashFlipScenario(
     holdingPeriodDays: Math.max(0, Math.floor(holdMonths)) * 30,
     annualizedROI:
       out.annualizedReturn === null ? null : Math.round(out.annualizedReturn * 100),
-    breakevenSale: fromCents(out.breakevenSaleCents),
+    breakevenSale: Number.isFinite(out.breakevenSaleCents) ? fromCents(out.breakevenSaleCents) : null,
     assumptions: LAND_DEFAULT_KEYS.map((key) => ({
       key,
       label: LAND_DEFAULT_LABELS[key],
@@ -783,7 +792,6 @@ function buildCashFlipScenario(
 const LEGACY_OWNER_FINANCE_DEFAULTS = {
   apr: 9,
   termMonths: 84,
-  downPaymentPct: 0, // 0 means "downpayment = acquisition cost" (legacy behavior)
   balloon: false,
 };
 
@@ -791,46 +799,51 @@ function buildOwnerFinanceScenario(
   acquisition: number,
   medianMarketPerAcre: number,
   acres: number,
+  landDefaults?: Partial<LandDealDefaults>,
   defaults?: { apr: number; termMonths: number; downPaymentPct: number; balloon: boolean },
 ): OwnerFinanceScenario {
-  const cfg = defaults ?? LEGACY_OWNER_FINANCE_DEFAULTS;
+  const terms = defaults ?? LEGACY_OWNER_FINANCE_DEFAULTS;
   // Industry standard: list at 2-3x acquisition price; down = acquisition cost
   const salePrice = Math.max(medianMarketPerAcre * acres * 1.1, acquisition * 3);
-  // Down payment: when downPaymentPct > 0 (explicit org default), use a
-  // percentage of sale price. When 0 (legacy fallback), recover the full
-  // acquisition cost at closing — that's the original behavior.
-  const downPayment = cfg.downPaymentPct > 0
-    ? salePrice * (cfg.downPaymentPct / 100)
-    : acquisition;
+  // Down payment: the org's saved percent of the sale price, a saved 0%
+  // included. With nothing saved, the full acquisition cost comes back at
+  // closing.
+  const downPayment = defaults ? salePrice * (defaults.downPaymentPct / 100) : acquisition;
   const loanAmount = Math.max(0, salePrice - downPayment);
 
-  const r = (cfg.apr / 100) / 12;
-  const n = cfg.termMonths;
-  const monthlyPayment = loanAmount > 0
-    ? loanAmount * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1)
-    : 0;
-
-  // With a balloon, the borrower pays interest-only (approx) for n months
-  // and the principal balloons at term end. We still credit the full
-  // collected amount but flag the structure via the regNotes string.
-  const totalCollected = downPayment + (monthlyPayment * n) + (cfg.balloon ? loanAmount : 0);
-  const netProfit = totalCollected - acquisition;
-  const roi = acquisition > 0 ? (netProfit / acquisition) * 100 : 800;
+  const n = terms.termMonths;
+  // With a balloon the payments are interest only and the principal comes at
+  // the end, once: that is what the switch in Settings says, which stores a
+  // term and a yes or no and no separate number of years to work the payments
+  // out over. Until 2026-12-30 the payments also paid the loan off, so the
+  // total counted the principal twice; and a 0% rate came out NaN.
+  const monthlyPayment = terms.balloon
+    ? monthlyInterestCents(Math.round(loanAmount * 100), terms.apr * 100) / 100
+    : calculateMonthlyPayment(loanAmount, terms.apr, n);
+  const totalCollected = downPayment + (monthlyPayment * n) + (terms.balloon ? loanAmount : 0);
+  // The same costs the cash flip carries: the land is bought, held and put up
+  // for sale the same way. Resale costs are a percent of this sale's own price.
+  const { values: rules } = resolveLandDefaults(landDefaults);
+  const costIn =
+    computeLandDeal(landDealEngineInputs(acquisition, medianMarketPerAcre * acres, rules)).totalCostInCents / 100;
+  const netProfit = totalCollected - salePrice * (rules.dispositionCostPct / 100) - costIn;
+  const roi = costIn > 0 ? Math.round((netProfit / costIn) * 100) : null;
 
   // Break-even: when cumulative payments cover acquisition cost.
   // If down payment >= acquisition we recover capital at closing.
   const breakEvenMonth = downPayment >= acquisition
     ? 0
     : monthlyPayment > 0
-      ? Math.ceil((acquisition - downPayment) / monthlyPayment)
-      : 0;
+      // Never later than the end of the term, when a balloon pays the rest.
+      ? Math.min(n, Math.ceil((acquisition - downPayment) / monthlyPayment))
+      : n;
 
   // Note market value: typical note buyers pay 70-85 cents on the dollar
   const noteValue = loanAmount * 0.75;
 
   const cashFlowYear1 = monthlyPayment * 12;
 
-  const balloonNote = cfg.balloon
+  const balloonNote = terms.balloon
     ? " A balloon payment for the remaining principal is due at term end."
     : "";
 
@@ -838,13 +851,14 @@ function buildOwnerFinanceScenario(
     salePrice: Math.round(salePrice),
     downPayment: Math.round(downPayment),
     loanAmount: Math.round(loanAmount),
-    interestRate: cfg.apr,
-    termMonths: cfg.termMonths,
+    interestRate: terms.apr,
+    termMonths: n,
+    balloon: terms.balloon,
     monthlyPayment: Math.round(monthlyPayment),
     totalCollected: Math.round(totalCollected),
     netProfit: Math.round(netProfit),
-    roi: Math.round(roi),
-    passiveIncomeYears: Math.round(cfg.termMonths / 12),
+    roi,
+    passiveIncomeYears: Math.round(n / 12),
     breakEvenMonth,
     noteValue: Math.round(noteValue),
     cashFlowYear1: Math.round(cashFlowYear1),
@@ -853,37 +867,28 @@ function buildOwnerFinanceScenario(
   };
 }
 
-function buildHybridRecommendation(
-  cashFlip: CashFlipScenario,
-  ownerFinance: OwnerFinanceScenario,
-  preferOwnerFinance?: boolean
-): string {
-  // A comparison against an UNKNOWN cannot be made, and must not be made
-  // silently. `cashFlip.roi` is null when there is no cost to return against;
-  // `null * 1.5` is 0 in JavaScript, so the old expression would have compared
-  // owner-finance ROI against zero and always recommended it — while printing
-  // "null% ROI" into the sentence justifying the choice.
-  if (cashFlip.roi === null) {
-    return (
-      `No cash-flip return to compare: the offer has no cost basis, so a ` +
-      `return on it is undefined rather than zero. Owner finance projects ` +
-      `${ownerFinance.roi}% ROI over the note term. Set an offer amount to ` +
-      `compare the two exits.`
-    );
-  }
+/**
+ * The two exits side by side, on the same costs. It used to recommend one by
+ * setting a 7-year return on the purchase price against a 60-day return on
+ * every cost. On equal costs the periods still differ, and so does the risk
+ * that a buyer stops paying, so this states both and picks neither.
+ */
+function compareExits(cashFlip: CashFlipScenario, ownerFinance: OwnerFinanceScenario): string {
+  const money = (n: number) => `$${Math.abs(n).toLocaleString("en-US")}`;
+  const result = (e: { netProfit: number; roi: number | null }) =>
+    `${money(e.netProfit)} ${e.netProfit < 0 ? "loss" : "profit"} after costs` +
+    (e.roi === null ? "" : ` (${e.roi}% of what you put in)`);
 
-  const holdDescription =
-    cashFlip.holdingPeriodDays > 0
-      ? `~${cashFlip.holdingPeriodDays} days`
-      : "the assumed hold";
+  const n = ownerFinance.termMonths;
+  const years = n % 12 === 0 ? `${n / 12} ${n === 12 ? "year" : "years"}` : `${n} months`;
+  const balloon = ownerFinance.balloon ? ` and a balloon of ${money(ownerFinance.loanAmount)} at the end` : "";
 
-  if (preferOwnerFinance || ownerFinance.roi > cashFlip.roi * 1.5) {
-    return `Owner Finance (Recommended): ${ownerFinance.roi}% ROI over 7 years vs. ${cashFlip.roi}% ROI from a cash flip. Down payment of $${ownerFinance.downPayment.toLocaleString()} comes in at closing, then $${ownerFinance.monthlyPayment.toLocaleString()}/month for 84 months. These figures assume the buyer makes every payment.`;
-  }
-  // The hold reads from the scenario rather than a literal "~45 days": the hold
-  // is now an operator-settable rule, and a sentence that contradicts the
-  // number above it is its own small fabrication.
-  return `Cash Flip (Recommended for capital recycling): ${cashFlip.roi}% ROI in ${holdDescription}. Your cash comes back sooner and can go into the next deal. These figures assume the parcel sells at the projected price.`;
+  return (
+    `Cash flip: ${result(cashFlip)}, if the land sells for ${money(cashFlip.salePrice)} after ${cashFlip.holdingPeriodDays} days. ` +
+    `Owner financing: ${result(ownerFinance)}, if it sells for ${money(ownerFinance.salePrice)} and the buyer makes every payment over ${years}. ` +
+    `That is ${money(ownerFinance.downPayment)} down, then ${money(ownerFinance.monthlyPayment)}/month for ${n} months${balloon}. ` +
+    `Both count the same buying, holding and resale costs. The percents cover different lengths of time, so the higher one isn't always the better choice.`
+  );
 }
 
 // ---------------------------------------------------------------------------

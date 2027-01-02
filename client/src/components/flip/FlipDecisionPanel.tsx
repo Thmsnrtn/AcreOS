@@ -18,6 +18,7 @@
  * Records a decision; sends nothing, contacts nobody, moves no money.
  */
 import { useEffect, useState } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Gavel } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -71,7 +72,13 @@ export interface FlipDecisionPanelProps {
   purchasePriceCents: number | null;
   feeCents: number;
   /** The hold comparison the operator ran, at this price — recorded as seen-not-chosen. */
-  holdComparisonSeen: { purchasePriceCents: number; monthlyRentCents: number; monthlyExpensesCents: number | null } | null;
+  holdComparisonSeen: {
+    purchasePriceCents: number;
+    monthlyRentCents: number;
+    monthlyExpensesCents: number | null;
+    /** The rehab figure it was run on; null when none was entered. */
+    rehabEstimateCents: number | null;
+  } | null;
 }
 
 const usd = (cents: number | null) =>
@@ -155,6 +162,7 @@ export function FlipDecisionPanel(p: FlipDecisionPanelProps) {
           ? {
               holdComparisonSeen: {
                 monthlyRentCents: p.holdComparisonSeen.monthlyRentCents,
+                rehabEstimateCents: p.holdComparisonSeen.rehabEstimateCents,
                 ...(p.holdComparisonSeen.monthlyExpensesCents !== null ? { monthlyExpensesCents: p.holdComparisonSeen.monthlyExpensesCents } : {}),
               },
             }
@@ -336,7 +344,7 @@ export function FlipDecisionPanel(p: FlipDecisionPanelProps) {
             <ReviewDateChoice value={reviewInDays} onChange={setReviewInDays} testIdPrefix="flip-decision-review-in" />
             {record.isError ? (
               <p className="text-sm text-destructive" role="alert">
-                {(record.error as Error).message} — nothing was recorded.
+                {refusalMessage(record.error)} Nothing was recorded.
               </p>
             ) : null}
             <Button className="w-full" disabled={!canRecord} onClick={() => record.mutate()} data-testid="flip-decision-record">

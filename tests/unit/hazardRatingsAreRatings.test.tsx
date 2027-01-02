@@ -220,7 +220,8 @@ describe("everything that names a lookup names one the service runs", () => {
   const runs = new Set([...src.matchAll(/\bcase "([a-z_]+)":/g)].map((m) => m[1]));
 
   it("the assistant's lookup choices", async () => {
-    expect(runs.size).toBeGreaterThanOrEqual(22);
+    // 2026-12-31: was 22; the infrastructure, water and storm lookups whose scores were made up are gone.
+    expect(runs.size).toBeGreaterThanOrEqual(19);
     const { skillRegistry } = await import("../../server/services/agent-skills");
     const schema = skillRegistry.getSkillById("gis_property_enrichment")!.inputSchema;
     const accepts = (c: string) => schema.safeParse({ latitude: 1, longitude: 1, categories: [c] }).success;
@@ -228,12 +229,14 @@ describe("everything that names a lookup names one the service runs", () => {
     expect(accepts("natural_hazards")).toBe(false);
   });
 
-  it("the sample parcel drops its scores when either hazard rating failed", () => {
+  // 2026-12-31: the risk score's own gaps are read by its card (riskScoreNeedsReadings.test.tsx); the overall rating is dropped here.
+  it("the sample parcel drops its overall risk when either hazard rating failed", () => {
     for (const failed of ["fema_nri", "wildfire_hazard"]) {
       expect(runs).toContain(failed);
-      const { data } = sampleParcelAnswers({ hazards: { floodZone: "X", overallRiskScore: 5 }, scores: { overallScore: 60 }, errors: { [failed]: "down" } } as unknown as EnrichmentData);
-      expect(data.scores).toBeUndefined();
+      const { data } = sampleParcelAnswers({ hazards: { floodZone: "X", overallRiskScore: 5, overallRiskLevel: "low" }, errors: { [failed]: "down" } } as unknown as EnrichmentData);
+      expect(data.hazards?.floodZone).toBe("X");
       expect(data.hazards?.overallRiskScore).toBeUndefined();
+      expect(data.hazards?.overallRiskLevel).toBeUndefined();
     }
   });
 });

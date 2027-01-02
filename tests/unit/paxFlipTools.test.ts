@@ -42,6 +42,7 @@ vi.mock("../../server/db", async () => {
       from: (t: any) => { table = getTableName(t); return chain; },
       where: (c: unknown) => { H.wheres.push({ table, cond: c }); return chain; },
       orderBy: () => chain,
+      groupBy: () => chain,
       limit: () => chain,
       then: (res: any, rej: any) => Promise.resolve(H.rows[table] ?? []).then(res, rej),
       insert: (t: any) => ({ values: async (v: any) => { H.inserts.push({ table: getTableName(t), values: v }); } }),
@@ -194,6 +195,36 @@ describe("reads — coverage, org pinning, refusals", () => {
     const p = H.wheres.filter((w) => w.table === "rehabs").flatMap((w) => params(w.cond));
     expect(p).toContain(7);
     expect(p).not.toContain(999);
+  });
+  it("list: the budget is the priced line items once there are any, and says which figure it is", async () => {
+    H.rows.rehabs = [rehabRow];
+    const typed = await executeTool("get_rehab_projects", {}, org);
+    expect(typed.data.projects[0]).toMatchObject({ budgetCents: 6000000, budgetFrom: "typed total, no line item is priced" });
+    H.rows.rehab_line_items = [{ rehabId: REHAB_ID, cents: "3000000" }];
+    const lines = await executeTool("get_rehab_projects", {}, org);
+    expect(lines.data.projects[0]).toMatchObject({ budgetCents: 3000000, budgetFrom: "priced line items" });
+  });
+  it("detail: days held run to today, and a closed project with no recorded end has no count", async () => {
+    H.rows.rehabs = [rehabRow];
+    const going = await executeTool("get_rehab_detail", { rehab_id: REHAB_ID }, org);
+    expect(going.data.totals).toMatchObject({ budgetCents: 6000000, daysOnSite: 83, accruedHoldingCents: 332000, holdingNotCounted: null });
+    H.rows.rehabs = [{ ...rehabRow, status: "closed" }];
+    const closed = await executeTool("get_rehab_detail", { rehab_id: REHAB_ID }, org);
+    expect(closed.data.totals).toMatchObject({ daysOnSite: null, accruedHoldingCents: null });
+    expect(closed.data.totals.holdingNotCounted).toMatch(/no closing date is recorded/);
+    H.rows.rehab_status_transitions = [{ organizationId: 7, rehabId: REHAB_ID, fromStatus: "listed", toStatus: "closed", transitionedAt: new Date("2026-10-01T12:00:00Z") }];
+    const ended = await executeTool("get_rehab_detail", { rehab_id: REHAB_ID }, org);
+    expect(ended.data.totals).toMatchObject({ daysOnSite: 30, accruedHoldingCents: 120000, holdingEndedOn: "2026-10-01" });
+    // The day the sale closed, once recorded, comes before the day the project was moved to closed.
+    H.rows.rehabs = [{ ...rehabRow, status: "closed", realizedClosingDate: "2026-09-21" }];
+    const sold = await executeTool("get_rehab_detail", { rehab_id: REHAB_ID }, org);
+    expect(sold.data.totals).toMatchObject({ daysOnSite: 20, accruedHoldingCents: 80000, holdingEndedOn: "2026-09-21" });
+  });
+  it("detail: spending with no budget is not a variance", async () => {
+    H.rows.rehabs = [{ ...rehabRow, budgetTotalCents: null }];
+    H.rows.rehab_line_items = [{ id: "33333333-3333-4333-8333-333333333333", organizationId: 7, rehabId: REHAB_ID, sequence: 0, category: "roof", scope: "Roof", budgetCents: 0, committedCents: 0, spentCents: 900000, createdAt: new Date("2026-09-03") }];
+    const r = await executeTool("get_rehab_detail", { rehab_id: REHAB_ID }, org);
+    expect(r.data.totals).toMatchObject({ budgetCents: null, spentCents: 900000, varianceCents: null });
   });
   it("list: an empty account reads as empty, never as on budget", async () => {
     const r = await executeTool("get_rehab_projects", {}, org);

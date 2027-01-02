@@ -36,7 +36,7 @@ const NONE = "cccccccc-0000-4000-8000-000000000003";
 const RUN_NAME = "12 Oak St, Austin · whole property · Sam Ortiz";
 const none = { returned: null, statement: null, kept: [] };
 const base = {
-  propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, rentDueDayOfMonth: 1,
+  propertyId: 42, unitLabel: null, startDate: "2026-01-01", endDate: null, monthlyRentCents: 140_000, currentRentCents: 140_000, rentDueDayOfMonth: 1,
   securityDepositCents: 0, isSection8: false, state: "TX", versionNumber: 1, pastEnd: null, soldProperty: null,
 };
 const charge = (over: Record<string, unknown>) => ({
@@ -417,10 +417,11 @@ it.each([
 });
 
 describe("a lease on a property marked sold", () => {
-  const FACT = "This property is marked sold (2026-12-01), and this lease is still active, so its rent keeps being posted here.";
+  // 2026-12-30: rent stops by itself at the sale (founder decision), so the words changed with it.
+  const FACT = "This property was sold on 2026-12-01, so new rent charges have stopped: none is made for a month that starts after that day.";
   beforeEach(() => {
-    leases[0] = { ...leases[0], soldProperty: { soldOn: "2026-12-01", endDate: null } };
-    sold = [{ leaseId: RUN, label: RUN_NAME, soldOn: "2026-12-01", endDate: null }];
+    leases[0] = { ...leases[0], soldProperty: { soldOn: "2026-12-01", endDate: null, propertyId: 42 } };
+    sold = [{ leaseId: RUN, label: RUN_NAME, soldOn: "2026-12-01", endDate: null, propertyId: 42 }];
   });
 
   it("Rent due and its ledger say so, with End lease", async () => {
@@ -430,6 +431,17 @@ describe("a lease on a property marked sold", () => {
     for (const id of [`rent-due-sold-${RUN}`, `ledger-sold-${RUN}`]) expect(byId(id)?.textContent).toContain(FACT);
     await click(byId(`rent-due-sold-${RUN}`)!.querySelector(`button[aria-label="End lease: ${RUN_NAME}"]`));
     expect(document.getElementById("end-lease-date")).not.toBeNull();
+    expect(document.querySelector('a[aria-label^="Add sold date"]')).toBeNull();
+  });
+
+  it("sold with no date: Rent due asks for the date, with a link to the property", async () => {
+    leases[0] = { ...leases[0], soldProperty: { soldOn: null, endDate: null, propertyId: 42 } };
+    sold = [{ leaseId: RUN, label: RUN_NAME, soldOn: null, endDate: null, propertyId: 42 }];
+    await openLedger();
+    const notice = byId(`rent-due-sold-${RUN}`)!;
+    expect(notice.textContent).toContain("This property is marked sold with no sold date, so new rent charges have stopped. Add the sold date");
+    expect(notice.querySelector(`a[aria-label="Add sold date: ${RUN_NAME}"]`)?.getAttribute("href")).toBe("/parcels/42");
+    expect(notice.querySelector(`button[aria-label="End lease: ${RUN_NAME}"]`)).not.toBeNull();
   });
 
   it("the Leases page says so on the row, and only there", async () => {
@@ -437,5 +449,22 @@ describe("a lease on a property marked sold", () => {
     expect(byId(`lease-sold-${RUN}`)?.textContent).toContain(FACT);
     expect(byId(`end-lease-${RUN}`)).not.toBeNull();
     expect(byId(`lease-sold-${LEFT}`)).toBeNull();
+    expect(document.querySelector('a[aria-label^="Add sold date"]')).toBeNull();
   });
+});
+
+it("a payment typed on one lease's ledger is not on the next one opened", async () => {
+  const due = (id: string, lease: string, label: string) => ({
+    id, lease_id: lease, lease_label: label, charged_for_month: "2026-11-01", due_date: "2026-11-01",
+    amount_cents: 140_000, balance_cents: 140_000, late_fee_cents: 0, legal_posture: "late", days_overdue: 50,
+  });
+  answers["GET /api/rent/aging"] = { body: { asOf: "2026-12-21", totalsByBucket: {}, charges: [due("c1", RUN, RUN_NAME), due("c2", LEFT, "9 Elm Ave")] } };
+  answers[`GET /api/leases/${LEFT}/ledger`] = { body: { lease: leases[1], charges: [charge({ id: "c2" })], unappliedPayments: [], totals: { totalDueCents: 0, totalPaidCents: 0, totalBalanceCents: 0, totalLateFeesCents: 0 } } };
+  await openLedger();
+  await click(byId("button-open-ledger-c2"));
+  await click(byId("button-open-ledger-c1")); // both ledgers are now held, so the next switch is instant
+  await type("input-payment-amount", "900");
+  await click(byId("button-open-ledger-c2"));
+  expect(byId("ledger-charge-c2"), "the other lease's ledger").not.toBeNull();
+  expect((byId("input-payment-amount") as HTMLInputElement).value).toBe("");
 });

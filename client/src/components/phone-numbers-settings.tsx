@@ -26,7 +26,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { QueryErrorState } from "@/components/query-error-state";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Verbs } from "@/lib/labels";
+import { getErrorMessage, refusalMessage, serverSentence } from "@/lib/error-utils";
 
 interface PhoneNumber {
   id: number;
@@ -63,8 +66,9 @@ export function PhoneNumbersSettings() {
   const [areaCode, setAreaCode] = useState("");
   const [searchContains, setSearchContains] = useState("");
   const [selectedNumber, setSelectedNumber] = useState<AvailableNumber | null>(null);
+  const [toRelease, setToRelease] = useState<PhoneNumber | null>(null);
 
-  const { data: phoneNumbers = [], isLoading } = useQuery<PhoneNumber[]>({
+  const { data: phoneNumbers = [], isLoading, isLoadingError, error, refetch } = useQuery<PhoneNumber[]>({
     queryKey: ["/api/phone-numbers"],
   });
 
@@ -106,10 +110,10 @@ export function PhoneNumbersSettings() {
       setSelectedNumber(null);
       setAreaCode("");
       setSearchContains("");
-      toast({ title: "Phone number purchased", description: "Your new phone number is ready to use." });
+      toast({ title: "Phone number purchased", description: "Replies to it come to your Inbox. To send from it, choose Set default." });
     },
     onError: (err: any) => {
-      toast({ title: "Couldn't purchase number", description: `${err.message} — no charge was made and no number was added.`, variant: "destructive" });
+      toast({ title: "Couldn't purchase number", description: serverSentence(err) ?? `${getErrorMessage(err)} Before you try again, check your Twilio account: the number may have been bought.`, variant: "destructive" });
     },
   });
 
@@ -120,24 +124,27 @@ export function PhoneNumbersSettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/phone-numbers"] });
-      toast({ title: "Default number updated" });
+      toast({ title: "Default number updated", description: "Texts and calls now go out from it. If US texts are refused, check it again under Text-message registration." });
     },
     onError: (err: any) => {
-      toast({ title: "Couldn't update default", description: `${err.message} — the previous default is unchanged.`, variant: "destructive" });
+      toast({ title: "Couldn't update default", description: refusalMessage(err), variant: "destructive" });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (phoneId: number) => {
       const res = await apiRequest("DELETE", `/api/phone-numbers/${phoneId}`);
-      return res.json();
+      return res.json() as Promise<{ released: boolean }>;
     },
-    onSuccess: () => {
+    onSuccess: ({ released }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/phone-numbers"] });
-      toast({ title: "Phone number released" });
+      toast(released
+        ? { title: "Phone number released" }
+        : { title: "Number taken off your list", description: "It isn't on the Twilio account you have connected. If you have another Twilio account, look for it there: you may still be paying for it." });
     },
+    onSettled: () => setToRelease(null),
     onError: (err: any) => {
-      toast({ title: "Couldn't release number", description: `${err.message} — the number is still active on your account.`, variant: "destructive" });
+      toast({ title: "Couldn't release number", description: refusalMessage(err), variant: "destructive" });
     },
   });
 
@@ -178,7 +185,7 @@ export function PhoneNumbersSettings() {
               <DialogHeader>
                 <DialogTitle>Purchase phone number</DialogTitle>
                 <DialogDescription>
-                  Search for available phone numbers and purchase one for your organization.
+                  Search for available phone numbers and purchase one for your organization. Twilio bills your Twilio account for it every month.
                 </DialogDescription>
               </DialogHeader>
               <form
@@ -299,6 +306,14 @@ export function PhoneNumbersSettings() {
       <CardContent>
         {isLoading ? (
           <div className="text-sm text-muted-foreground">Loading phone numbers...</div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load your phone numbers"
+            testId="error-state-phone-numbers"
+          />
         ) : phoneNumbers.length === 0 ? (
           <div className="text-sm text-muted-foreground py-4 text-center">
             No phone numbers yet. Purchase a number to send SMS messages.
@@ -340,6 +355,7 @@ export function PhoneNumbersSettings() {
                         size="sm"
                         variant="outline"
                         onClick={() => setDefaultMutation.mutate(phone.id)}
+                        disabled={setDefaultMutation.isPending}
                         data-testid={`button-set-default-${phone.id}`}
                       >
                         <Star className="w-4 h-4 mr-1" aria-hidden="true" />
@@ -349,7 +365,7 @@ export function PhoneNumbersSettings() {
                     <Button
                       size="icon"
                       variant="ghost"
-                      onClick={() => deleteMutation.mutate(phone.id)}
+                      onClick={() => setToRelease(phone)}
                       aria-label={`Delete phone number ${formatPhoneNumber(phone.phoneNumber)}`}
                       data-testid={`button-delete-phone-${phone.id}`}
                     >
@@ -367,6 +383,16 @@ export function PhoneNumbersSettings() {
           </div>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={toRelease !== null}
+        onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setToRelease(null); }}
+        title={`Release ${toRelease ? formatPhoneNumber(toRelease.phoneNumber) : "this number"}?`}
+        description={`${toRelease?.isDefault ? "Your texts and calls go out from this number, and will fail until you set another one as default. " : ""}It stops working right away and goes back to Twilio, and you may not be able to get it back.`}
+        confirmLabel="Release number"
+        variant="destructive"
+        isLoading={deleteMutation.isPending}
+        onConfirm={() => { if (toRelease) deleteMutation.mutate(toRelease.id); }}
+      />
     </Card>
   );
 }

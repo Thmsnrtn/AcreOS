@@ -31,6 +31,7 @@ import {
   foldDealAggregates,
   type DealAggregateRow,
 } from "./services/dealAggregates";
+import { dealValueCentsSql } from "./storage/dealValueSql";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { Errors } from "./utils/errors";
@@ -267,16 +268,18 @@ export function registerDealRoutes(app: Express): void {
           status: deals.status,
           type: deals.type,
           count: sql<number>`count(*)::int`,
-          // Same fallback chain the client used: offer amount, else accepted.
+          // The agreed price, else the offer: what Today and the Pipeline
+          // header add up (shared/deals/dealValue.ts).
           // W3.3: sum in integer CENTS (::bigint), never ::float8 — the old
           // cast accumulated float error in the door-header KPIs. Dollars
           // reappear only in foldDealAggregates' response edge.
-          pipelineValueCents: sql<number>`coalesce(sum(round(coalesce(${deals.offerAmount}, ${deals.acceptedAmount}, 0) * 100)), 0)::bigint`,
+          pipelineValueCents: sql<number>`coalesce(sum(${dealValueCentsSql()}), 0)::bigint`,
           acceptedValueCents: sql<number>`coalesce(sum(round(coalesce(${deals.acceptedAmount}, 0) * 100)), 0)::bigint`,
           stalledCount: sql<number>`(count(*) filter (where ${daysInStage} >= ${benchmarkCase} * 2))::int`,
           // ceil() because client day-counts are integers compared against a
           // fractional 1.25x threshold. Includes stalled; folded out later.
           warnAtLeastCount: sql<number>`(count(*) filter (where ${daysInStage} >= ceil(${benchmarkCase} * 1.25)))::int`,
+          noValueCount: sql<number>`(count(*) filter (where ${dealValueCentsSql()} is null))::int`,
           noAcceptedAmountCount: sql<number>`(count(*) filter (where coalesce(${deals.acceptedAmount}, 0) = 0))::int`,
         })
         .from(deals)
@@ -1065,12 +1068,9 @@ export function registerDealRoutes(app: Express): void {
           hazards: enrichmentResult.hazards,
           environment: enrichmentResult.environment,
           epaFacilities: enrichmentResult.epaFacilities,
-          stormHistory: enrichmentResult.stormHistory,
-          infrastructure: enrichmentResult.infrastructure,
           demographics: enrichmentResult.demographics,
           publicLands: enrichmentResult.publicLands,
           transportation: enrichmentResult.transportation,
-          water: enrichmentResult.water,
           elevation: enrichmentResult.elevation,
           climate: enrichmentResult.climate,
           agriculturalValues: enrichmentResult.agriculturalValues,
@@ -2520,6 +2520,7 @@ ${historyContext ? `\nConversation history:\n${historyContext}\n` : ''}`;
 
       const buffer = await generateOfferLetterPdf({
         orgName: org.name || "Buyer",
+        orgAddress: org.settings?.companyAddress || undefined,
         orgEmail: org.settings?.companyEmail,
         orgPhone: org.settings?.companyPhone,
         sellerName: sellerName || "Property Owner",

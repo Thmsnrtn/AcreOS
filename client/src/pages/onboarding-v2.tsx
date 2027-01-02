@@ -82,6 +82,7 @@ import {
 } from "@/lib/motion-tokens";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import { clientLogger } from "@/lib/clientLogger";
+import { deviceTimeZone } from "@/lib/device-time-zone";
 import type { Persona } from "@shared/models/auth";
 import { derivePersona, type BusinessType, type NoteRole } from "@shared/models/persona-mapping";
 import {
@@ -280,7 +281,7 @@ export default function OnboardingV2() {
   // ── /AI-disclosure gate ───────────────────────────────────────────────────
 
   // Pre-fill workspace name from org data if available
-  const { data: orgData } = useQuery<{ name?: string }>({
+  const { data: orgData } = useQuery<{ name?: string; timezone?: string | null }>({
     queryKey: ["/api/organization"],
     queryFn: async () => {
       const resp = await apiRequest("GET", "/api/organization");
@@ -289,11 +290,15 @@ export default function OnboardingV2() {
     enabled: !disclosureRequired,
   });
 
+  // Once: filling it in whenever the box was empty put the old name straight
+  // back as its last letter was deleted.
+  const nameFilledIn = useRef(false);
   useEffect(() => {
-    if (orgData?.name && !workspaceName) {
-      setWorkspaceName(orgData.name);
-    }
-  }, [orgData, workspaceName]);
+    const name = orgData?.name;
+    if (!name || nameFilledIn.current) return;
+    nameFilledIn.current = true;
+    setWorkspaceName((typed) => typed || name);
+  }, [orgData]);
 
   // ── Re-run prefill ────────────────────────────────────────────────────────
   // POST /api/onboarding/reset preserves businessType/noteRole in the org's
@@ -333,6 +338,26 @@ export default function OnboardingV2() {
       queryClient.invalidateQueries({ queryKey: ["/api/organization"] });
     },
   });
+
+  const timeZoneMutation = useMutation({
+    mutationFn: async (timezone: string) => apiRequest("PATCH", "/api/organization", { timezone }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/organization"] }),
+  });
+
+  // A new account starts on Eastern Time; take this device's zone instead,
+  // whether set-up is filled in or skipped. Only the first time through (no
+  // type saved and not skipped yet), so running set-up again never undoes a
+  // zone chosen in Settings. Not worth stopping sign-up for.
+  const saveDeviceZone = async () => {
+    const zone = deviceTimeZone();
+    // Can't tell whether this is the first time through: leave the zone alone.
+    if (!onboardingStatus) return;
+    const before = onboardingStatus.data;
+    if (!zone || zone === orgData?.timezone || before?.businessType || before?.skipped) return;
+    await timeZoneMutation
+      .mutateAsync(zone)
+      .catch((error: unknown) => clientLogger.error("Couldn't save the time zone", error));
+  };
 
   // allow-no-invalidation: provisions templates before any app queries exist in the cache — /today fetches fresh after navigate
   const provisionMutation = useMutation({
@@ -468,6 +493,7 @@ export default function OnboardingV2() {
   // goes false and the OnboardingGate never re-gates a skipped user.
   const skipMutation = useMutation({
     mutationFn: async () => {
+      await saveDeviceZone();
       const res = await apiRequest("POST", "/api/onboarding/skip", {});
       if (!res.ok) throw new Error("Failed to skip onboarding");
       return res.json();
@@ -586,6 +612,7 @@ export default function OnboardingV2() {
       if (workspaceName && workspaceName !== orgData?.name) {
         await updateOrgMutation.mutateAsync(workspaceName);
       }
+      await saveDeviceZone();
       // Provision, persona and the step save. The step used to advance
       // whatever they returned (allSettled never throws), so a failed save
       // moved the user on with a workspace that was never set up (quality

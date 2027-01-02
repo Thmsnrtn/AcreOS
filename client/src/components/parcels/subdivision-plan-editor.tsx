@@ -9,19 +9,19 @@
  *
  * Wires to the existing SD-7 backend:
  *   GET    /api/plans/:planId       — load existing plan's GeoJSON
- *   PATCH  /api/plans/:planId       — save GeoJSON (auto-bumps version)
+ *   PATCH  /api/plans/:planId       — save GeoJSON (keeps the drawing it replaces)
  *   POST   /api/subdivision/setback-envelope — the setback line and which
  *                                     lots cross it (computed server-side; no
  *                                     geometry library ships to the browser)
  *
  * Lot polygons get persisted to /api/plans/:planId; per-lot summary
- * (lotCount + totalAcres + totalRoadFeet) is recomputed server-side
- * on save by SD-7's summarizeGeojson().
+ * (lotCount + totalAcres + totalRoadFeet) is measured server-side.
+ * An earlier version opens to look at, with nothing to draw or save.
  */
 
 import { useProperty } from "@/hooks/use-properties";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as mapboxgl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
@@ -33,7 +33,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
 import { STYLE_URLS } from "@/lib/map-engine";
 import { drawStylesForMapLibre } from "@/lib/map-draw-styles";
 import { QueryErrorState } from "@/components/query-error-state";
@@ -47,6 +46,17 @@ drawClasses.CONTROL_BASE = "maplibregl-ctrl";
 drawClasses.CONTROL_PREFIX = "maplibregl-ctrl-";
 drawClasses.CONTROL_GROUP = "maplibregl-ctrl-group";
 drawClasses.ATTRIBUTION = "maplibregl-ctrl-attrib";
+
+/** Shows a drawing without letting it be picked up, moved or drawn on. */
+const VIEW_ONLY_MODE: MapboxDraw.DrawCustomMode = {
+  onSetup() {
+    this.setActionableState({ trash: false, combineFeatures: false, uncombineFeatures: false });
+    return {};
+  },
+  toDisplayFeatures(_state, feature, display) {
+    display(feature);
+  },
+};
 
 interface PlanResponse {
   plan: {
@@ -86,6 +96,8 @@ interface Props {
   planId: string;
   /** Optional initial map center; falls back to first feature centroid or US center. */
   defaultCenter?: [number, number];
+  /** The person's role can look but not change. */
+  readOnly?: boolean;
 }
 
 const KIND_OPTIONS = [
@@ -95,8 +107,9 @@ const KIND_OPTIONS = [
   { value: "setback_overlay", label: "Setback", color: "#a855f7" },
 ] as const;
 
-export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
+export function SubdivisionPlanEditor({ planId, defaultCenter, readOnly = false }: Props) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const drawRef = useRef<MapboxDraw | null>(null);
@@ -173,6 +186,8 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
     onSuccess: (data) => {
       toast({ title: "Plan saved", description: `Version ${data.plan?.versionNumber ?? "?"}` });
       queryClient.invalidateQueries({ queryKey: ["/api/plans", planId] });
+      // The list under it shows the totals and the version just kept.
+      queryClient.invalidateQueries({ queryKey: ["/api/parcels", data.plan?.parentParcelId, "plans"] });
       setDirty(false);
     },
     onError: (err: any) => toast({ title: "Save failed", description: err.message, variant: "destructive" }),
@@ -183,6 +198,8 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
   // the plan arrives — with `[]` deps it ran only on that first, loading
   // render and the editor never built a map.
   const planReady = !!planQuery.data;
+  const earlier = planQuery.data?.plan.status === "superseded";
+  const viewOnly = earlier || readOnly;
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -195,8 +212,9 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
 
     const draw = new MapboxDraw({
       displayControlsDefault: false,
-      controls: { polygon: true, line_string: true, trash: true },
-      defaultMode: "simple_select",
+      ...(viewOnly
+        ? { defaultMode: "view_only", modes: { ...(MapboxDraw.modes as unknown as Record<string, MapboxDraw.DrawCustomMode>), view_only: VIEW_ONLY_MODE } }
+        : { controls: { polygon: true, line_string: true, trash: true }, defaultMode: "simple_select" }),
       // MapLibre rejects the default theme's bare dash arrays (the line
       // layers never existed); see map-draw-styles.ts.
       styles: drawStylesForMapLibre(),
@@ -233,7 +251,8 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
       drawRef.current = null;
       setStyleReady(false);
     };
-    // activeKind is read through activeKindRef, so it is not a dependency.
+    // activeKind is read through activeKindRef, and a plan is one or the other
+    // for as long as it is open, so neither is a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planReady]);
 
@@ -325,8 +344,11 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
           <Badge variant="outline" className="text-xs">v{plan.versionNumber}</Badge>
         </CardTitle>
         <CardDescription>
-          Draw lot polygons + road centerlines. Each feature is tagged with the
-          selected kind on create. Save bumps the plan version (v{plan.versionNumber} → v{plan.versionNumber + 1}).
+          {earlier
+            ? "An earlier version, kept as it was. You can look at it, not change it."
+            : readOnly
+              ? "Your role can look at this plan but not change it."
+              : "Draw each lot and the middle line of each road. Saving a changed drawing keeps the one before it as an earlier version."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -355,7 +377,7 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
             testId="setback-check-error"
           />
         )}
-        <div className="flex items-center gap-2 flex-wrap">
+        {!viewOnly && <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground">Drawing as:</span>
           {KIND_OPTIONS.map((k) => (
             <button
@@ -380,13 +402,15 @@ export function SubdivisionPlanEditor({ planId, defaultCenter }: Props) {
               )}
             </Button>
           </div>
-        </div>
+        </div>}
         <div ref={containerRef} className="h-96 w-full rounded-md border" />
-        <p className="text-xs text-muted-foreground">
-          Use the polygon tool on the map controls to draw lots. Use the line tool for roads.
-          The trash icon deletes selected features. Plan-level summary (lot count, total acres,
-          road footage) recomputes from feature properties on save.
-        </p>
+        {!viewOnly && (
+          <p className="text-xs text-muted-foreground">
+            Use the polygon tool on the map controls to draw lots. Use the line tool for roads.
+            The trash icon deletes selected features. The plan's acres and road length are measured
+            from the drawing when you save. They are not a survey.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

@@ -1,12 +1,11 @@
 /**
- * Settings → Organization sections (Business goals) — extracted from the
- * settings.tsx monolith (T3 census W1-2). Behavior and test ids preserved;
- * the ad-hoc empty div upgraded to the EmptyState primitive with a
- * purposeful CTA, and query failures now render QueryErrorState with retry.
+ * Business goals: the one goal form and list. Settings → Organization and the
+ * /goals page both render it, so they cannot collect or show different things.
  */
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
+import { getErrorMessage } from "@/lib/error-utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,39 +17,50 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { QueryErrorState } from "@/components/query-error-state";
 import { EmptyState } from "@/components/empty-state";
 import { useToast } from "@/hooks/use-toast";
-import { usd, formatDate } from "@/lib/format";
+import { usd } from "@/lib/format";
 import { Target, Calendar, Plus, X, Loader2 } from "lucide-react";
-import { dayForInput, todayForInput } from "@/lib/calendar-date";
+import { dayForInput, formatCalendarDate, todayForInput } from "@/lib/calendar-date";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { GOAL_TYPES, goalProblem, isGoalType, type GoalType } from "@shared/goals/goalTypes";
 
 interface GoalPayload {
   label: string;
-  goalType: "deals_closed" | "notes_deployed" | "revenue_earned" | "leads_contacted";
+  goalType: GoalType;
   targetValue: string;
   periodStart: string;
   periodEnd: string;
 }
 
-const GOAL_TYPE_LABELS: Record<GoalPayload["goalType"], string> = {
-  deals_closed: "Deals closed",
-  notes_deployed: "Notes deployed",
-  revenue_earned: "Revenue earned ($)",
-  leads_contacted: "Leads contacted",
-};
+interface GoalRow extends Omit<GoalPayload, "goalType"> {
+  id: number;
+  goalType: string;
+  currentValue: number | null;
+  progressPct: number;
+  period: "upcoming" | "running" | "ended";
+}
+
+const blankGoal = (): GoalPayload => ({
+  label: "",
+  goalType: "deals_closed",
+  targetValue: "",
+  periodStart: todayForInput(),
+  periodEnd: dayForInput(90),
+});
+
+/** The server's own sentence when it sent one, without the status code in front. */
+const whyNot = (err: unknown): string => (err instanceof ApiError && err.body?.message) || getErrorMessage(err);
 
 export function GoalsSettings() {
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<GoalPayload>({
-    label: "",
-    goalType: "deals_closed",
-    targetValue: "",
-    periodStart: todayForInput(),
-    periodEnd: dayForInput(90),
-  });
+  const [form, setForm] = useState<GoalPayload>(blankGoal);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [goalToDelete, setGoalToDelete] = useState<GoalRow | null>(null);
 
-  const { data: goals = [], isLoading, isError, error, refetch, isRefetching } = useQuery<any[]>({
+  const { data: goals = [], isLoading, isError, error, refetch, isRefetching } = useQuery<GoalRow[]>({
     queryKey: ["/api/goals"],
     queryFn: () => apiRequest("GET", "/api/goals").then(r => r.json()),
+    staleTime: 0, // Closing a deal elsewhere moves these.
   });
 
   const createGoal = useMutation({
@@ -58,13 +68,13 @@ export function GoalsSettings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
       setShowForm(false);
-      setForm({ label: "", goalType: "deals_closed", targetValue: "", periodStart: todayForInput(), periodEnd: dayForInput(90) });
+      setForm(blankGoal());
       toast({ title: "Goal created", description: "Your new goal has been saved." });
     },
-    onError: (err: any) =>
+    onError: (err: unknown) =>
       toast({
         title: "Couldn't create goal",
-        description: err?.message || "Check your connection and try again — no goal was created.",
+        description: whyNot(err),
         variant: "destructive",
       }),
   });
@@ -73,15 +83,22 @@ export function GoalsSettings() {
     mutationFn: (id: number) => apiRequest("DELETE", `/api/goals/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
+      setGoalToDelete(null);
       toast({ title: "Goal deleted" });
     },
-    onError: (err: any) =>
+    onError: (err: unknown) =>
       toast({
         title: "Couldn't delete goal",
-        description: err?.message || "Check your connection and try again — the goal still exists.",
+        description: whyNot(err),
         variant: "destructive",
       }),
   });
+
+  const save = () => {
+    const found = goalProblem(form);
+    setProblem(found);
+    if (!found) createGoal.mutate(form);
+  };
 
   return (
     <div className="space-y-6">
@@ -93,11 +110,11 @@ export function GoalsSettings() {
                 <Target className="w-5 h-5" aria-hidden="true" />
                 Business goals
               </CardTitle>
-              <CardDescription>Track progress toward deals, revenue, and activity targets.</CardDescription>
+              <CardDescription>Set a target for deals, notes, payments or leads, and see how far along you are.</CardDescription>
             </div>
             <Button
               size="sm"
-              className="min-h-11 pointer-fine:sm:min-h-9"
+              className="min-h-11 shrink-0 pointer-fine:sm:min-h-9"
               onClick={() => setShowForm(v => !v)}
               variant={showForm ? "outline" : "default"}
               data-testid="button-toggle-new-goal"
@@ -124,14 +141,15 @@ export function GoalsSettings() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="select-goal-type">Type</Label>
-                <Select value={form.goalType} onValueChange={v => setForm(f => ({ ...f, goalType: v as GoalPayload["goalType"] }))}>
-                  <SelectTrigger id="select-goal-type"><SelectValue /></SelectTrigger>
+                <Select value={form.goalType} onValueChange={v => setForm(f => ({ ...f, goalType: v as GoalType }))}>
+                  <SelectTrigger id="select-goal-type" aria-describedby="goal-type-counts"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {(Object.entries(GOAL_TYPE_LABELS) as [GoalPayload["goalType"], string][]).map(([v, l]) => (
-                      <SelectItem key={v} value={v}>{l}</SelectItem>
+                    {Object.entries(GOAL_TYPES).map(([v, t]) => (
+                      <SelectItem key={v} value={v}>{t.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p id="goal-type-counts" className="text-xs text-muted-foreground">{GOAL_TYPES[form.goalType].counts}</p>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="input-goal-target">
@@ -172,9 +190,12 @@ export function GoalsSettings() {
                   className="tabular-nums"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 space-y-2">
+                {problem && (
+                  <p role="alert" className="text-sm text-destructive" data-testid="goal-problem">{problem}</p>
+                )}
                 <Button
-                  onClick={() => createGoal.mutate(form)}
+                  onClick={save}
                   disabled={!form.label || !form.targetValue || createGoal.isPending}
                   className="min-h-11 pointer-fine:sm:min-h-9"
                   data-testid="button-save-goal"
@@ -213,7 +234,7 @@ export function GoalsSettings() {
             <EmptyState
               icon={Target}
               headline="No goals yet"
-              subtitle="Set a target — deals closed, revenue earned, leads contacted — and RangeMeridian tracks progress automatically as you work."
+              subtitle="Set a target, like 10 deals closed this quarter, and RangeMeridian counts toward it as you work."
               cta={{
                 label: "New goal",
                 onClick: () => setShowForm(true),
@@ -224,34 +245,37 @@ export function GoalsSettings() {
             />
           ) : (
             <div className="space-y-4">
-              {goals.map((goal: any) => {
-                const current = Number(goal.currentValue ?? 0);
+              {goals.map((goal) => {
+                const type = isGoalType(goal.goalType) ? GOAL_TYPES[goal.goalType] : null;
                 const target = Number(goal.targetValue);
-                const pct = Math.min(100, Math.round((current / target) * 100));
+                const pct = goal.progressPct;
                 const isComplete = pct >= 100;
-                const isRevenue = goal.goalType === "revenue_earned";
                 const valueFormat = (n: number) =>
-                  isRevenue ? usd(n, { noCents: true }) : n.toLocaleString();
+                  type?.money ? usd(n, { noCents: Number.isInteger(n) }) : n.toLocaleString();
+                const current = goal.currentValue === null ? "Not measured" : valueFormat(goal.currentValue);
                 return (
                   <div key={goal.id} className="rounded-card border p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-medium truncate">{goal.label}</p>
                         <p className="text-xs text-muted-foreground tabular-nums">
-                          {GOAL_TYPE_LABELS[goal.goalType as GoalPayload["goalType"]] ?? goal.goalType}
+                          {type?.label ?? goal.goalType}
                           {" · "}
-                          {formatDate(goal.periodStart)} &ndash; {formatDate(goal.periodEnd)}
+                          {formatCalendarDate(goal.periodStart)} &ndash; {formatCalendarDate(goal.periodEnd)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {isComplete && (
                           <Badge variant="default" className="bg-acr-pos text-white text-xs">Complete</Badge>
                         )}
+                        {!isComplete && goal.period !== "running" && (
+                          <Badge variant="outline" className="text-xs">{goal.period === "ended" ? "Ended" : "Not started"}</Badge>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-11 w-11 pointer-fine:sm:h-7 pointer-fine:sm:w-7 text-muted-foreground hover:text-destructive active:text-destructive"
-                          onClick={() => deleteGoal.mutate(goal.id)}
+                          onClick={() => setGoalToDelete(goal)}
                           disabled={deleteGoal.isPending}
                           aria-label={`Delete goal: ${goal.label}`}
                         >
@@ -263,10 +287,10 @@ export function GoalsSettings() {
                       <Progress
                         value={pct}
                         className="h-2"
-                        aria-label={`${goal.label}: ${pct}% complete (${valueFormat(current)} of ${valueFormat(target)})`}
+                        aria-label={`${goal.label}: ${pct}% complete (${current} of ${valueFormat(target)})`}
                       />
                       <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-                        <span>{valueFormat(current)} / {valueFormat(target)}</span>
+                        <span>{current} / {valueFormat(target)}</span>
                         <span className={isComplete ? "text-acr-pos font-semibold" : ""}>{pct}%</span>
                       </div>
                     </div>
@@ -277,6 +301,17 @@ export function GoalsSettings() {
           )}
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={!!goalToDelete}
+        onOpenChange={(open) => !open && setGoalToDelete(null)}
+        title={`Delete "${goalToDelete?.label ?? ""}"?`}
+        description="This removes the goal. Your deals, notes, payments and leads stay as they are."
+        confirmLabel="Delete goal"
+        isLoading={deleteGoal.isPending}
+        onConfirm={() => {
+          if (goalToDelete) deleteGoal.mutate(goalToDelete.id);
+        }}
+      />
     </div>
   );
 }

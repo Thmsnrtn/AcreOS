@@ -7,6 +7,7 @@
 import { beginPurchaseIntent, settlePurchaseIntent } from "@/lib/purchaseIntent";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import type { CreditsReturned } from "@shared/outreach/mailFailure";
 
 // ── Shared types (mirror server payloads) ───────────────────────────────────
 
@@ -16,8 +17,14 @@ export type MailSpeed = "next_day" | "standard" | "batch_3d" | "batch_weekly" | 
 export interface AudienceFilter {
   leadListIds?: number[];
   savedViewIds?: number[];
+  /** Where the land is. */
   states?: string[];
   counties?: string[];
+  /** Where the owner's mail goes. */
+  ownerStates?: string[];
+  /** Leads kept as buyers are left out unless this is set. */
+  includeBuyers?: boolean;
+  skipRecentlyMailed?: boolean;
   acreageMin?: number;
   acreageMax?: number;
 }
@@ -43,6 +50,8 @@ export interface QuoteResponse {
   alternatives: ProviderQuoteAlt[];
   recentlyMailedCount: number;
   recentlyMailedFraction: number;
+  /** People left out because skipRecentlyMailed is on. */
+  recentlyMailedLeftOut: number;
   /** Recipients whose record shows heirs' property / a partial interest (warned, never removed). */
   heirsPropertyCount: number;
   heirsPropertyLeadIds: number[];
@@ -80,6 +89,8 @@ export interface ShipmentSummary {
   leavesAt: string;
   sentAt: string | null;
   cancelledAt: string | null;
+  /** Why all of it, or some of it, was not mailed. creditsReturned is what the ledger shows; null = nothing was charged up front. */
+  problem: { reason: string; creditsReturned: CreditsReturned | null } | null;
   stageCounts: Record<string, number>;
 }
 
@@ -186,7 +197,8 @@ export function useCancelMailShipment() {
       const res = await apiRequest("POST", `/api/outreach/mail/cancel/${shipmentId}`, { reason }, { idempotent: true });
       return res.json();
     },
-    onSuccess: () => {
+    // A refused cancel means the list is out of date too.
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: outreachMailKeys.shipments() });
     },
   });
@@ -390,9 +402,7 @@ export function useResultsFunnel(shipmentId: number | null) {
 export interface ResponseTimelinePoint {
   day: string;
   qrScans: number;
-  calls: number;
   cumulativeQr: number;
-  cumulativeCalls: number;
 }
 
 export function useResponseTimeline(shipmentId: number | null) {
@@ -414,8 +424,9 @@ export interface TemplateCompareRow {
   name: string;
   shipments: number;
   totalSent: number;
-  totalResponses: number;
-  responseRatePct: number;
+  /** Null when no piece carried a code to scan: not measured. */
+  totalResponses: number | null;
+  responseRatePct: number | null;
 }
 
 export function useTemplateCompare(days = 90) {
@@ -435,9 +446,10 @@ export interface CohortRow {
   month: string;
   shipments: number;
   sent: number;
-  delivered: number;
-  qrScans: number;
-  calls: number;
+  /** Null when the mail company reported nothing that month. */
+  delivered: number | null;
+  /** Null when no piece carried a code to scan. */
+  qrScans: number | null;
   spendCents: number;
 }
 

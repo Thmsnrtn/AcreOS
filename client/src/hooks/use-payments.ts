@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
 import type { Payment } from "@shared/schema";
 import type { HandReversalReason } from "@shared/notes/handRecordedPayment";
+import type { DISPUTE_LOST_REASON } from "@shared/notes/lostDispute";
 import { useOperationKey } from "./use-operation-key";
 
 export function usePayments(noteId?: number) {
@@ -58,7 +59,7 @@ export function useRecordPayment() {
 export function useReversePayment() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ paymentId, reason }: { paymentId: number; reason: HandReversalReason }) => {
+    mutationFn: async ({ paymentId, reason }: { paymentId: number; reason: HandReversalReason | typeof DISPUTE_LOST_REASON }) => {
       const res = await apiRequest("POST", `/api/payments/${paymentId}/reverse`, { reason });
       return res.json();
     },

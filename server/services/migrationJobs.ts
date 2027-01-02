@@ -30,7 +30,7 @@ import os from "node:os";
 import fs from "node:fs/promises";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
-import { eq, and, asc, isNull, sql, getTableColumns } from "drizzle-orm";
+import { eq, and, asc, gte, isNull, lt, sql, getTableColumns } from "drizzle-orm";
 
 import { db } from "../db";
 import { storage } from "../storage";
@@ -75,7 +75,8 @@ import {
   type ImportSkipReason,
 } from "./importExport";
 import { DOCUMENT_IMPORTED, importedDocumentMeta, liveImportedDocuments, mimeOf } from "./importedDocuments";
-import { FULL_EXPORT_TABLES, fullExportTableCsv } from "./fullExportTables";
+import { FULL_EXPORT_TABLES, packFullExportTables } from "./fullExportTables";
+import { crc32, type PackedFile } from "./packedFile";
 import { storeObjectDocument } from "./objectDocuments";
 import { importOverPlanLimit, importPlanLimitMessage } from "./importPlanLimit";
 import { exportAcquiredNotesToCSV } from "./notes/acquiredNotesExport";
@@ -85,6 +86,10 @@ import { DATA_IMPORT_JOB_MAX_ROWS } from "@shared/product-limits";
 import { clock } from "../utils/clock";
 import { liveProperty } from "../storage/liveBook";
 import { decodeCsvText } from "@shared/csv/decodeCsvText";
+import { resolveOrgTimeZone } from "../utils/orgTimeZone";
+import { MessageRowError, readMessageRow } from "./imports/messageRow";
+import { detectOptKeyword, processOptKeyword } from "./tcpaCompliance";
+import { hasWrittenSmsConsent, leadHasOptedOut } from "./leadContactability";
 
 const deflateRaw = promisify(zlib.deflateRaw);
 
@@ -157,28 +162,8 @@ async function keepImportedDocument(
 //   - DEFLATE compression (zlib.deflateRaw)
 //   - CRC32 (precomputed table)
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c = (CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)) >>> 0;
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-interface ZipEntry {
-  name: string;
-  data: Buffer;
-}
+/** A file whole, or one already compressed as it was written. */
+type ZipEntry = { name: string } & ({ data: Buffer } | { packed: PackedFile });
 
 export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
   const localChunks: Buffer[] = [];
@@ -187,8 +172,8 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
 
   for (const entry of entries) {
     const nameBuf = Buffer.from(entry.name, "utf8");
-    const compressed = await deflateRaw(entry.data);
-    const crc = crc32(entry.data);
+    const { deflated: compressed, size, crc } =
+      "packed" in entry ? entry.packed : { deflated: await deflateRaw(entry.data), size: entry.data.length, crc: crc32(entry.data) };
     const localHeader = Buffer.alloc(30);
     localHeader.writeUInt32LE(0x04034b50, 0); // local file header signature
     localHeader.writeUInt16LE(20, 4); // version needed
@@ -198,7 +183,7 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
     localHeader.writeUInt16LE(0, 12); // mod date
     localHeader.writeUInt32LE(crc, 14);
     localHeader.writeUInt32LE(compressed.length, 18);
-    localHeader.writeUInt32LE(entry.data.length, 22);
+    localHeader.writeUInt32LE(size, 22);
     localHeader.writeUInt16LE(nameBuf.length, 26);
     localHeader.writeUInt16LE(0, 28); // extra field length
 
@@ -214,7 +199,7 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
     central.writeUInt16LE(0, 14);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(compressed.length, 20);
-    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt32LE(size, 24);
     central.writeUInt16LE(nameBuf.length, 28);
     central.writeUInt16LE(0, 30); // extra
     central.writeUInt16LE(0, 32); // comment
@@ -243,43 +228,81 @@ export async function buildZipArchive(entries: ZipEntry[]): Promise<Buffer> {
   return Buffer.concat([...localChunks, centralBuf, eocd]);
 }
 
+/** A ZIP that can't be opened at all. Its message is ours, written for the customer. */
+class ZipReadError extends Error {}
+
+interface ReadZipEntry {
+  name: string;
+  data: Buffer;
+  /** Why this one file couldn't be unpacked; the others still can. */
+  problem?: string;
+}
+
+/** Everything one uploaded ZIP may unpack to. The upload itself is at most 100 MB. */
+const MAX_UNPACKED_BYTES = 500 * 1024 * 1024;
+const ZIP64 = 0xffffffff;
+
 /**
- * Read a ZIP buffer and return the list of (name, data) entries.
+ * Read a ZIP buffer and return its files.
  * Supports stored (compression=0) and deflated (compression=8).
+ *
+ * It goes by the directory at the END of the ZIP. A Mac, and anything else that
+ * writes the ZIP as it goes, leaves the sizes in front of each file at zero.
+ * Folders, and the hidden files a Mac adds, are not files anyone put in.
  */
-export function readZipArchive(buf: Buffer): ZipEntry[] {
-  const entries: ZipEntry[] = [];
-  let i = 0;
-  while (i + 4 <= buf.length) {
-    const sig = buf.readUInt32LE(i);
-    if (sig !== 0x04034b50) break; // first non-local signals end of file headers
-    const compression = buf.readUInt16LE(i + 8);
-    const compressedSize = buf.readUInt32LE(i + 18);
-    const uncompressedSize = buf.readUInt32LE(i + 22);
-    const nameLen = buf.readUInt16LE(i + 26);
-    const extraLen = buf.readUInt16LE(i + 28);
-    const nameStart = i + 30;
-    const dataStart = nameStart + nameLen + extraLen;
-    const name = buf.slice(nameStart, nameStart + nameLen).toString("utf8");
-    const compressed = buf.slice(dataStart, dataStart + compressedSize);
+export function readZipArchive(buf: Buffer, maxUnpacked = MAX_UNPACKED_BYTES): ReadZipEntry[] {
+  const damaged = () => new ZipReadError("This ZIP is incomplete or damaged. Make it again and upload the new one");
+  let end = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) throw damaged();
+  const count = buf.readUInt16LE(end + 10);
+  let p = buf.readUInt32LE(end + 16);
+  if (count === 0xffff || p === ZIP64) throw new ZipReadError("This ZIP holds too many files to read at once. Split it and upload each part");
+
+  const entries: ReadZipEntry[] = [];
+  let left = maxUnpacked;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw damaged();
+    const locked = (buf.readUInt16LE(p + 8) & 1) === 1;
+    const compression = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    p += 46 + nameLen + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    const base = path.posix.basename(name);
+    if (name.endsWith("/") || name.startsWith("__MACOSX/") || base.startsWith("._") || base === ".DS_Store") continue;
+
+    const skip = (problem: string) => entries.push({ name, data: Buffer.alloc(0), problem });
+    if (locked) {
+      skip(`${base} is locked with a password. Make the ZIP again without one`);
+      continue;
+    }
+    if (compression !== 0 && compression !== 8) {
+      skip(`${base} is packed in a way we can't read. Make the ZIP again with your computer's own Compress`);
+      continue;
+    }
+    if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) throw damaged();
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const packed = buf.subarray(start, start + compressedSize);
     let data: Buffer;
-    if (compression === 0) {
-      data = compressed;
-    } else if (compression === 8) {
-      data = zlib.inflateRawSync(compressed);
-    } else {
-      throw new Error(`Unsupported ZIP compression method: ${compression}`);
+    try {
+      data = compression === 0 ? packed : zlib.inflateRawSync(packed, { maxOutputLength: Math.max(1, left) });
+    } catch (err) {
+      if ((err as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") throw new ZipReadError("This ZIP unpacks to more than we can take at once. Split it and upload each part");
+      skip(`${base} is damaged in the ZIP, so it was not kept`);
+      continue;
     }
-    if (data.length !== uncompressedSize) {
-      // tolerate but warn — some encoders don't write sizes correctly
-      logger.warn("[migrationJobs] ZIP entry size mismatch", {
-        name,
-        declared: uncompressedSize,
-        actual: data.length,
-      });
-    }
-    entries.push({ name, data });
-    i = dataStart + compressedSize;
+    left -= data.length;
+    if (left < 0) throw new ZipReadError("This ZIP unpacks to more than we can take at once. Split it and upload each part");
+    if (crc32(data) !== crc) skip(`${base} is damaged in the ZIP, so it was not kept`);
+    else entries.push({ name, data });
   }
   return entries;
 }
@@ -700,6 +723,7 @@ async function runImportChunk(
       errorCount: r.errorCount,
       duplicatesSkipped: r.duplicatesSkipped,
       errors: r.errors.map((e) => ({ row: e.row, error: e.error })),
+      skipReasons: r.skipReasons,
     };
   }
   if (job.kind === "deals") {
@@ -732,78 +756,115 @@ async function processCommunicationsImport(
   errorCount: number;
   duplicatesSkipped: number;
   errors: Array<{ row: number; error: string }>;
+  /** Leads whose own uploaded texts told the customer to stop. */
+  optedOut: number;
+  /** The same, but with no phone number saved that a text can reach, so nothing was marked. The first fifty. */
+  stopsWithoutPhone: string[];
+  /** How many more there were than the ones named. */
+  moreStopsWithoutPhone: number;
 }> {
   const rows = parseCSV(decodeCsvText(payload));
   let success = 0;
   let errorCount = 0;
+  let duplicates = 0;
   const errorSamples: Array<{ row: number; error: string }> = [];
+  const timeZone = await resolveOrgTimeZone(job.organizationId);
 
-  // Cache lead lookups by email so a 1K-row import doesn't fire 1K queries.
-  const leadByEmail = new Map<string, number>();
+  // One lookup per person and per thread, so a 1K-row import doesn't fire 1K of each.
+  const leadByEmail = new Map<string, { id: number; phone: string | null; email: string } | null>();
+  const threads = new Map<string, { id: number; lastMessageAt: Date | null }>();
+  // How many of the same message were here before this file, and how many of them the file has named so far.
+  const same = new Map<string, { before: number; seen: number }>();
+  const lastWord = new Map<number, LastWord>();
 
   for (let i = 0; i < rows.length; i += IMPORT_CHUNK_SIZE) {
     const chunk = rows.slice(i, i + IMPORT_CHUNK_SIZE);
     for (let j = 0; j < chunk.length; j++) {
-      const row = chunk[j];
       const rowNumber = i + j + 2; // +2 for 1-based + header row
       try {
-        const email = (row.leadEmail || row.email || "").trim().toLowerCase();
-        const channel = (row.channel || "email").trim().toLowerCase();
-        const body = (row.body || row.content || "").trim();
-        const direction = (row.direction || "inbound").trim().toLowerCase();
-        const sentAtRaw = row.sentAt || row.timestamp || row.createdAt;
-        if (!email) throw new Error("leadEmail is required");
-        if (!body) throw new Error("body is required");
+        const { email, channel, body, direction, sentAt } = readMessageRow(chunk[j], { timeZone, now: clock.now() });
 
-        let leadId = leadByEmail.get(email);
-        if (!leadId) {
+        let lead = leadByEmail.get(email);
+        if (lead === undefined) {
           const [match] = await db
-            .select({ id: leads.id })
+            .select({ id: leads.id, phone: leads.phone })
             .from(leads)
-            .where(and(eq(leads.organizationId, job.organizationId), eq(leads.email, email)))
+            .where(and(eq(leads.organizationId, job.organizationId), sql`lower(trim(${leads.email})) = ${email}`, isNull(leads.deletedAt)))
+            .orderBy(asc(leads.id))
             .limit(1);
-          if (!match) throw new Error(`No lead found with email ${email}`);
-          leadId = match.id;
-          leadByEmail.set(email, leadId);
+          lead = match ? { ...match, email } : null;
+          leadByEmail.set(email, lead);
         }
-
-        const sentAt = sentAtRaw ? new Date(sentAtRaw) : clock.now();
-        if (isNaN(sentAt.getTime())) throw new Error("Invalid sentAt timestamp");
+        if (!lead) throw new MessageRowError(`No lead has the email address ${email}`);
 
         // Find-or-create a conversation per lead+channel.
-        let [convo] = await db
-          .select()
-          .from(conversations)
-          .where(
-            and(
-              eq(conversations.organizationId, job.organizationId),
-              eq(conversations.leadId, leadId),
-              eq(conversations.channel, channel)
-            )
-          )
-          .limit(1);
+        const threadKey = `${lead.id}:${channel}`;
+        let convo = threads.get(threadKey);
         if (!convo) {
+          const mine = { id: conversations.id, lastMessageAt: conversations.lastMessageAt };
           [convo] = await db
-            .insert(conversations)
-            .values({
-              organizationId: job.organizationId,
-              leadId,
-              channel,
-              status: "active",
-            })
-            .returning();
+            .select(mine)
+            .from(conversations)
+            .where(and(eq(conversations.organizationId, job.organizationId), eq(conversations.leadId, lead.id), eq(conversations.channel, channel)))
+            .orderBy(asc(conversations.id))
+            .limit(1);
+          if (!convo) {
+            [convo] = await db
+              .insert(conversations)
+              .values({ organizationId: job.organizationId, leadId: lead.id, channel, status: "active" })
+              .returning(mine);
+          }
+          threads.set(threadKey, convo);
+        }
+
+        // Asked even of a message already here: an import that stopped half way is finished by uploading it again.
+        if (channel === "sms" && direction === "inbound") {
+          const said = detectOptKeyword(body);
+          const last = lastWord.get(lead.id);
+          if ((said === "opt_out" || said === "opt_in") && (!last || last.sentAt <= sentAt)) lastWord.set(lead.id, { phone: lead.phone, email, body, sentAt });
+        }
+
+        const key = JSON.stringify([convo.id, direction, sentAt.getTime(), body]);
+        let copies = same.get(key);
+        if (!copies) {
+          const [{ n }] = await db
+            .select({ n: sql<number>`count(*)::int` })
+            .from(messages)
+            .where(and(
+              eq(messages.organizationId, job.organizationId),
+              eq(messages.conversationId, convo.id),
+              gte(messages.createdAt, sentAt),
+              // Our own export writes thousandths of a second; the database keeps millionths.
+              lt(messages.createdAt, new Date(sentAt.getTime() + 1)),
+              eq(messages.direction, direction),
+              eq(messages.content, body),
+            ));
+          copies = { before: n, seen: 0 };
+          same.set(key, copies);
+        }
+        copies.seen++;
+        if (copies.seen <= copies.before) {
+          duplicates++;
+          continue;
         }
 
         await db.insert(messages).values({
           conversationId: convo.id,
           organizationId: job.organizationId,
-          direction: direction === "outbound" ? "outbound" : "inbound",
+          direction,
           sender: direction === "outbound" ? "human" : "lead",
           content: body,
           status: "delivered",
           createdAt: sentAt,
           metadata: { importedFrom: "migration", originalRow: rowNumber },
         });
+        if (!convo.lastMessageAt || convo.lastMessageAt < sentAt) {
+          await db
+            .update(conversations)
+            .set({ lastMessageAt: sql`greatest(${conversations.lastMessageAt}, ${sentAt.toISOString()}::timestamp)` })
+            .where(and(eq(conversations.id, convo.id), eq(conversations.organizationId, job.organizationId)));
+          convo.lastMessageAt = sentAt;
+        }
 
         success++;
       } catch (err) {
@@ -821,6 +882,7 @@ async function processCommunicationsImport(
       processedCount: Math.min(i + chunk.length, rows.length),
       successCount: success,
       errorCount,
+      duplicatesSkipped: duplicates,
       errors: errorSamples,
     });
   }
@@ -829,9 +891,39 @@ async function processCommunicationsImport(
     totalRows: rows.length,
     successCount: success,
     errorCount,
-    duplicatesSkipped: 0,
+    duplicatesSkipped: duplicates,
     errors: errorSamples,
+    ...(await honorImportedStops(job.organizationId, lastWord)),
   };
+}
+
+interface LastWord {
+  phone: string | null;
+  email: string;
+  body: string;
+  sentAt: Date;
+}
+
+/**
+ * "STOP" in the history is still their STOP. The last time each lead said it,
+ * or took it back, in the uploaded texts decides; written permission given to this
+ * company since then stands.
+ */
+async function honorImportedStops(organizationId: number, lastWord: ReadonlyMap<number, LastWord>): Promise<{ optedOut: number; stopsWithoutPhone: string[]; moreStopsWithoutPhone: number }> {
+  let optedOut = 0;
+  const stopsWithoutPhone: string[] = [];
+  for (const [leadId, { phone, email, body, sentAt }] of lastWord) {
+    if (detectOptKeyword(body) !== "opt_out") continue;
+    const lead = await storage.getLead(organizationId, leadId);
+    if (!lead || leadHasOptedOut(lead)) continue;
+    if (hasWrittenSmsConsent(lead) && lead.consentDate && lead.consentDate > sentAt) continue;
+    if (phone?.replace(/\D/g, "")) await processOptKeyword(organizationId, phone, body, `an imported text of ${sentAt.toISOString().slice(0, 10)}`);
+    // A STOP is recorded by number, and "555" matches nobody. Ask whether it took before saying it did.
+    const after = await storage.getLead(organizationId, leadId);
+    if (after && leadHasOptedOut(after)) optedOut++;
+    else stopsWithoutPhone.push(email);
+  }
+  return { optedOut, stopsWithoutPhone: stopsWithoutPhone.slice(0, 50), moreStopsWithoutPhone: Math.max(0, stopsWithoutPhone.length - 50) };
 }
 
 async function processDocumentImport(
@@ -858,6 +950,7 @@ async function processDocumentImport(
     const entry = entries[i];
     try {
       const base = path.basename(entry.name);
+      if (entry.problem) throw new Error(entry.problem);
       // Filename pattern: lead_{email}.* or property_{apn}.*
       const leadMatch = base.match(/^lead[_-](.+?)\.[^.]+$/i);
       const propMatch = base.match(/^property[_-](.+?)\.[^.]+$/i);
@@ -961,6 +1054,9 @@ async function markImportComplete(
     ignoredColumns?: string[];
     suppressedSkipped?: number;
     skipReasons?: ImportSkipReason[];
+    optedOut?: number;
+    stopsWithoutPhone?: string[];
+    moreStopsWithoutPhone?: number;
   }
 ): Promise<void> {
   const completed = await unscopedForPlatformOps(IMPORT_QUEUE_REASON)
@@ -1061,7 +1157,7 @@ designed to be portable to other CRMs.
 - \`leads.csv\`            — all leads (sellers + buyers)
 - \`properties.csv\`       — properties + parcels
 - \`deals.csv\`            — acquisition / disposition deals
-- \`communications.csv\`   — email/SMS history (one row per message)
+- \`communications.csv\`   — texts and imported messages (one row per message); emails are in \`lead-emails.csv\` and \`inbox-messages.csv\`
 - \`notes.csv\`            — seller-financed (originated) notes
 - \`acquired-notes.csv\`   — acquired notes (paper you bought), in the note-tape column set; re-import it through the note-tape import
 - \`payments.csv\`         — note payments (servicing ledger + acquired-note ledger)
@@ -1071,16 +1167,32 @@ ${FULL_EXPORT_TABLES.map((t) => `- \`${t.entity}.csv\``.padEnd(26) + ` — ${t.d
 - \`attachments/\`         — files brought in by a documents import, keyed by entity type + ID
 - \`schema.json\`          — export schema version + entity counts
 
+A reply from a lead is in both \`lead-emails.csv\` and \`inbox-messages.csv\`. An
+email's HTML version is there only when it has no text version.
+
+A lead you deleted isn't in \`leads.csv\`. Their texts, emails, call notes, offers
+and offer letters are still in those files.
+
+If one of the files above would be too large to build, a note named after it is
+in its place, and the other files are complete.
+
 Money is in dollars. Not in this archive: tenants' dates of birth, ID digits and
 screening records; the bytes of files listed as "no" in \`files-manifest.csv\`
 (open those on their record); and settings, templates and connected accounts.
+
+Only the files listed above are in this archive. What the app holds and this
+archive leaves out includes your conversations with Pax, the copy of a campaign
+or sequence email that went to each person (the campaign's own wording is in
+\`campaigns.csv\`), call transcripts, postal mail history, rehab budgets, buyers
+and due diligence checklists.
 
 ## Bringing it back into RangeMeridian
 
 \`leads.csv\`, \`properties.csv\` and \`deals.csv\` can be imported again from
 Settings > Import / Export, and \`acquired-notes.csv\` through the note-tape
-import. The rental, tax certificate, custom field, campaign and task files are a
-record to keep or to load elsewhere; RangeMeridian has no import for them.
+import. The rental, tax certificate, custom field, campaign, task, email, lead
+activity and offer files are a record to keep or to load elsewhere;
+RangeMeridian has no import for them.
 
 ## Importing into another CRM
 
@@ -1143,12 +1255,9 @@ export async function runExportJob(job: ExportJob): Promise<void> {
       archiveEntries.push({ name: "payments.csv", data: Buffer.from(csv, "utf8") });
       counts.payments = csv.split("\n").length - 1;
     }
-    for (const table of FULL_EXPORT_TABLES) {
-      if (!requestedTypes.has(table.entity)) continue;
-      const { csv, rows } = await fullExportTableCsv(table, orgId);
-      archiveEntries.push({ name: `${table.entity}.csv`, data: Buffer.from(csv, "utf8") });
-      counts[table.entity.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase())] = rows;
-    }
+    const tables = await packFullExportTables(orgId, requestedTypes);
+    archiveEntries.push(...tables.files);
+    Object.assign(counts, tables.counts);
     if (requestedTypes.has("audit-log")) {
       const csv = await buildAuditLogCsv(orgId);
       archiveEntries.push({ name: "audit-log.csv", data: Buffer.from(csv, "utf8") });
@@ -1204,6 +1313,8 @@ export async function runExportJob(job: ExportJob): Promise<void> {
       organizationId: orgId,
       generatedAt: clock.now().toISOString(),
       counts,
+      // Files too large to build: a note with the file's name is in its place.
+      notIncluded: tables.tooLarge,
       params,
     };
     archiveEntries.push({

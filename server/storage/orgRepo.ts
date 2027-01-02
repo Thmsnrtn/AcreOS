@@ -1,10 +1,10 @@
-// Organizations + trial-token domain repo.
+// Organizations domain repo.
 // Extracted from the god-class server/storage.ts in the storage refactor.
 // Methods are merged into DatabaseStorage.prototype at construction time;
 // `this` therefore refers to the full DatabaseStorage instance and may
 // call methods from any sibling repo.
 
-import { sql, eq, asc } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db, withTransaction } from "../db";
 import { ensureActiveOwnerRow } from "../services/orgOwnerRow";
@@ -101,31 +101,6 @@ export const orgRepo = {
       .where(eq(organizations.id, id))
       .returning();
     return updated;
-  },
-
-  async getTrialTokens(this: DatabaseStorage, orgId: number): Promise<number> {
-    const org = await this.getOrganization(orgId);
-    if (!org) return 0;
-    return org.trialTokens ?? 0;
-  },
-
-  async consumeTrialToken(this: DatabaseStorage, orgId: number): Promise<{ success: boolean; remaining: number }> {
-    // Atomic decrement with check - prevents race conditions
-    const result = await db.execute(sql`
-      UPDATE organizations
-      SET trial_tokens = trial_tokens - 1, updated_at = NOW()
-      WHERE id = ${orgId} AND trial_tokens > 0
-      RETURNING trial_tokens
-    `);
-
-    if (result.rowCount === 0) {
-      // No rows updated - either org doesn't exist or no tokens available
-      const org = await this.getOrganization(orgId);
-      return { success: false, remaining: org?.trialTokens ?? 0 };
-    }
-
-    const newTokens = Number(result.rows[0]?.trial_tokens ?? 0);
-    return { success: true, remaining: newTokens };
   },
 };
 

@@ -365,16 +365,13 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
     });
 
     it("the old invoice paid after the end is money received, not a plan: no 'fully active' email", async () => {
+      // 2026-12-30: `handlePaymentRecovered` was the second way in here. Only a
+      // lender's own Stripe account ever called it, so it is gone.
       const { dunningService } = await deps();
-      for (const paid of [
-        (o: Made) => dunningService.handlePaymentSucceeded(o.id, o.invoice, 4900),
-        (o: Made) => dunningService.handlePaymentRecovered(o.id),
-      ]) {
-        const o = await makeOrg({ subscriptionTier: "free", subscriptionStatus: "cancelled", dunningStage: "cancelled", stripeSubscriptionId: null, subscriptionEndedAt: new Date() });
-        await paid(o);
-        expect(await row(o.id)).toMatchObject({ subscriptionTier: "free", subscriptionStatus: "cancelled" });
-        expect(mail(o)).toEqual([]);
-      }
+      const o = await makeOrg({ subscriptionTier: "free", subscriptionStatus: "cancelled", dunningStage: "cancelled", stripeSubscriptionId: null, subscriptionEndedAt: new Date() });
+      await dunningService.handlePaymentSucceeded(o.id, o.invoice, 4900);
+      expect(await row(o.id)).toMatchObject({ subscriptionTier: "free", subscriptionStatus: "cancelled" });
+      expect(mail(o)).toEqual([]);
     });
 
     it("a plan that is only behind on payment is still chased and still charged (control)", async () => {
@@ -694,6 +691,86 @@ describe.runIf(realDbAvailable)("a plan that has ended is not chased or charged 
       s.status = "active";
       await updated(s);
       expect(await row(o.id)).toMatchObject({ subscriptionTier: "pro", subscriptionStatus: "active" });
+    });
+  });
+
+  describe("5. the payment comes through", () => {
+    /** Two of ours (one already acknowledged), and two that are the lender's own business. */
+    async function withAlerts(o: Made) {
+      const { db, schema, dunningService } = await deps();
+      await dunningService.createRevenueAtRiskAlert(o.id, 4900, "first failure");
+      await db.update(schema.systemAlerts).set({ status: "acknowledged" }).where(eq(schema.systemAlerts.organizationId, o.id));
+      await dunningService.createRevenueAtRiskAlert(o.id, 4900, "second failure");
+      await db.insert(schema.systemAlerts).values([
+        { organizationId: o.id, type: "note_overdue", alertType: "revenue_at_risk", severity: "critical", title: "1 Note Past Maturity", message: "a borrower's loan", status: "new" },
+        { organizationId: o.id, type: "revenue_at_risk", alertType: "revenue_at_risk", severity: "warning", title: "Another writer's", message: "not about a payment to us", status: "new" },
+      ]);
+    }
+    const alerts = async (o: Made) => {
+      const { db, schema } = await deps();
+      const rows = await db.select().from(schema.systemAlerts).where(eq(schema.systemAlerts.organizationId, o.id));
+      return Object.fromEntries(rows.map((a) => [a.message, a.status]));
+    };
+    const closed = { "first failure": "resolved", "second failure": "resolved", "a borrower's loan": "new", "not about a payment to us": "new" };
+    const open = { ...closed, "first failure": "acknowledged", "second failure": "new" };
+
+    it.each<[string, (o: Made, eventId: number) => Promise<unknown>]>([
+      ["Stripe says the invoice was paid", async (o) => (await deps()).dunningService.handlePaymentSucceeded(o.id, o.invoice, 4900)],
+      ["our own retry takes it", async () => { f.cardWorks = true; await sweepAt(1.1); }],
+      ["Stripe had it paid all along", async (o) => { f.invoices = []; f.subs.find((s) => s.id === o.sub)!.status = "active"; await sweepAt(23); }],
+      ["the founder retries the card", async (_o, id) => { f.cardWorks = true; await (await deps()).dunningService.retryPayment(id); }],
+      ["the founder closes the case", async (_o, id) => (await deps()).dunningService.resolveCase(id)],
+      ["the founder cancels the case", async (_o, id) => (await deps()).dunningService.cancelCase(id)],
+    ])("%s: our alerts about it close, the lender's own stay, and so do another customer's", async (_name, pay) => {
+      const [o, other] = [await makeOrg(), await makeOrg()];
+      subscription(o.sub, o.customer, "past_due");
+      invoice(o.invoice);
+      await failPayment(o);
+      await withAlerts(o);
+      await withAlerts(other);
+      expect(await alerts(o)).toEqual(open); // the setup is what it says
+      await pay(o, (await events(o.id))[0].id);
+      expect((await row(o.id)).dunningStage).toBe("none");
+      expect(await alerts(o)).toMatchObject(closed);
+      expect(await alerts(other)).toEqual(open);
+    });
+
+    it("a payment that was taken stays taken when the alerts cannot be closed", async () => {
+      const { db, schema } = await deps();
+      const o = await makeOrg();
+      subscription(o.sub, o.customer, "past_due");
+      invoice(o.invoice);
+      await failPayment(o);
+      const update = db.update.bind(db);
+      const spy = vi.spyOn(db, "update").mockImplementation(((t: Parameters<typeof update>[0]) => {
+        if (t === schema.systemAlerts) throw new Error("the alert table is locked");
+        return update(t);
+      }) as typeof db.update);
+      try {
+        f.cardWorks = true;
+        const { dunningService } = await deps();
+        expect(await dunningService.retryPayment((await events(o.id))[0].id)).toMatchObject({ success: true });
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await events(o.id)).map((e) => [e.status, e.resolutionType])).toEqual([["resolved", "manual_payment"]]);
+      expect((await row(o.id)).dunningStage).toBe("none");
+    });
+
+    it("an invoice on a lender's own Stripe account changes nothing about the plan they buy from us", async () => {
+      const { stripeConnectService } = await import("../../server/services/stripeConnect");
+      const o = await makeOrg();
+      subscription(o.sub, o.customer, "past_due");
+      invoice(o.invoice);
+      await failPayment(o);
+      const before = [await row(o.id), await events(o.id)];
+      for (const type of ["invoice.paid", "invoice.payment_failed"]) {
+        await stripeConnectService.handleWebhookEvent({
+          id: `evt_${o.key}_${type}`, type, account: "acct_lender",
+          data: { object: { id: "in_theirs", customer: o.customer, amount_due: 100, amount_paid: 100, attempt_count: 1 } },
+        } as unknown as Parameters<typeof stripeConnectService.handleWebhookEvent>[0]);
+      }
+      expect([await row(o.id), await events(o.id)]).toEqual(before);
     });
   });
 });

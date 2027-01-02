@@ -145,6 +145,7 @@ type Verdict = "kept-in-store-or-refused" | "parsed-not-kept" | "stored-in-db";
 const UPLOAD_SITES: Record<string, Verdict> = {
   "server/routes-rehab-photos.ts": "kept-in-store-or-refused",
   "server/routes-field-scout.ts": "kept-in-store-or-refused", // photos; its voice memo is transcribed or 503
+  "server/routes-move-inspections.ts": "kept-in-store-or-refused", // inspection photos: 503 before any write (inspectionRecords.realdb.test.ts)
   "server/routes-properties.ts": "parsed-not-kept", // CSV import
   "server/routes-leads.ts": "parsed-not-kept", // CSV import
   "server/routes-import-export.ts": "parsed-not-kept", // CSV / ZIP jobs: payload in the row; documents to S3 or refused (DEFECT-0143)
@@ -197,7 +198,7 @@ describe("DEFECT-0164 — every upload site is classified", () => {
 // answered 202 "Saved offline", which DriveMode toasted as "Saved to the lead."
 describe("DEFECT-0164 — the service worker never queues a multipart body", () => {
   const sw = readFileSync(resolve(ROOT, "client/public/sw.js"), "utf8");
-  const routes = sw.match(/const OFFLINE_QUEUEABLE_ROUTES = \[[\s\S]*?\];/)?.[0];
+  const routes = sw.match(/const OFFLINE_QUEUEABLE = \[[\s\S]*?\n\];/)?.[0];
   const fn = sw.match(/function isOfflineQueueable\([\s\S]*?\n\}/)?.[0];
   const isOfflineQueueable = new Function(`${routes}\n${fn}\nreturn isOfflineQueueable;`)() as (
     m: string,
@@ -211,9 +212,12 @@ describe("DEFECT-0164 — the service worker never queues a multipart body", () 
     expect(sw).toMatch(/if \(isOfflineQueueable\(request\.method, url\.pathname, request\.headers\.get\('content-type'\)\)\)/);
   });
 
-  it("a photo upload is not queued; a JSON lead save still is", () => {
+  // 2026-12-31: the queue names four exact saves now, so "a JSON save is still
+  // queued" is shown by those, and the photo case uses a path that IS on the
+  // list, so only its multipart body can be what refuses it.
+  it("a multipart body is not queued, even to a queued path; the same path with JSON is", () => {
     expect(isOfflineQueueable("POST", "/api/leads/5/photos", "multipart/form-data; boundary=x")).toBe(false);
-    expect(isOfflineQueueable("POST", "/api/leads", "application/json")).toBe(true);
+    expect(isOfflineQueueable("POST", "/api/field-scout/quick-add", "multipart/form-data; boundary=x")).toBe(false);
     expect(isOfflineQueueable("POST", "/api/field-scout/quick-add", "application/json")).toBe(true);
   });
 });

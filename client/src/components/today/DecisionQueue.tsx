@@ -740,12 +740,12 @@ export function DecisionQueue({
           <AlertDialogContent data-testid="dialog-clear-queue">
             <AlertDialogHeader>
               <AlertDialogTitle>
-                Clear all {clearable.length} decision{clearable.length === 1 ? "" : "s"} permanently?
+                Clear all {clearable.length} decision{clearable.length === 1 ? "" : "s"}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                This removes every item currently in your decision queue. It can't
-                be undone — cleared items won't come back. New leads, deals, and
-                signals will still show up here going forward.
+                This removes every item currently in your decision queue, and it
+                can't be undone. An item comes back only if something new happens
+                to its record.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -233,12 +233,15 @@ export const countyFormSchema = insertTargetCountySchema.omit({ organizationId: 
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
 
+/** Every status a task can have. The edit form offers these and the server accepts no other. */
+export const TASK_STATUSES = ["pending", "in_progress", "completed", "cancelled"] as const;
+
 export const taskFormSchema = z.object({
   title: requiredText("Enter a title for the task."),
   description: z.string().optional(),
   dueDate: z.string().optional(),
   priority: requiredChoice(["low", "medium", "high", "urgent"], "Choose a priority — low, medium, high or urgent."),
-  status: z.enum(["pending", "in_progress", "completed", "cancelled"], { error: "Choose a status for the task." }).default("pending"),
+  status: z.enum(TASK_STATUSES, { error: "Choose a status for the task." }).default("pending"),
   assignedTo: z.number().optional().nullable(),
   entityType: z.enum(["lead", "property", "deal", "none"], { error: "Choose what the task is about, or none." }).default("none"),
   entityId: z.number().optional().nullable(),

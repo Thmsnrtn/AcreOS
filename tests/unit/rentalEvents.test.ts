@@ -219,7 +219,7 @@ describe("emitLeaseExpiryEvents (lease.renewal_countdown_60d + lease.expiring_60
     propertyId: 42,
     leaseId: "lease_9",
     endDate: "2026-10-31",
-    monthlyRentCents: 185_000,
+    currentRentCents: 185_000,
     state: "TX",
     tenant: { name: "Sam Ortiz", email: "sam@example.com" },
     propertyAddress: "5 Birch Ct",
@@ -236,7 +236,7 @@ describe("emitLeaseExpiryEvents (lease.renewal_countdown_60d + lease.expiring_60
     for (const [, orgId, entityId, data] of H.emitRentalEvent.mock.calls) {
       expect(orgId).toBe(7);
       expect(entityId).toBe(42); // properties.id
-      expect(data.currentRent).toBe(1_850); // monthly_rent_cents → dollars
+      expect(data.currentRent).toBe(1_850); // the rent now, in dollars
       expect(data.leaseEndDate).toBe("2026-10-31");
       expect(data.state).toBe("TX");
       expect(data.leaseId).toBe("lease_9");

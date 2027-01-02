@@ -43,6 +43,8 @@ import { isFounderIdentity } from "./services/founder";
 import { caseForCaller, casesForCaller, notFromSomeoneElsesTicket } from "./services/support/ticketAccess";
 import { logger } from "./utils/logger";
 import { Errors, sendError } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
+import { DebitClearingRefusal } from "./services/notes/clearingDebits";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getUserId, getOrganization, getClerkAuth, type AuthenticatedRequest } from "./types/request";
@@ -52,6 +54,7 @@ import { wrapUntrusted } from "./ai/untrustedEnvelope";
 import { clock } from "./utils/clock";
 import { meteredChatCompletion } from "./services/aiSpendGuard";
 import { routeParam } from "./utils/routeParams";
+import { originatedNoteId } from "./utils/originatedNoteId";
 import { mapboxToken } from "./utils/mapboxToken";
 import {
   LegalHoldViolationError,
@@ -412,7 +415,8 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/notes/:noteId/borrower-messages", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
@@ -429,7 +433,8 @@ export function registerAdminRoutes(app: Express): void {
   api.post("/api/notes/:noteId/borrower-messages/reply", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const parsed = z.object({ content: z.string().min(1).max(10000) }).safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
       const { content } = parsed.data;
@@ -456,7 +461,8 @@ export function registerAdminRoutes(app: Express): void {
   api.get("/api/notes/:noteId/borrower-messages/unread-count", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
       const org = req.organization;
-      const noteId = parseInt(routeParam(req.params.noteId));
+      const noteId = originatedNoteId(routeParam(req.params.noteId));
+      if (noteId === null) return Errors.notFound(res, "Note");
       const note = await storage.getNote(org.id, noteId);
       if (!note) return Errors.notFound(res, "Note");
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId }))) return Errors.notFound(res, "Note");
@@ -614,7 +620,8 @@ export function registerAdminRoutes(app: Express): void {
     try {
       const org = req.organization;
       const { clearOrganizationRecords } = await import("./services/orgDataClear");
-      const outcome = await clearOrganizationRecords(org.id);
+      const outcome = await refusedOr(DebitClearingRefusal, clearOrganizationRecords(org.id));
+      if (outcome instanceof DebitClearingRefusal) return Errors.conflict(res, outcome.message, { code: outcome.code });
       if (outcome.blocked.length > 0) {
         Errors.internal(
           res,

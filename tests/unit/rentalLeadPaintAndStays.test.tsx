@@ -52,7 +52,7 @@ const REFUSAL = {
 const EARLIER = "RangeMeridian posts rent on this lease from December 2026, and does not post the 2 months before that (October 2026 to November 2026).";
 const LEASE = {
   id: "lease-1", propertyId: 42, unitLabel: "3B", status: "draft", startDate: "2026-10-01", endDate: "2027-09-30",
-  monthlyRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
+  monthlyRentCents: 140_000, currentRentCents: 140_000, isSection8: false, state: "TX", versionNumber: 1,
 };
 let property: Record<string, unknown>;
 let lease: typeof LEASE;
@@ -71,6 +71,7 @@ function installFetch() {
       answer = answers.property ?? { status: 200, body: {} };
       if (answer.status === 200) property = { ...property, ...body };
     } else if (url === "/api/parcels/42/rent-roll/import") answer = answers.import;
+    else if (url === "/api/parcels/42/rent-roll/preview") answer = answers.preview ?? { status: 200, body: { rowsLeftOut: [] } };
     else if (method === "POST" && url === "/api/leases") answer = answers.create ?? { status: 201, body: { lease } };
     else if (url.endsWith("/activate") || url.endsWith("/renew")) {
       // The gate: pre-1978 and not confirmed.
@@ -155,6 +156,21 @@ describe("New lease: the year built and the earlier months", () => {
     expect(writes().map(([m, u]) => `${m} ${u}`)).toEqual(["PUT /api/properties/42", "POST /api/leases"]);
     expect(writes()[0][2]).toEqual({ yearBuilt: 1964 });
     expect(h.toasts.at(-1)).toMatchObject({ title: "Lease created", description: EARLIER });
+  });
+
+  // 2026-12-31: the form kept the last lease's property, dates and rent.
+  it("starts the next lease blank, and keeps what was typed when the lease wasn't made", async () => {
+    const typed = () => [...document.querySelectorAll<HTMLInputElement>('input[id^="lease-"]:not([type="checkbox"])')].map((i) => i.value).filter(Boolean);
+    answers.create = { status: 500, body: {} };
+    await openNewLease();
+    await type("lease-year-built", "1985");
+    await click(button("Create lease"));
+    expect(typed()).toEqual(expect.arrayContaining(["2026-10-01", "1400"]));
+    answers.create = { status: 201, body: { lease } };
+    await click(button("Create lease"));
+    await click(button("New lease"));
+    expect(typed()).toEqual([]);
+    expect(button("Create lease")!.disabled).toBe(true);
   });
 
   it("not knowing the year does not block, and says the rule could not be checked", async () => {
@@ -290,9 +306,9 @@ describe("a running lease that never met the gate (a rent-roll import)", () => {
 
 describe("the rent-roll import's result", () => {
   const leases = [{ leaseId: "a", unit: "1A" }, { leaseId: "b", unit: "2B" }];
-  async function importRoll(leadPaint: unknown, businessType = "buy_and_hold") {
+  async function importRoll(leadPaint: unknown, businessType = "buy_and_hold", monthPaid = false) {
     const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
-    answers.import = { status: 201, body: { createdUnits: 2, existingUnits: 0, createdLeases: 2, createdTenants: 2, leadPaint } };
+    answers.import = { status: 201, body: { createdUnits: 2, existingUnits: 0, createdLeases: 2, createdTenants: 2, createdCharges: monthPaid ? 0 : 2, monthAlreadyPaidLeases: monthPaid ? 2 : 0, leadPaint } };
     await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType }));
     await click(byId("button-import-rent-roll"));
     const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
@@ -300,6 +316,9 @@ describe("the rent-roll import's result", () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, "1A, Ann, Ito, 1400\n2B, Lee, Fox, 1350");
       rows.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    // 2026-12-30: the month's rent is asked about first, and nothing is sent until it is answered.
+    expect(byId("button-import-rent-roll-submit")).toHaveProperty("disabled", true);
+    await click(byId(monthPaid ? "radio-import-month-paid" : "radio-import-month-owed"));
     await click(byId("button-import-rent-roll-submit"));
     return byId("import-result")!;
   }
@@ -311,6 +330,90 @@ describe("the rent-roll import's result", () => {
     expect(byId("import-lead-paint")!.textContent).toContain("Imported leases: 1A, 2B.");
     expect(refresh.mock.calls.map(([f]) => f?.queryKey?.[0])).toContain("/api/leases");
     refresh.mockRestore();
+  });
+
+  it("sends the property's own state and the answer about this month's rent, and shows each row as it was read", async () => {
+    property = { ...property, state: "OH" };
+    const result = await importRoll(null, "buy_and_hold", true);
+    expect(calls.find((c) => c.url === "/api/parcels/42/rent-roll/import")!.body).toMatchObject({ state: "OH", currentMonthRent: "already_paid" });
+    expect(byId("import-rows-read")!.textContent).toBe("1A: Ann Ito, $1,400.00 a month2B: Lee Fox, $1,350.00 a month");
+    expect(result.textContent).toContain("charged on 0 of the new leases and recorded as already paid on 2.");
+  });
+
+  it("warns before it is sent that a lease already over is never charged, and says so in the result", async () => {
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    answers.import = { status: 201, body: { createdUnits: 3, createdLeases: 2, createdTenants: 2, createdCharges: 0, endedLeases: 1, partialPeriodLeases: 1, futureStartLeases: 0 } };
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType: "buy_and_hold" }));
+    await click(byId("button-import-rent-roll"));
+    const paste = async (text: string) => {
+      const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, text);
+        rows.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    // No end date, one ahead, and an empty unit: nothing to warn about.
+    await paste("1A, Ann, Ito, 1400, , 2024-09-01, MTM, , \n2B, Lee, Fox, 1350, , , 2099-08-31, , \n3C, , , 900, , , 2025-08-31, , ");
+    expect(byId("import-leases-over")).toBeNull();
+    await paste("1A, Ann, Ito, 1400, , 2024-09-01, 2025-08-31, , \n2B, Lee, Fox, 1350, , , 2099-08-31, , ");
+    expect(byId("import-leases-over")!.textContent).toContain("1 lease has already ended.");
+    expect(byId("import-leases-over")!.textContent).toContain("If the tenant stayed on, write MTM");
+    expect(byId("import-rows-read")!.textContent).toBe("1A: Ann Ito, $1,400.00 a month, from 2024-09-01, to 2025-08-31 (already ended, no rent)2B: Lee Fox, $1,350.00 a month, to 2099-08-31");
+    await click(byId("radio-import-month-owed"));
+    await click(byId("button-import-rent-roll-submit"));
+    const lines = [...document.querySelectorAll('[data-testid="import-result-uncharged"]')].map((p) => p.textContent);
+    expect(lines).toEqual([
+      "1 of the leases: already ended, so the tenant is a past tenant and pays no rent.",
+      "1 of the leases: starting or ending partway through this month, so this month was not charged.",
+    ]);
+  });
+
+  it("names the rows that will be left out before the import, and the ones that were after it", async () => {
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    const why = "the unit already has a lease, so this row is left alone.";
+    const out = (n: number) => ({ status: 200, body: { rowsLeftOut: Array.from({ length: n }, (_, i) => ({ row: i + 2, unit: `${i + 2}B`, reason: "unit_has_lease", message: why })) } });
+    answers.preview = out(1);
+    answers.import = { status: 201, body: { createdUnits: 0, createdLeases: 1, createdTenants: 1, createdCharges: 0, skippedRows: [], rowsLeftOut: out(12).body.rowsLeftOut } };
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType: "buy_and_hold" }));
+    await click(byId("button-import-rent-roll"));
+    const paste = async (text: string) => {
+      const rows = document.getElementById("import-rows") as HTMLTextAreaElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, text);
+        rows.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 500)); }); await flush(); };
+    const previews = () => calls.filter((c) => c.url.endsWith("/rent-roll/preview"));
+    await paste("1A, Ann, Ito, 14");
+    await paste("1A, Ann, Ito, 1400\n2B, Lee, Fox, 1350");
+    await pause();
+    expect(previews(), "one check, for the rows as they ended up").toHaveLength(1);
+    expect(previews()[0].body.units.map((u: { unit: string }) => u.unit)).toEqual(["1A", "2B"]);
+    expect(byId("import-preview-left-out")!.textContent).toBe(`These rows won't come in whole:Row 2, 2B: ${why}`);
+    expect(calls.some((c) => c.url.endsWith("/rent-roll/import"))).toBe(false);
+
+    await click(byId("radio-import-month-owed"));
+    await click(byId("button-import-rent-roll-submit"));
+    await pause();
+    expect(byId("import-preview-left-out"), "the result says it now").toBeNull();
+    const shown = byId("import-result-left-out")!;
+    expect([...shown.querySelectorAll("li")].map((l) => l.textContent)).toEqual(Array.from({ length: 10 }, (_, i) => `Row ${i + 2}, ${i + 2}B: ${why}`));
+    expect(shown.textContent).toContain("And 2 more rows.");
+    expect(previews()).toHaveLength(1);
+
+    answers.preview = { status: 500, body: { message: "boom" } };
+    await paste("3C, Kim, Roe, 900");
+    await pause();
+    expect(byId("import-preview-failed")!.textContent).toContain("Couldn't check which of these rows will be left out.");
+  });
+
+  it("asks for the state when the property has none", async () => {
+    property = { ...property, state: null };
+    const { UnitsPanel } = await vi.importActual<typeof import("../../client/src/components/rentals/units-panel")>("../../client/src/components/rentals/units-panel");
+    await mount(React.createElement(UnitsPanel, { initialPropertyId: 42, businessType: "buy_and_hold" }));
+    await click(byId("button-import-rent-roll"));
+    expect((document.getElementById("import-state") as HTMLInputElement).value).toBe("");
   });
 
   it("says the rule could not be checked when no year built is recorded, with the field to add it", async () => {

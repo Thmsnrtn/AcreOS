@@ -55,6 +55,7 @@ describe("the commit freezes the same arithmetic the wizard showed", () => {
       marketingCents: 0, // dispositionCostPct already covers marketing
       salePriceCents: 10_000_000, // $100,000
       closingAtSaleCents: 800_000, // 8% of sale
+      saleCostsPct: 9, // 8% to resell + 0.5% × 2 months: these move with the price (2026-12-30)
     });
   });
 

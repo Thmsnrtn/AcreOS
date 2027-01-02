@@ -37,6 +37,7 @@ vi.mock("../../server/db", async () => {
       where: (c: unknown) => { H.wheres.push({ table, cond: c }); return chain; },
       orderBy: () => chain,
       limit: () => chain,
+      for: () => chain, // the lease is held while a report is checked (2026-12-31)
       insert: (t: any) => { table = getTableName(t); return chain; },
       values: (v: any) => { H.inserted.push({ table, values: v }); return chain; },
       onConflictDoUpdate: (c: any) => { H.conflicts.push(c); return chain; },
@@ -468,6 +469,16 @@ describe("record change — the sales-report route's own insert, receipted, reco
     expect(H.conflicts[0].set).toMatchObject({ grossSalesCents: 12500000, reportSource: "amended" });
     expect(H.effects).toHaveLength(1);
     expect(H.effects[0].description).toMatch(/Amended the tenant sales report/);
+  });
+
+  it("refuses a period that shares days with another report, naming it — nothing written, no receipt", async () => {
+    H.rows.rental_leases = [leaseRow];
+    H.rows.commercial_sales_reports = [{ id: "sr-0", organizationId: 7, leaseId: LEASE_ID, periodStart: "2026-10-15", periodEnd: "2026-11-14", grossSalesCents: 11000000 }];
+    const r = await executeTool(WRITE, good, org, { userId: "u-1", origin: "chat" });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.refusal)).toContain("2026-10-15 to 2026-11-14");
+    expect(H.inserted).toHaveLength(0);
+    expect(H.effects).toHaveLength(0);
   });
 
   it("refuses a backwards period, a negative figure and a non-date — nothing written, no receipt, plain words", async () => {

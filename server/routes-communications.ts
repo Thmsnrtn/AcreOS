@@ -3,7 +3,7 @@ import { storage, db } from "./storage";
 import { z } from "zod";
 import { eq, and, desc, isNull } from "drizzle-orm";
 import {
-  insertMailSenderIdentitySchema, insertMailingOrderSchema,
+  insertMailSenderIdentitySchema, editMailSenderIdentitySchema, insertMailingOrderSchema,
   insertWorkflowSchema, WORKFLOW_TRIGGER_EVENTS, WORKFLOW_ACTION_TYPES,
   workflows, workflowRuns, leads,
 } from "@shared/schema";
@@ -15,6 +15,7 @@ import { answerWriteFailure } from "./utils/writeFailure";
 import { attachPermissionContext, getUserPermissionContext, requirePermission } from "./utils/permissions";
 import { assertAssignedLeadWritable } from "./utils/assignedLeadGate";
 import { workflowCanSend } from "@shared/workflows/workflowCanSend";
+import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { tallyRunStatuses } from "@shared/workflows/runGaps";
 import { latestRunsByWorkflow } from "./storage/workflowLatestRuns";
 import { omitProtectedFields, omitServerOwnedFields } from "./utils/updatePayload";
@@ -318,7 +319,11 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!existing || existing.organizationId !== org.id) {
         return Errors.notFound(res, "Mail identity");
       }
-      const identity = await storage.updateMailSenderIdentity(id, omitProtectedFields(req.body), org.id);
+      // Only the address itself, the nickname and the default / active ticks:
+      // whether it is verified is decided by the check, never sent in.
+      const parsed = editMailSenderIdentitySchema.safeParse(req.body);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const identity = await storage.updateMailSenderIdentity(id, parsed.data, org.id);
 
       try {
         const user = req.user;
@@ -328,7 +333,7 @@ export function registerCommunicationRoutes(app: Express): void {
           action: "update",
           entityType: "mail_identity",
           entityId: id,
-          changes: { after: req.body, fields: Object.keys(req.body) },
+          changes: { after: parsed.data, fields: Object.keys(parsed.data) },
           ipAddress: req.ip || null,
           userAgent: req.headers["user-agent"] || null,
           metadata: {},
@@ -416,10 +421,8 @@ export function registerCommunicationRoutes(app: Express): void {
         return Errors.notFound(res, "Mail identity");
       }
 
-      // Set status to pending_verification
-      await storage.updateMailSenderIdentity(id, {
-        status: "pending_verification",
-      }, org.id);
+      const { recordReturnAddressCheck } = await import("./services/mail/returnAddress");
+      await recordReturnAddressCheck(org.id, identity, { status: "pending_verification" });
       
       // Call Lob address verification
       const { verifyAddress } = await import("./services/directMailService");
@@ -435,7 +438,7 @@ export function registerCommunicationRoutes(app: Express): void {
       
       let updated;
       if (verificationResult.isValid) {
-        updated = await storage.updateMailSenderIdentity(id, {
+        updated = await recordReturnAddressCheck(org.id, identity, {
           status: "verified",
           verifiedAt: clock.now(),
           lobAddressId: verificationResult.details.lobAddressId || null,
@@ -444,19 +447,24 @@ export function registerCommunicationRoutes(app: Express): void {
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
           },
-        }, org.id);
+        });
       } else {
-        updated = await storage.updateMailSenderIdentity(id, {
+        updated = await recordReturnAddressCheck(org.id, identity, {
           status: "failed",
+          verifiedAt: null,
+          lobAddressId: null,
           verificationDetails: {
             deliverability: verificationResult.deliverability,
             deliverabilityAnalysis: verificationResult.details.deliverabilityAnalysis,
             components: verificationResult.details.components,
             errorMessage: verificationResult.errorMessage || "Address verification failed",
           },
-        }, org.id);
+        });
       }
-      
+      if (!updated) {
+        return Errors.conflict(res, "This address was changed while it was being checked. Verify it again.");
+      }
+
       res.json(updated);
     } catch (error: any) {
       logger.error("Verify mail identity error", error instanceof Error ? error : undefined);
@@ -622,11 +630,13 @@ export function registerCommunicationRoutes(app: Express): void {
       const org = req.organization;
       const channel = typeof req.query.channel === "string" ? req.query.channel : "all";
       const wantEmail = channel === "all" || channel === "email";
-      const wantSms = channel === "all" || channel === "sms";
-
       const isRead = req.query.isRead !== undefined ? req.query.isRead === 'true' : undefined;
       const isArchived = req.query.isArchived !== undefined ? req.query.isArchived === 'true' : undefined;
       const isStarred = req.query.isStarred !== undefined ? req.query.isStarred === 'true' : undefined;
+      // Read, starred and archived are states of an email; a text conversation
+      // has none, so with all channels those views hold no texts.
+      const asksEmailState = isRead !== undefined || isStarred !== undefined || isArchived === true;
+      const wantSms = channel === "sms" || (channel === "all" && !asksEmailState);
       const { limit, offset } = inboxPage(req.query.limit, req.query.offset);
       const leadScope = await assignedLeadScopeForRequest(req);
       const emailFilter = { isRead, isArchived, isStarred, leadScope };
@@ -777,6 +787,9 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!to || !subject || (!html && !text)) {
         return Errors.badRequest(res, "Missing required fields: to, subject, and html or text");
       }
+      // One per reply the person wrote: pressing Send again after a lost answer carries the same one.
+      const sendKey = req.get("Idempotency-Key");
+      if (sendKey !== undefined && !/^[\w-]{8,100}$/.test(sendKey)) return Errors.badRequest(res, "Idempotency-Key must be 8 to 100 letters, numbers, dashes or underscores");
       // Someone limited to their assigned leads may not write to another lead by typing the address.
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { to }))) return Errors.notFound(res, "Lead");
 
@@ -799,13 +812,14 @@ export function registerCommunicationRoutes(app: Express): void {
       const result = await emailService.sendEmail({
         to,
         subject,
-        html: html || `<p>${text}</p>`,
+        html: html || plainTextToHtml(String(text)),
         text,
         replyTo,
         organizationId: org.id,
         // Deal mail: a user-composed email to an external recipient — org
         // identity required; the 4xx below tells them to connect their email.
         purpose: 'counterparty',
+        idempotencyKey: sendKey && `inbox_reply:${sendKey}`,
       });
 
       if (result.success) {
@@ -827,7 +841,8 @@ export function registerCommunicationRoutes(app: Express): void {
             logger.error("[send-email] sent, but not stored on the lead's thread", err instanceof Error ? err : undefined, { metadata: { organizationId: org.id, leadId } });
           }
         }
-        try {
+        // One email, one line in the history, however many times Send was pressed.
+        if (!result.replayed) try {
           const user = req.user;
           await storage.createAuditLogEntry({
             organizationId: org.id,
@@ -843,6 +858,8 @@ export function registerCommunicationRoutes(app: Express): void {
         } catch (e) { /* non-fatal */ }
 
         res.json({ success: true, messageId: result.messageId });
+      } else if (result.mayHaveBeenSent) {
+        Errors.conflict(res, "This reply may already have gone out, so it wasn't sent again.", { reason: "may_have_been_sent" });
       } else {
         // The reason is the sender's to act on (usually: connect your email).
         Errors.unprocessable(res, result.error || "The email could not be sent.");
@@ -969,12 +986,19 @@ export function registerCommunicationRoutes(app: Express): void {
     }
   });
 
-  // GET /api/workflows/trigger-types - Get available trigger events
+  // GET /api/workflows/trigger-types - What the workflow builder can offer:
+  // trigger events, step types, and the Pax skills a step can really run.
   api.get("/api/workflows/trigger-types", isAuthenticated, async (req, res) => {
-    res.json({
-      triggers: WORKFLOW_TRIGGER_EVENTS,
-      actions: WORKFLOW_ACTION_TYPES,
-    });
+    try {
+      const { workflowSkillOptions } = await import("./services/workflowSkills");
+      res.json({
+        triggers: WORKFLOW_TRIGGER_EVENTS,
+        actions: WORKFLOW_ACTION_TYPES,
+        skills: workflowSkillOptions(),
+      });
+    } catch (error) {
+      Errors.internal(res, error instanceof Error ? error : new Error("Failed to read the workflow options"));
+    }
   });
 
   // analytics — registered BEFORE /api/workflows/:id so the literal path wins (2026-07-11 route-order sweep).
@@ -1034,6 +1058,7 @@ export function registerCommunicationRoutes(app: Express): void {
           runCount: t.total,
           successCount: t.succeeded,
           gappedCount: t.gapped,
+          stoppedCount: t.stopped,
           failureCount: t.failed,
           successRate: t.total ? Math.round((t.succeeded / t.total) * 100) : null,
         };
@@ -1063,6 +1088,7 @@ export function registerCommunicationRoutes(app: Express): void {
       const successfulRuns = overall.succeeded;
       const gappedRuns = overall.gapped;
       const failedRuns = overall.failed;
+      const stoppedRuns = overall.stopped;
       const overallSuccessRate = totalRuns > 0 ? Math.round((successfulRuns / totalRuns) * 100) : null;
 
       res.json({
@@ -1074,6 +1100,7 @@ export function registerCommunicationRoutes(app: Express): void {
           successfulRuns,
           gappedRuns,
           failedRuns,
+          stoppedRuns,
           overallSuccessRate,
         },
         workflows: workflowsWithStats,

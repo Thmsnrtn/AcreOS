@@ -122,10 +122,8 @@ export function creditActionForCategory(
 // client-bundle-safe (enforced by scripts/check-boundaries.mjs).
 
 /**
- * One illustrative breakdown for the pricing-page UI. Each example shows
- * what a customer could do with the full pool if they spent it entirely on
- * one channel. The mix surfaces channel-economics differences at a glance
- * (e.g. 24 EDDM postcards vs 750 SMS for the same pool size).
+ * One example for the Credits tab: how many of ONE thing the whole monthly
+ * pool would buy.
  */
 export interface CreditExample {
   label: string;
@@ -136,21 +134,22 @@ export interface CreditExample {
 }
 
 /**
- * Concrete examples for the pricing-page UI — "Starter's 750-credit pool
- * is 750 SMS / 37,500 emails / 24 EDDM postcards / 25 letters." Caller
- * passes the tier's credit pool size; the result is 4 illustrative
- * full-consumption breakdowns for the Starter $49 → 750-credit pool.
+ * The Credits tab's "What costs what" card. Only things the monthly pool is
+ * really charged for: postcards and letters are paid from purchased credits
+ * or the customer's own mail account (founder decision 2026-10-17 B), EDDM
+ * can't be sent yet, and campaign email goes out on the customer's own
+ * account. All four used to be on this list, or two of them, as if the pool
+ * paid for them.
  *
  * Uses CREDIT_WEIGHTS (the synchronous constant) rather than the async
- * creditCost() helper — the pricing page is a marketing surface and reads
- * the canonical launch values, not founder-calibrated overrides.
+ * creditCost() helper, which applies the founder's overrides.
  */
 export function creditExamples(poolSize: number): CreditExample[] {
   const examples: Array<{ label: string; action: CreditAction }> = [
-    { label: "SMS messages", action: "sms_outbound" },
-    { label: "marketing emails", action: "email_outbound" },
-    { label: "EDDM postcards", action: "postcard_eddm" },
-    { label: "presort letters", action: "letter_presort" },
+    { label: "text messages", action: "sms_outbound" },
+    { label: "email replies drafted by Pax", action: "ai_turn_avg" },
+    { label: "owner lookups (skip trace)", action: "skip_trace" },
+    { label: "paid parcel lookups", action: "parcel_lookup_paid" },
   ];
 
   return examples.map(({ label, action }) => {

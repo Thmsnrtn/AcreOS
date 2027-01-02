@@ -10,13 +10,13 @@
  *   POST   /api/rehabs/:id/bids                  — record a bid
  *   PATCH  /api/bids/:id                         — update
  *   POST   /api/bids/:id/accept                  — mark accepted (others rejected)
- *   DELETE /api/bids/:id
+ *   DELETE /api/bids/:id                         — remove; refused while an accepted bid's amounts are on the lines
  */
 
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, eq, asc } from "drizzle-orm";
-import { db } from "./db";
+import { db, withTransaction, type PrimaryDb } from "./db";
 import { bidEstimates, contractors, rehabLineItems, rehabs, REHAB_LINE_CATEGORIES } from "@shared/schema";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { bidVsEstimate } from "@shared/rehab/variance";
@@ -29,6 +29,8 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { assertEntityBelongsToOrg } from "./utils/orgScope";
+import { formatCents } from "@shared/finance/cents";
 import {
   BidEstimateUnreadableError,
   BID_ESTIMATE_UNREADABLE_COPY,
@@ -144,6 +146,62 @@ const applyToLinesSchema = z.object({
   replaceCommitted: z.boolean().default(false),
 });
 
+type Bid = typeof bidEstimates.$inferSelect;
+
+/**
+ * Change a bid while nobody else changes a bid on the same project. Accepting,
+ * applying, editing and removing each look at the project's other bids or its
+ * lines and then write, so two at the same moment could leave an amount
+ * committed with no bid behind it. The project's row is what they queue on; the
+ * bid is read again once it is held. Null when the bid isn't there.
+ */
+async function withBid<T>(orgId: number, bidId: string, work: (tx: PrimaryDb, bid: Bid) => Promise<T>): Promise<T | null> {
+  return withTransaction(async (tx) => {
+    const mine = and(eq(bidEstimates.id, bidId), eq(bidEstimates.organizationId, orgId));
+    const [found] = await tx.select({ rehabId: bidEstimates.rehabId }).from(bidEstimates).where(mine);
+    if (!found) return null;
+    await tx.select({ id: rehabs.id }).from(rehabs)
+      .where(and(eq(rehabs.id, found.rehabId), eq(rehabs.organizationId, orgId))).for("update");
+    const [bid] = await tx.select().from(bidEstimates).where(mine);
+    return bid ? work(tx, bid) : null;
+  });
+}
+
+/** The lines whose committed amount is this bid's amount for that category: the bid is what stands behind them. */
+async function linesBehind(tx: PrimaryDb, orgId: number, bid: Bid) {
+  const breakdown = cleanBidBreakdown(bid.categoryBreakdown);
+  const lines = await tx.select({ category: rehabLineItems.category, committedCents: rehabLineItems.committedCents })
+    .from(rehabLineItems)
+    .where(and(eq(rehabLineItems.rehabId, bid.rehabId), eq(rehabLineItems.organizationId, orgId)));
+  return lines.filter((l) => l.committedCents > 0 && l.committedCents === breakdown[l.category]);
+}
+
+/**
+ * Committed amounts that are another bid's, not the accepted one's. Accepting a
+ * bid writes nothing to the lines, so after a change of contractor they still
+ * hold the amounts of the one before until the new bid is applied.
+ */
+function committedFromOtherBids(
+  bids: ReadonlyArray<Pick<Bid, "id" | "contractorId" | "isAccepted" | "categoryBreakdown">>,
+  lines: ReadonlyArray<{ id: string; category: string; committedCents: number }>,
+  nameById: ReadonlyMap<string, string>,
+) {
+  const accepted = bids.find((b) => b.isAccepted);
+  if (!accepted) return [];
+  const amountIn = (b: (typeof bids)[number], category: string): number | undefined => cleanBidBreakdown(b.categoryBreakdown)[category];
+  return lines.flatMap((l) => {
+    const acceptedCents = amountIn(accepted, l.category) ?? null;
+    if (l.committedCents <= 0 || l.committedCents === acceptedCents) return [];
+    const source = bids.find((b) => amountIn(b, l.category) === l.committedCents);
+    return source
+      ? [{ lineId: l.id, category: l.category, committedCents: l.committedCents, acceptedCents, contractorName: nameById.get(source.contractorId ?? "") ?? "Unknown" }]
+      : [];
+  });
+}
+
+const committedList = (lines: ReadonlyArray<{ category: string; committedCents: number }>): string =>
+  lines.map((l) => `${l.category.replace(/_/g, " ")} ${formatCents(l.committedCents)}`).join(", ");
+
 export function registerBidEstimateRoutes(app: Express): void {
   // List bids for a rehab — includes side-by-side category matrix.
   app.get("/api/rehabs/:id/bids", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
@@ -184,6 +242,7 @@ export function registerBidEstimateRoutes(app: Express): void {
           contractorName: nameById.get(b.contractorId ?? "") ?? "Unknown",
           vsEstimate: bidVsEstimate(cleanBidBreakdown(b.categoryBreakdown as Record<string, number>), estimateLines),
         })),
+        committedFromOtherBids: committedFromOtherBids(bids, estimateLines, nameById),
         categories,
         matrix,
       });
@@ -200,6 +259,9 @@ export function registerBidEstimateRoutes(app: Express): void {
       const rehabId = routeParam(req.params.id);
       const parsed = bidSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+
+      if (!(await assertEntityBelongsToOrg("rehab", rehabId, orgId))) return Errors.notFound(res, "Rehab");
+      if (!(await assertEntityBelongsToOrg("contractor", parsed.data.contractorId, orgId))) return Errors.notFound(res, "Contractor");
 
       // If categoryBreakdown supplied, total should equal sum of breakdown.
       // Don't enforce — operator may add line items not in our enum yet.
@@ -228,6 +290,10 @@ export function registerBidEstimateRoutes(app: Express): void {
       const parsed = updateSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
+      if (parsed.data.contractorId && !(await assertEntityBelongsToOrg("contractor", parsed.data.contractorId, orgId))) {
+        return Errors.notFound(res, "Contractor");
+      }
+
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
         if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
@@ -235,11 +301,27 @@ export function registerBidEstimateRoutes(app: Express): void {
       if (updates.categoryBreakdown !== undefined) {
         updates.categoryBreakdown = cleanBidBreakdown(updates.categoryBreakdown as Record<string, number>);
       }
-      const [updated] = await db.update(bidEstimates).set(updates)
-        .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Bid");
-      return res.json({ bid: updated });
+      const outcome = await withBid(orgId, routeParam(req.params.id), async (tx, bid) => {
+        // Changing an amount the lines were committed from would leave them with
+        // nothing behind them, and let the bid be removed as if it were unused.
+        const next = updates.categoryBreakdown as Record<string, number> | undefined;
+        if (bid.isAccepted && next) {
+          const used = (await linesBehind(tx, orgId, bid)).filter((l) => next[l.category] !== l.committedCents);
+          if (used.length > 0) return { kind: "in_use" as const, used };
+        }
+        const [updated] = await tx.update(bidEstimates).set(updates)
+          .where(and(eq(bidEstimates.id, bid.id), eq(bidEstimates.organizationId, orgId)))
+          .returning();
+        return { kind: "updated" as const, bid: updated };
+      });
+      if (!outcome) return Errors.notFound(res, "Bid");
+      if (outcome.kind === "in_use") {
+        return Errors.conflict(
+          res,
+          `You accepted this bid and its amounts are committed on your line items (${committedList(outcome.used)}). Change those committed amounts first, then correct the bid.`,
+        );
+      }
+      return res.json({ bid: outcome.bid });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -250,22 +332,20 @@ export function registerBidEstimateRoutes(app: Express): void {
     try {
       const orgId = getOrganizationId(req);
       const userId = getUserId(req);
-      const [target] = await db.select().from(bidEstimates)
-        .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)));
-      if (!target) return Errors.notFound(res, "Bid");
-
-      await db.transaction(async (tx) => {
+      const id = await withBid(orgId, routeParam(req.params.id), async (tx, bid) => {
         await tx.update(bidEstimates).set({ isAccepted: false, rejectedAt: clock.now(), updatedAt: clock.now() })
           .where(and(
             eq(bidEstimates.organizationId, orgId),
-            eq(bidEstimates.rehabId, target.rehabId as string),
+            eq(bidEstimates.rehabId, bid.rehabId),
           ));
         await tx.update(bidEstimates).set({ isAccepted: true, rejectedAt: null, updatedAt: clock.now() })
-          .where(eq(bidEstimates.id, target.id));
+          .where(and(eq(bidEstimates.id, bid.id), eq(bidEstimates.organizationId, orgId)));
+        return bid.id;
       });
+      if (!id) return Errors.notFound(res, "Bid");
 
-      logger.info("[FF-5] bid accepted", { orgId, userId, bidId: target.id });
-      return res.json({ accepted: true, id: target.id });
+      logger.info("[FF-5] bid accepted", { orgId, userId, bidId: id });
+      return res.json({ accepted: true, id });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -283,44 +363,50 @@ export function registerBidEstimateRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const parsed = applyToLinesSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
-      const [bid] = await db.select().from(bidEstimates)
-        .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)));
-      if (!bid) return Errors.notFound(res, "Bid");
-      if (!bid.isAccepted) {
-        return Errors.badRequest(res, "Only an accepted bid can set what is committed. Accept this bid first.");
-      }
+      const bidId = routeParam(req.params.id);
       // Committing contractor amounts is rehab spend on the parcel (V-Tax-1 T4b).
-      const [owner] = await db.select({ propertyId: rehabs.propertyId }).from(rehabs)
-        .where(and(eq(rehabs.id, bid.rehabId as string), eq(rehabs.organizationId, orgId)));
-      if (!owner) return Errors.notFound(res, "Rehab");
+      const [owner] = await db.select({ propertyId: rehabs.propertyId }).from(bidEstimates)
+        .innerJoin(rehabs, and(eq(rehabs.id, bidEstimates.rehabId), eq(rehabs.organizationId, orgId)))
+        .where(and(eq(bidEstimates.id, bidId), eq(bidEstimates.organizationId, orgId)));
+      if (!owner) return Errors.notFound(res, "Bid");
       if (!(await refuseRedeemableDeedSpend(res, orgId, owner.propertyId, "Committing a bid to rehab lines"))) return;
-      const breakdown = cleanBidBreakdown(bid.categoryBreakdown as Record<string, number>);
-      const lines = await db.select({ id: rehabLineItems.id, category: rehabLineItems.category, committedCents: rehabLineItems.committedCents })
-        .from(rehabLineItems)
-        .where(and(eq(rehabLineItems.rehabId, bid.rehabId as string), eq(rehabLineItems.organizationId, orgId)));
 
-      const plan: Array<{ lineId: string; category: string; committedCents: number }> = [];
-      const refused: Array<{ category: string; reason: string }> = [];
-      for (const category of parsed.data.categories) {
-        const amount = breakdown[category];
-        const matches = lines.filter((l) => l.category === category);
-        if (typeof amount !== "number") refused.push({ category, reason: "This bid has no amount for this category." });
-        else if (matches.length === 0) refused.push({ category, reason: "The project has no line in this category." });
-        else if (matches.length > 1) refused.push({ category, reason: `The project has ${matches.length} lines in this category — enter the committed amount on each line yourself.` });
-        else if (!parsed.data.replaceCommitted && Number(matches[0].committedCents) > 0 && Number(matches[0].committedCents) !== Math.round(amount)) {
-          refused.push({ category, reason: `The line already has $${Math.round(Number(matches[0].committedCents) / 100).toLocaleString("en-US")} committed — choose to replace it if this bid supersedes it.` });
-        } else plan.push({ lineId: String(matches[0].id), category, committedCents: Math.round(amount) });
-      }
-      if (refused.length > 0) {
-        return Errors.badRequest(res, `Nothing was applied. ${refused.map((r) => `${r.category}: ${r.reason}`).join(" ")}`, { refused });
-      }
-      await db.transaction(async (tx) => {
+      const outcome = await withBid(orgId, bidId, async (tx, bid) => {
+        if (!bid.isAccepted) return { kind: "not_accepted" as const };
+        const breakdown = cleanBidBreakdown(bid.categoryBreakdown);
+        const lines = await tx.select({ id: rehabLineItems.id, category: rehabLineItems.category, committedCents: rehabLineItems.committedCents })
+          .from(rehabLineItems)
+          .where(and(eq(rehabLineItems.rehabId, bid.rehabId), eq(rehabLineItems.organizationId, orgId)));
+
+        const plan: Array<{ lineId: string; category: string; committedCents: number }> = [];
+        const refused: Array<{ category: string; reason: string }> = [];
+        for (const category of parsed.data.categories) {
+          const amount = breakdown[category];
+          const matches = lines.filter((l) => l.category === category);
+          if (typeof amount !== "number") refused.push({ category, reason: "This bid has no amount for this category." });
+          else if (matches.length === 0) refused.push({ category, reason: "The project has no line in this category." });
+          else if (matches.length > 1) refused.push({ category, reason: `The project has ${matches.length} lines in this category — enter the committed amount on each line yourself.` });
+          else if (!parsed.data.replaceCommitted && Number(matches[0].committedCents) > 0 && Number(matches[0].committedCents) !== Math.round(amount)) {
+            refused.push({ category, reason: `The line already has $${Math.round(Number(matches[0].committedCents) / 100).toLocaleString("en-US")} committed — choose to replace it if this bid supersedes it.` });
+          } else plan.push({ lineId: String(matches[0].id), category, committedCents: Math.round(amount) });
+        }
+        if (refused.length > 0) return { kind: "refused" as const, refused };
         for (const p of plan) {
           await tx.update(rehabLineItems).set({ committedCents: p.committedCents, updatedAt: clock.now() })
             .where(and(eq(rehabLineItems.id, p.lineId), eq(rehabLineItems.organizationId, orgId)));
         }
+        return { kind: "applied" as const, plan };
       });
-      logger.info("[FF-5] accepted bid applied to lines as committed", { orgId, bidId: bid.id, lines: plan.length });
+      if (!outcome) return Errors.notFound(res, "Bid");
+      if (outcome.kind === "not_accepted") {
+        return Errors.badRequest(res, "Only an accepted bid can set what is committed. Accept this bid first.");
+      }
+      if (outcome.kind === "refused") {
+        const { refused } = outcome;
+        return Errors.badRequest(res, `Nothing was applied. ${refused.map((r) => `${r.category}: ${r.reason}`).join(" ")}`, { refused });
+      }
+      const { plan } = outcome;
+      logger.info("[FF-5] accepted bid applied to lines as committed", { orgId, bidId, lines: plan.length });
       return res.json({ applied: plan });
     } catch (err) {
       return Errors.internal(res, err);
@@ -421,11 +507,27 @@ export function registerBidEstimateRoutes(app: Express): void {
   app.delete("/api/bids/:id", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [deleted] = await db.delete(bidEstimates)
-        .where(and(eq(bidEstimates.id, routeParam(req.params.id)), eq(bidEstimates.organizationId, orgId)))
-        .returning({ id: bidEstimates.id });
-      if (!deleted) return Errors.notFound(res, "Bid");
-      return res.json({ deleted: true, id: deleted.id });
+      const outcome = await withBid(orgId, routeParam(req.params.id), async (tx, bid) => {
+        if (bid.isAccepted) {
+          // An accepted bid is in use once its amounts are what the lines say
+          // is committed: removing it would leave those with nothing behind them.
+          const used = await linesBehind(tx, orgId, bid);
+          if (used.length > 0) return { kind: "in_use" as const, used };
+          // Accepting it is what marked the others rejected, so they open up again.
+          await tx.update(bidEstimates).set({ rejectedAt: null, updatedAt: clock.now() })
+            .where(and(eq(bidEstimates.rehabId, bid.rehabId), eq(bidEstimates.organizationId, orgId)));
+        }
+        await tx.delete(bidEstimates).where(and(eq(bidEstimates.id, bid.id), eq(bidEstimates.organizationId, orgId)));
+        return { kind: "deleted" as const, id: bid.id };
+      });
+      if (!outcome) return Errors.notFound(res, "Bid");
+      if (outcome.kind === "in_use") {
+        return Errors.conflict(
+          res,
+          `You accepted this bid and its amounts are committed on your line items (${committedList(outcome.used)}). Change those committed amounts first, then remove the bid.`,
+        );
+      }
+      return res.json({ deleted: true, id: outcome.id });
     } catch (err) {
       return Errors.internal(res, err);
     }

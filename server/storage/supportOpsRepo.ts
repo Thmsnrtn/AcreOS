@@ -286,14 +286,6 @@ export const supportOpsRepo = {
       .orderBy(desc(systemAlerts.createdAt));
   },
 
-  async updateSystemAlert(this: DatabaseStorage, organizationId: number, id: number, updates: Partial<InsertSystemAlert>) {
-    const [updated] = await db.update(systemAlerts)
-      .set(assertWritablePatch(updates, "system_alerts.updateSystemAlert"))
-      .where(and(eq(systemAlerts.id, id), eq(systemAlerts.organizationId, organizationId)))
-      .returning();
-    return updated;
-  },
-
   // acknowledgeAlert was removed (DEFECT-0135): it reopened resolved alerts.
   // Acknowledge through server/services/alertAcknowledge.ts.
 

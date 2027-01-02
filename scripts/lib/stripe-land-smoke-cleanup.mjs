@@ -76,6 +76,16 @@ export function fixtureNoteCreateBody() {
 }
 
 /**
+ * The body setup originates the note with, as a lender selling raw land does.
+ * A created note is pending and takes no payment until it is originated, so
+ * without this the payment link is refused (NOTE_NOT_TAKING_PAYMENTS, main
+ * 17be338d3, 2026-12-30).
+ */
+export function fixtureOriginateBody() {
+  return { atrExemptionCode: "raw_land" };
+}
+
+/**
  * Does a read-back note carry the fixture's terms? Numeric columns arrive as
  * strings ("53100.00"), so each is compared as a finite number; a field that
  * is missing or unparseable is a mismatch, never a pass.

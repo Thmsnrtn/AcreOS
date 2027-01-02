@@ -29,6 +29,7 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 import { isPaidCompsRead } from "@/lib/propertyReads";
 import { useToast } from "@/hooks/use-toast";
+import type { EnrichmentData } from "@/components/property-enrichment-widget";
 import type { Property } from "@shared/schema";
 
 interface ResearchSummaryPanelProps {
@@ -54,6 +55,9 @@ interface ResearchChecklist {
   hasDueDiligence: boolean;
 }
 
+/** What the public sources said. This panel used to look in the diligence notes, where it never is. */
+const readingsOf = (property: Property) => property.enrichmentData as EnrichmentData | null;
+
 // Calculate data completeness based on available property data
 function calculateResearchCompleteness(property: Property): {
   score: number;
@@ -63,7 +67,7 @@ function calculateResearchCompleteness(property: Property): {
   const checklist: ResearchChecklist = {
     hasCoordinates: !!(property.latitude && property.longitude) || !!property.parcelCentroid,
     hasParcelBoundary: !!property.parcelBoundary,
-    hasIntelligenceData: !!(property.dueDiligenceData as any)?.hazards || !!(property.dueDiligenceData as any)?.scores,
+    hasIntelligenceData: !!readingsOf(property)?.hazards,
     hasCompsData: false, // Will be updated via API
     hasMarketValue: !!property.marketValue && Number(property.marketValue) > 0,
     hasZoning: !!property.zoning,
@@ -297,10 +301,12 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
   };
 
   const externalLinks = buildExternalLinks(property);
-  const enrichmentData = property.dueDiligenceData as any;
-  const hasHazardWarnings = enrichmentData?.hazards?.overallRiskLevel === "high" || 
-    enrichmentData?.hazards?.floodRisk === "high" ||
-    enrichmentData?.hazards?.wildfireRisk === "high";
+  const hazards = readingsOf(property)?.hazards;
+  const highRisks = [
+    hazards?.floodRisk === "high" && "Flood",
+    hazards?.wildfireRisk === "high" && "Wildfire",
+    hazards?.earthquakeRisk === "high" && "Earthquake",
+  ].filter(Boolean).join(", ");
 
   return (
     <Card className="border-primary/20" data-testid="research-summary-panel">
@@ -422,18 +428,14 @@ export function ResearchSummaryPanel({ property }: ResearchSummaryPanelProps) {
         </div>
 
         {/* Hazard Warning */}
-        {hasHazardWarnings && (
+        {highRisks && (
           <>
             <Separator />
             <div className="flex items-start gap-2 p-2 bg-destructive/10 rounded-md text-sm" data-testid="hazard-warning" role="alert">
               <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <span className="font-medium text-destructive">High Risk Factors Detected</span>
-                <p className="text-muted-foreground text-xs mt-0.5">
-                  {enrichmentData?.hazards?.floodRisk === "high" && "Flood risk • "}
-                  {enrichmentData?.hazards?.wildfireRisk === "high" && "Wildfire risk • "}
-                  {enrichmentData?.hazards?.earthquakeRisk === "high" && "Earthquake risk"}
-                </p>
+                <span className="font-medium text-destructive">Rated high risk</span>
+                <p className="text-muted-foreground text-xs mt-0.5">{highRisks}</p>
               </div>
             </div>
           </>

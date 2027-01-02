@@ -49,30 +49,6 @@ export function hazardRisk(hazards: HazardReadings | null | undefined): HazardRi
 export const HAZARD_RATING_BASIS =
   "Earthquake is FEMA's rating for the whole county. Wildfire is the Forest Service map at the property, or FEMA's county rating where the map has none.";
 
-interface SavedScores {
-  investmentScore?: number;
-  developmentScore?: number;
-  riskScore?: number;
-  overallScore?: number;
-}
-
-/**
- * The scores a screen may show. Investment and overall are worked out from the
- * risk score, so they are unknown whenever it is.
- */
-export function readScores(
-  enrichment: { hazards?: HazardReadings | null; scores?: SavedScores | null } | null | undefined,
-): SavedScores {
-  const risk = hazardRisk(enrichment?.hazards);
-  const saved = enrichment?.scores ?? {};
-  return {
-    developmentScore: saved.developmentScore,
-    ...(risk.score === null
-      ? {}
-      : { investmentScore: saved.investmentScore, overallScore: saved.overallScore, riskScore: risk.score }),
-  };
-}
-
 /** One line under a score worked out without every reading; null when nothing is missing. */
 export function missingReadingsLine(risk: HazardRisk): string | null {
   if (risk.missing.length === 0) return null;

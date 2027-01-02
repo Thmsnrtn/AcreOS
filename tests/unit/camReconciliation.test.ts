@@ -10,6 +10,8 @@
  */
 import { describe, it, expect } from "vitest";
 import {
+  grossUpCents,
+  looksLikeOccupancy,
   computeCamReconciliation,
   renderCamStatementMarkdown,
   monthsInPeriod,
@@ -147,6 +149,20 @@ describe("pro-rata — derived or refused, never guessed", () => {
     });
     expect(r.proRataBps).toBe(10_000);
     expect(r.recoverableShareCents).toBe(150_000);
+  });
+});
+
+describe("a gross-up is what to add, not an occupancy (2026-12-31)", () => {
+  it("adds its percent on top, whatever the number", () => {
+    expect(grossUpCents(1_000_000, 18.75)).toBe(1_187_500);
+    expect(grossUpCents(1_000_000, 95)).toBe(1_950_000);
+    expect(grossUpCents(1_000_000, 0)).toBe(1_000_000);
+    expect(grossUpCents(1_000_000, null)).toBe(1_000_000);
+  });
+
+  it("questions the occupancies leases name, and none of the usual gross-ups", () => {
+    for (const pct of [70, 80, 85, 90, 95, 100]) expect(looksLikeOccupancy(pct), String(pct)).toBe(true);
+    for (const pct of [0, 5, 18.75, 25, 58.33]) expect(looksLikeOccupancy(pct), String(pct)).toBe(false);
   });
 });
 

@@ -103,8 +103,11 @@ export interface Bracket {
 export interface Schedule {
   /** Property classes this schedule governs. */
   appliesTo: PropertyClass[];
-  /** marginal: each bracket taxes its slice; whole_value: the bracket the price falls in taxes the whole price. */
-  method: "marginal" | "whole_value";
+  /**
+   * marginal: each bracket taxes its slice; whole_value: the bracket the price falls in taxes the whole price;
+   * added: each bracket's rate is charged on everything above the bracket before it, on top of the earlier ones.
+   */
+  method: "marginal" | "whole_value" | "added";
   brackets: Bracket[];
 }
 
@@ -135,6 +138,8 @@ export interface TransferTaxRule {
   effectiveFrom?: string;
   /** The rate in this row applies to transfers on/before this ISO date. */
   effectiveThrough?: string;
+  /** What applied until the day before `effectiveFrom`, so a closing dated then is still worked out on its own figures. */
+  previous?: TransferTaxRule;
   customaryPayer: CustomaryPayer;
   citation: string;
   confidence: "high" | "medium";
@@ -158,6 +163,35 @@ const none = (state: string, citation: string, confidence: "high" | "medium" = "
   customaryPayer: "none",
   citation,
   confidence,
+});
+
+type Dated = Pick<TransferTaxRule, "effectiveFrom" | "effectiveThrough" | "citation" | "previous">;
+
+/** Rhode Island: one rate on the whole price, and the same again on the part of a home's price above a threshold that moves every January. */
+const riRule = ({ thresholdUsd, ...dated }: Dated & { thresholdUsd: number }): TransferTaxRule => {
+  const rate = r(3.75, 500, "up", "$3.75 per $500 (or fraction)");
+  return {
+    state: "RI", kind: "graduated", customaryPayer: "seller", confidence: "high", ...dated,
+    schedules: [
+      { appliesTo: ["single_family_residence", "other_residential"], method: "added", brackets: [
+        { upToUsd: thresholdUsd, rate },
+        { upToUsd: null, rate: { ...rate, statutoryUnit: `another $3.75 per $500 (or fraction) on the part above $${thresholdUsd.toLocaleString("en-US")}` } },
+      ] },
+      { appliesTo: ["vacant_land", "nonresidential"], method: "whole_value", brackets: [{ upToUsd: null, rate }] },
+    ],
+  };
+};
+
+/** Washington: four marginal rates, under thresholds that move every four years. */
+const waRule = ([first, second, third]: [number, number, number], dated: Dated): TransferTaxRule => ({
+  state: "WA", kind: "graduated", customaryPayer: "seller", confidence: "high", ...dated,
+  schedules: [{ appliesTo: ALL_CLASSES, method: "marginal", brackets: [
+    { upToUsd: first, rate: pct(1.1) },
+    { upToUsd: second, rate: pct(1.28) },
+    { upToUsd: third, rate: pct(2.75) },
+    { upToUsd: null, rate: pct(3.0) },
+  ] }],
+  excludesLocal: "local REET (0.25%–0.5% in most cities and counties); agricultural and timberland use a flat 1.28%",
 });
 
 const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
@@ -302,17 +336,11 @@ const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
     excludesLocal: "local realty transfer taxes (municipality + school district, typically 1%; Philadelphia 3.578%)",
     customaryPayer: "split", citation: "72 P.S. § 8102-C", confidence: "high",
   },
-  RI: {
-    state: "RI", kind: "graduated", effectiveFrom: "2025-10-01", effectiveThrough: "2026-12-31",
-    schedules: [
-      { appliesTo: ["single_family_residence", "other_residential"], method: "marginal", brackets: [
-        { upToUsd: 824_000, rate: r(3.75, 500, "up", "$3.75 per $500 (or fraction)") },
-        { upToUsd: null, rate: r(7.5, 500, "up", "$7.50 per $500 above the 2026 residential threshold ($824,000)") },
-      ] },
-      { appliesTo: ["vacant_land", "nonresidential"], method: "whole_value", brackets: [{ upToUsd: null, rate: r(3.75, 500, "up", "$3.75 per $500 (or fraction)") }] },
-    ],
-    customaryPayer: "seller", citation: "R.I. Gen. Laws § 44-25-1", confidence: "high",
-  },
+  RI: riRule({
+    effectiveFrom: "2027-01-01", effectiveThrough: "2027-12-31", thresholdUsd: 854_490,
+    citation: "R.I. Gen. Laws § 44-25-1; 2027 threshold: Division of Taxation ADV 2026-25",
+    previous: riRule({ effectiveFrom: "2025-10-01", effectiveThrough: "2026-12-31", thresholdUsd: 824_000, citation: "R.I. Gen. Laws § 44-25-1" }),
+  }),
   SC: {
     state: "SC", kind: "flat", rate: r(1.3, 500, "up", "$1.30 per $500 (or fraction) — state deed recording fee"),
     addOns: [{ ...r(0.55, 500, "up", "$0.55 per $500 (or fraction) — county"), citation: "S.C. Code § 12-24-10" }],
@@ -340,17 +368,12 @@ const TRANSFER_TAX_RULES: Record<string, TransferTaxRule> = {
     excludesLocal: "local recordation tax (up to one-third of the state recordation tax) and Northern Virginia regional fees",
     customaryPayer: "split", citation: "Va. Code §§ 58.1-801, 58.1-802", confidence: "high",
   },
-  WA: {
-    state: "WA", kind: "graduated", effectiveThrough: "2026-12-31",
-    schedules: [{ appliesTo: ALL_CLASSES, method: "marginal", brackets: [
-      { upToUsd: 525_000, rate: pct(1.1) },
-      { upToUsd: 1_525_000, rate: pct(1.28) },
-      { upToUsd: 3_025_000, rate: pct(2.75) },
-      { upToUsd: null, rate: pct(3.0) },
-    ] }],
-    excludesLocal: "local REET (0.25%–0.5% in most cities and counties); agricultural and timberland use a flat 1.28%",
-    customaryPayer: "seller", citation: "RCW 82.45.060", confidence: "high",
-  },
+  // RCW 82.45.060 moves the thresholds every four years, so these hold until the next move on 2031-01-01.
+  WA: waRule([551_000, 1_551_000, 3_051_000], {
+    effectiveFrom: "2027-01-01", effectiveThrough: "2030-12-31",
+    citation: "RCW 82.45.060; thresholds from January 1, 2027: https://dor.wa.gov/taxes-rates/other-taxes/real-estate-excise-tax",
+    previous: waRule([525_000, 1_525_000, 3_025_000], { effectiveThrough: "2026-12-31", citation: "RCW 82.45.060" }),
+  }),
   WV: {
     state: "WV", kind: "flat", rate: r(1.1, 500, "up", "$1.10 per $500 (or fraction)"),
     // § 11-22-2(b) IMPOSES the $0.55 county tax everywhere; only the
@@ -406,15 +429,23 @@ function normalizeCounty(county: string | null | undefined): string {
   return words.join(" ");
 }
 
-/** Find the rule for a state and (optional) county. */
-export function transferTaxRuleFor(state: string, county?: string | null): TransferTaxRule | null {
+/** Find the rule for a state and (optional) county on a day (today when none is given). */
+export function transferTaxRuleFor(state: string, county?: string | null, asOfIsoDate: string = isoDateOf(new Date())): TransferTaxRule | null {
   const st = (state ?? "").trim().toUpperCase();
   const c = normalizeCounty(county);
   if (c) {
     const key = Object.keys(TRANSFER_TAX_COUNTY_RULES).find((k) => k.toLowerCase() === `${st}|${c}`.toLowerCase());
     if (key) return TRANSFER_TAX_COUNTY_RULES[key];
   }
-  return TRANSFER_TAX_RULES[st] ?? null;
+  const rule = TRANSFER_TAX_RULES[st] ?? null;
+  return rule?.previous && rule.effectiveFrom && asOfIsoDate < rule.effectiveFrom ? rule.previous : rule;
+}
+
+/** The rows that stop on a date, and the last day each covers. Read by the daily warning, so a row's end is never a surprise. */
+export function datedTransferTaxRules(): Array<{ place: string; effectiveThrough: string; citation: string }> {
+  return [TRANSFER_TAX_RULES, TRANSFER_TAX_COUNTY_RULES].flatMap((table) =>
+    Object.entries(table).flatMap(([place, rule]) =>
+      rule.effectiveThrough ? [{ place: place.split("|").join(" "), effectiveThrough: rule.effectiveThrough, citation: rule.citation }] : []));
 }
 
 /** Tax on `amountUsd` at one statutory rate, in cents, honouring the statute's rounding. */
@@ -437,6 +468,13 @@ function scheduleCents(price: number, s: Schedule): number {
   }
   let cents = 0;
   let floor = 0;
+  if (s.method === "added") {
+    for (const b of s.brackets) {
+      cents += taxAtRateCents(price - floor, b.rate);
+      floor = b.upToUsd ?? Infinity;
+    }
+    return cents;
+  }
   for (const b of s.brackets) {
     const top = b.upToUsd ?? Infinity;
     if (price <= floor) break;
@@ -486,7 +524,10 @@ export function isoDateOf(d: Date): string {
  * header: this never guesses a bracket, a class, or a local add-on.
  */
 export function estimateTransferTax(state: string, priceUsd: number, opts: EstimateOptions = {}): TransferTaxEstimate {
-  const rule = transferTaxRuleFor(state, opts.county);
+  // An omitted date is TODAY, never "skip the check" — a dated row must stop
+  // estimating once its rate lapses even when the caller passes no date.
+  const asOf = opts.asOfIsoDate || isoDateOf(opts.now ?? new Date());
+  const rule = transferTaxRuleFor(state, opts.county, asOf);
   if (!rule) return { kind: "refused", reason: `No transfer-tax rule on file for "${state}".`, citation: null };
   if (rule.kind === "none") return { kind: "none", citation: rule.citation };
   if (rule.kind === "refused" || rule.kind === "local_only") {
@@ -495,9 +536,6 @@ export function estimateTransferTax(state: string, priceUsd: number, opts: Estim
   if (!Number.isFinite(priceUsd) || priceUsd <= 0) {
     return { kind: "refused", reason: "A positive price is required to estimate transfer tax.", citation: rule.citation };
   }
-  // An omitted date is TODAY, never "skip the check" — a dated row must stop
-  // estimating once its rate lapses even when the caller passes no date.
-  const asOf = opts.asOfIsoDate || isoDateOf(opts.now ?? new Date());
   if (asOf && rule.effectiveFrom && asOf < rule.effectiveFrom) {
     return { kind: "refused", reason: `${rule.state}'s rate changed on ${rule.effectiveFrom}; this table holds only the current rate.`, citation: rule.citation };
   }
@@ -541,9 +579,9 @@ export function estimateTransferTax(state: string, priceUsd: number, opts: Estim
   };
 }
 
-/** A one-line, human statement of the rule (no dollar figure). */
-export function describeTransferTax(state: string, county?: string | null): string {
-  const rule = transferTaxRuleFor(state, county);
+/** A one-line, human statement of the rule in force on a day, today when none is given (no dollar figure). */
+export function describeTransferTax(state: string, county?: string | null, asOfIsoDate?: string): string {
+  const rule = transferTaxRuleFor(state, county, asOfIsoDate);
   if (!rule) return "No transfer-tax rule on file — confirm with the closing agent.";
   if (rule.kind === "none") return `No transfer tax (${rule.citation}).`;
   if (rule.kind === "refused" || rule.kind === "local_only") return rule.refusalReason ?? "Confirm with the closing agent.";

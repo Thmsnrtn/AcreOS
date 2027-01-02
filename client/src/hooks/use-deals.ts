@@ -3,6 +3,7 @@ import { apiRequest, STALE_TIMES, CACHE_TIMES } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage, getErrorTitle, refusalMessage, serverSentence } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
+import { isPaidCompsRead, refreshAfterSale, SALE_KEYS } from "@/lib/propertyReads";
 import { stageDetailsBody, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import type { Deal, InsertDeal } from "@shared/schema";
 
@@ -48,6 +49,8 @@ export interface DealAggregatesResponse {
     acquisitions: number;
     dispositions: number;
     totalPipelineValue: number;
+    /** Open deals with no agreed price and no offer: not in totalPipelineValue. */
+    openWithoutPriceCount?: number;
     closedValue: number;
     /** Closed deals with no agreed price: not in closedValue, so the tile says so. */
     closedWithoutPriceCount: number;
@@ -151,7 +154,8 @@ export function useUpdateDeal() {
       return res.json();
     },
     listKeys: [["/api/deals"]],
-    extraInvalidateKeys: [["/api/today"]], // F-11-1: stage/status change moves the deal in the Today feed
+    extraInvalidateKeys: [["/api/today"], ...SALE_KEYS], // F-11-1: stage/status change moves the deal in the Today feed; closing a sale marks its property sold
+    skipInvalidate: isPaidCompsRead,
     detailKey: ({ id }) => ["/api/deals", id],
     getId: ({ id }) => id,
     successToast: { title: "Success", description: "Deal updated successfully." },
@@ -262,6 +266,7 @@ export function useBulkStageUpdate() {
     onSuccess: (data) => {
       if ('success' in data && data.success) {
         queryClient.invalidateQueries({ queryKey: ['/api/deals'] });
+        refreshAfterSale(queryClient);
       }
     },
     onError: (error) => {
@@ -297,6 +302,7 @@ export function useAdvanceDealStage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals", data.deal.id] });
+      refreshAfterSale(queryClient);
       toast({
         title: "Stage advanced",
         description: `Deal moved to ${data.nextStatus.replace(/_/g, " ")}.`,
@@ -332,7 +338,7 @@ export function useBulkStageUndo() {
     // moved again after the bulk move; audit of 9ed61f4).
     onSuccess: (data: { restoredCount?: number; errors?: Array<{ id: number; error: string }> }) => {
       queryClient.invalidateQueries({ queryKey: ['/api/deals'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/properties'] }); // undoing a close puts its parcel back too
+      refreshAfterSale(queryClient); // undoing a close puts its parcel back too
       const restored = data?.restoredCount ?? 0;
       const skipped = data?.errors?.length ?? 0;
       if (restored === 0) {

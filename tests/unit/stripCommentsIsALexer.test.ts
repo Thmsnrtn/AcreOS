@@ -43,9 +43,12 @@
  * are not the only thing being read.
  */
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+// @ts-expect-error — plain ESM script module with no type declarations
+import { savedAnswerFile as answerFileFor } from "../../scripts/lib/comment-answers.mjs";
+import { stripCommentsPreservingLines } from "../../scripts/lib/strip-comments.mjs";
 import {
   REPO_SWEEP_TIMEOUT_MS,
   stripComments,
@@ -219,8 +222,8 @@ describe("and nothing goes back to hand-rolling it", () => {
     },
     {
       file: "tests/helpers/stripComments.ts",
-      fn: "stripCommentsUncached",
-      why: "the uncached inner half of the canonical implementation",
+      fn: "findCommentSpans",
+      why: "the inner half of the canonical implementation: the parse that says where the comments are",
     },
     {
       file: "tests/helpers/stripComments.ts",
@@ -231,6 +234,11 @@ describe("and nothing goes back to hand-rolling it", () => {
       file: "scripts/lib/strip-comments.mjs",
       fn: "stripCommentsPreservingLines",
       why: "the canonical implementation for the lint scripts, which run under plain node with no build step",
+    },
+    {
+      file: "scripts/lib/strip-comments.mjs",
+      fn: "findCommentSpans",
+      why: "the inner half of that one: the parse that says where the comments are, so the answer can be kept on disk",
     },
     {
       file: "tests/helpers/handRolledStripper.ts",
@@ -476,4 +484,88 @@ describe("and it is right about the whole repository, not just the fixtures", ()
         "comments are; one of them is reading a different file than the one on disk",
     ).toEqual([]);
   }, REPO_SWEEP_TIMEOUT_MS);
+});
+
+/**
+ * 2027-01-01: the answer is kept on disk so that each file is parsed once, not
+ * once per gate. What is kept must never decide a verdict it shouldn't: these
+ * hand the helper a damaged answer and check that it parses instead.
+ * A new module each time, because the in-memory memo would answer first.
+ */
+describe("the answer kept on disk", () => {
+  const source = (n: number) => `const a${n} = "//kept"; // EATEN\n/* EATEN\n too */ const b = /[/*]/;\n`;
+  const stripped = (n: number) => `const a${n} = "//kept"; ${" ".repeat(8)}\n${" ".repeat(8)}\n${" ".repeat(7)} const b = /[/*]/;\n`;
+  const savedAnswerFile = (src: string): string => answerFileFor(path.resolve("tests/helpers/stripComments.ts"), src);
+  const freshStrip = async (src: string) => {
+    vi.resetModules();
+    return (await import("../helpers/stripComments")).stripComments(src);
+  };
+  const kept = (file: string): string | null => {
+    try { return readFileSync(file, "utf8"); } catch { return null; }
+  };
+  // Unique text per run, so a run never starts with a saved answer of its own.
+  const unique = Date.now();
+
+  it("is the same answer the parser gives, first time and from disk", async () => {
+    const src = source(unique);
+    const file = savedAnswerFile(src);
+    expect(kept(file)).toBeNull();
+    expect(await freshStrip(src)).toBe(stripped(unique));
+    const answer = kept(file);
+    expect(answer, "nothing was saved, so every gate still parses every file").not.toBeNull();
+    expect(await freshStrip(src)).toBe(stripped(unique));
+    // And it is really read: an answer that names only the first comment is
+    // well formed, so the second comment stays.
+    const [first] = JSON.parse(answer!) as [[number, number]];
+    writeFileSync(file, JSON.stringify([first]));
+    expect(await freshStrip(src)).toContain("too */");
+    rmSync(file);
+    expect(await freshStrip(src)).toBe(stripped(unique));
+    rmSync(file);
+  });
+
+  it("is ignored when it is damaged", async () => {
+    const src = source(unique + 1);
+    const file = savedAnswerFile(src);
+    const damaged = [
+      "", // cut off before the first byte
+      "[[24,", // cut off part-way
+      "{}",
+      "[[0,5]]", // doesn't start on a comment
+      "[[24,25]]", // shorter than a comment
+      "[[24,9999]]", // past the end
+      "[[33,49],[24,32]]", // out of order
+      "[[24.5,32]]",
+      "[24,32]",
+      '[[24,"x"]]',
+      "null",
+      '"//"',
+    ];
+    for (const text of damaged) {
+      writeFileSync(file, text);
+      expect(await freshStrip(src), `used a damaged answer: ${text}`).toBe(stripped(unique + 1));
+    }
+    rmSync(file);
+  });
+
+  it("belongs to one text and one stripper", () => {
+    expect(savedAnswerFile(source(1))).not.toBe(savedAnswerFile(source(2)));
+    expect(answerFileFor(path.resolve("scripts/lib/strip-comments.mjs"), source(1))).not.toBe(savedAnswerFile(source(1)));
+  });
+
+  it("a block comment that mentions an opener doesn't repeat text after it", () => {
+    // TypeScript reports this one twice, the second time from the inner opener.
+    const src = `/**\n * about @x/* and ${unique}\n */\nconst live = 1;\n`;
+    const want = `   \n${" ".repeat(src.split("\n")[1].length)}\n   \nconst live = 1;\n`;
+    expect(stripCommentsPreservingLines(src)).toBe(want);
+    expect(stripComments(src)).toBe(want);
+  });
+
+  it("the lint scripts' stripper keeps its answers the same way", () => {
+    const src = source(unique + 2);
+    const file = answerFileFor(path.resolve("scripts/lib/strip-comments.mjs"), src);
+    expect(stripCommentsPreservingLines(src)).toBe(stripped(unique + 2));
+    expect(kept(file)).not.toBeNull();
+    rmSync(file);
+  });
 });

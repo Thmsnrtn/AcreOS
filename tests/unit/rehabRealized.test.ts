@@ -3,6 +3,9 @@
  *
  * Every figure below is hand-computed. A missing input yields null and a named
  * exclusion — never an estimate, never a zero.
+ *
+ * (2026-12-30) The missing parts are named "holding costs" and "rehab spend":
+ * the page puts "not recorded" after them, and Finance now says them too.
  */
 import { describe, expect, it } from "vitest";
 import { gradeRealized, type RealizedGradeInput } from "../../shared/rehab/realized";
@@ -30,6 +33,10 @@ describe("gradeRealized — the full case", () => {
   it("derives hold days from the recorded start and closing dates", () => {
     // Oct 31 + Nov 30 + Dec 31 + Jan 31 + Feb 28 + Mar 31 = 182 days from Oct 1 → Apr 1; Mar 31 is one day earlier.
     expect(g.holdDays).toBe(181);
+  });
+
+  it("has no hold days when the start date is after the closing, never a negative count", () => {
+    expect(gradeRealized(input({ startedAt: "2027-01-01" })).holdDays).toBeNull();
   });
 
   it("computes the realized net from recorded facts only", () => {
@@ -65,10 +72,10 @@ describe("gradeRealized — a missing input is null and named, never estimated",
     expect(g.deltas.holdDaysVsScenarioDays).toBe(31);
   });
 
-  it("zero holding entries: net null, naming recorded holding costs", () => {
+  it("zero holding entries: net null, naming holding costs", () => {
     const g = gradeRealized(input({ holdingEntryCount: 0, holdingEntriesTotalCents: 0 }));
     expect(g.realizedNetCents).toBeNull();
-    expect(g.netMissing).toEqual(["recorded holding costs"]);
+    expect(g.netMissing).toEqual(["holding costs"]);
     expect(g.investedParts.holdingRecordedCents).toBeNull();
   });
 
@@ -93,15 +100,15 @@ describe("gradeRealized — a missing input is null and named, never estimated",
     expect(g.deltas.saleVsArvCents).toBe(-2_000_000);
   });
 
-  it("zero rehab lines: net null, naming rehab scope lines", () => {
+  it("zero rehab lines: net null, naming rehab spend", () => {
     const g = gradeRealized(input({ rehabLineCount: 0, rehabSpentCents: 0 }));
     expect(g.realizedNetCents).toBeNull();
-    expect(g.netMissing).toEqual(["rehab scope lines"]);
+    expect(g.netMissing).toEqual(["rehab spend"]);
   });
 
   it("names every missing component at once", () => {
     const g = gradeRealized(input({ purchasePriceCents: null, purchaseClosingCents: null, holdingEntryCount: 0, rehabLineCount: 0 }));
-    expect(g.netMissing).toEqual(["purchase price", "purchase closing costs", "recorded holding costs", "rehab scope lines"]);
+    expect(g.netMissing).toEqual(["purchase price", "purchase closing costs", "holding costs", "rehab spend"]);
     expect(g.realizedNetCents).toBeNull();
   });
 

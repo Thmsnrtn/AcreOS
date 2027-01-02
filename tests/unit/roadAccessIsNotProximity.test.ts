@@ -27,12 +27,12 @@ afterEach(() => vi.unstubAllGlobals());
 const PROPERTY = { id: 1, latitude: "36.0", longitude: "-86.0", sizeAcres: "10", legalDescription: null } as any;
 
 describe("land profile — proximity never becomes road access", () => {
-  for (const miles of [0, 0.1, 0.4, 0.99, 1]) {
-    it(`highway ${miles} mi away → access undetermined, not true`, () => {
+  for (const highways of [["I-35"], []]) {
+    it(`${highways.length} highways within five miles → access undetermined, not true`, () => {
       const profile = assembleLandProfile(
         PROPERTY,
         {
-          transportation: { nearestHighwayMiles: miles },
+          transportation: { highwaysWithin5Miles: highways },
           provenance: { transportation: { source: "Census TIGER", asOf: null } },
           errors: {},
         } as any,

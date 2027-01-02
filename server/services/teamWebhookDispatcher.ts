@@ -14,7 +14,7 @@
  *
  * Supported event keys:
  *   • deal_closed       — payload: { dealId, propertyAddress, purchasePrice }
- *   • big_lead_arrived  — payload: { leadId, ownerName, score, source }
+ *   • big_lead_arrived  — sent by services/leads/bigLeadAlert.ts when a lead reaches the score
  *   • offer_pending_approval — payload: { offerId, offerAmount, threshold }
  */
 

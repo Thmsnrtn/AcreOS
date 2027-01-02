@@ -117,21 +117,17 @@ export const lobAdapter: MailProvider = {
     // Defer to the legacy directMailService so the existing Pillar 1.6
     // ledger hook continues to write opex_available exactly once.
     const directMail = await import("../../directMailService");
-    const { storage } = await import("../../../storage");
 
     // We need a sender identity. The router doesn't pass one (per the
     // simplified MailShipment interface), so we default to the org's
     // primary verified identity. If none exists, callers that need
     // mid-flight identity selection should call directMailService
     // directly until we add senderIdentityId to MailShipment.
-    const identities = await storage.getMailSenderIdentities(shipment.organizationId);
-    const senderIdentity = Array.isArray(identities)
-      ? identities.find((i) => i.isDefault && i.isActive) ?? identities[0]
-      : null;
+    const { NO_RETURN_ADDRESS, returnAddressInUse } = await import("../returnAddress");
+    const senderIdentity = await returnAddressInUse(shipment.organizationId);
     if (!senderIdentity) {
-      throw new Error(
-        `Lob send requires a verified mail_sender_identity for org ${shipment.organizationId}; none found.`,
-      );
+      // Refused before Lob is contacted, so nothing was billed.
+      throw Object.assign(new Error(NO_RETURN_ADDRESS), { providerNotBilled: true });
     }
 
     const pieces: { providerPieceId: string; recipientRef: string }[] = [];

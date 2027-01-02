@@ -1,11 +1,8 @@
 /**
  * T98 — Attribution Analytics Component
  *
- * Renders campaign/channel ROI attribution:
- *   - By campaign: conversions, revenue, cost, ROI
- *   - By channel: email vs sms vs mail vs direct
- *   - Touch number analysis: which touch converts?
- *   - Date range picker
+ * Which campaigns and lead sources the closed deals and sales came from
+ * (server/services/attributionService.ts), over a chosen range of days.
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -15,46 +12,37 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CartesianChart, PieChart } from "@/components/ui/chart";
 import { chartColor } from "@/lib/chartPalette";
-import { CHART_MUTED } from "@/lib/chart-colors";
+import { SALES_BY_LEAD, SALES_MEAN, salesLeftOut, salesText } from "@/lib/sales-figures";
 import { TrendingUp, DollarSign, Target, Mail } from "lucide-react";
 import { dayForInput, todayForInput } from "@/lib/calendar-date";
 
 interface AttributionRow {
-  campaignId: number | null;
-  campaignName: string;
-  channel: string;
-  touchNumber: number | null;
-  conversions: number;
-  totalLeads: number;
-  conversionRate: number;
-  avgTouchesToConvert: number | null;
-  totalRevenue: number;
-  totalCost: number;
-  roi: number;
-  avgDaysToConvert: number | null;
+  name: string;
+  channel: string | null;
+  leadsClosed: number;
+  sales: number | null;
+  salesCount: number;
 }
 
 interface AttributionReport {
   dateRange: { from: string; to: string };
   byCampaign: AttributionRow[];
-  byChannel: AttributionRow[];
-  byTouchNumber: { touchNumber: number; conversions: number; pct: number }[];
+  bySource: AttributionRow[];
   summary: {
-    totalConversions: number;
-    totalRevenue: number;
-    bestCampaign: string | null;
-    bestChannel: string | null;
-    avgTouchesToConvert: number | null;
+    leadsClosed: number;
+    sales: number | null;
+    salesWithoutPrice: number;
+    salesWithoutLead: number;
+    topCampaign: string | null;
+    topSource: string | null;
   };
 }
 
-// Theme-independent CVD-safe palette (DEFECT-0057): no hex literals here.
-const CHANNEL_COLORS: Record<string, string> = {
-  email: chartColor(0),
-  sms: chartColor(1),
-  mail: chartColor(2),
-  direct: chartColor(3),
-  unknown: CHART_MUTED,
+const CHANNEL_LABELS: Record<string, string> = {
+  direct_mail: "Direct mail",
+  email: "Email",
+  sms: "Text",
+  multi_channel: "Several channels",
 };
 
 const DATE_RANGES = [
@@ -70,12 +58,6 @@ function fmt$(n: number) {
   return `$${n.toLocaleString()}`;
 }
 
-function roiColor(roi: number) {
-  if (roi > 2) return "text-acr-pos";
-  if (roi > 0) return "text-acr-warn";
-  return "text-acr-neg";
-}
-
 export function AttributionAnalytics() {
   const [rangeDays, setRangeDays] = useState(90);
 
@@ -85,29 +67,24 @@ export function AttributionAnalytics() {
   const { data, isLoading, error } = useQuery<AttributionReport>({
     queryKey: ["/api/analytics/attribution", from, to],
     queryFn: () =>
-      fetch(`/api/analytics/attribution?from=${from}&to=${to}`, { credentials: "include" }).then(r => r.json()),
+      fetch(`/api/analytics/attribution?from=${from}&to=${to}`, { credentials: "include" }).then(r => {
+        if (!r.ok) throw new Error("Failed to load attribution data");
+        return r.json();
+      }),
   });
 
-  const channelPieData = data?.byChannel.map(c => ({
-    name: c.channel,
-    value: c.conversions,
-  })) ?? [];
-
-  const touchChartData = data?.byTouchNumber.slice(0, 10).map(t => ({
-    name: `Touch ${t.touchNumber}`,
-    Conversions: t.conversions,
-    Pct: Math.round(t.pct * 100),
-  })) ?? [];
+  const sourcePieData = data?.bySource.filter(s => s.leadsClosed > 0).map(s => ({ name: s.name, value: s.leadsClosed })) ?? [];
+  const salesChartData = data?.bySource.flatMap(s => (s.sales ? [{ name: s.name, Sales: s.sales }] : [])).slice(0, 10) ?? [];
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="font-semibold flex items-center gap-2">
-            <Target className="w-4 h-4" aria-hidden="true" /> Attribution & ROI
+            <Target className="w-4 h-4" aria-hidden="true" /> Attribution
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5 m-0">
-            Which campaigns, channels, and touch numbers convert leads?
+            Which campaigns and lead sources your closed deals and sales came from.
           </p>
         </div>
         <div className="flex gap-1" role="radiogroup" aria-label="Attribution date range">
@@ -145,10 +122,10 @@ export function AttributionAnalytics() {
           {/* Summary */}
           <ul aria-label="Attribution summary" className="grid grid-cols-2 md:grid-cols-4 gap-3 list-none p-0 m-0">
             {[
-              { label: "Total conversions", value: data.summary.totalConversions, icon: Target },
-              { label: "Revenue attributed", value: fmt$(data.summary.totalRevenue), icon: DollarSign },
-              { label: "Best campaign", value: data.summary.bestCampaign ?? "—", icon: TrendingUp },
-              { label: "Best channel", value: data.summary.bestChannel ?? "—", icon: Mail },
+              { label: "Leads closed", value: data.summary.leadsClosed, icon: Target },
+              { label: "Sales", value: salesText(data.summary.sales, fmt$), icon: DollarSign },
+              { label: "Top campaign", value: data.summary.topCampaign ?? "—", icon: TrendingUp },
+              { label: "Top lead source", value: data.summary.topSource ?? "—", icon: Mail },
             ].map(({ label, value, icon: Icon }) => (
               <li key={label} className="list-none">
                 <Card aria-label={`${label}: ${String(value)}`}>
@@ -164,27 +141,33 @@ export function AttributionAnalytics() {
             ))}
           </ul>
 
+          <p className="text-xs text-muted-foreground" data-testid="text-attribution-sales-meaning">
+            {[
+              "Leads closed had their first deal close in this range.",
+              SALES_MEAN,
+              SALES_BY_LEAD,
+              ...salesLeftOut({ withoutPrice: data.summary.salesWithoutPrice, withoutLead: data.summary.salesWithoutLead }),
+            ].join(" ")}
+          </p>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Channel Pie */}
-            {channelPieData.length > 0 && (
+            {/* Lead source pie */}
+            {sourcePieData.length > 0 && (
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Conversions by channel</CardTitle>
+                  <CardTitle className="text-sm">Leads closed by source</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div
                     role="img"
-                    aria-label={`Conversions by channel: ${channelPieData.map(d => `${d.name} ${d.value}`).join(", ")}`}
+                    aria-label={`Leads closed by source: ${sourcePieData.map(d => `${d.name} ${d.value}`).join(", ")}`}
                   >
                     <div className="h-[200px]">
                       <PieChart
-                        data={channelPieData}
+                        data={sourcePieData}
                         dataKey="value"
                         nameKey="name"
                         outerRadius={80}
-                        colorFor={(entry) =>
-                          CHANNEL_COLORS[String(entry.name ?? "")] ?? CHANNEL_COLORS.unknown
-                        }
                         legend
                         fontSize={11}
                       />
@@ -194,27 +177,26 @@ export function AttributionAnalytics() {
               </Card>
             )}
 
-            {/* Touch Number Bar */}
-            {touchChartData.length > 0 && (
+            {/* Sales by source */}
+            {salesChartData.length > 0 && (
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Conversion by touch number</CardTitle>
+                  <CardTitle className="text-sm">Sales by source</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div
                     role="img"
-                    aria-label={`Conversions by touch number: ${touchChartData.map(d => `${d.name} ${d.Conversions}`).join(", ")}`}
+                    aria-label={`Sales by source: ${salesChartData.map(d => `${d.name} ${fmt$(d.Sales)}`).join(", ")}`}
                   >
                     <div className="h-[200px]">
                       <CartesianChart
-                        data={touchChartData}
+                        data={salesChartData}
                         xKey="name"
                         fontSize={10}
                         margin={{ top: 0, right: 8 }}
                         grid
-                        series={[
-                          { key: "Conversions", kind: "bar", color: chartColor(0) },
-                        ]}
+                        yTickFormatter={fmt$}
+                        series={[{ key: "Sales", kind: "bar", color: chartColor(0), valueFormatter: fmt$ }]}
                       />
                     </div>
                   </div>
@@ -227,44 +209,30 @@ export function AttributionAnalytics() {
           {data.byCampaign.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Campaign ROI</CardTitle>
+                <CardTitle className="text-sm">By campaign</CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm" aria-label="Campaign ROI by attribution">
+                  <table className="w-full text-sm" aria-label="Leads closed and sales by campaign">
                     <thead>
                       <tr className="border-b bg-muted/40">
                         <th scope="col" className="text-left px-4 py-2 font-medium text-xs text-muted-foreground">Campaign</th>
                         <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Channel</th>
-                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Conversions</th>
-                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Revenue</th>
-                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Cost</th>
-                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">ROI</th>
-                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Avg days</th>
+                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Leads closed</th>
+                        <th scope="col" className="text-right px-4 py-2 font-medium text-xs text-muted-foreground">Sales</th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.byCampaign.slice(0, 15).map((row, i) => (
                         <tr key={i} className="border-b hover:bg-muted/30 transition-colors">
-                          <td className="px-4 py-2 font-medium max-w-[160px] truncate">{row.campaignName}</td>
+                          <td className="px-4 py-2 font-medium max-w-[160px] truncate">{row.name}</td>
                           <td className="px-4 py-2 text-right">
-                            <Badge
-                              variant="outline"
-                              className="text-xs"
-                              style={{ color: CHANNEL_COLORS[row.channel] }}
-                            >
-                              {row.channel}
-                            </Badge>
+                            {row.channel ? (
+                              <Badge variant="outline" className="text-xs">{CHANNEL_LABELS[row.channel] ?? row.channel}</Badge>
+                            ) : "—"}
                           </td>
-                          <td className="px-4 py-2 text-right tabular-nums">{row.conversions}</td>
-                          <td className="px-4 py-2 text-right text-acr-pos font-medium tabular-nums">{fmt$(row.totalRevenue)}</td>
-                          <td className="px-4 py-2 text-right text-muted-foreground tabular-nums">{fmt$(row.totalCost)}</td>
-                          <td className={`px-4 py-2 text-right font-semibold tabular-nums ${roiColor(row.roi)}`}>
-                            {row.totalCost > 0 ? `${(row.roi * 100).toFixed(0)}%` : "—"}
-                          </td>
-                          <td className="px-4 py-2 text-right text-muted-foreground tabular-nums" aria-label={row.avgDaysToConvert != null ? `${Math.round(row.avgDaysToConvert)} days` : undefined}>
-                            {row.avgDaysToConvert != null ? `${Math.round(row.avgDaysToConvert)}d` : "—"}
-                          </td>
+                          <td className="px-4 py-2 text-right tabular-nums">{row.leadsClosed}</td>
+                          <td className="px-4 py-2 text-right font-medium tabular-nums">{salesText(row.sales, fmt$)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -274,10 +242,10 @@ export function AttributionAnalytics() {
             </Card>
           )}
 
-          {!data.byCampaign.length && !data.byChannel.length && (
+          {!data.byCampaign.length && (
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground text-sm" role="status">
-                No conversion data in this date range. Run campaigns and track conversions to see attribution.
+                No deals with your leads closed in this date range.
               </CardContent>
             </Card>
           )}

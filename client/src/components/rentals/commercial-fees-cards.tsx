@@ -27,8 +27,10 @@ import { Percent, Receipt } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { listed, overlappingReports, periodName } from "@shared/rental/salesPeriods";
 import { $, Field, Loading, Pick, msg, parse, show, type CommercialLease } from "./commercial-form-kit";
 
 type Breakpoint = "natural" | "artificial";
@@ -63,6 +65,10 @@ interface PercentageRentOutcome {
   };
   period: { start: string; end: string; months: number };
   salesReportCount: number;
+  /** The reports the figure was worked out from. */
+  reportsCounted?: SalesReport[];
+  /** Reports that run past the period's start or end, so none of them was counted. */
+  reportsLeftOut?: SalesReport[];
 }
 
 interface LedgerCharge {
@@ -71,9 +77,17 @@ interface LedgerCharge {
   dueDate: string;
   chargeType: string;
   balanceCents: number;
+  voidedAt?: string | null;
+  payments?: Array<{ receivedAt: string; amountCents: number }>;
 }
 
+/** Settled now, by a payment that came after the due date. */
+const paidLate = (c: LedgerCharge): boolean =>
+  c.balanceCents <= 0 && !c.voidedAt && (c.payments ?? []).some((p) => p.amountCents > 0 && p.receivedAt > c.dueDate);
+
 interface LateFeeOutcome {
+  /** Set when the charge was paid off by the day asked about. */
+  paidOn?: string | null;
   proposal: {
     applicable: boolean;
     lateFeeCents: number | null;
@@ -81,7 +95,7 @@ interface LateFeeOutcome {
     withinGrace: boolean;
     cappedByMax: boolean;
   };
-  charge: { id: string; balanceCents: number; dueDate: string; daysLate: number };
+  charge: { id: string; balanceCents: number; dueDate: string; daysLate: number; tenantUnpaidCents?: number };
 }
 
 const BASIS_WORDS: Record<LateFeeType, string> = {
@@ -121,6 +135,13 @@ export function PercentageRentCard({ lease }: { lease: CommercialLease }) {
   const [source, setSource] = useState<ReportSource | "">("");
   const [reportedBy, setReportedBy] = useState("");
   const [notes, setNotes] = useState("");
+  // allow-no-invalidation: read-and-compute — the route persists nothing, so no cached read goes stale.
+  const compute = useMutation({
+    mutationFn: async (): Promise<PercentageRentOutcome> => {
+      const res = await apiRequest("POST", `/api/leases/${lease.id}/percentage-rent/compute`, { periodStart: from, periodEnd: to });
+      return res.json();
+    },
+  });
   const record = useMutation({
     mutationFn: () =>
       apiRequest("POST", reportsKey, {
@@ -135,17 +156,21 @@ export function PercentageRentCard({ lease }: { lease: CommercialLease }) {
       queryClient.invalidateQueries({ queryKey: [reportsKey] });
       setGross("");
       setNotes("");
+      compute.reset();
     },
   });
-  // allow-no-invalidation: read-and-compute — the route persists nothing, so no cached read goes stale.
-  const compute = useMutation({
-    mutationFn: async (): Promise<PercentageRentOutcome> => {
-      const res = await apiRequest("POST", `/api/leases/${lease.id}/percentage-rent/compute`, { periodStart: from, periodEnd: to });
-      return res.json();
+  const [removing, setRemoving] = useState<SalesReport | null>(null);
+  const remove = useMutation({
+    mutationFn: (reportId: string) => apiRequest("DELETE", `${reportsKey}/${reportId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [reportsKey] });
+      compute.reset();
     },
   });
   const out = compute.data?.percentageRent;
   const rows = reports.data?.salesReports ?? [];
+  const overlapping = overlappingReports(rows);
+  const withSales = (list: SalesReport[]) => listed(list.map((r) => `${periodName(r)} (${$(r.grossSalesCents)})`));
 
   return (
     <Card data-testid="commercial-pct-rent">
@@ -185,13 +210,36 @@ export function PercentageRentCard({ lease }: { lease: CommercialLease }) {
           ) : (
             <ul className="text-sm divide-y divide-border/40" data-testid="pct-reports">
               {rows.map((r) => (
-                <li key={r.id} className="py-1.5 flex justify-between gap-3">
-                  <span>{r.periodStart} to {r.periodEnd}{r.reportedBy ? ` · ${r.reportedBy}` : ""}</span>
-                  <span className="tabular-nums">{$(r.grossSalesCents)}</span>
+                <li key={r.id} className="py-1.5 flex flex-wrap items-center justify-between gap-x-3">
+                  <span>{periodName(r)}{r.reportedBy ? ` · ${r.reportedBy}` : ""}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="tabular-nums">{$(r.grossSalesCents)}</span>
+                    <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setRemoving(r)} aria-label={`Remove the sales report for ${periodName(r)}`} data-testid={`pct-report-remove-${r.id}`}>
+                      Remove
+                    </Button>
+                  </span>
                 </li>
               ))}
             </ul>
           )}
+          {overlapping.length > 0 && (
+            <p className="text-xs text-acr-warning" role="status" data-testid="pct-reports-overlap">
+              The reports for {listed(overlapping.map(periodName))} overlap, so some sales would be counted twice. Remove
+              the one that is wrong. No amount is worked out for a period that has both.
+            </p>
+          )}
+          {remove.isError && <p className="text-xs text-destructive" role="alert" data-testid="pct-remove-refusal">{msg(remove.error)}</p>}
+          <ConfirmDialog
+            open={removing !== null}
+            onOpenChange={(open) => { if (!open) setRemoving(null); }}
+            title="Remove this sales report?"
+            description={removing ? `${periodName(removing)}, ${$(removing.grossSalesCents)} in sales. It stops counting toward percentage rent. To put it back you would record it again.` : ""}
+            confirmLabel="Remove report"
+            onConfirm={() => {
+              if (removing) remove.mutate(removing.id);
+              setRemoving(null);
+            }}
+          />
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
@@ -225,6 +273,14 @@ export function PercentageRentCard({ lease }: { lease: CommercialLease }) {
               Percentage rent for {compute.data!.period.start} to {compute.data!.period.end}:{" "}
               <strong className="tabular-nums" data-testid="pct-owed">{$(out.percentageRentCents)}</strong>
             </p>
+            {(compute.data!.reportsCounted ?? []).length > 0 && (
+              <p data-testid="pct-counted">Sales reports counted: {withSales(compute.data!.reportsCounted!)}.</p>
+            )}
+            {(compute.data!.reportsLeftOut ?? []).length > 0 && (
+              <p className="text-acr-warning" data-testid="pct-left-out">
+                Not counted, because part of it falls outside this period: {withSales(compute.data!.reportsLeftOut!)}.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">A figure, not a charge: nothing was posted or billed.</p>
           </div>
         )}
@@ -270,7 +326,7 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
       return res.json();
     },
   });
-  const open = (ledger.data?.charges ?? []).filter((c) => c.balanceCents > 0);
+  const feeable = (ledger.data?.charges ?? []).filter((c) => c.balanceCents > 0 || paidLate(c));
   const out = propose.data;
 
   return (
@@ -306,15 +362,15 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
           <h4 className="text-sm font-medium">Propose a fee on an overdue charge</h4>
           {ledger.isLoading ? <Loading /> : ledger.isError ? (
             <QueryErrorState error={ledger.error instanceof Error ? ledger.error : null} onRetry={() => ledger.refetch()} compact title="Couldn't load this lease's charges" />
-          ) : open.length === 0 ? (
-            <p className="text-sm text-muted-foreground" data-testid="lf-no-charges">No charge on this lease has an open balance.</p>
+          ) : feeable.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="lf-no-charges">No charge on this lease is unpaid or was paid late.</p>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
               <Pick
                 id="lf-charge"
                 label="Charge"
                 value={chargeId}
-                options={open.map((c) => [c.id, `${c.chargedForMonth.slice(0, 7)} · ${c.chargeType.replace(/_/g, " ")} · ${$(c.balanceCents)} open, due ${c.dueDate}`])}
+                options={feeable.map((c) => [c.id, `${c.chargedForMonth.slice(0, 7)} · ${c.chargeType.replace(/_/g, " ")} · ${c.balanceCents > 0 ? `${$(c.balanceCents)} open` : "paid late"}, due ${c.dueDate}`])}
                 onChange={setChargeId}
               />
               <Field id="lf-as-of" label="As of (blank = today)" type="date" value={asOf} onChange={setAsOf} />
@@ -326,8 +382,10 @@ export function LateFeeCard({ lease }: { lease: CommercialLease }) {
           {propose.isError && <p className="text-xs text-destructive" role="alert" data-testid="lf-refusal">{msg(propose.error)}</p>}
           {out && (
             <div className="rounded-md border border-border p-3 text-sm space-y-1" data-testid="lf-result">
+              {out.paidOn && <p data-testid="lf-paid-on">This charge was paid off on {out.paidOn}. The fee is worked out on what was owed until then.</p>}
               <p>
                 {out.charge.daysLate} day{out.charge.daysLate === 1 ? "" : "s"} past due on a {$(out.charge.balanceCents)} balance (due {out.charge.dueDate}).
+                {out.charge.tenantUnpaidCents !== undefined && ` A housing authority pays part of this rent, so only the tenant's own unpaid ${$(out.charge.tenantUnpaidCents)} counts as overdue.`}
               </p>
               {out.proposal.withinGrace ? (
                 <p>Still inside the lease's grace period — no fee yet.</p>

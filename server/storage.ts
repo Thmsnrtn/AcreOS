@@ -99,7 +99,7 @@ import {
   type JobLock, type InsertJobLock,
   type EmailSenderIdentity, type InsertEmailSenderIdentity,
   type InboxMessage, type InsertInboxMessage,
-  type MailSenderIdentity, type InsertMailSenderIdentity,
+  type MailSenderIdentity, type InsertMailSenderIdentity, type EditMailSenderIdentity,
   type MailingOrder, type InsertMailingOrder,
   type MailingOrderPiece, type InsertMailingOrderPiece,
   type FeatureRequest, type InsertFeatureRequest,
@@ -127,6 +127,7 @@ import {
   type FieldScoutPhoto, type InsertFieldScoutPhoto,
 } from "@shared/schema";
 import type { AssignedLeadScope } from "./storage/leadScope";
+import { readTeamDeals, type TeamDeals } from "./storage/closedSales";
 
 // Amortization helpers now live in server/storage/noteRepo.ts (co-located
 // with note creation, the only caller). Re-exported here so the public
@@ -143,8 +144,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getOrganizationByStripeCustomerId(customerId: string): Promise<Organization | undefined>;
   createOrganization(org: InsertOrganization): Promise<Organization>;
   updateOrganization(id: number, updates: Partial<InsertOrganization>): Promise<Organization>;
-  consumeTrialToken(orgId: number): Promise<{ success: boolean; remaining: number }>;
-  getTrialTokens(orgId: number): Promise<number>;
   
   // Team Members
   getTeamMembers(orgId: number): Promise<TeamMember[]>;
@@ -187,7 +186,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Lead Scoring & Nurturing
   getLeadsNeedingScoring(orgId: number, limit?: number): Promise<Lead[]>;
   getLeadsDueForFollowUp(orgId: number): Promise<Lead[]>;
-  createLeadActivity(activity: InsertLeadActivity): Promise<LeadActivity>;
+  createLeadActivity(activity: InsertLeadActivity & { createdAt?: Date }): Promise<LeadActivity>;
   getLeadActivities(organizationId: number, leadId: number, limit?: number): Promise<LeadActivity[]>;
   updateLeadScore(leadId: number, score: number, scoreFactors: Lead["scoreFactors"]): Promise<Lead>;
   
@@ -199,7 +198,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getProperty(orgId: number, id: number): Promise<Property | undefined>;
   createProperty(property: InsertProperty & { organizationId: number }): Promise<Property>;
   updateProperty(id: number, updates: Partial<InsertProperty>, organizationId?: number): Promise<Property>;
-  deleteProperty(id: number, organizationId?: number, options?: { cascadeDeals?: boolean }): Promise<void>;
+  deleteProperty(id: number, organizationId: number, options?: { cascadeDeals?: boolean }): Promise<void>;
   getPropertyCount(orgId: number): Promise<number>;
   bulkDeleteProperties(orgId: number, ids: number[]): Promise<number>;
   bulkUpdateProperties(orgId: number, ids: number[], updates: Partial<InsertProperty>): Promise<number>;
@@ -417,7 +416,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // System Alerts
   createSystemAlert(alert: InsertSystemAlert): Promise<SystemAlert>;
   getSystemAlerts(orgId?: number, status?: string): Promise<SystemAlert[]>;
-  updateSystemAlert(organizationId: number, id: number, updates: Partial<InsertSystemAlert>): Promise<SystemAlert>;
 
   // Payment Reminders (Finance Agent)
   getDelinquentNotes(orgId: number): Promise<Note[]>;
@@ -531,7 +529,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteTask(id: number): Promise<void>;
   completeTask(id: number): Promise<Task>;
   getRecurringTasksDue(organizationId: number): Promise<Task[]>;
-  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task>;
+  createNextRecurringTask(organizationId: number, parentTask: Task): Promise<Task | undefined>;
 
   // Audit Log (20.1)
   createAuditLogEntry(entry: InsertAuditLog): Promise<AuditLogEntry>;
@@ -613,7 +611,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getDocumentTemplates(orgId: number): Promise<DocumentTemplate[]>;
   getDocumentTemplate(organizationId: number, id: number): Promise<DocumentTemplate | undefined>;
   createDocumentTemplate(template: InsertDocumentTemplate): Promise<DocumentTemplate>;
-  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>): Promise<DocumentTemplate>;
+  updateDocumentTemplate(organizationId: number, id: number, updates: Partial<InsertDocumentTemplate>, savedBy?: string, changes?: string): Promise<DocumentTemplate>;
   deleteDocumentTemplate(id: number): Promise<void>;
   seedSystemTemplates(): Promise<void>;
 
@@ -621,19 +619,19 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getGeneratedDocuments(orgId: number, filters?: { dealId?: number; propertyId?: number; status?: string }): Promise<GeneratedDocument[]>;
   getGeneratedDocument(orgId: number, id: number): Promise<GeneratedDocument | undefined>;
   createGeneratedDocument(doc: InsertGeneratedDocument): Promise<GeneratedDocument>;
-  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>): Promise<GeneratedDocument>;
+  updateGeneratedDocument(id: number, updates: Partial<InsertGeneratedDocument>, organizationId?: number, savedBy?: string, changes?: string, tx?: PrimaryDb): Promise<GeneratedDocument>;
 
   // Native E-Signatures
-  getSignatures(orgId: number, documentId?: number): Promise<Signature[]>;
+  getSignatures(orgId: number, documentId?: number, tx?: Pick<PrimaryDb, "select">): Promise<Signature[]>;
   getSignature(orgId: number, id: number): Promise<Signature | undefined>;
-  createSignature(signature: InsertSignature): Promise<Signature>;
+  createSignature(signature: InsertSignature, tx?: Pick<PrimaryDb, "insert">): Promise<Signature>;
   getDocumentSignatures(orgId: number, documentId: number): Promise<Signature[]>;
 
   // Document Version History
   createDocumentVersion(version: InsertDocumentVersion): Promise<DocumentVersion>;
   getDocumentVersions(orgId: number, documentId: number, documentType: string): Promise<DocumentVersion[]>;
   getDocumentVersion(organizationId: number, id: number): Promise<DocumentVersion | undefined>;
-  restoreDocumentVersion(orgId: number, versionId: number): Promise<{ success: boolean; message: string }>;
+  restoreDocumentVersion(orgId: number, versionId: number, savedBy?: string): Promise<{ success: boolean; message: string }>;
 
   // Automation Rules (8.1) — REMOVED (Wave A "Nothing lies", 2026-07-29):
   // dead parallel /automation surface; rules could never run (no engine).
@@ -663,7 +661,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getMailSenderIdentity(organizationId: number, id: number): Promise<MailSenderIdentity | undefined>;
   getDefaultMailSenderIdentity(orgId: number): Promise<MailSenderIdentity | undefined>;
   createMailSenderIdentity(data: InsertMailSenderIdentity): Promise<MailSenderIdentity>;
-  updateMailSenderIdentity(id: number, data: Partial<MailSenderIdentity>): Promise<MailSenderIdentity>;
+  updateMailSenderIdentity(id: number, data: EditMailSenderIdentity): Promise<MailSenderIdentity>;
   setDefaultMailSenderIdentity(orgId: number, id: number): Promise<void>;
   deleteMailSenderIdentity(id: number): Promise<void>;
 
@@ -787,7 +785,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getWorkflowRuns(organizationId: number, workflowId: number, limit?: number): Promise<WorkflowRun[]>;
   getWorkflowRun(id: number): Promise<WorkflowRun | undefined>;
   createWorkflowRun(run: InsertWorkflowRun): Promise<WorkflowRun>;
-  updateWorkflowRun(id: number, updates: Partial<InsertWorkflowRun>): Promise<WorkflowRun>;
+  updateWorkflowRun(id: number, updates: Partial<InsertWorkflowRun>, worker?: string): Promise<WorkflowRun | undefined>;
 
   // Borrower Messages
   createBorrowerMessage(data: InsertBorrowerMessage): Promise<BorrowerMessage>;
@@ -812,7 +810,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
 }
 
 export class DatabaseStorage implements IStorage {
-  // Organizations + trial tokens — moved to server/storage/orgRepo.ts.
+  // Organizations — moved to server/storage/orgRepo.ts.
   // Methods are merged into DatabaseStorage.prototype below.
 
   // Team members + org co-owners — moved to server/storage/teamRepo.ts.
@@ -951,28 +949,8 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async getTeamDealMetrics(orgId: number, periodStart: Date): Promise<Array<{
-    assignedTo: number | null;
-    dealsClosed: number;
-    revenue: number;
-    avgDaysToClose: number;
-  }>> {
-    const result = await db.select({
-      assignedTo: deals.assignedTo,
-      dealsClosed: sql<number>`COUNT(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} THEN 1 END)`,
-      revenue: sql<number>`COALESCE(SUM(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} THEN CAST(COALESCE(${deals.acceptedAmount}, ${deals.offerAmount}, '0') AS NUMERIC) END), 0)`,
-      avgDaysToClose: sql<number>`COALESCE(AVG(CASE WHEN ${deals.status} = 'closed' AND ${deals.closingDate} IS NOT NULL AND ${deals.closingDate} >= ${periodStart} AND ${deals.createdAt} IS NOT NULL THEN EXTRACT(EPOCH FROM (${deals.closingDate} - ${deals.createdAt})) / 86400 END), 0)`,
-    })
-    .from(deals)
-    .where(eq(deals.organizationId, orgId))
-    .groupBy(deals.assignedTo);
-    
-    return result.map(r => ({
-      assignedTo: r.assignedTo,
-      dealsClosed: Number(r.dealsClosed) || 0,
-      revenue: Number(r.revenue) || 0,
-      avgDaysToClose: Number(r.avgDaysToClose) || 0,
-    }));
+  async getTeamDealMetrics(orgId: number, periodStart: Date): Promise<TeamDeals[]> {
+    return readTeamDeals(orgId, periodStart);
   }
 
   async getTeamTaskMetrics(orgId: number, periodStart: Date): Promise<Array<{

@@ -39,6 +39,8 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   { eventId: "lead.imported", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamLeadsImported" },
   { eventId: "lead.responded", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamSellerReplied" },
 
+  { eventId: "campaign.mail_failed", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamMailingFailed" },
+
   { eventId: "finance.payment_missed", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamPaymentsMissed" },
   {
     eventId: "finance.payment_missed",
@@ -53,6 +55,7 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   { eventId: "finance.note_paid_off", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamNotePaidOff" },
   { eventId: "finance.borrower_message", channels: ["inApp", "push"], file: "server/services/borrowerMessageNotify.ts", symbol: "notifyLenderOfBorrowerMessage" },
   { eventId: "finance.borrower_dispute", channels: ["inApp", "push"], file: "server/services/connectDisputes.ts", symbol: "notifyLenderOfBorrowerDispute" },
+  { eventId: "finance.rent_late", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamRentLate" },
   { eventId: "finance.rent_dispute", channels: ["inApp", "push"], file: "server/services/rental/rentMoneyBack.ts", symbol: "tellLandlordOfRentDispute" },
   { eventId: "finance.onboarding_stall", channels: ["inApp", "push"], file: "server/services/connectOnboardingStalls.ts", symbol: "notifyLenderOfOnboardingStall" },
 
@@ -71,6 +74,10 @@ export const LIVE_NOTIFICATIONS: LiveNotification[] = [
   },
   { eventId: "pax.ask_expiring", channels: ["inApp", "email"], file: "server/services/notificationDispatcher.ts", symbol: "dispatchPaxAskEvent" },
   { eventId: "pax.ask_expired", channels: ["inApp", "email"], file: "server/services/notificationDispatcher.ts", symbol: "dispatchPaxAskEvent" },
+  { eventId: "pax.prompt_stopped", channels: ["inApp", "email"], file: "server/services/teamNotices.ts", symbol: "tellTeamPromptStopped" },
+
+  { eventId: "summary.daily_briefing", channels: ["email"], file: "server/jobs/autonomousDealMachine.ts", symbol: "sendEnhancedMorningBriefings" },
+  { eventId: "summary.monthly_letter", channels: ["email"], file: "server/services/customerNarrative.ts", symbol: "deliverCustomerLetter" },
 
   { eventId: "system.workflow_notice", channels: ["inApp"], file: "server/services/workflow-engine.ts", symbol: "executeSendNotification" },
 ];

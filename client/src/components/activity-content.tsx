@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { QueryErrorState } from "@/components/query-error-state";
 import { relative } from "@/lib/format";
 import { useMemberName } from "@/hooks/use-member-name";
 import { Link } from "wouter";
@@ -60,7 +61,7 @@ export function ActivityContent() {
   // Default queryFn joins parts with "/", so without an explicit queryFn
   // this fired GET /api/activity-feed/limit=50 → 404 on every mount. Build
   // the URL with "?" instead. Surfaced via the route-sweep on /analytics.
-  const { data: activities, isLoading } = useQuery<ActivityLogEntry[]>({
+  const { data: activities, isLoading, isLoadingError, error, refetch } = useQuery<ActivityLogEntry[]>({
     queryKey: ["/api/activity-feed", queryParams.toString()],
     queryFn: async () => {
       const res = await fetch(`/api/activity-feed?${queryParams.toString()}`, {
@@ -120,6 +121,14 @@ export function ActivityContent() {
                 </div>
               ))}
             </div>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load the activity feed"
+              testId="error-state-activity"
+            />
           ) : activities && activities.length > 0 ? (
             <div className="space-y-1">
               {activities.map((activity, index) => {

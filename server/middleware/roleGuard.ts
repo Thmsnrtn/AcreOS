@@ -31,21 +31,11 @@ import { db } from "../db";
 import { teamMembers } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { Errors, sendError } from "../utils/errors";
+import { toTeamRole, type TeamRole } from "@shared/teamRoles";
 
-export type OrgRole = "owner" | "admin" | "member" | "viewer" | "va";
+export type OrgRole = TeamRole;
 
-const CANONICAL_ROLES: OrgRole[] = ["owner", "admin", "member", "viewer", "va"];
-
-const LEGACY_ROLE_REMAP: Record<string, OrgRole> = {
-  acquisitions: "member",
-  marketing: "member",
-  finance: "member",
-};
-
-function normalizeRole(role: string): OrgRole {
-  if (CANONICAL_ROLES.includes(role as OrgRole)) return role as OrgRole;
-  return LEGACY_ROLE_REMAP[role] ?? "member";
-}
+const normalizeRole = toTeamRole;
 
 // Role hierarchy: higher index = more permissive. `va` ties with member on
 // rank — the assigned-leads-only restriction is handled at the data layer,

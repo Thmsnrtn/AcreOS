@@ -74,6 +74,7 @@ const H = vi.hoisted(() => ({
     getOrganization: vi.fn(async () => ({ id: 7, name: "Acme Land" })),
   },
   selectRows: [] as any[],
+  noteIdsWithDebitClearing: vi.fn(async (_orgId: number, _noteId?: number) => new Set<number>()),
 }));
 
 vi.mock("../../server/db", () => ({ db: {} }));
@@ -89,6 +90,7 @@ vi.mock("../../server/services/paxControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../server/services/paxControls")>();
   return { ...actual, getPaxControls: H.getPaxControls };
 });
+vi.mock("../../server/services/notes/clearingDebits", () => ({ noteIdsWithDebitClearing: H.noteIdsWithDebitClearing }));
 vi.mock("../../server/services/approvalKernel", () => ({
   proposePendingAction: H.proposePendingAction,
 }));
@@ -272,6 +274,11 @@ describe("zero hits: paxAutonomyLevel / unattendedSendPermitted / getOrgAutonomy
         let src = fs.readFileSync(full, "utf-8");
         if (rel === "shared/schema.ts") src = src.replace(COLUMN_DEFINITION, "");
         src = src.replace(ABSENCE_ASSERTION, "");
+        // Stripping comments parses the file, and only ever turns text into
+        // spaces: a name that isn't in the raw text can't be in the result. So
+        // only files that hold a name are parsed (2027-01-01: parsing every file
+        // here ran past the two-minute limit on a busy coverage run).
+        if (!NAMES.some((name) => src.includes(name))) continue;
         src = stripComments(src);
         for (const name of NAMES) {
           if (src.includes(name)) hits.push(`${rel}: ${name}`);

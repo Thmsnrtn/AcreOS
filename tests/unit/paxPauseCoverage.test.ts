@@ -207,10 +207,10 @@ const EXPECTATIONS: Record<UnattendedPathId, Expectation> = {
     kind: "pause_gate",
     // The registry names the customer-facing entry point (triggerWorkflows);
     // every way into the action loop — that trigger, the delay-resume sweep,
-    // a scheduled task — passes through runActionsFrom, so the ONE gate
-    // lives there and is re-checked on resume. The entry-point case below
+    // a scheduled task — passes through runActionsFrom into runSteps, so the
+    // ONE gate lives there and is re-checked on resume. The entry-point case below
     // pins that triggerWorkflows really reaches it.
-    fn: "private async runActionsFrom(",
+    fn: "private async runSteps(",
     gate: "getPaxPauseState(context.organizationId)",
     before: "this.executeAction(action, context)",
   },
@@ -467,7 +467,12 @@ describe("PAUSE_ENFORCEMENT_POINTS is derived from UNATTENDED_PATHS — one popu
     const resume = code.indexOf("async resumeWorkflowRun(");
     expect(code.slice(resume, fnEnd(code, resume))).toContain("this.runActionsFrom(");
     const sweep = code.indexOf("async resumeDueWorkflowRuns(");
-    expect(code.slice(sweep, fnEnd(code, sweep))).toContain("this.resumeWorkflowRun(");
+    expect(code.slice(sweep, fnEnd(code, sweep)).match(/this\.carryOn\(/g)).toHaveLength(2); // waiting runs, and cut-off ones
+    const carryOn = code.indexOf("private async carryOn(");
+    expect(code.slice(carryOn, fnEnd(code, carryOn))).toContain("this.resumeWorkflowRun(");
+    const loop = code.indexOf("private async runActionsFrom(");
+    expect(code.slice(loop, fnEnd(code, loop))).toContain("this.runSteps(");
+    expect(code.match(/this\.runSteps\(/g), "a second way into the steps").toHaveLength(1);
   });
 
   it("sequences: processEnrollment (the registry fn) turns a deferred step into a reschedule that consumes nothing", () => {

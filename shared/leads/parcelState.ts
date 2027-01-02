@@ -5,8 +5,9 @@
  * goes, and for an absentee owner that is a different state from the land. No
  * column holds the parcel's own state, so it is read from where an import
  * keeps it: the end of `propertyAddress` ("Lot 7 CR 210, TN"), else the
- * tax-delinquent importer's own "Property State:" line in the notes. A lead
- * with neither (typed in by hand, or imported before the two were kept apart)
+ * tax-delinquent importer's own "Property State:" line in the notes, else a
+ * state spelled out at the end of the address ("Smithville, Texas"). A lead
+ * with none of them (typed in by hand, or imported before the two were kept apart)
  * has only `state`, which is then the parcel's too.
  */
 
@@ -24,12 +25,23 @@ const CODE_BY_TEXT = new Map(
   ]),
 );
 
-const NOTE_LABEL = "Property State:";
+/** How the importer's notes line begins. */
+export const PROPERTY_STATE_NOTE_LABEL = "Property State:";
 const NOT_ON_LIST = "not on the list";
+/** "Old Mill Road", "Pine Loop N": the word that makes it a road comes last, so "St Louis" is still a town. */
+const ROAD_NAME = /\b(road|rd|street|st|avenue|ave|lane|ln|drive|dr|highway|hwy|route|rte|trail|trl|way|court|ct|loop|boulevard|blvd|circle|cir|parkway|pkwy|pike|turnpike|tpke|terrace|ter|place|pl|alley|aly|crossing|xing|cove|cv)\.?( (north|south|east|west|[nsew]{1,2})\.?)?$/i;
+/** "Hwy A", "Lot B", "Block C": a road or a piece of land named by what comes after the word. */
+const LAND_OR_ROAD = /^(highway|hwy|route|rte|county road|county rd|state road|lot|block|blk|tract|parcel|section|sec|unit|suite|ste|apt|phase|off)\b/i;
+const isTown = (part: string) => !/\d/.test(part) && !ROAD_NAME.test(part) && !LAND_OR_ROAD.test(part);
 
 /** "tn" / "Tennessee" → "TN"; null when it is not a US state. */
 export function stateCodeOf(text: string | null | undefined): string | null {
   return CODE_BY_TEXT.get((text ?? "").trim().toUpperCase()) ?? null;
+}
+
+/** How an address may write a state: "TX" → ["TX", "TEXAS"]. */
+export function spellingsOfState(code: string): string[] {
+  return [...CODE_BY_TEXT].filter(([, c]) => c === code).map(([text]) => text);
 }
 
 /** The state a one-line address ends with ("…, TN" / "… TN 38101"), else null. */
@@ -40,9 +52,25 @@ export function stateAtEndOfAddress(address: string | null | undefined): string 
   return stateCodeOf(m?.[1]);
 }
 
+/**
+ * The state spelled out at the end of an address ("Smithville, Texas"), else null.
+ * Many counties and towns share a state's name, so "CR 210, Delaware" is not
+ * read: there must be a ZIP, or a town right before it ("CR 210, Dover, Delaware").
+ */
+function stateNamedAtEndOfAddress(address: string | null | undefined): string | null {
+  const parts = (address ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  const last = parts.pop() ?? "";
+  const zipAlone = /^\d{5}(-\d{4})?$/.test(last);
+  const end = zipAlone ? parts.pop() ?? "" : last;
+  const name = end.replace(/ \d{5}(-\d{4})?$/, "").trim();
+  const before = parts.at(-1);
+  if (name.length < 3 || !before) return null;
+  return zipAlone || name !== end || isTown(before) ? stateCodeOf(name) : null;
+}
+
 /** The importer's notes line. A list that does not name the parcel's state says so. */
 export function propertyStateNote(code: string | null): string {
-  return `${NOTE_LABEL} ${code ?? NOT_ON_LIST}`;
+  return `${PROPERTY_STATE_NOTE_LABEL} ${code ?? NOT_ON_LIST}`;
 }
 
 /** The parcel's state; null when the list it came from did not say. */
@@ -53,10 +81,11 @@ export function parcelStateOfLead(lead: {
 }): string | null {
   const fromAddress = stateAtEndOfAddress(lead.propertyAddress);
   if (fromAddress) return fromAddress;
-  const line = (lead.notes ?? "").split("\n").find((l) => l.startsWith(NOTE_LABEL));
+  const named = stateNamedAtEndOfAddress(lead.propertyAddress);
+  const line = (lead.notes ?? "").split("\n").find((l) => l.startsWith(PROPERTY_STATE_NOTE_LABEL));
   if (line) {
     // Edited to something that is not a state: read as not known, never guessed.
-    return stateCodeOf(line.slice(NOTE_LABEL.length));
+    return stateCodeOf(line.slice(PROPERTY_STATE_NOTE_LABEL.length)) ?? named;
   }
-  return lead.state?.trim() || null;
+  return named ?? (lead.state?.trim() || null);
 }

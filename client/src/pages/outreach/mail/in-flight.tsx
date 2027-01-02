@@ -2,7 +2,9 @@
  * /outreach/mail · In-Flight tab.
  *
  * Lists currently-active campaigns grouped by shipment. Each shipment has:
- *  - header (label / piece count / cost / sent date)
+ *  - header (label / piece count / cost / when it leaves, left or failed)
+ *  - Cancel, while it is still in its hold
+ *  - why it (or part of it) was not mailed, and whether the credits came back
  *  - progress timeline (printed → in_transit → expected → delivered → response)
  *  - expandable per-piece table with USPS scan timestamps + QR + inbound calls
  *
@@ -22,6 +24,7 @@
 import { useState } from "react";
 import { motion } from "@/lib/motion-features";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Inbox,
@@ -31,6 +34,7 @@ import {
   Printer,
   QrCode,
   Truck,
+  X,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -42,10 +46,14 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import {
   type ShipmentSummary,
+  useCancelMailShipment,
   useInFlightShipments,
   useShipmentPieces,
 } from "@/hooks/use-outreach-mail";
+import { useToast } from "@/hooks/use-toast";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { creditsReturnedWords } from "@shared/outreach/mailFailure";
 
 const STAGES: { key: string; label: string; icon: typeof Printer }[] = [
   { key: "printed", label: "Printed", icon: Printer },
@@ -110,9 +118,6 @@ function ShipmentCard({ shipment }: { shipment: ShipmentSummary }) {
   const [expanded, setExpanded] = useState(false);
   const pieces = useShipmentPieces(expanded ? shipment.id : null);
 
-  const sentLabel = shipment.sentAt
-    ? formatDate(shipment.sentAt)
-    : formatDate(shipment.queuedAt);
   const idLabel = `R${String(shipment.id).padStart(3, "0")}`;
   const label = shipment.label ?? "Untitled campaign";
 
@@ -125,9 +130,7 @@ function ShipmentCard({ shipment }: { shipment: ShipmentSummary }) {
               Campaign {idLabel} — {label}
             </CardTitle>
             <CardDescription>
-              {shipment.pieceCount.toLocaleString()} pieces · {formatUsd(shipment.totalCents)} · sent{" "}
-              {sentLabel}
-              {shipment.provider ? ` via ${shipment.provider}` : ""}
+              {shipment.pieceCount.toLocaleString()} pieces · {formatUsd(shipment.totalCents)} · {whenLabel(shipment)}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -141,7 +144,25 @@ function ShipmentCard({ shipment }: { shipment: ShipmentSummary }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ProgressTimeline shipment={shipment} />
+        {shipment.problem && (
+          <div
+            className="rounded-md border border-acr-neg/40 bg-acr-neg/10 p-3 text-sm flex gap-2"
+            data-testid={`shipment-problem-${shipment.id}`}
+          >
+            <AlertTriangle className="w-4 h-4 text-acr-neg shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 break-words">
+              <p className="font-medium">
+                {shipment.status === "failed" ? "This mailing did not go out." : "Part of this mailing did not go out."}
+              </p>
+              <p className="text-muted-foreground">
+                {[shipment.problem.reason, creditsReturnedWords(shipment.problem.creditsReturned)].filter(Boolean).join(" ")}
+              </p>
+            </div>
+          </div>
+        )}
+        {shipment.status === "failed" ? null : <ProgressTimeline shipment={shipment} />}
+
+        {shipment.status === "queued" && <CancelHeldMailing shipment={shipment} />}
 
         <Button
           variant="outline"
@@ -181,6 +202,43 @@ function ShipmentCard({ shipment }: { shipment: ShipmentSummary }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Only what happened: a mailing in its hold has not been sent, and a failed one never was. */
+function whenLabel(s: ShipmentSummary): string {
+  const via = s.provider ? ` via ${s.provider}` : "";
+  if (s.status === "queued") return `leaves ${formatDateTime(s.leavesAt)}${via}`;
+  if (s.status === "sending") return `leaving now${via}`;
+  if (s.status === "failed") return `queued ${formatDate(s.queuedAt)}, not mailed`;
+  return `sent ${formatDate(s.sentAt ?? s.queuedAt)}${via}`;
+}
+
+/** The hold card on Compose goes away with the page that made it; this one is here until the mailing leaves. */
+function CancelHeldMailing({ shipment }: { shipment: ShipmentSummary }) {
+  const { toast } = useToast();
+  const cancel = useCancelMailShipment();
+  const permissions = useUserPermissions();
+  // Whoever may send a mailing may stop one. Unknown while loading: the server decides.
+  if (permissions.data?.permissions.canCreateCampaign === false) return null;
+  // A refusal is told by the app's own error message, with the server's reason.
+  const onCancel = () =>
+    cancel.mutate(
+      { shipmentId: shipment.id },
+      { onSuccess: () => toast({ title: "Mailing cancelled", description: "Nothing will be mailed." }) },
+    );
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="mr-2"
+      onClick={onCancel}
+      disabled={cancel.isPending}
+      data-testid={`button-cancel-${shipment.id}`}
+    >
+      <X className="w-4 h-4 mr-2" aria-hidden="true" />
+      Cancel mailing
+    </Button>
   );
 }
 
@@ -304,7 +362,7 @@ function PiecesTable({
                 <span
                   className="text-muted-foreground"
                   aria-label="Inbound calls: not tracked"
-                  title="Inbound-call attribution for mail is not wired yet"
+                  title="Calls to a mailing aren't counted yet"
                 >
                   —
                 </span>

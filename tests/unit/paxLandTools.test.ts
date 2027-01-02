@@ -132,7 +132,7 @@ const propertyRow = {
 const listingRow = {
   id: 9, organizationId: 7, propertyId: 42, title: "10 acres in Luna County", description: "Flat, road frontage",
   askingPrice: "45000", minimumPrice: null, status: "draft", sellerFinancingAvailable: true,
-  downPaymentMin: "5000", monthlyPaymentMin: null, interestRate: null, termMonths: 120, photos: null,
+  downPaymentMin: "10", monthlyPaymentMin: null, interestRate: null, termMonths: 120, photos: null,
   syndicationTargets: [{ platform: "craigslist", status: "manual_posting" }],
   viewCount: 0, inquiryCount: 0, publishedAt: null, createdAt: new Date("2026-11-01"), updatedAt: new Date("2026-11-01"),
 };
@@ -229,7 +229,9 @@ describe("listings reads — coverage and channel honesty", () => {
     expect(r.success).toBe(true);
     expect(r.data.coverage).toMatch(/this account's own land listings only/);
     expect(r.data.coverage).toMatch(/RangeMeridian has not posted/);
-    expect(r.data.listings[0]).toMatchObject({ id: 9, status: "draft" });
+    // (2026-12-30) The down payment is a percent; Pax read a bare "10" and could say $10.
+    expect(r.data.listings[0]).toMatchObject({ id: 9, status: "draft", downPaymentMinPercent: "10" });
+    expect(r.data.listings[0]).not.toHaveProperty("downPaymentMin");
     expect(r.data.listings[0].channels).toEqual([{ platform: "craigslist", status: "manual_posting", listingUrl: null, postedAt: null }]);
     const p = H.wheres.filter((w) => w.table === "property_listings").flatMap((w) => params(w.cond));
     expect(p).toContain(7);
@@ -240,6 +242,9 @@ describe("listings reads — coverage and channel honesty", () => {
     const r = await executeTool("get_land_listing", { listing_id: 9 }, org);
     expect(r.success).toBe(true);
     expect(r.data.coverage).toMatch(/operator's own word/);
+    // 2026-12-31: nothing counts these, and Pax read out "0 views, 0 inquiries" as if something did.
+    expect(JSON.stringify(r.data.listing)).not.toMatch(/viewCount|inquiryCount/);
+    expect(r.data.coverage).toMatch(/does not count views or inquiries/);
     H.rows.property_listings = [];
     const none = await executeTool("get_land_listing", { listing_id: 9 }, org);
     expect(none.success).toBe(false);

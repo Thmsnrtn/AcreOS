@@ -24,8 +24,9 @@
  * instead of implying a true-up exists.
  *
  * FD5: there is NO send tool here of any kind. The one record change,
- * `paxRecordTenantSalesReport`, performs exactly the insert the sales-report
- * route performs: it records what the tenant reported. It posts NO rent
+ * `paxRecordTenantSalesReport`, records through the same function as the
+ * sales-report route (services/rental/salesReports.ts), so a period that
+ * overlaps another report is refused here too: it records what the tenant reported. It posts NO rent
  * charge, computes NO percentage rent, moves NO money — the same posture
  * the route itself documents.
  */
@@ -33,15 +34,16 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import {
   camExpensePools,
   camReconciliations,
-  commercialSalesReports,
   leaseRentSchedule,
   rentalLeases,
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import { currentLeaseRents } from "../services/rental/leaseRent";
 import { computePerSqftMetrics, type PerSqftMetrics } from "@shared/rental/perSqft";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
 import { clock } from "../utils/clock";
 import { orgTodayIso } from "../utils/orgToday";
+import { refusedOr } from "../utils/refusedOr";
 
 export type CommercialLeaseToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -201,7 +203,8 @@ export async function paxGetLeaseAbstract(orgId: number, leaseId: unknown): Prom
         status: lease.status,
         startDate: lease.startDate,
         endDate: lease.endDate ?? null,
-        monthlyRentCents: lease.monthlyRentCents,
+        monthlyRentCents: (await currentLeaseRents(orgId, [lease])).get(lease.id) ?? null,
+        startingMonthlyRentCents: lease.monthlyRentCents,
         rentDueDayOfMonth: lease.rentDueDayOfMonth,
         securityDepositCents: lease.securityDepositCents,
         state: lease.state,
@@ -367,46 +370,22 @@ export async function paxRecordTenantSalesReport(
       : null;
   const reportedBy = typeof args.reported_by === "string" && args.reported_by ? args.reported_by.slice(0, 200) : null;
   const notes = typeof args.notes === "string" && args.notes ? args.notes.slice(0, 2000) : null;
-  const { db } = await import("../db");
-  const [existing] = await db
-    .select()
-    .from(commercialSalesReports)
-    .where(
-      and(
-        eq(commercialSalesReports.organizationId, orgId),
-        eq(commercialSalesReports.leaseId, lease.id),
-        eq(commercialSalesReports.periodStart, periodStart),
-        eq(commercialSalesReports.periodEnd, periodEnd),
-      ),
-    )
-    .limit(1);
-  const [saved] = await db
-    .insert(commercialSalesReports)
-    .values({
-      organizationId: orgId,
-      leaseId: lease.id,
-      periodStart,
-      periodEnd,
-      grossSalesCents,
-      reportedBy,
-      reportSource,
-      notes,
-    })
-    .onConflictDoUpdate({
-      target: [
-        commercialSalesReports.leaseId,
-        commercialSalesReports.periodStart,
-        commercialSalesReports.periodEnd,
-      ],
-      set: {
-        grossSalesCents,
-        reportedBy,
-        // An amendment to an existing period is exactly that — the route's rule.
-        reportSource: reportSource ?? "amended",
-        notes,
+  const { recordSalesReport, SalesReportRefused } = await import("../services/rental/salesReports");
+  const recorded = await refusedOr(
+    SalesReportRefused,
+    recordSalesReport({ organizationId: orgId, leaseId: lease.id, periodStart, periodEnd, grossSalesCents, reportedBy, reportSource, notes }),
+  );
+  if (recorded instanceof SalesReportRefused) {
+    return {
+      ok: false,
+      refusal: {
+        what: "Nothing was recorded",
+        why: recorded.message,
+        unlock: "Give me a period that doesn't overlap, or remove the other report on the lease's Commercial tab first",
       },
-    })
-    .returning();
+    };
+  }
+  const { saved, before: existing } = recorded;
   void userId;
   const amended = Boolean(existing);
   return {

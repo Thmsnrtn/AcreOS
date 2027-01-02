@@ -13,13 +13,16 @@ import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../sto
 import { logger } from "../utils/logger";
 import { publishDealLifecycle, recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import { recordCommissionOnClose } from "../services/dealCloseCommission";
+import { endDealSigning } from "../services/esign/endDealSigning";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 
 import { ADMINISTRATIVE_DEAL_STATUSES, OPENING_DEAL_STATUSES, isDealStatus, validateDealTransition } from "@shared/lifecycle/pipeline-status";
 import { BECOMES_OWNED_ON_CLOSE } from "@shared/lifecycle/property-statuses";
 import { clock } from "../utils/clock";
+import { deleteDealsWhere } from "./deleteDeals";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 import { contractWasAssignedAway } from "./assignedAway";
+import { settlePropertyOnSale } from "./saleAtClose";
 import { recordParcelChange } from "./parcelAtClose";
 
 /**
@@ -380,6 +383,8 @@ export const dealRepo = {
     // after the transaction returns — routes-deals.ts does exactly that for
     // emitDealCreated already.
     if (newDeal && tx === db) publishDealLifecycle(newDeal.organizationId, null, newDeal);
+    // A past sale added from a file sold its property too; samples are not sales.
+    if (newDeal?.status === "closed" && opts.source === "historical_import" && tx === db) await settlePropertyOnSale(newDeal.organizationId, newDeal, "imported");
     return newDeal;
   },
 
@@ -440,7 +445,13 @@ export const dealRepo = {
           }
           return row;
         })
-      : await write(db);
+      : before && updates.status === "cancelled" && before.status !== "cancelled"
+        ? await withTransaction(async (tx) => {
+            const row = await write(tx);
+            if (row) await endDealSigning(tx, before.organizationId, [id], "cancelled");
+            return row;
+          })
+        : await write(db);
 
     // The row was there when read and the write matched nothing: it moved on
     // (DEFECT-0276 (2)). A row that was never there still returns undefined.
@@ -505,6 +516,11 @@ export const dealRepo = {
     ) {
       await fillBlankPurchaseFromDeal(updated.organizationId, updated);
     }
+    // A sale marks its property sold, the same way and at the same moments.
+    if (before && updated?.status === "closed") {
+      if (before.status !== "closed") await settlePropertyOnSale(updated.organizationId, updated, "closed");
+      else if (updates.acceptedAmount !== undefined || updates.closingDate !== undefined) await settlePropertyOnSale(updated.organizationId, updated, "filled");
+    }
 
     return updated;
   },
@@ -556,14 +572,7 @@ export const dealRepo = {
   async bulkDeleteDeals(this: DatabaseStorage, orgId: number, ids: number[]): Promise<number> {
     // Task 223: Soft delete — set status='deleted' rather than hard-deleting
     if (ids.length === 0) return 0;
-    // A deleted closed deal is not a sale: its recorded comp is retracted.
-    const closedBefore = await db.select({ id: deals.id })
-      .from(deals)
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids), eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.id, ids)));
-    for (const d of closedBefore) recordDealTransitionEvidence(orgId, { status: "closed" }, { id: d.id, status: "deleted" });
+    await deleteDealsWhere(orgId, inArray(deals.id, ids));
     return ids.length;
   },
 
@@ -643,6 +652,9 @@ export const dealRepo = {
           if (Object.keys(agreed).length === 0) continue;
           await tx.update(deals).set(agreed).where(and(eq(deals.organizationId, orgId), eq(deals.id, row.id)));
         }
+        if (updates.status === "cancelled") {
+          await endDealSigning(tx as unknown as PrimaryDb, orgId, beforeRows.filter((b) => b.status !== "cancelled").map((b) => b.id), "cancelled");
+        }
         return written.length;
       });
     } else {
@@ -676,17 +688,20 @@ export const dealRepo = {
         });
       }
 
-      // The agent's commission, exactly as a single close records it: after the
-      // move is saved, and only for a deal this call closed, so a repeat of the
-      // same request adds nothing. One at a time: the records are one list.
+      // The agent's commission and the sold property, exactly as a single close
+      // records them: after the move is saved, and only for a deal this call
+      // closed, so a repeat of the same request adds nothing. One at a time: the
+      // records are one list.
       const closedNow = new Map(beforeRows.filter((b) => b.status !== "closed").map((b) => [b.id, b.status]));
       try {
         for (const deal of await this.getDealsByIds(orgId, [...closedNow.keys()])) {
           await recordCommissionOnClose(orgId, closedNow.get(deal.id), deal);
+          // Sales after the purchases above, so land bought and resold in one move ends up sold.
+          await settlePropertyOnSale(orgId, deal, "closed");
         }
       } catch (err) {
         // The deals are closed; a failed read must not report that they are not.
-        logger.warn(`[storage.bulkUpdateDeals] commissions not recorded for ${closedNow.size} closed deal(s): ${err instanceof Error ? err.message : String(err)}`);
+        logger.warn(`[storage.bulkUpdateDeals] commissions and sold properties not recorded for ${closedNow.size} closed deal(s): ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

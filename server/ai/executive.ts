@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { openPropertyContext } from "./openPropertyContext";
 import { detachedFromPaxTurn } from "../services/paxTurnContext";
 import { randomUUID } from "node:crypto";
 import { db } from "../db";
@@ -1308,28 +1309,7 @@ export async function processChat(
     try {
       const _prop = await storage.getProperty(org.id, _pid);
       if (_prop) {
-        const _ed = (_prop as any).enrichmentData;
-        const _lines: string[] = [
-          `\n\n--- ACTIVE PROPERTY CONTEXT (ID: ${_prop.id}) ---`,
-          `Address: ${_prop.address || "N/A"}`,
-          `Size: ${_prop.sizeAcres ? `${_prop.sizeAcres} acres` : "N/A"}`,
-          `State: ${_prop.state || "N/A"}, County: ${_prop.county || "N/A"}`,
-          `APN: ${_prop.apn || "N/A"}`,
-        ];
-        if (_ed) {
-          _lines.push(`Enrichment Completeness: ${_ed.completenessScore ?? "?"}%`);
-          if (_ed.hazards?.floodZone) _lines.push(`Flood Zone: ${_ed.hazards.floodZone}`);
-          if (_ed.environment?.soilType) _lines.push(`Soil: ${_ed.environment.soilType}`);
-          if (_ed.demographics?.population) _lines.push(`Tract Population: ${_ed.demographics.population}, Median Income: $${_ed.demographics.medianHouseholdIncome?.toLocaleString() ?? "N/A"}`);
-          if (_ed.scores) _lines.push(`Scores: ${JSON.stringify(_ed.scores)}`);
-          if (_ed.hazards?.wetlandsPresent !== undefined) _lines.push(`Wetlands Present: ${_ed.hazards.wetlandsPresent}`);
-          if (_ed.elevation?.elevationFeet) _lines.push(`Elevation: ${_ed.elevation.elevationFeet} ft`);
-          if (_ed.transportation?.nearestHighwayMiles !== undefined) _lines.push(`Nearest Highway: ${_ed.transportation.nearestHighwayMiles} mi`);
-        } else {
-          _lines.push("(No enrichment data yet — use research_property to fetch it.)");
-        }
-        _lines.push("--- END PROPERTY CONTEXT ---");
-        _enrichCtx = _lines.join("\n");
+        _enrichCtx = openPropertyContext(_prop);
       }
     } catch (_) { /* non-blocking */ }
   }
@@ -1860,28 +1840,7 @@ export async function* processChatStream(
     try {
       const _prop = await storage.getProperty(org.id, _pid);
       if (_prop) {
-        const _ed = (_prop as any).enrichmentData;
-        const _lines: string[] = [
-          `\n\n--- ACTIVE PROPERTY CONTEXT (ID: ${_prop.id}) ---`,
-          `Address: ${_prop.address || "N/A"}`,
-          `Size: ${_prop.sizeAcres ? `${_prop.sizeAcres} acres` : "N/A"}`,
-          `State: ${_prop.state || "N/A"}, County: ${_prop.county || "N/A"}`,
-          `APN: ${_prop.apn || "N/A"}`,
-        ];
-        if (_ed) {
-          _lines.push(`Enrichment Completeness: ${_ed.completenessScore ?? "?"}%`);
-          if (_ed.hazards?.floodZone) _lines.push(`Flood Zone: ${_ed.hazards.floodZone}`);
-          if (_ed.environment?.soilType) _lines.push(`Soil: ${_ed.environment.soilType}`);
-          if (_ed.demographics?.population) _lines.push(`Tract Population: ${_ed.demographics.population}, Median Income: $${_ed.demographics.medianHouseholdIncome?.toLocaleString() ?? "N/A"}`);
-          if (_ed.scores) _lines.push(`Scores: ${JSON.stringify(_ed.scores)}`);
-          if (_ed.hazards?.wetlandsPresent !== undefined) _lines.push(`Wetlands Present: ${_ed.hazards.wetlandsPresent}`);
-          if (_ed.elevation?.elevationFeet) _lines.push(`Elevation: ${_ed.elevation.elevationFeet} ft`);
-          if (_ed.transportation?.nearestHighwayMiles !== undefined) _lines.push(`Nearest Highway: ${_ed.transportation.nearestHighwayMiles} mi`);
-        } else {
-          _lines.push("(No enrichment data yet — use research_property to fetch it.)");
-        }
-        _lines.push("--- END PROPERTY CONTEXT ---");
-        _enrichCtx = _lines.join("\n");
+        _enrichCtx = openPropertyContext(_prop);
       }
     } catch (_) { /* non-blocking */ }
   }

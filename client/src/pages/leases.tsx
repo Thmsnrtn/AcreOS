@@ -47,7 +47,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { PAST_END_CHOICES, pastEndFact, soldPropertyFact, type LeaseOnSoldProperty, type LeasePastEnd } from "@shared/rental/leasePastEnd";
 import { Link, useSearch } from "wouter";
-import { Building2, FileText, PlusCircle } from "lucide-react";
+import { Building2, FileText, PlusCircle, X } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
 import { QueryErrorFor } from "@/components/query-error-state";
@@ -63,7 +63,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
 import { LEASE_STATE_CODES, type LeaseRefusal, parseYearBuilt, postJson, refusalText, saveYearBuilt, showsBookingsTab, stateForProperty } from "@/lib/lease-form";
 import { PropertyCombobox, propertyLabel } from "@/components/property-combobox";
 import { usePropertiesByIds, useProperty, usePropertySearch } from "@/hooks/use-properties";
@@ -72,6 +73,7 @@ import {
 } from "@/components/rentals/lead-paint";
 import { LEAD_PAINT_CUTOFF_YEAR, leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { api } from "@shared/routes";
+import { LeaseInspections } from "@/components/rentals/lease-inspections";
 import { LeaseRowActions } from "@/components/rentals/lease-row-actions";
 import { UnitsPanel } from "@/components/rentals/units-panel";
 import { ExpensesPanel } from "@/components/rentals/expenses-panel";
@@ -81,6 +83,7 @@ import { CommercialPanel } from "@/components/rentals/commercial-panel";
 import { useOrganization } from "@/hooks/use-organization";
 import { UNIT_KIND_OPTIONS, unitVocabulary } from "@shared/rental/unitInventory";
 import type { RentalUnitKind } from "@shared/schema";
+import { TableScroll } from "@/components/ui/table";
 
 interface Lease {
   id: string;
@@ -89,15 +92,18 @@ interface Lease {
   status: string;
   startDate: string;
   endDate: string | null;
-  monthlyRentCents: number;
+  /** The rent now, scheduled increases included. `monthlyRentCents` is the starting rent. */
+  currentRentCents: number;
   isSection8: boolean;
   state: string;
   versionNumber: number;
   /** Property, unit and tenants, named by the server. */
   label?: string;
+  /** Who is on it, primary first. */
+  tenants?: Array<{ id: string; name: string | null }>;
   /** Set while the lease is active past its end date. */
   pastEnd?: LeasePastEnd | null;
-  /** Set while the lease is still charging on a property marked sold. */
+  /** Set while the lease is still running on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
   /** When the lead-paint disclosure was confirmed; null until it is. */
   leadPaintDisclosureAttachedAt?: string | null;
@@ -183,12 +189,9 @@ export default function LeasesPage() {
   const [isSection8, setIsSection8] = useState(false);
   const [hapPortion, setHapPortion] = useState("");
   const [tenantPortion, setTenantPortion] = useState("");
-  // S-04 activation flow: the tenant picked per lease row, and the tenants
-  // attached from THIS page in this session (the list endpoint carries no
-  // tenant count, so a just-attached tenant is tracked here until Activate —
-  // the server recounts the links itself and refuses activation with none).
+  // The tenant picked per lease row. Who is already on the lease comes from
+  // the server, so it is still there after a reload and can be taken off.
   const [selectedTenantByLease, setSelectedTenantByLease] = useState<Record<string, string>>({});
-  const [attachedByLease, setAttachedByLease] = useState<Record<string, string[]>>({});
 
   const list = useQuery<{ leases: Lease[] }>({
     queryKey: ["/api/leases"],
@@ -262,6 +265,12 @@ export default function LeasesPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/rentals/properties"] });
       queryClient.invalidateQueries({ queryKey: ["/api/rent-roll/occupancy"] });
       setShowCreate(false);
+      // The next lease starts blank: the last one's property, dates and rent
+      // were waiting in the form.
+      setPropertyId(null);
+      setStartDate(""); setEndDate(""); setRent(""); setSecurityDeposit("");
+      setUnitLabel(""); setUnitKind("unit"); setYearBuiltText(null);
+      setIsSection8(false); setHapPortion(""); setTenantPortion("");
     },
     onError: (error) => {
       toast({ title: "Lease not created", description: refusalText(error), variant: "destructive" });
@@ -283,16 +292,26 @@ export default function LeasesPage() {
     mutationFn: async ({ leaseId, tenantId }: { leaseId: string; tenantId: string }) => {
       return postJson(`/api/leases/${leaseId}/tenants`, { tenantId, rentSharePct: 1, isPrimary: true });
     },
-    onSuccess: (_data, { leaseId, tenantId }) => {
+    onSuccess: (_data, { leaseId }) => {
       toast({ title: "Tenant attached" });
-      queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
-      setAttachedByLease((prev) => ({
-        ...prev,
-        [leaseId]: [...(prev[leaseId] ?? []), tenantId],
-      }));
+      setSelectedTenantByLease(({ [leaseId]: _done, ...rest }) => rest);
+      return queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
     },
     onError: (error) => {
       toast({ title: "Tenant not attached", description: refusalText(error), variant: "destructive" });
+    },
+  });
+
+  const removeTenant = useMutation({
+    mutationFn: async ({ leaseId, tenantId }: { leaseId: string; tenantId: string }) => {
+      await apiRequest("DELETE", `/api/leases/${leaseId}/tenants/${tenantId}`);
+    },
+    onSuccess: () => {
+      toast({ title: "Tenant taken off this lease" });
+      return queryClient.invalidateQueries({ queryKey: ["/api/leases"] });
+    },
+    onError: (error) => {
+      toast({ title: "Tenant not removed", description: refusalMessage(error), variant: "destructive" });
     },
   });
 
@@ -329,7 +348,7 @@ export default function LeasesPage() {
 
   return (
     <PageShell label="Leases">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <FileText className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -557,6 +576,7 @@ export default function LeasesPage() {
                 </button>
               </p>
             )}
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -593,7 +613,7 @@ export default function LeasesPage() {
                         </p>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right">{fmtUsd(l.monthlyRentCents)}</td>
+                    <td className="px-3 py-2 text-right">{fmtUsd(l.currentRentCents)}</td>
                     <td className="px-3 py-2 text-xs space-x-1">
                       {l.isSection8 && <Badge variant="default" className="text-micro">Sec 8</Badge>}
                       {l.versionNumber > 1 && <Badge variant="outline" className="text-micro">v{l.versionNumber}</Badge>}
@@ -611,7 +631,7 @@ export default function LeasesPage() {
                             </SelectTrigger>
                             <SelectContent>
                               {(tenants.data?.tenants ?? [])
-                                .filter((t) => !(attachedByLease[l.id] ?? []).includes(t.id))
+                                .filter((t) => !(l.tenants ?? []).some((on) => on.id === t.id))
                                 .map((t) => (
                                   <SelectItem key={t.id} value={t.id}>{tenantName(t)}</SelectItem>
                                 ))}
@@ -634,11 +654,22 @@ export default function LeasesPage() {
                           >
                             Activate lease
                           </Button>
-                          {(attachedByLease[l.id] ?? []).length > 0 && (
-                            <span className="text-xs text-muted-foreground">
-                              {(attachedByLease[l.id] ?? []).length} tenant(s) attached — activation unlocks charges &amp; clocks.
+                          {(l.tenants ?? []).map((t) => (
+                            <span key={t.id} className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-testid={`lease-tenant-${l.id}-${t.id}`}>
+                              {t.name ?? "Unnamed tenant"}
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7"
+                                aria-label={`Take ${t.name ?? "this tenant"} off this lease`}
+                                data-testid={`remove-tenant-${l.id}-${t.id}`}
+                                disabled={removeTenant.isPending}
+                                onClick={() => removeTenant.mutate({ leaseId: l.id, tenantId: t.id })}
+                              >
+                                <X className="h-3 w-3" aria-hidden="true" />
+                              </Button>
                             </span>
-                          )}
+                          ))}
                           {!isCommercial && leaseProperties.data?.get(l.propertyId) && leadPaintRuleUnknown(leaseProperties.data.get(l.propertyId)!) && (
                             <MissingYearBuilt propertyId={l.propertyId} />
                           )}
@@ -655,11 +686,15 @@ export default function LeasesPage() {
                         isCommercial={isCommercial}
                         name={l.label ?? "This lease"}
                       />
+                      {l.status !== "draft" && (
+                        <LeaseInspections leaseId={l.id} propertyId={l.propertyId} name={l.label ?? "This lease"} />
+                      )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </TableScroll>
             </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">

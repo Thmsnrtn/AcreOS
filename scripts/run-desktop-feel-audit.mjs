@@ -34,7 +34,7 @@
  *   3 — config error (missing TARGET_URL, missing report file, etc.).
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -126,6 +126,20 @@ function isRed(status) {
   return status === "failed" || status === "timedOut" || status === "interrupted";
 }
 
+const NEVER_RAN = "did not run";
+
+/**
+ * How a test ended. Playwright's report files a test the run never reached as
+ * "skipped", like one that skips itself on purpose. The first has no result, or
+ * was still expected to pass; the second is expected to be skipped. Told apart
+ * since 2026-12-31: three runs their time limit cut short had read as "0 red".
+ */
+function endedAs(test, last) {
+  if (!last) return NEVER_RAN;
+  if (last.status === "skipped" && test.expectedStatus === "passed") return NEVER_RAN;
+  return last.status ?? "unknown";
+}
+
 function classify(report) {
   const perProject = {};
 
@@ -139,9 +153,9 @@ function classify(report) {
           perProject[proj].specs.push({
             title: spec.title,
             file: spec.file,
-            status: finalResult.status ?? t.status ?? "unknown",
+            status: endedAs(t, (t.results ?? []).at(-1)),
             durationMs: finalResult.duration ?? 0,
-            retries: (t.results ?? []).length - 1,
+            retries: Math.max(0, (t.results ?? []).length - 1),
           });
         }
       }
@@ -155,16 +169,18 @@ function classify(report) {
   for (const [proj, data] of Object.entries(perProject)) {
     let red = 0,
       amber = 0,
-      green = 0;
+      green = 0,
+      notRun = 0;
     for (const sp of data.specs) {
       if (isRed(sp.status)) red++;
+      else if (sp.status === NEVER_RAN) notRun++;
       else if (sp.status === "skipped" || sp.retries > 0) amber++;
       else green++;
     }
-    const classification = red > 0 ? "red" : amber > 0 ? "amber" : "green";
+    const classification = red > 0 ? "red" : notRun > 0 ? "unfinished" : amber > 0 ? "amber" : "green";
     summary[proj] = {
       classification,
-      counts: { red, amber, green },
+      counts: { red, amber, green, notRun },
       specs: data.specs,
     };
   }
@@ -184,8 +200,17 @@ const totalGreens = projectNames.filter(
   (p) => classified[p].classification === "green",
 ).length;
 
+const notRun = projectNames.reduce((n, p) => n + classified[p].counts.notRun, 0);
+const allTests = projectNames.reduce((n, p) => n + classified[p].specs.length, 0);
+/** What went wrong, in the words the log, the summary and the issue all use. Null when nothing did. */
+const reason = [
+  totalReds > 0 ? `${totalReds} project(s) RED` : null,
+  notRun > 0 ? `${totalReds > 0 ? "" : "The run stopped before it finished: "}${notRun} of ${allTests} checks never ran` : null,
+  playwrightFailed && totalReds === 0 && notRun === 0 ? "Playwright failed with no red check: it could not start, or could not close down" : null,
+].filter(Boolean).join(", ") || null;
+
 log(
-  `classified ${projectNames.length} projects — red=${totalReds} amber=${totalAmbers} green=${totalGreens}`,
+  `classified ${projectNames.length} projects — red=${totalReds} unfinished=${projectNames.filter((p) => classified[p].classification === "unfinished").length} amber=${totalAmbers} green=${totalGreens}`,
 );
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -197,7 +222,8 @@ const isoDate = new Date().toISOString().replace(/[:.]/g, "-");
 const summary = {
   runAt: new Date().toISOString(),
   targetUrl: targetUrl ?? "(unspecified — parsed existing report)",
-  totals: { red: totalReds, amber: totalAmbers, green: totalGreens },
+  totals: { red: totalReds, amber: totalAmbers, green: totalGreens, notRun },
+  reason,
   projects: classified,
 };
 
@@ -216,21 +242,24 @@ if (!flags["no-write"]) {
   mdLines.push(
     `**Totals:** ${totalGreens} green · ${totalAmbers} amber · ${totalReds} red`,
   );
+  if (reason) mdLines.push(`**Why this run failed:** ${reason}`);
   mdLines.push("");
   mdLines.push("## Per-project classification (viewport × theme)");
   mdLines.push("");
-  mdLines.push("| Project | Status | Green | Amber | Red |");
-  mdLines.push("|---|---|---|---|---|");
+  mdLines.push("| Project | Status | Green | Amber | Red | Never ran |");
+  mdLines.push("|---|---|---|---|---|---|");
   for (const proj of projectNames) {
     const c = classified[proj];
     const icon =
       c.classification === "red"
         ? "RED"
-        : c.classification === "amber"
-          ? "AMBER"
-          : "GREEN";
+        : c.classification === "unfinished"
+          ? "UNFINISHED"
+          : c.classification === "amber"
+            ? "AMBER"
+            : "GREEN";
     mdLines.push(
-      `| \`${proj}\` | ${icon} | ${c.counts.green} | ${c.counts.amber} | ${c.counts.red} |`,
+      `| \`${proj}\` | ${icon} | ${c.counts.green} | ${c.counts.amber} | ${c.counts.red} | ${c.counts.notRun} |`,
     );
   }
   mdLines.push("");
@@ -258,12 +287,10 @@ if (!flags["no-write"]) {
   log("wrote", mdOut);
 }
 
-if (totalReds > 0) {
-  log(`exiting 2 — ${totalReds} project(s) RED`);
-  process.exit(2);
-}
-if (playwrightFailed) {
-  log("exiting 2 — playwright failed with no red test: the run did not finish, or could not start");
+if (reason) {
+  // The workflow puts this in the issue it opens.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `reason=${reason}\n`);
+  log(`exiting 2 — ${reason}`);
   process.exit(2);
 }
 log("exiting 0 — no red projects");

@@ -13,6 +13,7 @@
  *
  * Nothing is sent: the mail transport is replaced, and what reaches it is read.
  */
+import { TIER_LIMITS } from "../../shared/billing/tier-limits";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { realDbAvailable, useRealDb } from "../helpers/realDb";
@@ -302,6 +303,9 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     const endedMail = h.mails.find((m) => String(m.to).startsWith("ended."))!;
     expect(endedMail.html).toContain("Free allows 50 leads, 3 properties and 2 notes");
     expect(endedMail.html).toContain("Nothing was removed");
+    for (const m of [endedMail, h.mails.find((x) => String(x.to).startsWith("ending."))!]) {
+      expect(m.html, m.subject).toContain(`Pax answers ${TIER_LIMITS.free.ai_requests} messages a month on Free, and starting a new campaign needs a plan. Campaigns you already made stay.`);
+    }
 
     await runTrialExpiryCycle();
     expect(mine()).toHaveLength(2);
@@ -309,13 +313,54 @@ describe.runIf(realDbAvailable)("a 14-day trial is full Pro (real DB)", () => {
     expect(touches.map((t) => [t.eventType, (t.metadata as { sent: boolean }).sent])).toEqual([["trial_ended_followup_sent", true]]);
   });
 
-  it("a notice the transport refuses is recorded as not sent", async () => {
+  // 2027-01-01: this used to expect a `reminder_sent` row with `sent: false`.
+  // That row also stopped the retry, so the notice was lost. Now nothing is
+  // recorded until it has really gone.
+  it("a notice the transport refuses is not recorded, and the next run sends it", async () => {
     const { runTrialExpiryCycle } = await import("../../server/services/trialEngine");
     const id = await makeOrg("refused", { trialUsed: true, trialEndsAt: new Date(Date.now() + 3 * 3600_000) });
     await db.insert(schema.users).values({ id: `${tag}-refused`, email: `refused.${tag}@trial-pro.test` } as never);
     h.mailOk = false;
     await runTrialExpiryCycle();
-    const [touch] = await db.select().from(schema.subscriptionHistory).where(orm.eq(schema.subscriptionHistory.organizationId, id));
-    expect(touch.metadata).toMatchObject({ sent: false, reason: "transport refused" });
+    const touches = () => db.select().from(schema.subscriptionHistory).where(orm.eq(schema.subscriptionHistory.organizationId, id));
+    const mine = () => h.mails.filter((m) => m.to === `refused.${tag}@trial-pro.test`).length;
+    expect(await touches()).toEqual([]);
+    expect(mine()).toBe(1);
+
+    // A row an older version left for a failed send does not stop the retry either.
+    await db.insert(schema.subscriptionHistory).values({ organizationId: id, eventType: "trial_ending_reminder_sent", metadata: { sent: false } } as never);
+    h.mailOk = true;
+    await runTrialExpiryCycle();
+    expect(mine()).toBe(2);
+    await runTrialExpiryCycle();
+    expect(mine()).toBe(2);
+    expect((await touches()).map((t) => (t.metadata as { sent: boolean }).sent).sort()).toEqual([false, true]);
+  });
+
+  it("a follow-up that could not be sent the day the trial ended still goes two days later", async () => {
+    const { runTrialExpiryCycle } = await import("../../server/services/trialEngine");
+    h.mailOk = true;
+    await makeOrg("late", { trialUsed: true, trialEndsAt: new Date(Date.now() - 2 * DAY) });
+    await makeOrg("toolate", { trialUsed: true, trialEndsAt: new Date(Date.now() - 4 * DAY) });
+    for (const n of ["late", "toolate"]) await db.insert(schema.users).values({ id: `${tag}-${n}`, email: `${n}.${tag}@trial-pro.test` } as never);
+    await runTrialExpiryCycle();
+    expect(h.mails.filter((m) => /^(late|toolate)\./.test(m.to) && m.to.includes(tag)).map((m) => [m.to, m.subject])).toEqual([
+      [`late.${tag}@trial-pro.test`, "Your RangeMeridian trial has ended"],
+    ]);
+  });
+
+  it("an owner who opted out is not tried again every hour, and is not recorded as told", async () => {
+    const { runTrialExpiryCycle } = await import("../../server/services/trialEngine");
+    h.mailOk = true;
+    const id = await makeOrg("optout", { trialUsed: true, trialEndsAt: new Date(Date.now() + 3 * 3600_000) });
+    const email = `optout.${tag}@trial-pro.test`;
+    await db.insert(schema.users).values({ id: `${tag}-optout`, email } as never);
+    await db.insert(schema.emailSuppressions).values({ email, reason: "owner opted out", source: "manual" } as never);
+    await runTrialExpiryCycle();
+    await runTrialExpiryCycle();
+    expect(h.mails.filter((m) => m.to === email)).toEqual([]);
+    const touches = await db.select().from(schema.subscriptionHistory).where(orm.eq(schema.subscriptionHistory.organizationId, id));
+    expect(touches.map((t) => t.eventType)).toEqual(["trial_notice_opted_out"]);
+    await db.delete(schema.emailSuppressions).where(orm.eq(schema.emailSuppressions.email, email));
   });
 });

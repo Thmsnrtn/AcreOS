@@ -25,6 +25,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { ConversionFunnel, type FunnelStage } from "@/components/ui/conversion-funnel";
 import { dollarsCompact, plural } from "@/lib/format";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { openDealsValue } from "@shared/deals/dealValue";
 import { funnelStageCounts, isActiveDeal, isClosedDeal, isHotDeal, isOpenLead } from "@/lib/pipelineFunnel";
 import "./today.css";
 
@@ -71,7 +72,9 @@ interface Lead {
 interface Deal {
   id: number;
   status: string;
-  acceptedAmount?: number | null;
+  // Postgres numerics arrive as text.
+  acceptedAmount?: string | number | null;
+  offerAmount?: string | number | null;
   offerDate?: string | null;
   updatedAt?: string | null;
 }
@@ -83,8 +86,8 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
   const totalLeads = leads.filter(isOpenLead).length;
 
   const activeDeals = deals.filter(isActiveDeal);
+  const openValue = openDealsValue(deals);
   const closedDeals = deals.filter(isClosedDeal);
-  const totalPipelineValue = activeDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
   const closedValue = closedDeals.reduce((s, d) => s + Number(d.acceptedAmount || 0), 0);
   const closedWithoutPrice = closedDeals.filter((d) => !Number(d.acceptedAmount)).length;
 
@@ -119,9 +122,9 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
             </div>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span><span className="tabular-nums">{totalLeads}</span> active leads</span>
-              {totalPipelineValue > 0 && (
+              {openValue.cents > 0 && (
                 <span className="text-primary font-medium tabular-nums">
-                  {dollarsCompact(totalPipelineValue * 100)} pipeline
+                  {dollarsCompact(openValue.cents)} pipeline
                 </span>
               )}
             </div>
@@ -160,14 +163,16 @@ function PipelineIntelligenceHeader({ leads, deals }: { leads: Lead[]; deals: De
             </div>
           </div>
         )}
-        {totalPipelineValue > 0 && (
+        {openValue.count > 0 && (
           <div className="flex items-center gap-2 rounded-card border border-acr-line bg-acr-surface-2 px-3 py-2">
             <DollarSign className="w-4 h-4 text-acr-accent shrink-0" aria-hidden="true" />
             <div>
               <p className="text-xs font-semibold tabular-nums">
-                {dollarsCompact(totalPipelineValue * 100)}
+                {openValue.cents > 0 ? dollarsCompact(openValue.cents) : "—"}
               </p>
-              <p className="text-micro text-muted-foreground">in pipeline</p>
+              <p className="text-micro text-muted-foreground">
+                in pipeline{openValue.withoutPrice > 0 && `, ${openValue.withoutPrice} with no price`}
+              </p>
             </div>
           </div>
         )}
@@ -255,7 +260,7 @@ export default function PipelinePage() {
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: deals = [] } = useQuery<Deal[]>({
+  const { data: deals = [], isLoadingError: dealsFailed, error: dealsErrorObj, refetch: refetchDeals, isRefetching: dealsRefetching } = useQuery<Deal[]>({
     queryKey: ["/api/deals"],
     queryFn: () => fetchAllPages<Deal>("/api/deals"),
     staleTime: 2 * 60 * 1000,
@@ -326,6 +331,8 @@ export default function PipelinePage() {
                   {" "}across leads, properties, and outreach.
                 </span>
               </>
+            ) : dealsFailed ? (
+              <>Your deal machine.</>
             ) : (
               <>
                 Your deal machine.
@@ -349,7 +356,19 @@ export default function PipelinePage() {
       )}
 
       {/* Pipeline intelligence header (funnel + velocity) */}
-      <PipelineIntelligenceHeader leads={leads} deals={deals} />
+      {dealsFailed ? (
+        <QueryErrorState
+          error={dealsErrorObj}
+          onRetry={() => void refetchDeals()}
+          isRetrying={dealsRefetching}
+          compact
+          title="Couldn't load your deals"
+          description="Deal counts and values are left out until this loads. Your data is safe. Try again."
+          testId="pipeline-deals-error"
+        />
+      ) : (
+        <PipelineIntelligenceHeader leads={leads} deals={deals} />
+      )}
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6" data-testid="tabs-pipeline">
         <TabsList className="w-full sm:w-auto overflow-x-auto flex-nowrap" data-testid="tabs-list-pipeline">

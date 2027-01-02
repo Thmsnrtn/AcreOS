@@ -18,35 +18,38 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
+import { useUserPermissions } from "@/hooks/use-organization";
+import { Verbs } from "@/lib/labels";
+import { formatCents } from "@shared/finance/cents";
+import {
+  EditContractorDialog, PaymentsDialog, RecordPaymentDialog, type ContractorFacts,
+} from "@/components/contractors/contractor-dialogs";
 
-interface Contractor {
-  id: string;
-  name: string;
-  businessName: string | null;
-  legalEntityName: string | null;
-  email: string | null;
-  phone: string | null;
+interface Contractor extends ContractorFacts {
+  /** Everything paid this calendar year, by date paid. */
   ytdPaidCents: number;
+  /** The part of it that is added to a 1099-NEC (not card, not payment app). */
+  ytdCountedCents: number;
   lifetimePaidCents: number;
-  taxIdMasked: string;
-  taxIdType: string | null;
-  activeStatus: string;
-  insuranceExpiresAt: string | null;
+  /** Everything paid in each calendar year that has a payment. */
+  paidByYear: Record<string, number>;
 }
 
-// Mirrors the server's NEC_THRESHOLD_CENTS (server/services/form1099NecPayer.ts),
-// the source of truth for the figure RangeMeridian currently applies. The contractors
-// list response carries no threshold of its own; if the server figure changes,
-// this flag threshold must change with it — the copy below states the figure
-// is unconfirmed either way.
-const NEC_THRESHOLD_CENTS = 60000;
-
-function fmtUsd(c: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
+interface ContractorList {
+  contractors: Contractor[];
+  /** The organization's own calendar year and day. */
+  year: number;
+  today: string;
+  /** The server's NEC_THRESHOLD_CENTS (server/services/form1099NecPayer.ts). The copy below states the same figure. */
+  necThresholdCents: number;
 }
 
 function csrf(): Record<string, string> {
@@ -65,7 +68,12 @@ export default function ContractorsPage() {
   const [taxId, setTaxId] = useState("");
   const [taxIdType, setTaxIdType] = useState<"ein" | "ssn">("ein");
 
-  const list = useQuery<{ contractors: Contractor[] }>({
+  const [open, setOpen] = useState<{ what: "pay" | "payments" | "edit"; contractor: Contractor } | null>(null);
+  /** The year whose payments are shown; null follows the organization's own year. */
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  const viewOnly = useUserPermissions().data?.role === "viewer";
+
+  const list = useQuery<ContractorList>({
     queryKey: ["/api/contractors"],
     queryFn: async () => {
       const res = await fetch("/api/contractors", { credentials: "include" });
@@ -103,11 +111,19 @@ export default function ContractorsPage() {
     },
   });
 
-  const total1099Eligible = (list.data?.contractors ?? []).filter((c) => c.ytdPaidCents >= NEC_THRESHOLD_CENTS).length;
+  const book = list.data;
+  const year = pickedYear ?? book?.year ?? 0;
+  const isThisYear = year === book?.year;
+  const years = book
+    ? [...new Set([book.year, year, ...book.contractors.flatMap((c) => Object.keys(c.paidByYear).map(Number))])].sort((a, b) => b - a)
+    : [];
+  const paidIn = (c: Contractor) => c.paidByYear[year] ?? 0;
+  const rows = book ? [...book.contractors].sort((a, b) => paidIn(b) - paidIn(a)) : [];
+  const overThreshold = book?.contractors.filter((c) => c.ytdCountedCents >= book.necThresholdCents).length;
 
   return (
     <PageShell label="Contractors">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Users className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -120,20 +136,25 @@ export default function ContractorsPage() {
             has not been confirmed for this tax year — confirm it with your tax
             professional. RangeMeridian flags against the unconfirmed figure so no one
             is missed while it is confirmed; the flag is a reminder, not a
-            determination that a form is owed.
+            determination that a form is owed. A contractor under it may still
+            need one. Only cash, checks and bank transfers are counted; card and
+            payment-app payments are listed but left out, because the card
+            company or app normally reports those on a 1099-K.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Button asChild variant="outline">
             <Link href="/contractors/1099-nec">
               <FileText className="w-4 h-4 mr-1" aria-hidden="true" />
-              1099-NEC ({total1099Eligible})
+              1099-NEC{overThreshold === undefined ? "" : ` (${overThreshold})`}
             </Link>
           </Button>
-          <Button onClick={() => setShowCreate((v) => !v)}>
-            <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
-            {showCreate ? "Cancel" : "Add contractor"}
-          </Button>
+          {!viewOnly && (
+            <Button onClick={() => setShowCreate((v) => !v)}>
+              <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
+              {showCreate ? "Cancel" : "Add contractor"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -141,7 +162,7 @@ export default function ContractorsPage() {
         <Card className="mb-6">
           <CardHeader>
             <CardTitle className="text-base">New contractor</CardTitle>
-            <CardDescription>Tax ID is required to issue a 1099-NEC. Add now or fill in later before tax-time.</CardDescription>
+            <CardDescription>Tax ID is required to issue a 1099-NEC. Add it now, or later with Edit.</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <div><Label className="text-xs" htmlFor="contractor-name">Name *</Label><Input id="contractor-name" value={name} onChange={(e) => setName(e.target.value)} className="h-9" /></div>
@@ -168,28 +189,66 @@ export default function ContractorsPage() {
             <QueryErrorFor q={list} what="contractors" />
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
-          ) : list.data && list.data.contractors.length > 0 ? (
+          ) : book && book.contractors.length > 0 ? (
+            <>
+            {years.length > 1 && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+              <Label htmlFor="contractors-year" className="text-xs">Show payments made in</Label>
+              <Select value={String(year)} onValueChange={(v) => setPickedYear(Number(v) === book.year ? null : Number(v))}>
+                <SelectTrigger id="contractors-year" className="h-9 w-28"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {!isThisYear && (
+                <p className="text-xs text-muted-foreground" data-testid="contractors-past-year">
+                  The totals you recorded for {year}, card and payment-app payments included. They don't say whether a form is owed.
+                </p>
+              )}
+            </div>}
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
                   <th className="px-3 py-2 text-left font-medium">Name</th>
                   <th className="px-3 py-2 text-left font-medium">Business</th>
                   <th className="px-3 py-2 text-left font-medium">Tax ID</th>
-                  <th className="px-3 py-2 text-right font-medium">YTD paid</th>
+                  <th className="px-3 py-2 text-right font-medium">Paid in {year}</th>
                   <th className="px-3 py-2 text-right font-medium">Lifetime</th>
-                  <th className="px-3 py-2 text-left font-medium">1099 status</th>
+                  {isThisYear && <th className="px-3 py-2 text-left font-medium">1099 status</th>}
                 </tr>
               </thead>
               <tbody>
-                {list.data.contractors.map((c) => (
+                {rows.map((c) => (
                   <tr key={c.id} className="border-b border-border/40">
-                    <td className="px-3 py-2 font-medium">{c.name}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{c.businessName ?? "—"}</td>
+                    <td className="px-3 py-2 font-medium">
+                      {c.name}
+                      <div className="-ml-2 flex flex-wrap">
+                        {!viewOnly && (
+                          <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" aria-label={`Record a payment to ${c.name}`} onClick={() => setOpen({ what: "pay", contractor: c })}>
+                            Record payment
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" aria-label={`Payments to ${c.name}`} onClick={() => setOpen({ what: "payments", contractor: c })}>
+                          Payments
+                        </Button>
+                        {!viewOnly && (
+                          <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" aria-label={`Edit ${c.name}`} onClick={() => setOpen({ what: "edit", contractor: c })}>
+                            {Verbs.EDIT}
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">{c.businessName || "—"}</td>
                     <td className="px-3 py-2 font-mono text-xs">{c.taxIdMasked}</td>
-                    <td className="px-3 py-2 text-right">{fmtUsd(c.ytdPaidCents)}</td>
-                    <td className="px-3 py-2 text-right text-muted-foreground">{fmtUsd(c.lifetimePaidCents)}</td>
-                    <td className="px-3 py-2">
-                      {c.ytdPaidCents >= NEC_THRESHOLD_CENTS ? (
+                    <td className="px-3 py-2 text-right">
+                      {formatCents(paidIn(c))}
+                      {isThisYear && c.ytdCountedCents !== c.ytdPaidCents && (
+                        <p className="text-xs text-muted-foreground">{formatCents(c.ytdCountedCents)} toward 1099-NEC</p>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right text-muted-foreground">{formatCents(c.lifetimePaidCents)}</td>
+                    {isThisYear && <td className="px-3 py-2">
+                      {c.ytdCountedCents >= book.necThresholdCents ? (
                         c.taxIdMasked === "—" ? (
                           <Badge variant="destructive" className="text-xs"><AlertTriangle className="w-3 h-3 mr-1" /> need W-9</Badge>
                         ) : (
@@ -198,11 +257,13 @@ export default function ContractorsPage() {
                       ) : (
                         <Badge variant="outline" className="text-xs">below current threshold</Badge>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
             </table>
+            </TableScroll>
+            </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No contractors yet. Add your sub bench above so YTD totals + 1099-NEC tracking start working.
@@ -210,6 +271,13 @@ export default function ContractorsPage() {
           )}
         </CardContent>
       </Card>
+      {open?.what === "pay" && book && (
+        <RecordPaymentDialog contractor={open.contractor} today={book.today} onClose={() => setOpen(null)} />
+      )}
+      {open?.what === "payments" && (
+        <PaymentsDialog contractor={open.contractor} viewOnly={viewOnly} onClose={() => setOpen(null)} />
+      )}
+      {open?.what === "edit" && <EditContractorDialog contractor={open.contractor} onClose={() => setOpen(null)} />}
     </PageShell>
   );
 }

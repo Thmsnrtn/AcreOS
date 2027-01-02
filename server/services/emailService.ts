@@ -4,7 +4,7 @@ import { appOrigin } from "../utils/appOrigin";
 import { subjectForThisApp } from "../utils/deployEnvironment";
 import { storage } from '../storage';
 import { readIntegrationCredentials } from './integrationCredentials';
-import { emailCircuitBreaker } from '../utils/circuitBreaker';
+import { CircuitOpenError, emailCircuitBreakers } from '../utils/circuitBreaker';
 import { logger } from "../utils/logger";
 import { filterSuppressed } from "./emailSuppressions";
 import { ownerContactRefusal } from "./trust/ownerSuppression";
@@ -215,6 +215,7 @@ const RETRYABLE_ERRORS = new Set([
 
 function isRetryableError(error: any): boolean {
   if (!error) return false;
+  if (error instanceof CircuitOpenError) return true;
   const errorName = error.name || error.code || '';
   return RETRYABLE_ERRORS.has(errorName) || 
          errorName.includes('Throttl') || 
@@ -224,6 +225,7 @@ function isRetryableError(error: any): boolean {
 }
 
 function categorizeError(error: any): EmailErrorType {
+  if (error instanceof CircuitOpenError) return 'rate_limit';
   const errorName = error.name || error.code || '';
   const errorMessage = (error.message || '').toLowerCase();
   
@@ -255,6 +257,15 @@ function categorizeError(error: any): EmailErrorType {
 }
 
 /**
+ * An account that keeps failing is left alone for a minute. A refused address or
+ * an unverified sender does not count: the provider answered about one message.
+ */
+const ANSWERED_ABOUT_ONE_MESSAGE: ReadonlySet<EmailErrorType> = new Set(['recipient_rejected', 'sender_not_verified']);
+const accountMayBeDown = (err: unknown) => !ANSWERED_ABOUT_ONE_MESSAGE.has(categorizeError(err));
+
+const EMAIL_PAUSED_MESSAGE = 'The email account failed several times in a row, so sending is paused for a minute. This email was not sent. Try again shortly.';
+
+/**
  * N1 (#624 audit follow-up) — what a structured `performSend` failure proves
  * about whether the message went out, for the outward-action exec in
  * `sendEmail`.
@@ -280,7 +291,8 @@ function categorizeError(error: any): EmailErrorType {
  *     response, likewise a 4xx, not an acceptance.
  *   - `attempts === 0` — the return happened before the SES loop ran at
  *     all, whatever its errorType (a backstop for a future pre-transport
- *     refusal that forgets to set one).
+ *     refusal that forgets to set one), or that the account was paused when
+ *     the first attempt came up, so nothing was handed over (2027-01-01).
  *   - `someAttemptOutcomeUnknown` (#630 follow-up) — the final errorType
  *     describes only the LAST attempt; if ANY earlier attempt ended
  *     `network_error` / `unknown`, a later clean 4xx does not retroactively
@@ -289,7 +301,7 @@ function categorizeError(error: any): EmailErrorType {
  *   - `network_error` / `unknown` (or a missing errorType) — the SES call
  *     may have been accepted and the response lost (dropped connection,
  *     timeout), or the failure happened somewhere the result cannot place
- *     (circuit open, credential-resolution throw, MIME build). That is the
+ *     (credential-resolution throw, MIME build). That is the
  *     unknown case, and it maps to `ambiguous`, fail closed.
  */
 function isEmailFailureProvablyUnperformed(result: EmailResult): boolean {
@@ -538,6 +550,14 @@ export interface EmailOptions {
   retryConfig?: Partial<RetryConfig>;
   /** CAN-SPAM / GDPR compliance: URL for one-click unsubscribe link in campaign emails */
   unsubscribeUrl?: string;
+  /**
+   * For our own mail to an account holder that has its own switch in Settings →
+   * Notifications: the event the switch is stored under, and its name there. The
+   * unsubscribe link then turns off that switch, not every email we send them.
+   * It goes from our address, never the customer's own email account, and does
+   * not count toward what that account may send in a day.
+   */
+  ownSwitch?: { eventId: string; label: string };
   /** Whether this is a marketing/campaign email (appends unsubscribe footer if true) */
   isCampaignEmail?: boolean;
   transactional?: boolean; // CAN-SPAM §5 safe-default: footer on EVERY send UNLESS true. See shouldRenderCanSpamFooter().
@@ -574,6 +594,10 @@ export interface EmailOptions {
 export interface EmailResult {
   success: boolean;
   messageId?: string;
+  /** Keyed sends only: this key's email had already gone out, and was not sent again. */
+  replayed?: boolean;
+  /** Keyed sends only: not known to have failed. This email, or an earlier try with its key, may have gone out. */
+  mayHaveBeenSent?: boolean;
   error?: string;
   errorType?: EmailErrorType;
   attempts?: number;
@@ -781,7 +805,7 @@ export class EmailService {
           }
           return { status: 'ambiguous', error };
         },
-        (externalId) => ({ success: true, messageId: externalId ?? undefined }),
+        (externalId) => ({ success: true, replayed: true, messageId: externalId ?? undefined }),
       ).catch((err) => {
         // The boundary refuses (in-flight / ambiguous / key reused) by
         // throwing. Surface that as a structured non-retryable failure rather
@@ -790,6 +814,7 @@ export class EmailService {
         return {
           ...(refused ?? {}),
           success: false,
+          mayHaveBeenSent: !(refused && isEmailFailureProvablyUnperformed(refused)),
           error: err instanceof Error ? err.message : String(err),
           retryable: false,
         } satisfies EmailResult;
@@ -808,6 +833,8 @@ export class EmailService {
     // guard below is what stops an undeclared COUNTERPARTY send from getting
     // here at all.
     const lane: SendLane = options.purpose ?? 'system';
+    /** Whose email account sends this. None for our own mail to an account holder. */
+    const sendingOrg = options.ownSwitch ? undefined : options.organizationId;
     // Display name for the counterparty lane, resolved once (below) while the
     // org's identity is being checked, so the retry loop makes no extra DB
     // calls. null = no honest display name available ⇒ send with a bare
@@ -963,8 +990,8 @@ export class EmailService {
     // Brand-new orgs are capped at 50/day on day 1, scaling up to 10k/day
     // by day 7. Hitting the cap returns quota_exceeded immediately (no SES
     // round-trip and no spend on a doomed send).
-    if (options.organizationId) {
-      const reservation = await reserveSend(options.organizationId);
+    if (sendingOrg) {
+      const reservation = await reserveSend(sendingOrg);
       if (!reservation.ok) {
         logger.warn('[EmailService] warmup limit reached — send rejected', { metadata: {
           organizationId: options.organizationId,
@@ -1289,7 +1316,7 @@ export class EmailService {
 
       try {
         const { client, fromEmail: defaultFromEmail, fromName: defaultFromName, source } =
-          await getSESClient(options.organizationId);
+          await getSESClient(sendingOrg);
 
         // Eleonora §10: prefer the org-specific verified DKIM identity over
         // the platform/SES default. We still use the platform's AWS creds
@@ -1304,8 +1331,8 @@ export class EmailService {
           lane === 'counterparty'
             ? counterpartyFromName
             : (options.fromName || defaultFromName || EMAIL_SENDER_NAME);
-        if (options.organizationId) {
-          const orgIdentity = await getIdentityForSend(options.organizationId);
+        if (sendingOrg) {
+          const orgIdentity = await getIdentityForSend(sendingOrg);
           if (orgIdentity) {
             fromAddress = options.from || orgIdentity.fromAddress;
           }
@@ -1389,6 +1416,7 @@ export class EmailService {
         const unsubToken = await issueToken({
           email: primaryRecipient,
           organizationId: options.organizationId,
+          notificationEvent: options.ownSwitch?.eventId,
         });
         const unsubUrl = options.unsubscribeUrl || buildUnsubscribeUrl(unsubToken);
 
@@ -1416,10 +1444,14 @@ export class EmailService {
               ? null
               : PRODUCT_NAME;
           const brandParagraph = brandLine ? `\n  <p style="margin-top:12px;">${brandLine}</p>` : '';
+          const why = options.ownSwitch
+            ? `<p>You get this because &ldquo;${options.ownSwitch.label}&rdquo; is on in Settings, under Notifications.</p>
+  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Turn off this email</a></p>`
+            : `<p>You are receiving this email because you are a contact in our CRM system.</p>
+  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Unsubscribe</a> from marketing emails</p>`;
           htmlBody = `${htmlBody}
 <div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;">
-  <p>You are receiving this email because you are a contact in our CRM system.</p>
-  <p><a href="${unsubUrl}" style="color:#6b7280;text-decoration:underline;">Unsubscribe</a> from marketing emails</p>${brandParagraph}
+  ${why}${brandParagraph}
 </div>`;
         }
         const textBody = options.text || this.htmlToText(htmlBody);
@@ -1444,7 +1476,8 @@ export class EmailService {
           RawMessage: { Data: Buffer.from(rawMessage, 'utf8') },
         });
 
-        const response = await emailCircuitBreaker.call(() => client.send(command));
+        const breaker = emailCircuitBreakers.forAccount(source === 'organization' ? options.organizationId ?? null : null, accountMayBeDown);
+        const response = await breaker.call(() => client.send(command));
         const messageId = response.MessageId || `ses-${clock.nowMs()}`;
         const durationMs = clock.nowMs() - startTime;
         
@@ -1466,6 +1499,13 @@ export class EmailService {
         
         return { success: true, messageId, attempts };
       } catch (error: any) {
+        if (error instanceof CircuitOpenError) {
+          // Nothing was handed over on this attempt. After an earlier one, its
+          // error stands: that is the attempt whose outcome matters.
+          attempts = attempt;
+          lastError ??= error;
+          break;
+        }
         lastError = error;
         const errorType = categorizeError(error);
         if (errorType === 'network_error' || errorType === 'unknown') {
@@ -1700,6 +1740,7 @@ export class EmailService {
   }
 
   private formatErrorMessage(error: any, errorType: EmailErrorType): string {
+    if (error instanceof CircuitOpenError) return EMAIL_PAUSED_MESSAGE;
     const baseMessage = error?.message || 'Failed to send email';
     
     const friendlyMessages: Record<EmailErrorType, string> = {

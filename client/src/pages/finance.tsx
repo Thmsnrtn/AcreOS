@@ -62,6 +62,7 @@ import { usePersona, useTerm, useVocabulary } from "@/hooks/use-persona";
 import { financeShowsNoteLedger } from "@/lib/personaFit";
 import { AtrGate } from "@/components/AtrGate";
 import { OriginationFactsPanel } from "@/components/OriginationFactsPanel";
+import { BorrowerMessagesPanel } from "@/components/notes/BorrowerMessagesPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { Verbs } from "@/lib/labels";
 
@@ -558,7 +559,9 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
 
           <DisclaimerBanner type="finance" />
 
-          {!onlyAcquired && (
+          {/* The four note totals belong to a note book: a landlord or a
+              wholesaler with none was shown four zeros. */}
+          {showNoteLedger && !onlyAcquired && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-6">
@@ -648,7 +651,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
             />
           )}
 
-          {figuresError && !figures && (
+          {showNoteLedger && figuresError && !figures && (
             <QueryErrorState
               error={figuresError as Error}
               onRetry={() => refetchFigures()}
@@ -935,7 +938,7 @@ export default function FinancePage({ embedded = false }: { embedded?: boolean }
         open={!!deletingNote}
         onOpenChange={(open) => !open && setDeletingNote(null)}
         title="Delete Note"
-        description={`Are you sure you want to delete this promissory note for ${deletingNote?.borrower ? `${deletingNote.borrower.firstName} ${deletingNote.borrower.lastName}` : (deletingNote?.borrowerId ? `Borrower #${deletingNote.borrowerId}` : "Unassigned borrower")}? This action cannot be undone and will permanently remove the note and its payment history.`}
+        description={`${deletingNote?.borrower ? `The note for ${deletingNote.borrower.firstName} ${deletingNote.borrower.lastName}` : "This note"} comes off your Finance page, autopay on it stops, and the borrower can't open it in their portal. Payments already recorded are kept. You can't undo this yourself.`}
         confirmLabel="Delete Note"
         onConfirm={handleDelete}
         isLoading={isDeleting}
@@ -972,7 +975,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             "Authorized signer",
         }
       : null;
-  const { data: payments, isLoading: paymentsLoading } = usePayments(note.id);
+  const { data: payments, isLoading: paymentsLoading, isLoadingError: paymentsFailed, error: paymentsError, refetch: refetchPayments, isFetching: paymentsFetching } = usePayments(note.id);
   const [showRecordPayment, setShowRecordPayment] = useState(false);
   // Held here, not in the modal: closing and reopening the modal to retry a
   // timed-out payment must keep the same Idempotency-Key.
@@ -1255,6 +1258,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
               facts and RMLO engagement records behind the gate. Same
               owner/admin rule as the server routes and mayRecordPayment. */}
           {mayRecordPayment ? <OriginationFactsPanel noteId={note.id} /> : null}
+          <BorrowerMessagesPanel noteId={note.id} />
           <div className="grid grid-cols-2 gap-4">
             <Card className="glass-panel">
               <CardContent className="p-4">
@@ -1301,7 +1305,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                 aria-label={`Loan progress: ${progress.toFixed(0)} percent complete, ${paidPayments} of ${totalPayments} payments made`}
               />
               <div className="flex justify-between mt-2 text-xs text-muted-foreground">
-                <span>Total paid: <span className="tabular-nums">{usd(totalPaid)}</span></span>
+                {/* Payments that didn't load are not payments of $0. */}
+                <span data-testid="text-total-paid">Total paid: <span className="tabular-nums">{payments ? usd(totalPaid) : "—"}</span></span>
                 <span>Remaining: <span className="tabular-nums">{usd(note.currentBalance)}</span></span>
               </div>
             </CardContent>
@@ -1375,6 +1380,19 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
             <TabsContent value="payments" className="mt-4">
               <Card>
                 <CardContent className="p-0">
+                  {paymentsFailed ? (
+                    <div className="p-4">
+                      <QueryErrorState
+                        compact
+                        error={paymentsError}
+                        onRetry={() => void refetchPayments()}
+                        isRetrying={paymentsFetching}
+                        title="Couldn't load the payments"
+                        testId="error-state-note-payments"
+                      />
+                    </div>
+                  ) : (
+                  <>
                   {/* Mobile: stacked payment cards — the 5-column table forces a
                       side-scroll at phone widths. md+ renders the full table below. */}
                   <div className="md:hidden" data-testid="list-payments-mobile">
@@ -1405,6 +1423,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                             <div className="flex items-center justify-between gap-3 mt-1.5">
                               <PaymentStatusCell
                                 payment={payment}
+                                ledger={payments ?? []}
                                 onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
                               />
                               <span className="text-xs text-muted-foreground tabular-nums">
@@ -1463,6 +1482,7 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                             <TableCell>
                               <PaymentStatusCell
                                 payment={payment}
+                                ledger={payments ?? []}
                                 onReverse={mayRecordPayment ? () => setReversingPayment(payment) : undefined}
                               />
                             </TableCell>
@@ -1472,6 +1492,8 @@ function NoteDetailDrawer({ note, onClose, onDelete }: {
                       </TableBody>
                     </Table>
                   </div>
+                  </>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>

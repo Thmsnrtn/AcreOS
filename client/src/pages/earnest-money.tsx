@@ -184,13 +184,13 @@ export default function EarnestMoneyPage() {
               Call the title company at a phone number you looked up
               independently (their website — NEVER the email signature on
               the wire instructions). Confirm bank, routing, and account
-              verbally. RangeMeridian will not unlock disbursement until this is
-              confirmed in the closing checklist.
+              verbally. RangeMeridian doesn't hold or send the deposit, so
+              nothing here can stop a wire sent to the wrong account.
             </p>
           </div>
         </div>
       </Card>
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Banknote className="w-6 h-6 text-primary" aria-hidden="true" />

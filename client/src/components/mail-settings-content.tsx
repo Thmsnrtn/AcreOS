@@ -58,6 +58,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import { Verbs } from "@/lib/labels";
 
 interface MailIdentity {
@@ -156,7 +157,7 @@ export function MailSettingsContent() {
     },
   });
 
-  const { data: identities = [], isLoading } = useQuery<MailIdentity[]>({
+  const { data: identities = [], isLoading, isLoadingError, error, refetch } = useQuery<MailIdentity[]>({
     queryKey: ["/api/mail-identities"],
   });
 
@@ -391,6 +392,14 @@ export function MailSettingsContent() {
               <Skeleton className="h-24 w-full" />
               <Skeleton className="h-24 w-full" />
             </div>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load your return addresses"
+              testId="error-state-mail-identities"
+            />
           ) : identities.length === 0 ? (
             <div className="text-center py-8" data-testid="text-no-addresses">
               <Mail className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
@@ -440,7 +449,7 @@ export function MailSettingsContent() {
                               Set as Default
                             </DropdownMenuItem>
                           )}
-                          {(identity.status === "draft" || identity.status === "failed") && (
+                          {identity.status !== "verified" && (
                             <DropdownMenuItem
                               onClick={() => verifyMutation.mutate(identity.id)}
                               disabled={verifyMutation.isPending}
@@ -485,7 +494,7 @@ export function MailSettingsContent() {
             </DialogTitle>
             <DialogDescription>
               {editingIdentity
-                ? "Update your mail sender identity details."
+                ? "Changing the company or address means verifying it again before RangeMeridian mail can go out under it."
                 : "Add a new return address for your direct mail campaigns."}
             </DialogDescription>
           </DialogHeader>

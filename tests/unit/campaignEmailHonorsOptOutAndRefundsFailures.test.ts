@@ -38,6 +38,7 @@ const S = vi.hoisted(() => ({
   failFor: new Set<string>(),
   suppressed: new Set<string>(),
   sentTo: [] as string[],
+  sentHtml: [] as string[],
   deducted: [] as number[],
   refunds: [] as Array<{ cents: number; tx: unknown }>,
   // Every delivery-event insert, tagged with the executor it ran on (db or a tx).
@@ -66,11 +67,12 @@ vi.mock("../../server/services/emailService", () => ({
   // identity resolver before any credit moves (BYO send rail).
   counterpartyEmailIdentityStatus: async () => ({ canSend: true, ownSesCredentials: false }),
   emailService: {
-    sendEmail: async (o: { to: string }) => {
+    sendEmail: async (o: { to: string; html: string }) => {
       if (S.failFor.has(o.to)) {
         return { success: false, error: "No connected email identity for this organization.", errorType: "configuration_error" };
       }
       S.sentTo.push(o.to);
+      S.sentHtml.push(o.html);
       return { success: true, messageId: `m-${o.to}` };
     },
   },
@@ -170,6 +172,7 @@ beforeEach(() => {
   S.failFor = new Set();
   S.suppressed = new Set();
   S.sentTo = [];
+  S.sentHtml = [];
   S.deducted = [];
   S.refunds = [];
   S.events = [];
@@ -177,6 +180,17 @@ beforeEach(() => {
   S.campaign = { id: 9, name: "October list", type: "email", subject: "About your parcel", content: "Hi {{firstName}}" };
   S.debitTakes = null;
   S.txThrowsFor = null;
+});
+
+describe("campaign email: the message is filled from the lead", () => {
+  it.each(["Hi {{firstName}} {{lastName}}", "<p>Hi {{firstName}} {{lastName}}</p>"])("a lead's name in %j is words, never markup", async (content) => {
+    S.campaign = { id: 9, name: "October list", type: "email", subject: "About your parcel", content };
+    S.leads.set(1, lead(1, { firstName: "Ana <b>", lastName: "Neil & Co" }));
+    await (await handler())(req([1]), res());
+    expect(S.sentHtml).toHaveLength(1);
+    expect(S.sentHtml[0]).toContain("Ana &lt;b&gt; Neil &amp; Co");
+    expect(S.sentHtml[0]).not.toContain("<b>");
+  });
 });
 
 describe("campaign email: opted-out leads are not in the audience", () => {

@@ -7,11 +7,15 @@ const h = vi.hoisted(() => ({ api: vi.fn(), book: vi.fn(), toast: vi.fn(), clien
 vi.mock("@/lib/queryClient", async () => {
   const { QueryClient } = await import("@tanstack/react-query");
   h.client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, queryFn: async () => [] }, mutations: { retry: false } } });
-  return { queryClient: h.client, apiRequest: h.api, fetchJsonArray: h.book };
+  return {
+    queryClient: h.client, apiRequest: h.api, fetchJsonArray: h.book,
+    generateIdempotencyKey: () => "one-key-per-text",
+    ApiError: class ApiError extends Error {},
+  };
 });
 vi.mock("@/components/layout-sidebar", () => ({ Sidebar: () => null, useSidebarCollapsed: () => ({ isCollapsed: false }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
-vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn() }));
+vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn(), usePageName: () => "" }));
 vi.mock("@/hooks/use-scroll-restoration", () => ({ useScrollRestoration: vi.fn() }));
 vi.mock("@/hooks/usePaxNeedsYou", () => ({ usePaxNeedsYouCount: () => ({ count: 0 }) }));
 vi.mock("@/components/provider-readiness-banner", () => ({ ProviderReadinessBanner: () => null, ProviderStatusIndicator: () => null }));
@@ -50,7 +54,7 @@ it("resolves the older contact by ID, supports search and sends the real SMS hoo
   await select(); await fill('[data-testid="input-sms-message"]', "Reviewed reply");
   const send = container.querySelector<HTMLButtonElement>('[data-testid="button-send-sms"]')!;
   expect(send.disabled).toBe(false); await act(async () => send.click()); await flush();
-  expect(h.api).toHaveBeenCalledWith("POST", "/api/leads/9001/sms", { message: "Reviewed reply" });
+  expect(h.api).toHaveBeenCalledWith("POST", "/api/leads/9001/sms", { message: "Reviewed reply" }, { idempotencyKey: "one-key-per-text" }); // 2027-01-01: the text carries its key, so sending again can't send it twice
 });
 it("retains a typed draft through a contact lookup failure and successful retry", async () => {
   h.api.mockRejectedValue(new Error("503: unavailable"));

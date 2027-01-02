@@ -62,7 +62,7 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
   /** What hangs off one lead. `theirs` hangs off the teammate's lead, `own` off the limited person's, `none` exists nowhere. */
   const none = 2_000_000_000;
   const linked = () => ({
-    lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, queued: none, document: none, version: none, signature: none,
+    lead: none, property: none, deal: none, note: none, buyer: none, qualification: none, dossier: none, document: none, version: none, signature: none,
     package: none, message: none, conversation: none, offer: none, sellerMessage: none, letter: none,
     task: none, assignment: none, prequalification: none, reservation: none, analysis: none, reminder: none,
   });
@@ -168,7 +168,6 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
       set.buyer = (await insert(schema.buyerProfiles, { organizationId, leadId: set.lead, profileType: "individual", isActive: true })).id;
       set.qualification = (await insert(schema.buyerQualifications, { organizationId, buyerProfileId: set.buyer, status: "qualified", notes: name, assessment: { overallScore: 40, riskLevel: "high", strengths: [], concerns: [name, "a"], recommendations: [], closingProbability: 1 } })).id;
       set.dossier = (await insert(schema.dueDiligenceDossiers, { organizationId, propertyId: set.property, status: "completed", executiveSummary: name })).id;
-      set.queued = (await insert(schema.dueDiligenceDossiers, { organizationId, propertyId: set.property, status: "queued" })).id;
       set.document = (await insert(schema.generatedDocuments, { organizationId, dealId: set.deal, name: `Agreement with ${name}`, type: "purchase_agreement", content: name, status: "draft" })).id;
       set.version = (await insert(schema.documentVersions, { organizationId, documentId: set.document, documentType: "generated", version: 1, content: name })).id;
       set.signature = (await insert(schema.signatures, { organizationId, documentId: set.document, signerName: name, signerRole: "seller", signatureData: "x", signatureType: "typed", consentGiven: true })).id;
@@ -458,11 +457,9 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     // Due diligence, buyers and money.
     ["GET", (r) => `/api/due-diligence/${r.property}/owner`],
     ["GET", (r) => `/api/due-diligence/${r.property}/dd-report`],
-    ["POST", (r) => `/api/due-diligence/request/${r.property}`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}/summary`],
     ["GET", (r) => `/api/due-diligence/dossier/${r.dossier}/recommendation`],
-    ["POST", (r) => `/api/due-diligence/${r.queued}/run`],
     ["GET", (r) => `/api/ai/due-diligence/${r.dossier}`],
     ["POST", () => "/api/ai/due-diligence/request", (r) => ({ propertyId: r.property })],
     ["GET", (r) => `/api/buyer-qualification/${r.qualification}/report`],
@@ -693,6 +690,13 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
 
   it("restoring a version of someone else's document answers a VA like a version that does not exist", async () => {
     const restore = (u: string, id: number) => post(u, `/api/documents/versions/${id}/restore`, {});
+    const both = inArray(schema.generatedDocuments.id, [own.document, theirs.document]);
+    // 2026-12-31: a document out for signature can't go back to earlier wording, whoever
+    // asks. The requests above send both, so they are drafts again for the rest of this.
+    await db.update(schema.generatedDocuments).set({ status: "pending_signature" }).where(both);
+    const sent = await restore(owner, own.version);
+    expect.soft([sent.status, sent.body.message]).toEqual([400, expect.stringContaining("Only a draft can go back")]);
+    await db.update(schema.generatedDocuments).set({ status: "draft" }).where(both);
     const [hidden, missing] = [await restore(va, theirs.version), await restore(va, nowhere.version)];
     expect.soft([hidden.status, hidden.body.message]).toEqual([missing.status, missing.body.message]);
     expect.soft([(await restore(va, own.version)).status, (await restore(owner, theirs.version)).status, (await restore(teammate, theirs.version)).status]).toEqual([200, 200, 200]);
@@ -702,12 +706,20 @@ describeReal("REST, for a person limited to their assigned leads (real DB)", () 
     const unread = async (u: string) => (await get(u, "/api/inbox/unread-count")).body.count;
     const total = async (u: string) => (await get(u, "/api/inbox/unified")).body.emailTotal;
     await db.update(schema.inboxMessages).set({ isRead: false, isArchived: false }).where(inArray(schema.inboxMessages.organizationId, orgIds));
-    // Five messages. Theirs: the two from their own lead's address, and the one from an address on no lead.
+    // Five messages. Theirs: the two from their own lead's address. Until 2026-12-28 they also
+    // had the one from an address on no lead (founder decision: owners and admins sort those).
     expect.soft({
       unread: [await unread(owner), await unread(teammate), await unread(va)],
       total: [await total(owner), await total(teammate), await total(va)],
-    }).toEqual({ unread: [5, 5, 3], total: [5, 5, 3] });
-    expect.soft(textOf(await get(va, "/api/inbox"))).toContain("Unlinked");
+    }).toEqual({ unread: [5, 5, 2], total: [5, 5, 2] });
+    expect.soft(textOf(await get(va, "/api/inbox"))).not.toContain("nobody@elsewhere.test");
+    expect.soft(textOf(await get(owner, "/api/inbox"))).toContain("nobody@elsewhere.test");
+    // Pax answers from the same rule.
+    const { readInboxRepliesForPax } = await import("../../server/services/paxAccountReads");
+    const [{ id: vaMember }] = await db.select({ id: schema.teamMembers.id }).from(schema.teamMembers).where(eq(schema.teamMembers.userId, va));
+    const toldByPax = async (leadScope?: { assignedTo: number }) => (await readInboxRepliesForPax(orgIds[0], { days: 90, limit: 50, leadScope })).emailReplies.map((m) => m.from);
+    expect.soft((await toldByPax()).some((from) => from.includes("nobody@elsewhere.test"))).toBe(true);
+    expect.soft(await toldByPax({ assignedTo: vaMember })).toHaveLength(2);
     // And it can neither be opened nor answered by its id.
     const draft = (u: string) => post(u, "/api/ai/draft-reply", { messageId: unlinked });
     expect.soft([(await get(va, `/api/inbox/${unlinked}`)).status, (await draft(va)).status]).toEqual([404, 404]);

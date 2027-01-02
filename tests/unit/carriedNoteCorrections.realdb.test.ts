@@ -3,7 +3,8 @@
  * routes against a real Postgres (note hunt 3, findings N3 and N5):
  *
  *  - record a payment as extra principal (POST /api/payments, extraPrincipal);
- *  - take back a payment recorded by hand (POST /api/payments/:id/reverse).
+ *  - take back a payment recorded by hand (POST /api/payments/:id/reverse), and,
+ *    through the same route, a card payment whose dispute was lost.
  *
  * The audit entries are really written: the reversal reads what the note was
  * before the payment from them. SYNTHETIC data.
@@ -19,6 +20,13 @@ useRealDb("carriedNoteCorrections");
 const MAIL = vi.hoisted(() => ({ sent: 0 }));
 vi.mock("../../server/services/emailService", () => ({
   emailService: { sendEmail: async () => (MAIL.sent++, { success: true, messageId: "m" }) },
+}));
+
+const stripe = vi.hoisted(() => ({ session: "" }));
+vi.mock("../../server/stripeClient", () => ({
+  getUncachableStripeClient: async () => ({
+    checkout: { sessions: { list: async () => ({ data: [{ id: stripe.session, metadata: { type: "borrower_portal_payment" } }] }) } },
+  }),
 }));
 
 const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -160,6 +168,161 @@ describe.runIf(realDbAvailable)("corrections on a carried note (real DB, real ro
   }
   const interestOf = async (id: number) =>
     (await ledger(id)).filter((p) => p.status === "completed").reduce((s, p) => s + cents(p.interestAmount), 0);
+
+  describe("a card payment whose dispute was lost", () => {
+    let k = 0;
+    /** November and December paid by card; the bank then took November back. */
+    async function disputed(over: Partial<typeof schema.payments.$inferInsert> = {}, note: Parameters<typeof makeNote>[0] = {}) {
+      const { id } = await makeNote(note);
+      const before = await state(id);
+      const nov = await record(id, "500", "2026-11-01");
+      const dec = await record(id, "500", "2026-12-01");
+      const session = `cs_${suffix}_${++k}`;
+      await db.update(schema.payments).set({
+        transactionId: session, paymentMethod: "card", disputeId: `dp_${suffix}_${k}`, disputeStatus: "lost",
+        disputeAmountCents: 50_000, disputeClosedAt: noon("2026-12-08"), ...over,
+      }).where(d.eq(schema.payments.id, nov.body.id));
+      return { id, before, session, payment: nov.body.id as number, later: dec.body.id as number, dispute: `dp_${suffix}_${k}` };
+    }
+    const lost = (id: number, more: Json = {}) => reverse(id, "dispute_lost", more);
+    /** A refund the lender made at Stripe, as the webhook reports it: the total so far, no list. */
+    const refund = async (session: string, totalCents: number) => {
+      stripe.session = session;
+      const { WebhookHandlers } = await import("../../server/webhookHandlers");
+      await WebhookHandlers.processBorrowerPaymentRefund(
+        { id: `ch_${session}`, amount_refunded: totalCents, payment_intent: `pi_${session}`, created: noon("2026-12-09").getTime() / 1000 } as never,
+        "acct_lender",
+      );
+    };
+
+    it("comes off the day the dispute closed, with a later payment on top of it: principal back, interest off, due date kept", async () => {
+      const x = await disputed();
+      const paid = await state(x.id);
+      const [nov] = await ledger(x.id);
+      const out = await lost(x.payment);
+      expect(out.status, JSON.stringify(out.body)).toBe(200);
+
+      const rows = await ledger(x.id);
+      expect(rows).toHaveLength(3);
+      const taken = rows[2];
+      expect([taken.amount, taken.principalAmount, taken.interestAmount].map(cents)).toEqual([-50_000, -cents(nov.principalAmount), -cents(nov.interestAmount)]);
+      expect(taken).toMatchObject({ status: "completed", paymentDate: noon("2026-12-08"), dueDate: nov.dueDate });
+      expect(taken.failureReason).toBe(`The borrower's bank took this payment back (dispute ${x.dispute})`);
+      expect(rows[0], "history is kept").toMatchObject({ status: "completed", amount: nov.amount });
+      expect(await state(x.id)).toEqual({ ...paid, balance: paid.balance + cents(nov.principalAmount), completed: rows.map((r) => r.id) });
+      const [note] = await db.select().from(schema.notes).where(d.eq(schema.notes.id, x.id));
+      expect(out.body).toMatchObject({ remainingBalanceCents: cents(note.currentBalance), nextPaymentDate: note.nextPaymentDate, noteStatus: note.status });
+      const [app] = await db.select().from(regz.paymentApplications).where(d.eq(regz.paymentApplications.paymentId, String(taken.id)));
+      expect(app).toMatchObject({ appliedToPrincipalCents: -cents(nov.principalAmount), appliedToInterestCents: -cents(nov.interestAmount), organizationId: orgId });
+
+      const { lostDisputeIsBooked, disputeWasLost } = await import("../../shared/notes/lostDispute");
+      expect([disputeWasLost(rows[0]), lostDisputeIsBooked(rows[0], rows), lostDisputeIsBooked(rows[0], rows.slice(0, 2))]).toEqual([true, true, false]);
+    });
+
+    it("a second click, or two at once, takes it off once", async () => {
+      const x = await disputed();
+      const paid = await state(x.id);
+      const principal = cents((await ledger(x.id))[0].principalAmount);
+      const both = await Promise.all([lost(x.payment), lost(x.payment)]);
+      expect(both.map((o) => o.status)).toEqual([200, 200]);
+      expect((await lost(x.payment)).body.replayed).toBe(true);
+      expect(await ledger(x.id)).toHaveLength(3);
+      expect((await state(x.id)).balance).toBe(paid.balance + principal);
+    });
+
+    it("reopens a note the payment had paid off", async () => {
+      const x = await disputed();
+      await db.update(schema.notes).set({ currentBalance: "0", status: "paid_off" }).where(d.eq(schema.notes.id, x.id));
+      const principal = cents((await ledger(x.id))[0].principalAmount);
+      const out = await lost(x.payment);
+      expect(out.body.noteStatus).toBe("active");
+      expect(await state(x.id)).toMatchObject({ status: "active", balance: principal });
+    });
+
+    it("only what the bank took comes off, and never more than refunds left", async () => {
+      const part = await disputed({ disputeAmountCents: 20_000 });
+      expect((await lost(part.payment)).status).toBe(200);
+      expect(cents((await ledger(part.id))[2].amount)).toBe(-20_000);
+
+      const refunded = await disputed();
+      await refund(refunded.session, 20_000);
+      expect((await lost(refunded.payment)).status).toBe(200);
+      const rows = await ledger(refunded.id);
+      expect(rows.slice(2).map((r) => cents(r.amount))).toEqual([-20_000, -30_000]);
+      expect(rows.filter((r) => r.id !== refunded.later).reduce((sum, r) => sum + cents(r.interestAmount), 0)).toBe(0);
+
+      const all = await disputed();
+      await refund(all.session, 50_000);
+      const out = await lost(all.payment);
+      expect([out.status, out.body.error]).toEqual([409, "NOTHING_LEFT_TO_TAKE_OFF"]);
+    });
+
+    it("refunds booked while it runs took the rest: the lender is told so, and sees no error", async () => {
+      const x = await disputed();
+      const post = kernel.postServicedNoteCardRefundReversals;
+      vi.spyOn(kernel, "postServicedNoteCardRefundReversals").mockImplementationOnce(async (input) => {
+        await refund(x.session, 50_000);
+        return post(input);
+      });
+      const out = await lost(x.payment);
+      expect([out.status, out.body.error]).toEqual([409, "NOTHING_LEFT_TO_TAKE_OFF"]);
+      expect((await ledger(x.id)).slice(2).map((r) => cents(r.amount))).toEqual([-50_000]);
+    });
+
+    it("a refund that arrives after it is still booked in full", async () => {
+      const x = await disputed({ disputeAmountCents: 20_000 });
+      await lost(x.payment);
+      await refund(x.session, 30_000);
+      await refund(x.session, 30_000);
+      const rows = await ledger(x.id);
+      expect(rows.slice(2).map((r) => cents(r.amount))).toEqual([-20_000, -30_000]);
+    });
+
+    it("a refund heard of late, or at the same moment, never takes the book past the payment", async () => {
+      const x = await disputed();
+      const [nov] = await ledger(x.id);
+      const paid = await state(x.id);
+      await lost(x.payment);
+      await refund(x.session, 20_000);
+      expect((await ledger(x.id)).slice(2).map((r) => cents(r.amount))).toEqual([-50_000]);
+      expect((await state(x.id)).balance).toBe(paid.balance + cents(nov.principalAmount));
+
+      for (let i = 0; i < 8; i++) {
+        const y = await disputed();
+        const [first] = await ledger(y.id);
+        const before = await state(y.id);
+        const [out] = await Promise.all([lost(y.payment), refund(y.session, 20_000)]);
+        expect(out.status, JSON.stringify(out.body)).toBe(200);
+        const back = (await ledger(y.id)).slice(2);
+        const total = (part: "amount" | "principalAmount" | "interestAmount") => back.reduce((sum, r) => sum + cents(r[part]), 0);
+        expect([total("amount"), total("principalAmount"), total("interestAmount")]).toEqual([-50_000, -cents(first.principalAmount), -cents(first.interestAmount)]);
+        expect((await state(y.id)).balance).toBe(before.balance + cents(first.principalAmount));
+      }
+    });
+
+    it.each([
+      ["open", { disputeStatus: "needs_response", disputeClosedAt: null }],
+      ["won", { disputeStatus: "won" }],
+      ["never disputed", { disputeId: null, disputeStatus: null }],
+      ["returned and already off the book", { status: "failed" }],
+    ])("is refused when the dispute is %s", async (_name, over) => {
+      const x = await disputed(over);
+      const before = await state(x.id);
+      const out = await lost(x.payment);
+      expect([out.status, out.body.error]).toEqual([409, "DISPUTE_NOT_LOST"]);
+      expect(await state(x.id)).toEqual(before);
+      expect(await ledger(x.id)).toHaveLength(2);
+    });
+
+    it("is the owner's or an admin's to do, in their own organization, on a note that still exists", async () => {
+      const x = await disputed();
+      expect((await lost(x.payment, { user: { id: MEMBER } })).status).toBe(403);
+      expect((await lost(x.payment, { organization: { id: otherOrgId } })).status).toBe(404);
+      await db.update(schema.notes).set({ deletedAt: NOW }).where(d.eq(schema.notes.id, x.id));
+      expect((await lost(x.payment)).status).toBe(404);
+      expect(await ledger(x.id)).toHaveLength(2);
+    });
+  });
 
   describe("extra principal", () => {
     it("$1,000 on Oct 15, then two regular payments: interest $313.82, balance $18,313.82", async () => {

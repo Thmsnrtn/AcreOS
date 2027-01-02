@@ -39,9 +39,11 @@
  *   landlord says they received on their own rails; the hosted legs are
  *   Stripe TEST mode on the org's own connected account.
  *
- * DATES: every lease date derives from the run's own clock (UTC, the
- * generator's and the cycle's calendar), so which charges are late is a
- * property of the walk, not of the day the spec was written.
+ * DATES: every lease date derives from the run's own clock in UTC, so which
+ * charges are late is a property of the walk, not of the day the spec was
+ * written. The generator bills through the account's own today, so the walk's
+ * account is put on UTC first: on Eastern time the walk failed every evening
+ * of a month's last day, when it was already the 1st in UTC (2027-01-01).
  */
 import { defineWalkSpec } from "../walk-spec";
 import type { StepObservation, WalkContext, WalkSpec } from "../walk-spec";
@@ -85,7 +87,7 @@ export const BH_LEASES = [
 /**
  * The seller's rent roll, as the operator pastes it into the units panel:
  * `label, tenant first, tenant last, monthly rent`, one row per unit (the
- * fixed four-column contract of `parseRentRollPaste` in
+ * short form of the fixed columns `parseRentRollPaste` reads, in
  * shared/rental/unitInventory.ts). A row with both name columns empty is a
  * vacant unit, and its rent is the asking rent.
  */
@@ -102,6 +104,12 @@ export const RENT_ROLL_ROWS = [
   { unit: "102", tenantFirst: undefined, tenantLast: undefined, rentCents: 110_000, isVacant: true },
   { unit: "103", tenantFirst: "Omar", tenantLast: "Synthetic", rentCents: 97_500, isVacant: false },
 ];
+
+/** The account keeps the calendar this spec counts its dates on. The rehearsal's driver makes its account on UTC. */
+async function keepUtc(ctx: WalkContext): Promise<void> {
+  const res = await ctx.api("PATCH", "/api/organization", { timezone: "Etc/UTC" });
+  ctx.check(res.status === 200, `the account must take the walk's time zone, got ${fail(res)}`);
+}
 
 async function createProperty(ctx: WalkContext, key: string, extra: Record<string, unknown>): Promise<number> {
   const res = await ctx.api("POST", "/api/properties", {
@@ -225,7 +233,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
   title: "Buy-and-hold journey — underwrite to the rent loop, the rent-roll import and the landlord's own rails",
   version: 1,
   fences: { noSend: true, noRealMoney: true, stagingOnly: true },
-  org: { businessType: "buy_and_hold", nameSuffix: "Rentals Co", skipSampleData: true },
+  org: { businessType: "buy_and_hold", nameSuffix: "Rentals Co", timezone: "UTC", skipSampleData: true },
   realdbRoutes: [
     { kind: "register", module: "../../../server/routes-properties", exportName: "registerPropertyRoutes" },
     { kind: "router", module: "../../../server/routes-buy-and-hold-underwriting", mount: "/api/buy-and-hold" },
@@ -281,6 +289,7 @@ export const buyAndHoldWalk: WalkSpec = defineWalkSpec({
         ctx.check(patch.status === 200, `PATCH /api/organization must return 200, got ${fail(patch)}`);
         const provision = await ctx.api("POST", "/api/onboarding/provision", { businessType: "buy_and_hold" });
         ctx.check(provision.status === 200 && body(provision).organizationUpdated === true, `provisioning must update the org, got ${fail(provision)}`);
+        await keepUtc(ctx);
         const persona = await ctx.api("PUT", "/api/me/persona", { persona: "landlord" });
         ctx.check(persona.status === 200, `PUT /api/me/persona must return 200, got ${fail(persona)}`);
         const complete = await ctx.api("POST", "/api/onboarding/complete", { businessType: "buy_and_hold", seedSampleData: false });

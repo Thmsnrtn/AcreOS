@@ -96,6 +96,11 @@ function freePlanAllows(): string {
   return `${leads} leads, ${properties} properties and ${notes} notes`;
 }
 
+/** What else changes on Free, from the same table. */
+function freePlanStops(): string {
+  return `Pax answers ${TIER_LIMITS.free.ai_requests} messages a month on Free, and starting a new campaign needs a plan. Campaigns you already made stay.`;
+}
+
 // ---------------------------------------------------------------------------
 // Kind catalogue — props types + render + category.
 //
@@ -307,7 +312,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
             ? "Your trial ends within a day"
             : `${p.daysLeft} days left on your trial`,
         bodyHtml: paragraphs(
-          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is about to end. After that your account is on the Free plan: everything you added stays and stays readable, and adding more is limited to what Free allows (${freePlanAllows()}).\n\nTo keep working at Pro's limits, choose a plan. No pressure either way.`,
+          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is about to end. After that your account is on the Free plan: everything you added stays and stays readable, and adding more is limited to what Free allows (${freePlanAllows()}).\n\n${freePlanStops()}\n\nTo keep working at Pro's limits, choose a plan. No pressure either way.`,
         ),
         ctaText: "Choose a plan",
         ctaUrl: p.upgradeUrl ?? `${APP_URL}/settings#billing`,
@@ -322,7 +327,7 @@ export const EMAIL_KINDS: EmailKindRegistry = {
       html: shell({
         heading: "Your trial has ended",
         bodyHtml: paragraphs(
-          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is over and your account is now on the Free plan. Nothing was removed: everything you added is still there to read, and teammates you invited still have access.\n\nFree allows ${freePlanAllows()}. If you have more than that, you keep it, but adding new ones waits until you choose a plan.`,
+          `Hi ${p.firstName ?? "there"},\n\nYour free Pro trial is over and your account is now on the Free plan. Nothing was removed: everything you added is still there to read, and teammates you invited still have access.\n\nFree allows ${freePlanAllows()}. If you have more than that, you keep it, but adding new ones waits until you choose a plan.\n\n${freePlanStops()}`,
         ),
         ctaText: "Choose a plan",
         ctaUrl: p.upgradeUrl ?? `${APP_URL}/settings#billing`,

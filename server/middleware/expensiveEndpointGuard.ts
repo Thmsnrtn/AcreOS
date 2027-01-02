@@ -73,24 +73,21 @@ const TIER_DAILY_USD_BUDGET: Record<string, number> = {
 // must not exclude an org whose window is still open. The window itself is the
 // test (services/trialWindow.ts), the same one every other trial reader uses.
 
+type DailyBudgetOrg = AuthenticatedRequest["organization"] & {
+  orgAiQuotaDailyUsd?: string | number | null;
+  trialEndsAt?: Date | string | null;
+};
+
 /**
  * Resolve the effective daily USD cap for the org:
- *   1. Founder / enterprise → 0 (unlimited)
+ *   1. Enterprise → 0 (unlimited); a founder never gets here
  *   2. Org-level override (organizations.orgAiQuotaDailyUsd > 0)
  *   3. Trial tier if trialEndsAt is in the future (an open trial window;
  *      trialUsed records that a trial was granted, not that it ended)
  *   4. Tier default from TIER_DAILY_USD_BUDGET
  *   5. Free-tier floor
  */
-function resolveDailyBudgetUsd(req: AuthenticatedRequest): number {
-  const org = req.organization as
-    | (AuthenticatedRequest["organization"] & {
-        orgAiQuotaDailyUsd?: string | number | null;
-        trialEndsAt?: Date | string | null;
-        trialUsed?: boolean | null;
-      })
-    | undefined;
-  if (req.isFounder) return 0;
+function resolveDailyBudgetUsd(org: DailyBudgetOrg | undefined): number {
   const tier = (org?.subscriptionTier ?? "free").toLowerCase();
   if (tier === "enterprise" || tier === "founder") return 0;
 
@@ -136,6 +133,40 @@ interface GuardOptions {
   label: string;
   /** Per-user requests/minute cap. */
   perMinute: number;
+}
+
+/**
+ * The org's AI budget for today, when it is used up; null while there is room
+ * (or the plan has no daily budget). Asked by the guard below, and by the
+ * scheduled-prompt runner, which has no request.
+ */
+export async function dailyAiBudgetSpent(
+  orgId: number,
+  org: DailyBudgetOrg | undefined,
+  opts: { isFounder?: boolean; label: string },
+): Promise<{ capUsd: number; usedToday: number; message: string } | null> {
+  if (opts.isFounder) return null;
+  const capUsd = resolveDailyBudgetUsd(org);
+  if (capUsd <= 0) return null; // Unlimited tier.
+
+  let usedToday = 0;
+  try {
+    usedToday = await sumTodayUsd(orgId);
+  } catch (err) {
+    // Accounting read failure must not block users. Log + pass.
+    logger.warn("[expensiveEndpointGuard] sumTodayUsd failed — failing open", {
+      metadata: { orgId, label: opts.label, error: err instanceof Error ? err.message : String(err) },
+    });
+    return null;
+  }
+  if (usedToday < capUsd) return null;
+  return {
+    capUsd,
+    usedToday,
+    message:
+      `You've hit today's AI budget for your plan ($${capUsd.toFixed(2)}). ` +
+      `Upgrade your plan or wait until tomorrow — the budget resets at 00:00 UTC.`,
+  };
 }
 
 /**
@@ -210,25 +241,10 @@ export function expensiveEndpointGuard(opts: GuardOptions) {
     }
 
     // Step 2: per-org daily USD budget.
-    if (req.isFounder) return next();
     const orgId = req.organizationId;
     if (!orgId) return next(); // Pre-org request (rare on these routes).
-
-    const capUsd = resolveDailyBudgetUsd(req);
-    if (capUsd <= 0) return next(); // Unlimited tier.
-
-    let usedToday = 0;
-    try {
-      usedToday = await sumTodayUsd(orgId);
-    } catch (err) {
-      // Accounting read failure must not block users. Log + pass.
-      logger.warn("[expensiveEndpointGuard] sumTodayUsd failed — failing open", {
-        metadata: { orgId, label: opts.label, error: err instanceof Error ? err.message : String(err) },
-      });
-      return next();
-    }
-
-    if (usedToday >= capUsd) {
+    const spent = await dailyAiBudgetSpent(orgId, req.organization, { isFounder: req.isFounder, label: opts.label });
+    if (spent) {
       // Soft-degrade — structured payload, never silent.
       return Errors.limitExceeded(
         res,
@@ -236,13 +252,11 @@ export function expensiveEndpointGuard(opts: GuardOptions) {
           route: opts.label,
           lane: "per-org-daily-budget",
           tier: (req.organization?.subscriptionTier ?? "free"),
-          usedUsdToday: Number(usedToday.toFixed(4)),
-          capUsd,
+          usedUsdToday: Number(spent.usedToday.toFixed(4)),
+          capUsd: spent.capUsd,
           retryAfterSeconds: secondsUntilUtcMidnight(),
           reason: "daily_budget_exhausted",
-          message:
-            `You've hit today's AI budget for your plan ($${capUsd.toFixed(2)}). ` +
-            `Upgrade your plan or wait until tomorrow — the budget resets at 00:00 UTC.`,
+          message: spent.message,
           upgradeUrl: "/settings#billing",
         },
         { docsSlug: "ai-daily-budget" },

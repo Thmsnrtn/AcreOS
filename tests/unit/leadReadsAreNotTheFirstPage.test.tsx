@@ -151,7 +151,6 @@ const WHOLE_LIST_READERS: Record<string, string> = {
   "client/src/components/command-palette.tsx": "instant local matches while the server search runs",
   "client/src/pages/pipeline.tsx": "walks every page (fetchAllPages, to 20,000)",
   "client/src/components/dashboard/type-specific-widgets.tsx": "server totals; page-derived counts are labelled partial",
-  "client/src/hooks/useOfflineSync.ts": "the offline 'recent items' cache",
   "client/src/components/maps/PersonaMapStrip.tsx": "reads `total` only (pageSize=1)",
   "client/src/components/feature-hints.tsx": "reads `total` only (limit=0)",
 };
@@ -225,6 +224,8 @@ describe("DEFECT-0169 — no new picker, lookup or count on the first page", () 
     const src = stripComments(readFileSync(resolve(ROOT, "client/src/components/campaigns-content.tsx"), "utf8"));
     expect(src).not.toMatch(/\{leads\?\.length \|\| 0\}/);
     expect(src).not.toMatch(/leadCount = Array\.isArray\(leads\) \? leads\.length/);
-    expect(src.match(/total: leadTotal/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // 3 until 2026-12-31: the third was the old mail dialog, which ticked the
+    // loaded leads. It now uses the paged recipient picker.
+    expect(src.match(/total: leadTotal/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 });

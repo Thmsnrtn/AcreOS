@@ -257,10 +257,14 @@ describe("population: writers that bypass the repository cannot store an arbitra
     "server/services/tax/landExit.ts": "names-no-land-status",
     // L-DEF-2: closing an acquisition deal marks its parcel owned (properties.status); land status is never named or carried.
     "server/storage/dealRepo.ts": "names-no-land-status",
-    // Taking back what a close wrote (2026-12-28): properties.status, purchase price and date only.
+    // Taking back what a close wrote (2026-12-28): properties.status, purchase and sold prices and dates only.
     "server/storage/parcelAtClose.ts": "names-no-land-status",
+    // Closing a sale (2026-12-30): properties.status, sold price and date only.
+    "server/storage/saleAtClose.ts": "names-no-land-status",
     // Pax notes: appends to dueDiligenceData.researchNotes only.
     "server/storage/paxNotes.ts": "names-no-land-status",
+    // A lookup run (2026-12-31): its readings, their status and date, under a row lock; no other column.
+    "server/services/property/savePropertyReadings.ts": "names-no-land-status",
     // server/services/import.ts was deleted as unreferenced (#328).
   };
 

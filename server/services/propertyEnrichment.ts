@@ -5,6 +5,8 @@ import { recordSourceSuccess, recordSourceFailure } from "./dataQualityMonitor";
 import { logger } from "../utils/logger";
 import { claimsFromEnrichment } from "./evidence/enrichmentToClaims";
 import { recordClaims } from "./evidence/evidenceStore";
+import { keepEarlierReadings, type KeptReadings } from "./property/earlierReadings";
+import { savePropertyReadings } from "./property/savePropertyReadings";
 import { clock } from "../utils/clock";
 import { hazardRisk } from "@shared/property/hazardRisk";
 import { earthquakeAndWildfire } from "./femaRiskIndex";
@@ -31,8 +33,8 @@ export interface EnrichmentResult {
   hazards?: {
     floodZone?: string;
     floodRisk?: "low" | "medium" | "high";
+    /** At the pin only. The lookup asks about one point, never a share of the land. */
     wetlandsPresent?: boolean;
-    wetlandsPercentage?: number;
     earthquakeRisk?: "low" | "medium" | "high";
     wildfireRisk?: "low" | "medium" | "high";
     nearbySuperfundSites?: number;
@@ -75,50 +77,33 @@ export interface EnrichmentResult {
     source?: string;
   };
   
-  infrastructure?: {
-    nearestHospitalMiles?: number;
-    nearestFireStationMiles?: number;
-    nearestSchoolMiles?: number;
-    nearestAirportMiles?: number;
-    nearbyHospitals?: number;
-    nearbyFireStations?: number;
-    nearbySchools?: number;
-    accessScore?: number;
-  };
-  
   demographics?: {
     population?: number;
     medianIncome?: number;
     medianHomeValue?: number;
-    povertyRate?: number;
-    collegeEducated?: number;
+    ownerOccupancyRate?: number;
+    vacancyRate?: number;
   };
   
+  /**
+   * Whether the pin itself is on the land. Null: that source did not answer.
+   * The keys were `nearBLM` and so on until 2026-12-31, and could only ever
+   * say no; a record saved then has the old keys, which nothing reads.
+   */
   publicLands?: {
-    nearBLM?: boolean;
-    nearUSFS?: boolean;
-    nearNPS?: boolean;
-    federalLandWithinMiles?: number;
+    onBLM: boolean | null;
+    onUSFS: boolean | null;
+    onNPS: boolean | null;
   };
   
+  /** Highway names within five miles. Null: the source did not answer. */
   transportation?: {
-    nearestHighwayMiles?: number;
-    nearestBridgeMiles?: number;
-    nearestRailMiles?: number;
-    roadAccessScore?: number;
+    highwaysWithin5Miles: string[] | null;
   };
   
-  water?: {
-    nearestStreamMiles?: number;
-    nearestWaterBodyMiles?: number;
-    waterAvailabilityScore?: number;
-  };
-  
+  /** Risk only. The others needed distances no source returns (2026-12-31). */
   scores?: {
-    investmentScore?: number;
-    developmentScore?: number;
     riskScore?: number;
-    overallScore?: number;
   };
 
   elevation?: {
@@ -171,20 +156,11 @@ export interface EnrichmentResult {
   epaFacilities?: {
     totalCount?: number;
     superfundCount?: number;
-    airViolationCount?: number;
-    waterViolationCount?: number;
+    airPermitCount?: number;
+    waterPermitCount?: number;
     hazWasteCount?: number;
     riskLevel?: "low" | "medium" | "high";
     searchRadiusMiles?: number;
-    source?: string;
-  };
-
-  stormHistory?: {
-    tornadoRisk?: string;
-    hurricaneRisk?: string;
-    hailRisk?: string;
-    countyName?: string;
-    note?: string;
     source?: string;
   };
 
@@ -239,6 +215,9 @@ export interface EnrichmentResult {
    * lookup succeeds; failed categories appear in `errors` instead.
    */
   provenance?: Record<string, EnrichmentProvenance>;
+
+  /** Categories that did not answer this time, whose earlier reading was kept, and when that was read. */
+  kept?: KeptReadings;
 }
 
 /** Provenance for one successfully-enriched category. */
@@ -266,7 +245,6 @@ export const LAND_PROFILE_COORDINATE_CATEGORIES: LookupCategory[] = [
   "land_cover",
   "agricultural_values",
   "plss",
-  "water_resources",
   // Wave-2 Tier-1 signals — both are pure lat/lng lookups (USFS WHP raster,
   // FCC BDC availability), no county seeding required.
   "wildfire_hazard",
@@ -303,6 +281,11 @@ export class MissingCoordinatesError extends Error {
   }
 }
 
+const positive = (n: unknown): number | undefined => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined);
+const share = (n: unknown): number | undefined => (n === 0 ? 0 : positive(n));
+/** The lookup answers the land the pin is on, null for none, and undefined when that source did not answer. */
+const onLand = (found: unknown): boolean | null => (found === undefined ? null : found !== null);
+
 export class PropertyEnrichmentService {
   async enrichByCoordinates(
     latitude: number,
@@ -325,18 +308,15 @@ export class PropertyEnrichmentService {
       "wetlands",
       "soil",
       "environmental",
-      "infrastructure",
       "demographics",
       "public_lands",
       "transportation",
-      "water_resources",
       "elevation",
       "climate",
       "agricultural_values",
       "land_cover",
       "cropland",
       "epa_frs",
-      "storm_history",
       "plss",
       "watershed",
       "fema_nri",
@@ -418,7 +398,6 @@ export class PropertyEnrichmentService {
         case "wetlands":
           result.hazards = result.hazards || {};
           result.hazards.wetlandsPresent = data.hasWetlands;
-          result.hazards.wetlandsPercentage = data.percentage;
           break;
           
         case "soil":
@@ -434,66 +413,32 @@ export class PropertyEnrichmentService {
         case "environmental":
           result.environment = result.environment || {};
           // No list is no answer, not zero.
-          result.environment.epaFacilitiesNearby = Array.isArray(data.superfundSites) ? data.superfundSites.length : undefined;
+          result.environment.epaFacilitiesNearby = data.facilityCount ?? (Array.isArray(data.superfundSites) ? data.superfundSites.length : undefined);
           result.environment.epaRiskLevel = data.riskLevel;
-          break;
-          
-        case "infrastructure":
-          result.infrastructure = result.infrastructure || {};
-          if (data.hospitals) {
-            result.infrastructure.nearbyHospitals = data.hospitals.count;
-            result.infrastructure.nearestHospitalMiles = data.hospitals.nearestMiles;
-          }
-          if (data.fireStations) {
-            result.infrastructure.nearbyFireStations = data.fireStations.count;
-            result.infrastructure.nearestFireStationMiles = data.fireStations.nearestMiles;
-          }
-          if (data.schools) {
-            result.infrastructure.nearbySchools = data.schools.count;
-            result.infrastructure.nearestSchoolMiles = data.schools.nearestMiles;
-          }
-          result.infrastructure.accessScore = this.calculateAccessScore(result.infrastructure);
           break;
           
         case "demographics":
           result.demographics = result.demographics || {};
-          result.demographics.population = data.population;
-          result.demographics.medianIncome = data.medianIncome;
-          result.demographics.medianHomeValue = data.medianHomeValue;
-          result.demographics.povertyRate = data.povertyRate;
+          // The Census answers a figure it holds back with a large negative number.
+          result.demographics.population = positive(data.population);
+          result.demographics.medianIncome = positive(data.medianHouseholdIncome);
+          result.demographics.medianHomeValue = positive(data.medianHomeValue);
+          result.demographics.ownerOccupancyRate = share(data.ownerOccupancyRate);
+          result.demographics.vacancyRate = share(data.vacancyRate);
           break;
           
         case "public_lands":
-          result.publicLands = result.publicLands || {};
-          result.publicLands.nearBLM = data.blm?.count > 0;
-          result.publicLands.nearUSFS = data.usfs?.count > 0;
-          result.publicLands.nearNPS = data.nps?.count > 0;
+          result.publicLands = { onBLM: onLand(data.blmLand), onUSFS: onLand(data.usfsLand), onNPS: onLand(data.npsLand) };
           break;
           
         case "transportation":
-          result.transportation = result.transportation || {};
-          if (data.highways) {
-            result.transportation.nearestHighwayMiles = data.highways.nearestMiles;
-          }
-          if (data.bridges) {
-            result.transportation.nearestBridgeMiles = data.bridges.nearestMiles;
-          }
-          if (data.railroads) {
-            result.transportation.nearestRailMiles = data.railroads.nearestMiles;
-          }
-          result.transportation.roadAccessScore = this.calculateRoadScore(result.transportation);
+          result.transportation = {
+            highwaysWithin5Miles: Array.isArray(data.highways)
+              ? [...new Set((data.highways as Array<{ routeName?: unknown }>).map((h) => h.routeName).filter((n): n is string => typeof n === "string" && n.trim() !== ""))]
+              : null,
+          };
           break;
           
-        case "water_resources":
-          result.water = result.water || {};
-          if (data.streams) {
-            result.water.nearestStreamMiles = data.streams.nearestMiles;
-          }
-          if (data.waterBodies) {
-            result.water.nearestWaterBodyMiles = data.waterBodies.nearestMiles;
-          }
-          break;
-
         case "elevation":
           result.elevation = {
             elevationFeet: data.elevationFeet,
@@ -555,22 +500,11 @@ export class PropertyEnrichmentService {
           result.epaFacilities = {
             totalCount: data.totalCount,
             superfundCount: data.superfundCount,
-            airViolationCount: data.airViolationCount,
-            waterViolationCount: data.waterViolationCount,
+            airPermitCount: data.airPermitCount,
+            waterPermitCount: data.waterPermitCount,
             hazWasteCount: data.hazWasteCount,
             riskLevel: data.riskLevel,
             searchRadiusMiles: data.searchRadiusMiles,
-            source: data.source,
-          };
-          break;
-
-        case "storm_history":
-          result.stormHistory = {
-            tornadoRisk: data.tornadoRisk,
-            hurricaneRisk: data.hurricaneRisk,
-            hailRisk: data.hailRisk,
-            countyName: data.countyName,
-            note: data.note,
             source: data.source,
           };
           break;
@@ -657,18 +591,15 @@ export class PropertyEnrichmentService {
       }
     }
     
-    const { earthquakeRisk, wildfireRisk } = earthquakeAndWildfire({
-      earthquakeRating: result.femaNri?.earthquakeRisk,
-      wildfireRating: result.femaNri?.wildfireRisk,
-      whpClass: result.wildfireHazard?.whpClass,
-    });
-    if (earthquakeRisk || wildfireRisk) result.hazards = { ...result.hazards, earthquakeRisk, wildfireRisk };
-
-    this.calculateScores(result);
+    this.workOutRisk(result);
 
     if (Object.keys(provenance).length > 0) {
       result.provenance = provenance;
     }
+
+    // These two answer for several sources at once, so silence can arrive inside a success.
+    if (result.publicLands && Object.values(result.publicLands).includes(null)) errors.public_lands ??= "A source did not answer";
+    if (result.transportation?.highwaysWithin5Miles === null) errors.transportation ??= "The highway source did not answer";
 
     if (Object.keys(errors).length > 0) {
       result.errors = errors;
@@ -742,7 +673,9 @@ export class PropertyEnrichmentService {
       const daysSinceEnrichment = (clock.nowMs() - enrichedAt.getTime()) / (1000 * 60 * 60 * 24);
       if (daysSinceEnrichment < 30) {
         logger.info(`[PropertyEnrichment] Skipping enrichment for property ${propertyId} — enriched ${Math.round(daysSinceEnrichment)} days ago (< 30 day threshold). Use forceRefresh=true to override.`);
-        return (property.enrichmentData || {}) as unknown as EnrichmentResult;
+        const onFile = (property.enrichmentData || {}) as unknown as EnrichmentResult;
+        // Stored as text; every caller is told it is a date.
+        return { ...onFile, enrichedAt: new Date(onFile.enrichedAt ?? property.enrichedAt) };
       }
     }
 
@@ -761,9 +694,7 @@ export class PropertyEnrichmentService {
       forceRefresh,
     });
 
-    await this.savePropertyEnrichment(organizationId, propertyId, result);
-
-    return result;
+    return (await this.savePropertyEnrichment(organizationId, propertyId, result)) ?? result;
   }
   
   async enrichLead(organizationId: number, leadId: number, coordinates?: { latitude: number; longitude: number }, forceRefresh = false): Promise<EnrichmentResult | null> {
@@ -793,86 +724,24 @@ export class PropertyEnrichmentService {
     return result;
   }
   
-  private calculateAccessScore(infrastructure: EnrichmentResult["infrastructure"]): number {
-    if (!infrastructure) return 50;
-    
-    let score = 50;
-    
-    const hospitalDist = infrastructure.nearestHospitalMiles || 100;
-    if (hospitalDist < 5) score += 15;
-    else if (hospitalDist < 15) score += 10;
-    else if (hospitalDist < 30) score += 5;
-    else if (hospitalDist > 50) score -= 10;
-    
-    const fireDist = infrastructure.nearestFireStationMiles || 100;
-    if (fireDist < 5) score += 15;
-    else if (fireDist < 10) score += 10;
-    else if (fireDist < 20) score += 5;
-    else if (fireDist > 40) score -= 10;
-    
-    const schoolDist = infrastructure.nearestSchoolMiles || 100;
-    if (schoolDist < 5) score += 10;
-    else if (schoolDist < 15) score += 5;
-    else if (schoolDist > 40) score -= 5;
-    
-    return Math.max(0, Math.min(100, score));
-  }
-  
-  private calculateRoadScore(transportation: EnrichmentResult["transportation"]): number {
-    if (!transportation) return 50;
-    
-    let score = 50;
-    
-    const hwDist = transportation.nearestHighwayMiles || 100;
-    if (hwDist < 5) score += 20;
-    else if (hwDist < 15) score += 15;
-    else if (hwDist < 30) score += 10;
-    else if (hwDist > 60) score -= 15;
-    
-    return Math.max(0, Math.min(100, score));
-  }
-  
-  private calculateScores(result: EnrichmentResult): void {
+  /** What is worked out from the readings, so it is worked out again whenever they change. */
+  private workOutRisk(result: EnrichmentResult): void {
+    const { earthquakeRisk, wildfireRisk } = earthquakeAndWildfire({
+      earthquakeRating: result.femaNri?.earthquakeRisk,
+      wildfireRating: result.femaNri?.wildfireRisk,
+      whpClass: result.wildfireHazard?.whpClass,
+    });
+    if (earthquakeRisk || wildfireRisk) result.hazards = { ...result.hazards, earthquakeRisk, wildfireRisk };
+
     // No hazard reading means no risk score, not 0 (shared/property/hazardRisk.ts).
     const risk = hazardRisk(result.hazards);
-    let developmentScore = 50;
-    let investmentScore = 50;
-    
     if (result.hazards) {
       result.hazards.overallRiskScore = risk.score ?? undefined;
       result.hazards.overallRiskLevel = risk.level ?? undefined;
     }
-    
-    if (result.infrastructure?.accessScore) {
-      developmentScore = (developmentScore + result.infrastructure.accessScore) / 2;
-    }
-    
-    if (result.transportation?.roadAccessScore) {
-      developmentScore = (developmentScore + result.transportation.roadAccessScore) / 2;
-    }
-    
-    if (result.demographics?.medianIncome) {
-      if (result.demographics.medianIncome > 75000) investmentScore += 15;
-      else if (result.demographics.medianIncome > 50000) investmentScore += 10;
-      else if (result.demographics.medianIncome < 30000) investmentScore -= 10;
-    }
-    
-    // Investment and overall are worked out from the risk score.
-    if (risk.score === null) {
-      result.scores = { developmentScore: Math.round(developmentScore) };
-      return;
-    }
-    const riskScore = risk.score;
-    investmentScore = investmentScore - (riskScore * 0.3) + (developmentScore * 0.2);
-    
-    result.scores = {
-      riskScore,
-      developmentScore: Math.round(developmentScore),
-      investmentScore: Math.round(Math.max(0, Math.min(100, investmentScore))),
-      overallScore: Math.round((investmentScore + developmentScore - riskScore * 0.5) / 2),
-    };
+    result.scores = risk.score === null ? undefined : { riskScore: risk.score };
   }
-  
+
   private calculateCompleteness(enrichment: EnrichmentResult): { score: number; breakdown: Record<string, boolean> } {
     const breakdown: Record<string, boolean> = {
       flood: !!enrichment.hazards?.floodZone,
@@ -880,12 +749,9 @@ export class PropertyEnrichmentService {
       soil: !!enrichment.environment?.soilType,
       epaEnvironmental: enrichment.environment?.epaRiskLevel !== undefined,
       epaFacilities: enrichment.epaFacilities?.totalCount !== undefined,
-      stormHistory: !!enrichment.stormHistory?.tornadoRisk,
-      infrastructure: enrichment.infrastructure?.nearestHospitalMiles !== undefined,
       demographics: !!enrichment.demographics?.population,
-      publicLands: enrichment.publicLands !== undefined,
-      transportation: enrichment.transportation?.nearestHighwayMiles !== undefined,
-      water: enrichment.water?.nearestStreamMiles !== undefined,
+      publicLands: Object.values(enrichment.publicLands ?? {}).some((on) => typeof on === "boolean"),
+      transportation: Array.isArray(enrichment.transportation?.highwaysWithin5Miles),
       elevation: enrichment.elevation?.elevationFeet !== undefined,
       climate: enrichment.climate?.avgHighTempF !== undefined,
       agriculturalValues: enrichment.agriculturalValues?.stateAvgPerAcre !== undefined,
@@ -901,34 +767,30 @@ export class PropertyEnrichmentService {
     return { score, breakdown };
   }
 
-  private async savePropertyEnrichment(organizationId: number, propertyId: number, enrichment: EnrichmentResult): Promise<void> {
-    try {
-      const completeness = this.calculateCompleteness(enrichment);
-      await storage.updateProperty(propertyId, {
-        enrichmentData: {
-          ...enrichment,
-          lastEnrichedAt: clock.now().toISOString(),
-          completenessScore: completeness.score,
-          completenessBreakdown: completeness.breakdown,
-        } as any,
-        enrichmentStatus: "complete",
-        enrichedAt: clock.now(),
-      }, organizationId);
-
-      const categoriesEnriched = Object.keys(enrichment).filter(
-        k => enrichment[k as keyof EnrichmentResult] !== undefined &&
-             !['propertyId', 'latitude', 'longitude', 'enrichedAt', 'lookupTimeMs'].includes(k)
-      );
-      logger.info(`[PropertyEnrichment] Property enrichment persisted for propertyId=${propertyId}, orgId=${organizationId}, completeness=${completeness.score}%, categories: ${categoriesEnriched.join(', ')}`);
-    } catch (error) {
-      logger.error("Failed to save property enrichment", error);
+  /**
+   * Saves a run onto the property, keeping what a source that stayed silent had
+   * said before. Answers with what is now on file, or null when the pin has
+   * moved since the run began: its readings are about somewhere else.
+   */
+  private async savePropertyEnrichment(organizationId: number, propertyId: number, enrichment: EnrichmentResult): Promise<EnrichmentResult | null> {
+    let onFile: EnrichmentResult | null = null;
+    const saved = await savePropertyReadings(organizationId, propertyId, enrichment, (earlier) => {
+      onFile = keepEarlierReadings(enrichment, earlier);
+      this.workOutRisk(onFile);
+      const completeness = this.calculateCompleteness(onFile);
+      onFile.completenessScore = completeness.score;
+      onFile.completenessBreakdown = completeness.breakdown;
+      return onFile;
+    });
+    if (!saved || !onFile) {
+      logger.info(`[PropertyEnrichment] Readings for property ${propertyId} were not saved: it moved or is gone`);
+      return null;
     }
 
     // ── Evidence Fabric (Master Audit BI13) ────────────────────────────────
-    // The write above is the LEGACY path: it collapses the whole run into one
-    // `enrichmentData` JSONB blob and overwrites the previous one, so per-field
-    // provenance, observation history and conflict all die at this line. That
-    // blob still has readers, so it stays.
+    // The write above keeps one reading per source in a single `enrichmentData`
+    // blob, so observation history and conflict end at that line. The blob
+    // still has readers, so it stays.
     //
     // This records the same run APPEND-ONLY as source-attributed claims, which
     // is what makes canonical laws 2 (evidence-known), 3 (unknown-is-valid) and
@@ -951,6 +813,7 @@ export class PropertyEnrichmentService {
     } catch (error) {
       logger.error("Failed to record evidence claims for property enrichment", error);
     }
+    return onFile;
   }
   
   private async saveLeadEnrichment(leadId: number, lead: any, enrichment: EnrichmentResult): Promise<void> {

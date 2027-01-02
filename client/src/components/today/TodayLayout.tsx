@@ -14,6 +14,7 @@
  *                       to work on the book they SERVICE FOR OTHERS (fee income,
  *                       never portfolio value — they don't own the notes)
  *   • tax_delinquent  → the redemption clock (their hard deadline)
+ *   • landlord        → this month's rent, in and late
  *   • everyone else   → the generic briefing (unchanged default)
  *
  * It does NOT invent new data surfaces or trigger its own fetch — every lede
@@ -44,6 +45,7 @@ import {
 import type { Persona } from "@shared/models/auth";
 import { usd, plural } from "@/lib/format";
 import type { AcquiredBookToday } from "./CashStrip";
+import type { RentSnapshot } from "@shared/rental/rentSnapshot";
 
 // The aggregates Today already has in hand (from /api/today). Every lede reads
 // these — none of them triggers its own fetch.
@@ -58,6 +60,13 @@ export interface TodayLedeData {
   acquired?: AcquiredBookToday | null;
   openDealsCount: number;
   openDealsValue: number;
+  /** Of the open deals, the ones both sides have agreed (accepted or in escrow). */
+  agreedDealsCount: number;
+  /** Open notes they originated. Absent from an older server. */
+  openNotesCount?: number;
+  /** A landlord's month. null = no lease on file. */
+  rent?: RentSnapshot | null;
+  rentUnavailable?: boolean;
 }
 
 export interface TodayLayout {
@@ -197,16 +206,28 @@ function noteLedeBooks(data: TodayLedeData) {
 
 // ── note_investor: the performing / at-risk tape ─────────────────────────────
 // Note investors BUY existing seller-financed notes for yield. Today leads with
-// the tape on the book they OWN: payments due this month + any notes behind.
+// the tape on the book they OWN: payments due in the next 30 days + any notes behind.
 function NoteInvestorLede({ data }: { data: TodayLedeData }) {
   const books = noteLedeBooks(data);
   const hasLate = books.late > 0;
+  if (data.openNotesCount === 0 && data.acquired?.activeNotes === 0) {
+    return (
+      <LedeShell
+        testId="today-lede-note_investor"
+        accent="brand"
+        icon={<Coins className="w-4 h-4 text-acr-brand" aria-hidden="true" />}
+        title="No open notes on your book yet"
+        detail="Add a note you hold, or import the tape it came on."
+        cta={{ href: "/money", label: "Open the book" }}
+      />
+    );
+  }
   return (
     <LedeShell
       testId="today-lede-note_investor"
       accent={hasLate ? "neg" : "pos"}
       icon={<Coins className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
-      title={books.due ? <>{books.due} this month</> : <>{usd(data.pendingPayments30, { noCents: true })} due across your book this month</>}
+      title={books.due ? <>{books.due} in the next 30 days</> : <>{usd(data.pendingPayments30, { noCents: true })} due across your book in the next 30 days</>}
       detail={
         hasLate ? (
           <span className="inline-flex items-center gap-1 text-acr-neg">
@@ -240,15 +261,19 @@ function NoteOriginatorLede({ data }: { data: TodayLedeData }) {
       accent="brand"
       icon={<HandCoins className="w-4 h-4 text-acr-brand" aria-hidden="true" />}
       title={
-        hasPipeline ? (
-          <>{plural(data.openDealsCount, "deal")} ready to structure into a note</>
+        data.agreedDealsCount > 0 ? (
+          <>{plural(data.agreedDealsCount, "agreed deal")} to structure into a note</>
+        ) : hasPipeline ? (
+          <>{plural(data.openDealsCount, "open deal")}, none agreed yet</>
         ) : (
           "No deals queued to originate"
         )
       }
       detail={
-        hasPipeline
+        data.agreedDealsCount > 0
           ? "Underwrite the borrower, set the terms, and originate today."
+          : hasPipeline
+          ? "Once both sides agree, set the terms and originate the note."
           : "Line up a seller-financed deal — then structure and fund the note."
       }
       cta={{
@@ -263,7 +288,7 @@ function NoteOriginatorLede({ data }: { data: TodayLedeData }) {
 // ── note_servicer: the servicing queue ───────────────────────────────────────
 // Servicers SERVICE notes for OTHERS — they don't own them, so this lede leads
 // with the work, never portfolio value. pendingPayments30 = payments expected
-// across the serviced book to post this month (their fee base); lateCount =
+// across the serviced book to post in the next 30 days (their fee base); lateCount =
 // delinquencies to work. We have no per-note servicing-fee datum on hand, so we
 // frame fee income honestly ("fee income tracks the book you service") rather
 // than invent a dollar figure.
@@ -278,9 +303,9 @@ function NoteServicerLede({ data }: { data: TodayLedeData }) {
       icon={<ClipboardList className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
       title={
         books.due ? (
-          <>{books.due} this month</>
+          <>{books.due} in the next 30 days</>
         ) : hasBook ? (
-          <>{usd(data.pendingPayments30, { noCents: true })} in payments to post this month</>
+          <>{usd(data.pendingPayments30, { noCents: true })} in payments to post in the next 30 days</>
         ) : (
           "Servicing queue is clear"
         )
@@ -335,20 +360,23 @@ function WholesalerLede({ data }: { data: TodayLedeData }) {
       icon={<Repeat className="w-4 h-4 text-acr-brand" aria-hidden="true" />}
       title={
         hasPipeline ? (
-          <>
-            {plural(data.openDealsCount, "contract")} to assign
-            {data.openDealsValue > 0 && <> · {usd(data.openDealsValue, { noCents: true })} in spread</>}
-          </>
+          data.agreedDealsCount > 0 ? (
+            <>{plural(data.agreedDealsCount, "deal")} under contract</>
+          ) : (
+            <>{plural(data.openDealsCount, "open deal")}, none under contract yet</>
+          )
         ) : (
           "No contracts to assign yet"
         )
       }
       detail={
-        hasPipeline
+        data.agreedDealsCount > 0
           ? "Match a cash buyer and assign before your inspection window closes."
+          : hasPipeline
+          ? "Get one offer signed, then line up the cash buyer."
           : "Lock up a motivated seller, then line up the cash buyer."
       }
-      cta={{ href: "/deals", label: hasPipeline ? "Work assignments" : "Find a deal", emphasised: hasPipeline }}
+      cta={{ href: "/deals", label: data.agreedDealsCount > 0 ? "Work assignments" : hasPipeline ? "Work offers" : "Find a deal", emphasised: hasPipeline }}
     />
   );
 }
@@ -367,19 +395,19 @@ function SubdividerLede({ data }: { data: TodayLedeData }) {
       title={
         hasProjects ? (
           <>
-            {plural(data.openDealsCount, "project")} in progress
-            {data.openDealsValue > 0 && <> · {usd(data.openDealsValue, { noCents: true })} in lot value</>}
+            {plural(data.openDealsCount, "parcel")} you&apos;re buying
+            {data.openDealsValue > 0 && <> · {usd(data.openDealsValue, { noCents: true })} on the table</>}
           </>
         ) : (
-          "No subdivision projects yet"
+          "No parcels under offer"
         )
       }
       detail={
         hasProjects
-          ? "Advance one project through entitlement or move a child lot today."
+          ? "Move one purchase forward, then cut it into lots."
           : "Find a parent parcel that pencils once it's cut into lots."
       }
-      cta={{ href: "/deals", label: hasProjects ? "Work projects" : "Find a parcel", emphasised: hasProjects }}
+      cta={{ href: "/deals", label: hasProjects ? "Work deals" : "Find a parcel", emphasised: hasProjects }}
     />
   );
 }
@@ -397,11 +425,11 @@ function FixFlipperLede({ data }: { data: TodayLedeData }) {
       title={
         hasFlips ? (
           <>
-            {plural(data.openDealsCount, "flip")} in progress
-            {data.openDealsValue > 0 && <> · {usd(data.openDealsValue, { noCents: true })} at work</>}
+            {plural(data.openDealsCount, "flip")} you&apos;re buying
+            {data.openDealsValue > 0 && <> · {usd(data.openDealsValue, { noCents: true })} on the table</>}
           </>
         ) : (
-          "No flips in progress yet"
+          "No flips under offer"
         )
       }
       detail={
@@ -415,11 +443,54 @@ function FixFlipperLede({ data }: { data: TodayLedeData }) {
 }
 
 // ── landlord: building the rental book ───────────────────────────────────────
-// Buy-and-hold landlords add doors and run them long-term. Today's aggregates
-// only carry the acquisition pipeline, so the lede leads with acquisitions in
-// flight (honest empty otherwise) and points at the portfolio.
+/** Whole dollars read as whole dollars; an odd cent is still shown. */
+const rentUsd = (cents: number) => usd(cents / 100, { noCents: cents % 100 === 0 });
+
+// Buy-and-hold landlords run their doors first and add the next one second: with
+// a lease on file the month's rent leads, and without one the acquisitions do.
 function LandlordLede({ data }: { data: TodayLedeData }) {
   const hasPipeline = data.openDealsCount > 0;
+  const { rent } = data;
+  if (data.rentUnavailable) {
+    return (
+      <LedeShell
+        testId="today-lede-landlord"
+        accent="warn"
+        icon={<Home className="w-4 h-4 text-acr-warn" aria-hidden="true" />}
+        title="Your rent figures couldn't be read just now"
+        detail="The rent roll has every lease and balance."
+        cta={{ href: "/rent-roll", label: "Open rent roll" }}
+      />
+    );
+  }
+  if (rent && (rent.activeLeases > 0 || rent.lateCents > 0)) {
+    const late = rent.lateCents > 0;
+    return (
+      <LedeShell
+        testId="today-lede-landlord"
+        accent={late ? "neg" : "pos"}
+        icon={<Home className="w-4 h-4 text-acr-pos" aria-hidden="true" />}
+        title={
+          rent.billedCents > 0
+            ? <>{rentUsd(rent.collectedCents)} rent in, of {rentUsd(rent.billedCents)} charged this month</>
+            : <>{rentUsd(rent.collectedCents)} rent in this month · nothing charged for it yet</>
+        }
+        detail={
+          late ? (
+            <span className="inline-flex items-center gap-1 text-acr-neg">
+              <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+              {rentUsd(rent.lateCents)} late on {plural(rent.lateLeases, "lease")}. Work that first.
+            </span>
+          ) : rent.billedCents > 0 ? (
+            `No rent is late across ${plural(rent.activeLeases, "active lease")}.`
+          ) : (
+            "Post this month's charges from the rent roll."
+          )
+        }
+        cta={{ href: "/rent-roll", label: "Open rent roll", emphasised: late }}
+      />
+    );
+  }
   return (
     <LedeShell
       testId="today-lede-landlord"

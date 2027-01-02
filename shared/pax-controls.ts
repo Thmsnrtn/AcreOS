@@ -284,12 +284,16 @@ export function effectiveControlsForMember<T extends PaxControls>(
 export interface PaxSiteEntry {
   host: string;
   label: string;
+  /** The page on that host to start from ("/search?type=owner"); absent = its home page. */
+  page?: string;
 }
 
 /** Most sites an org may list. */
 export const PAX_MY_SITES_MAX = 50;
 /** Longest label, in characters. */
 export const PAX_SITE_LABEL_MAX = 60;
+/** Longest page address after the host, in characters. */
+const PAX_SITE_PAGE_MAX = 500;
 
 /** One DNS label: letters, digits and inner hyphens. */
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -314,11 +318,36 @@ export function normalizeSiteHost(raw: unknown): string | null {
 }
 
 /**
- * The host out of what a person pastes ("https://assessor.example.gov/search?x=1",
- * "assessor.example.gov"). Used by the page; the SERVER validates the result
- * again with normalizeSiteHost. Credentials in the paste refuse (null).
+ * The part of an address after the host, as a browser writes it, or null. It
+ * can only ever name a page on the site it is saved with: anything that would
+ * move to another host ("//other.example", a backslash) is refused.
  */
-export function siteHostFromInput(input: string): string | null {
+export function normalizeSitePage(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.startsWith("/") || /\s/.test(raw)) return null;
+  try {
+    const url = new URL(raw, "https://site.example");
+    const page = `${url.pathname}${url.search}${url.hash}`;
+    if (url.origin !== "https://site.example" || page.startsWith("//") || page.length > PAX_SITE_PAGE_MAX) return null;
+    return page;
+  } catch {
+    return null;
+  }
+}
+
+/** One saved site's address: the page it was saved with, or its home page. */
+export const siteStartUrl = (site: Pick<PaxSiteEntry, "host" | "page">): string => `https://${site.host}${site.page ?? "/"}`;
+
+/** Two saved sites are the same one when the host and the page both match. */
+export const siteKey = (site: Pick<PaxSiteEntry, "host" | "page">): string => `${site.host}${site.page ?? ""}`;
+
+/**
+ * The host and page out of what a person pastes ("https://assessor.example.gov/search?x=1",
+ * "assessor.example.gov"). Used by the page; the SERVER validates the result
+ * again. Credentials in the paste refuse (null). An address with its own port
+ * is "port": a saved site is opened on the usual one, so saving it without the
+ * port would open something else.
+ */
+export function siteFromInput(input: string): { host: string; page?: string } | "port" | "too_long" | null {
   const text = String(input ?? "").trim();
   if (!text || /\s/.test(text) || text.includes("@")) return null;
   try {
@@ -327,7 +356,13 @@ export function siteHostFromInput(input: string): string | null {
     const url = new URL(hasScheme ? text : `https://${text}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     if (url.username || url.password) return null;
-    return normalizeSiteHost(url.hostname);
+    const host = normalizeSiteHost(url.hostname);
+    if (!host) return null;
+    if (url.port) return "port";
+    const rest = `${url.pathname}${url.search}${url.hash}`;
+    if (rest === "/") return { host };
+    const page = normalizeSitePage(rest);
+    return page ? { host, page } : rest.length > PAX_SITE_PAGE_MAX ? "too_long" : null;
   } catch {
     return null;
   }
@@ -336,15 +371,16 @@ export function siteHostFromInput(input: string): string | null {
 const withoutWww = (host: string): string => (host.startsWith("www.") ? host.slice(4) : host);
 
 /**
- * The listed entry that covers `hostname`, or null. A listed host covers
- * itself and its `www.` twin, nothing else — a listed `records.example.gov`
- * does not cover `example.gov` or a sibling subdomain.
+ * The listed entries that cover `hostname`: often one, more when two counties
+ * share a records website. A listed host covers itself and its `www.` twin,
+ * nothing else — a listed `records.example.gov` does not cover `example.gov`
+ * or a sibling subdomain.
  */
-export function mySiteForHost(sites: readonly PaxSiteEntry[], hostname: string): PaxSiteEntry | null {
+export function mySitesOnHost(sites: readonly PaxSiteEntry[], hostname: string): PaxSiteEntry[] {
   const wanted = normalizeSiteHost(hostname);
-  if (!wanted) return null;
+  if (!wanted) return [];
   const bare = withoutWww(wanted);
-  return sites.find((s) => withoutWww(s.host) === bare) ?? null;
+  return sites.filter((s) => withoutWww(s.host) === bare);
 }
 
 // ── The stored column ───────────────────────────────────────────────────────

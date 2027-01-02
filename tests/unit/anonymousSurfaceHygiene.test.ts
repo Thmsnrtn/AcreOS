@@ -110,7 +110,8 @@ describe("logout purges every tenant-bearing device store", () => {
         opened.push({ file: path.relative(ROOT, f), name: lit ?? viaConst ?? null });
       }
     }
-    expect(opened.length).toBeGreaterThanOrEqual(6);
+    // 2026-12-31: 6 → 5. use-pwa.ts had its own opener of the offline queue; it is gone.
+    expect(opened.length).toBeGreaterThanOrEqual(5);
     expect(opened.filter((o) => o.name === null), "unresolved indexedDB.open name").toEqual([]);
     expect(opened.map((o) => o.file)).toContain("client/public/offline-map.js");
     for (const { file, name } of opened) {

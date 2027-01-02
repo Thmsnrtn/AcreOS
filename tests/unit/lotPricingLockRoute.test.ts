@@ -51,14 +51,16 @@ vi.mock("../../server/db", () => {
     if (name === "lot_pricing_rules") return [RULES];
     if (name === "properties")
       return [
-        { id: 2001, childLotNumber: "1", sizeAcres: "2", zoning: "R1", dd: null },
-        { id: 2002, childLotNumber: "2", sizeAcres: "3", zoning: "R1", dd: null },
+        // 2026-12-31: the lock now asks whether each lot is still for sale and has a price already.
+        { id: 2001, childLotNumber: "1", sizeAcres: "2", zoning: "R1", status: "owned", listPrice: null, dd: null },
+        { id: 2002, childLotNumber: "2", sizeAcres: "3", zoning: "R1", status: "owned", listPrice: null, dd: null },
       ];
     return [];
   };
   const chain = (rows: any[]) => {
     const p: any = Promise.resolve(rows);
     p.orderBy = () => chain(rows);
+    p.for = () => chain(rows);
     return p;
   };
   const writer = (table: unknown) => ({
@@ -72,7 +74,7 @@ vi.mock("../../server/db", () => {
   const db: any = {
     select: () => ({ from: (t: unknown) => ({ where: () => chain(rowsFor(t)) }) }),
     update: (t: unknown) => writer(t),
-    transaction: async (fn: (tx: any) => Promise<void>) => fn({ update: (t: unknown) => writer(t) }),
+    transaction: async (fn: (tx: any) => Promise<unknown>) => fn(db),
   };
   return { db };
 });

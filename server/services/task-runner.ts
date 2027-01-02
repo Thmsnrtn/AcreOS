@@ -4,10 +4,24 @@ import type { ScheduledTask, InsertScheduledTask } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { addMonths } from "../utils/dateUtils";
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
-import { plainRefusal, toolFailure } from "@shared/refusal/plainRefusal";
+import type { ScheduledWorkHold } from "./orgOperating";
+import { plainRefusal, toolFailure, toolRefusal } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
 import { computeNextPromptRun, PROMPT_DEFAULT_TIMEZONE } from "./promptSchedule";
 import { PAX_LABELS, PAX_PAUSE_COPY } from "@shared/pax-glossary";
+import type { PaxMessage } from "./paxMessageCount";
+import { screenPaxPrompt } from "./paxPromptScreen";
+import { inPaxTurnScope } from "./paxTurnContext";
+import { settlePaxTurn, type PaxTurnCharge } from "./paxTurnFunding";
+import {
+  limitFromTurnError,
+  PROMPT_PERSON_LEFT,
+  promptPersonLeft,
+  recordPromptAtLimit,
+  recordPromptPersonLeft,
+  startScheduledTurn,
+  type PromptLimit,
+} from "./scheduledPromptStops";
 import type { AgentRole } from "../ai/executive";
 
 const log = (msg: string, meta?: Record<string, any>) => 
@@ -166,7 +180,7 @@ class TaskRunnerService {
     // behaviour (stamp + reschedule, never retry-to-failed) deliberately
     // differ from the generic flow below — see runPromptTask.
     if (task.type === "pax_prompt") {
-      return this.runPromptTask(task);
+      return inPaxTurnScope(() => this.runPromptTask(task));
     }
 
     // ── Pax controls: the one reader (AUTONOMY_SPEC.md §4.4) ──────────────
@@ -188,6 +202,7 @@ class TaskRunnerService {
       });
       return { success: false, skippedPaused: true, error: paxControlsRefusalMessage(controls) };
     }
+    if (controls.accountHold) return this.heldTask(task, controls.accountHold);
 
     log(`Running task`, { taskId, name: task.name, type: task.type });
 
@@ -258,6 +273,9 @@ class TaskRunnerService {
    *   reschedule per the preset math. The generic retry-to-failed machinery
    *   does NOT apply to prompt tasks — a prompt that errors tonight is
    *   expected to run again at its next scheduled time.
+   * - A plan limit that would refuse the same message in the chat stops the
+   *   run before the model is asked (scheduledPromptStops.ts). Each run that
+   *   answers counts as one of the month's Pax messages.
    * - Every executed run writes a scheduled_task_runs row (success/error)
    *   and renames its conversation "[Scheduled] <name> — <date>", exactly
    *   as the Pax runner does.
@@ -298,31 +316,45 @@ class TaskRunnerService {
       }).catch(() => {});
       return { success: false, skippedPaused: true, error: paxControlsRefusalMessage(controls) };
     }
+    if (controls.accountHold) return this.heldTask(task, controls.accountHold);
 
-    if (runningPromptOrgs.has(org.id)) {
-      log(`Prompt task skipped — org already has a prompt running`, { taskId: task.id, organizationId: org.id });
-      return {
-        success: false,
-        skippedRunning: true,
-        error: plainRefusal({
-          what: "A scheduled prompt is already running for this organization",
-          why: "Only one scheduled prompt runs at a time for an organization, so this run was skipped",
-          unlock: "Nothing to do — it will run again at its next scheduled time",
-        }),
-      };
-    }
+    if (runningPromptOrgs.has(org.id)) return this.promptStillRunning(task);
     runningPromptOrgs.add(org.id);
     const startedAt = clock.nowMs();
-    // Prefer the org-level timezone so all scheduled prompts for an org fire
-    // at consistent local times. Fall back to the task's own timezone, then
-    // the platform default. (Mirrors paxScheduler's effectiveTimezone.)
-    const effectiveTimezone = org.timezone || task.config?.timezone || PROMPT_DEFAULT_TIMEZONE;
+    // The time zone of the person who scheduled it, as saved with it. The org's
+    // came first until 2026-12-31, and every org has one (it starts as New
+    // York), so "every day at 8 AM" set in Los Angeles ran at 8 once and at 5
+    // from the second day on.
+    const effectiveTimezone = task.config?.timezone || org.timezone || PROMPT_DEFAULT_TIMEZONE;
+    let counted: PaxMessage | null = null;
+    let charge: PaxTurnCharge | null = null;
+    /** Skipped, not failed: it keeps its schedule, and the next run is the next try. */
+    const atLimit = async (limit: PromptLimit) => {
+      log(`Prompt task skipped — a limit was reached`, { taskId: task.id, organizationId: org.id, reason: limit.reason });
+      await storage.updateScheduledTask(task.id, { nextRunAt: computeNextPromptRun(task.schedule, effectiveTimezone) }, task.organizationId);
+      await recordPromptAtLimit(task, limit);
+      return { success: false, skippedPaused: true, error: limit.reason };
+    };
     try {
       const prompt = task.config?.prompt;
       const userId = task.config?.userId;
       if (!prompt || !userId) {
         throw new Error("The task was saved without the prompt it should run (config.prompt / config.userId)");
       }
+
+      if (await promptPersonLeft(org, userId)) {
+        log(`Prompt task turned off — its person is no longer on the team`, { taskId: task.id, organizationId: org.id });
+        await storage.updateScheduledTask(task.id, { status: "paused" }, task.organizationId);
+        await recordPromptPersonLeft(task);
+        return { success: false, skippedPaused: true, error: PROMPT_PERSON_LEFT };
+      }
+
+      const start = await startScheduledTurn(org);
+      if (!start.ok) return start.limit ? await atLimit(start.limit) : this.promptStillRunning(task);
+      counted = start.message;
+      charge = start.charge;
+      const screened = await screenPaxPrompt(org.id, prompt);
+      if (!screened.allowed) throw new Error(screened.message);
 
       // Dynamically import the Pax kernel to avoid circular dependencies
       // (the same pattern executeAgentSkillTask uses for the skill registry).
@@ -333,6 +365,21 @@ class TaskRunnerService {
         origin: "scheduled",
         scheduledTask: { id: task.id, name: task.name },
       });
+      if (!result.noAnswer) counted.received(result.response);
+      await counted.settle("empty answer");
+      if (!counted.delivered) throw new Error("Pax couldn't produce an answer this time.");
+      await settlePaxTurn(charge, {
+        delivered: true,
+        metadata: {
+          scheduledTaskId: task.id,
+          provider: result.provider,
+          model: result.model,
+          estimatedCost: result.estimatedCost,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+        },
+      });
+      charge = null;
 
       const date = clock.now().toLocaleDateString("en-US", { month: "short", day: "numeric" });
       // The run summary leads with what is now waiting on the human — a
@@ -369,6 +416,11 @@ class TaskRunnerService {
       log(`Prompt task completed`, { taskId: task.id, name: task.name, conversationId: result.conversationId, parked });
       return { success: true };
     } catch (err) {
+      // Nothing was delivered: give back the message and any charge for it.
+      await counted?.settle("scheduled prompt failed");
+      if (charge) await settlePaxTurn(charge, { delivered: false, reason: "scheduled prompt failed" });
+      const limit = limitFromTurnError(err);
+      if (limit) return atLimit(limit);
       const rawMessage = (err as { message?: unknown } | null)?.message;
       const message = typeof rawMessage === "string" ? rawMessage.slice(0, 200) : "Unknown error";
       logError(`Prompt task execution failed`, { taskId: task.id, name: task.name, error: message });
@@ -393,6 +445,36 @@ class TaskRunnerService {
     } finally {
       runningPromptOrgs.delete(org.id);
     }
+  }
+
+  /** Left due: it is tried again on a later tick. */
+  private promptStillRunning(task: ScheduledTask) {
+    log(`Prompt task skipped — org already has a prompt running`, { taskId: task.id, organizationId: task.organizationId });
+    return {
+      success: false,
+      skippedRunning: true,
+      error: plainRefusal({
+        what: "A scheduled prompt is already running for this organization",
+        why: "Only one scheduled prompt runs at a time for an organization, so this run was skipped",
+        unlock: "Nothing to do — it will run again at its next scheduled time",
+      }),
+    };
+  }
+
+  /**
+   * The account is read-only. The task is left as it is, still due and with no
+   * failure counted, and it runs once when the account is back.
+   */
+  private heldTask(task: ScheduledTask, hold: ScheduledWorkHold) {
+    log(`Task held: the account is read-only`, { taskId: task.id, organizationId: task.organizationId, reason: hold });
+    return {
+      ...toolRefusal({
+        what: "This task is on hold",
+        why: hold === "subscription_paused" ? "Your subscription is paused" : "A payment is past due",
+        unlock: "It runs once your account is back",
+      }),
+      skippedPaused: true,
+    };
   }
 
   private async executeTask(task: ScheduledTask): Promise<void> {

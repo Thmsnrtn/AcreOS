@@ -20,7 +20,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { FileText, AlertTriangle, CheckCircle2, Download, Loader2, Users, Shield, Landmark, ChevronRight } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
@@ -35,11 +35,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { INSURANCE_WATCH_DAYS, type InsuranceStanding } from "@shared/notes/hazardInsurance";
 import { Form1098Panel } from "@/components/notes/Form1098Panel";
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { QueryErrorFor } from "@/components/query-error-state";
+import { NO_START_DATE } from "@shared/notes/investorShares";
 
 interface Form1099Int {
   taxYear: number;
@@ -257,8 +259,9 @@ export default function NotesTaxReadinessPage() {
                 {filingRefusal.message}
               </p>
               <p className="text-xs text-muted-foreground mt-2">
-                Your payment ledger and per-note interest totals are unaffected; the annual interest
-                report under Finance still shows what each borrower paid. Nothing here needs fixing on
+                Your payment ledger and per-note interest totals are unaffected; the{" "}
+                <Link href="/bookkeeping" className="text-primary underline underline-offset-4" data-testid="link-annual-interest-report">annual interest report</Link>{" "}
+                still shows what each borrower paid on the notes you wrote (not on notes you bought). Nothing here needs fixing on
                 your side — the form's direction is what is under review
                 {filingRefusal.details?.defect ? ` (${filingRefusal.details.defect})` : ""}.
               </p>
@@ -394,10 +397,14 @@ interface InvestorStatementPreview {
   investorEmail: string | null;
   totalInterestCents: number;
   perNote: Array<{
+    noteId: string;
     noteNumber: string;
     payerName: string;
     noteYearInterestCents: number;
+    datedInterestCents: number;
     percentageBps: number;
+    effectiveFrom: string | null;
+    effectiveTo: string | null;
     investorShareCents: number;
   }>;
 }
@@ -406,8 +413,8 @@ interface InvestorReconciliationVariance {
   noteId: string;
   noteNumber: string;
   payerName: string;
+  investorName: string | null;
   notePaymentsInterestCents: number;
-  totalLpBps: number;
   expectedLpInterestCents: number;
   actualLpInterestCents: number;
   varianceCents: number;
@@ -509,7 +516,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
             <div>
               <h2 className="text-sm font-semibold">Investor statements ({taxYear})</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Per-LP share of interest income across pool-owned notes. Form choice
+                Per-LP share of interest income across pool-owned notes, counting only
+                payments dated inside each investor's share. Form choice
                 (1099-INT vs. K-1) is your CPA's call based on pool legal structure.
               </p>
             </div>
@@ -542,9 +550,16 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
             <tbody>
               {previews.map((s) => (
                 <tr key={`${s.investorName}|${s.investorEmail ?? ""}`} className="border-t border-border/40">
-                  <td className="px-2 py-2 font-medium">{s.investorName}</td>
+                  <td className="px-2 py-2 font-medium">
+                    {s.investorName}
+                    {s.perNote.filter((l) => !l.effectiveFrom).map((l, i) => (
+                      <p key={i} className="text-xs font-normal text-acr-warning">
+                        <Link href={`/notes/${l.noteId}`} className="underline">Note {l.noteNumber}</Link>: {NO_START_DATE}
+                      </p>
+                    ))}
+                  </td>
                   <td className="px-2 py-2 text-xs text-muted-foreground">{s.investorEmail || "—"}</td>
-                  <td className="px-2 py-2 text-right font-mono text-xs">{s.perNote.length}</td>
+                  <td className="px-2 py-2 text-right font-mono text-xs">{new Set(s.perNote.map((l) => l.noteId)).size}</td>
                   <td className="px-2 py-2 text-right font-mono">{fmtUsd(s.totalInterestCents)}</td>
                 </tr>
               ))}
@@ -567,9 +582,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
               </div>
               <p className="text-xs text-muted-foreground mb-3">
                 Per-LP shares don't tie to the underlying payment ledger on{" "}
-                {reconciliation.variances.length} of {reconciliation.checkedNotes} note
-                {reconciliation.checkedNotes === 1 ? "" : "s"}. Tolerance is{" "}
-                {reconciliation.toleranceCents}¢ per note (rounding headroom). Fix the
+                {new Set(reconciliation.variances.map((v) => v.noteId)).size} of {reconciliation.checkedNotes} note
+                {reconciliation.checkedNotes === 1 ? "" : "s"}. Fix the
                 split rows or post the missing payment, then retry.
               </p>
               <div className="overflow-x-auto -mx-1">
@@ -578,8 +592,8 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
                     <tr className="text-muted-foreground">
                       <th className="px-1 py-1 text-left font-medium">Note</th>
                       <th className="px-1 py-1 text-left font-medium">Borrower</th>
+                      <th className="px-1 py-1 text-left font-medium">Investor</th>
                       <th className="px-1 py-1 text-right font-medium">Note interest</th>
-                      <th className="px-1 py-1 text-right font-medium">LP bps</th>
                       <th className="px-1 py-1 text-right font-medium">Expected</th>
                       <th className="px-1 py-1 text-right font-medium">Actual</th>
                       <th className="px-1 py-1 text-right font-medium">Δ</th>
@@ -588,15 +602,15 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
                   </thead>
                   <tbody>
                     {reconciliation.variances.slice(0, 20).map((v) => (
-                      <tr key={v.noteId} className="border-t border-border/40">
+                      <tr key={`${v.noteId}|${v.investorName ?? ""}`} className="border-t border-border/40">
                         <td className="px-1 py-1 font-mono">{v.noteNumber}</td>
                         <td className="px-1 py-1 truncate max-w-[10rem]" title={v.payerName}>
                           {v.payerName}
                         </td>
+                        <td className="px-1 py-1">{v.investorName ?? "All shares"}</td>
                         <td className="px-1 py-1 text-right font-mono">
                           {fmtUsd(v.notePaymentsInterestCents)}
                         </td>
-                        <td className="px-1 py-1 text-right font-mono">{v.totalLpBps}</td>
                         <td className="px-1 py-1 text-right font-mono">
                           {fmtUsd(v.expectedLpInterestCents)}
                         </td>
@@ -651,7 +665,7 @@ function InvestorStatementsSection({ taxYear }: { taxYear: number }) {
 function ComplianceWatchSection() {
   const [, navigate] = useLocation();
 
-  const insuranceQuery = useQuery<{ notes: Array<{ id: string; noteNumber: string; payerName: string; insuranceStatus: string; insuranceExpiresAt: string | null }> }>({
+  const insuranceQuery = useQuery<{ notes: Array<{ id: string; noteNumber: string; payerName: string; insurance: InsuranceStanding }>; withoutDateCount: number }>({
     queryKey: ["/api/notes/insurance-watch"],
     queryFn: async () => {
       const res = await fetch("/api/notes/insurance-watch", { credentials: "include" });
@@ -670,17 +684,19 @@ function ComplianceWatchSection() {
   });
 
   const insuranceIssues = insuranceQuery.data?.notes ?? [];
+  const withoutDate = insuranceQuery.data?.withoutDateCount ?? 0;
   const escrowDue = escrowQuery.data?.notes ?? [];
+  const somethingDue = insuranceIssues.length > 0 || escrowDue.length > 0;
 
-  if (insuranceIssues.length === 0 && escrowDue.length === 0) {
+  if (!somethingDue && withoutDate === 0 && !insuranceQuery.isError && !escrowQuery.isError) {
     return null;
   }
 
   return (
-    <Card className="mb-6 border-acr-warning/30 bg-acr-warning/5">
+    <Card className={`mb-6 ${somethingDue ? "border-acr-warning/30 bg-acr-warning/5" : ""}`} data-testid="compliance-watch">
       <div className="p-5">
         <div className="flex items-center gap-2 mb-3">
-          <AlertTriangle className="w-4 h-4 text-acr-warning" aria-hidden="true" />
+          {somethingDue && <AlertTriangle className="w-4 h-4 text-acr-warning" aria-hidden="true" />}
           <h2 className="text-sm font-semibold">Compliance watch</h2>
         </div>
 
@@ -690,11 +706,15 @@ function ComplianceWatchSection() {
             <div className="flex items-center gap-1.5 mb-2">
               <Shield className="w-3.5 h-3.5 text-acr-warning" aria-hidden="true" />
               <span className="text-xs font-semibold">
-                Insurance — {insuranceIssues.length} note{insuranceIssues.length === 1 ? "" : "s"}
+                Insurance{insuranceQuery.isSuccess && ` — ${insuranceIssues.length} note${insuranceIssues.length === 1 ? "" : "s"}`}
               </span>
             </div>
-            {insuranceIssues.length === 0 ? (
-              <p className="text-xs text-muted-foreground">All policies current.</p>
+            {insuranceQuery.isError ? (
+              <QueryErrorFor q={insuranceQuery} what="the insurance list" />
+            ) : !insuranceQuery.data ? (
+              <Skeleton className="h-8 w-full" />
+            ) : insuranceIssues.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No policy with an expiry date on file has lapsed or ends in the next {INSURANCE_WATCH_DAYS} days.</p>
             ) : (
               <ul className="space-y-1">
                 {insuranceIssues.slice(0, 6).map((n) => (
@@ -704,7 +724,7 @@ function ComplianceWatchSection() {
                       className="text-left text-xs hover:underline w-full flex items-center justify-between gap-2"
                     >
                       <span className="truncate">{n.payerName} <span className="text-muted-foreground">({n.noteNumber})</span></span>
-                      <span className="text-muted-foreground capitalize whitespace-nowrap">{n.insuranceStatus.replace("_", " ")}</span>
+                      <span className={`text-right ${n.insurance.state === "lapsed" ? "text-acr-neg" : "text-muted-foreground"}`}>{n.insurance.summary}</span>
                     </button>
                   </li>
                 ))}
@@ -713,6 +733,11 @@ function ComplianceWatchSection() {
                 )}
               </ul>
             )}
+            {withoutDate > 0 && !insuranceQuery.isError && (
+              <p className="text-xs text-muted-foreground mt-2">
+                {withoutDate} {withoutDate === 1 ? "note has" : "notes have"} no insurance expiry date on file, so nothing here can warn you about {withoutDate === 1 ? "it" : "them"}.
+              </p>
+            )}
           </div>
 
           {/* Tax escrow disbursements */}
@@ -720,10 +745,14 @@ function ComplianceWatchSection() {
             <div className="flex items-center gap-1.5 mb-2">
               <Landmark className="w-3.5 h-3.5 text-acr-warning" aria-hidden="true" />
               <span className="text-xs font-semibold">
-                Tax disbursements due ≤ 60d — {escrowDue.length} note{escrowDue.length === 1 ? "" : "s"}
+                Tax disbursements due ≤ 60d{escrowQuery.isSuccess && ` — ${escrowDue.length} note${escrowDue.length === 1 ? "" : "s"}`}
               </span>
             </div>
-            {escrowDue.length === 0 ? (
+            {escrowQuery.isError ? (
+              <QueryErrorFor q={escrowQuery} what="the tax disbursements list" />
+            ) : !escrowQuery.data ? (
+              <Skeleton className="h-8 w-full" />
+            ) : escrowDue.length === 0 ? (
               <p className="text-xs text-muted-foreground">No upcoming disbursements.</p>
             ) : (
               <ul className="space-y-1">

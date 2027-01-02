@@ -46,6 +46,7 @@ interface OfferSuggestion {
 interface GenerateOfferResponse {
   success: boolean;
   estimatedMarketValue: number;
+  marketValueSource?: "comparable_sales" | "saved_market_value" | "county_assessment";
   suggestions: OfferSuggestion[];
   marketAnalysis: {
     averagePricePerAcre: number;
@@ -88,6 +89,12 @@ interface AcceptancePredictionResponse {
 interface AIOfferGeneratorProps {
   property: Property;
 }
+
+const VALUE_SOURCE = {
+  comparable_sales: "From comparable sales nearby",
+  saved_market_value: "The market value saved on this property. No usable comparable sales were found.",
+  county_assessment: "The county's assessed value plus 10%. No usable comparable sales were found.",
+} as const;
 
 export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
   const { toast } = useToast();
@@ -159,7 +166,8 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
   // allow-no-invalidation: AI generation result lands in wizard-local state (setLetterContent) — no cached reads change
   const generateLetterMutation = useMutation({
     mutationFn: async () => {
-      const offerAmount = selectedOffer?.offerAmount || Number(customOfferAmount);
+      // What the box says. Picking a suggestion fills the box, and it can be changed after.
+      const offerAmount = Number(customOfferAmount);
       const res = await apiRequest("POST", "/api/ai/generate-letter", {
         property: propertyData,
         offerAmount,
@@ -363,6 +371,11 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
                     <div className="text-2xl font-bold" data-testid="text-estimated-value">
                       {formatCurrency(offerData.estimatedMarketValue)}
                     </div>
+                    {offerData.marketValueSource && (
+                      <p className="mt-1 text-xs text-muted-foreground" data-testid="text-value-source">
+                        {VALUE_SOURCE[offerData.marketValueSource]}
+                      </p>
+                    )}
                   </div>
                   <div className="bg-muted/50 p-4 rounded-md">
                     <div className="text-sm text-muted-foreground">Avg Price/Acre</div>
@@ -616,7 +629,7 @@ export function AIOfferGenerator({ property }: AIOfferGeneratorProps) {
 
             <Button
               onClick={() => generateLetterMutation.mutate()}
-              disabled={generateLetterMutation.isPending || !buyerName || !customOfferAmount}
+              disabled={generateLetterMutation.isPending || !buyerName || !(Number(customOfferAmount) > 0)}
               className="w-full"
               data-testid="button-generate-letter"
             >

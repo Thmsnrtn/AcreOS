@@ -2,9 +2,12 @@
 /**
  * The Pax page counted the customer's trial tokens, badged suggestions "Try
  * Free" and said "This action will use 1 token". A chat message never spends
- * one: only POST /api/assistant/execute does, and no screen calls it. The real
- * page, with an account that holds tokens, now says nothing about them; the
- * suggestion still lands in the composer.
+ * one. The real page says nothing about tokens, and the suggestion lands in the
+ * composer.
+ *
+ * 2026-12-30: trial tokens are retired (founder decision). The answer no longer
+ * carries them, and a suggestion above the account's plan must still land in the
+ * composer: chat never checked a plan for it, so "Upgrade required" would be untrue.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,7 +24,7 @@ vi.mock("@/lib/queryClient", async (importOriginal) => {
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", firstName: "Ann" }, isLoading: false }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => ({ isMobile: false, isTablet: false }) }));
-vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn() }));
+vi.mock("@/hooks/use-document-title", () => ({ useDocumentTitle: vi.fn(), usePageName: () => "" }));
 import CommandCenterPage from "../../client/src/pages/command-center";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,9 +39,8 @@ beforeEach(async () => {
   h.client.clear();
   h.client.setQueryData(["/api/ai/conversations"], []);
   h.client.setQueryData(["/api/assistant/suggestions"], {
-    trialTokens: 5,
     tier: "free",
-    suggestions: [{ label: "Generate an offer letter", skill: "Deals & Acquisition", actionId: "generate_offer", category: "action", requiredTier: "starter", available: false, currentTier: "free", canUseTrialToken: true }],
+    suggestions: [{ label: "Generate an offer letter", skill: "Deals & Acquisition", actionId: "generate_offer", category: "action", requiredTier: "starter", available: false, currentTier: "free"}],
   });
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -48,12 +50,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
-it("an account holding trial tokens is told nothing about spending them", async () => {
+it("a suggestion above the plan lands in the composer, with no word of tokens or an upgrade", async () => {
   const suggestion = container.querySelector<HTMLElement>('[data-testid="button-suggestion-0"]');
   expect(suggestion, "the suggestion must render, or this proves nothing").not.toBeNull();
-  expect(container.textContent).not.toMatch(/token|try free/i);
+  expect(container.textContent).not.toMatch(/token|try free|starter/i);
   await act(async () => suggestion!.click());
   await settle();
-  expect(JSON.stringify(h.toast.mock.calls)).not.toMatch(/token/i);
+  expect(h.toast).not.toHaveBeenCalled();
   expect([...container.querySelectorAll("textarea")].map((t) => t.value)).toContain("Generate an offer letter");
 });

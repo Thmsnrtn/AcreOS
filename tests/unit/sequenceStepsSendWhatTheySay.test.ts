@@ -110,7 +110,8 @@ describe("{{propertyAddress}} is the property's address", () => {
     await processor.processEnrollment(enrollment());
     expect(H.mail).toHaveLength(1);
     expect(H.mail[0].subject).toBe("About Lot 7 CR 210");
-    expect(H.mail[0].html).toBe("I would like to buy Lot 7 CR 210.");
+    // 2026-12-31: typed words are sent as paragraphs, so their line breaks survive.
+    expect(H.mail[0].html).toBe("<p>I would like to buy Lot 7 CR 210.</p>");
   });
 
   it("a lead with no property address is paused with the reason, and nothing is sent", async () => {

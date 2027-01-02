@@ -10,6 +10,7 @@
  *   PATCH /api/rentals/units/:id/mobile-home  who owns the home (POH/TOH) + its title record
  *   GET   /api/rentals/units/:id/meter-reads  the pad's recorded submeter reads
  *   POST  /api/rentals/units/:id/meter-reads  record one (same utility + date replaces it)
+ * and of DELETE /api/rentals/units/:id/meter-reads/:readId, for one typed wrong.
  *
  * RECORD-ONLY. Every field is what the operator enters, stored as entered: a
  * title is never checked against a DMV or registry, and a meter read is a face
@@ -27,6 +28,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Gauge } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +40,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
 
 /** The pad facts this dialog edits — the units list already returns them. */
 export interface PadHome {
@@ -119,6 +122,16 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
     onError: fail,
   });
 
+  const [removing, setRemoving] = useState<MeterRead | null>(null);
+  const remove = useMutation({
+    mutationFn: (readId: string) => apiRequest("DELETE", `${readsUrl}/${readId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [readsUrl] });
+      toast({ title: "Meter reading removed" });
+    },
+    onError: fail,
+  });
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="pad-home-dialog">
@@ -193,6 +206,7 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
               testId="meter-reads-empty"
             />
           ) : (
+            <TableScroll>
             <table className="w-full text-sm" data-testid="meter-reads-table">
               <caption className="sr-only">Meter reads for {pad.label}</caption>
               <thead>
@@ -201,6 +215,7 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
                   <th scope="col" className="px-2 py-1 text-left font-medium">Utility</th>
                   <th scope="col" className="px-2 py-1 text-right font-medium">Reading</th>
                   <th scope="col" className="px-2 py-1 text-left font-medium">Notes</th>
+                  <th scope="col" className="px-2 py-1"><span className="sr-only">Remove</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -210,11 +225,28 @@ export function PadHomeDialog({ pad, onClose }: { pad: PadHome; onClose: () => v
                     <td className="px-2 py-1">{cap(r.utilityKind)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{r.reading}</td>
                     <td className="px-2 py-1 text-muted-foreground">{r.notes ?? "—"}</td>
+                    <td className="px-2 py-1 text-right">
+                      <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setRemoving(r)} aria-label={`Remove the ${r.utilityKind} reading from ${r.readOn}`} data-testid={`meter-read-remove-${r.id}`}>
+                        Remove
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </TableScroll>
           )}
+          <ConfirmDialog
+            open={removing !== null}
+            onOpenChange={(open) => { if (!open) setRemoving(null); }}
+            title="Remove this meter reading?"
+            description={removing ? `${cap(removing.utilityKind)}, ${removing.readOn}: ${removing.reading}. To put it back you would record it again.` : ""}
+            confirmLabel="Remove reading"
+            onConfirm={() => {
+              if (removing) remove.mutate(removing.id);
+              setRemoving(null);
+            }}
+          />
 
           <div className="grid gap-3 sm:grid-cols-4 sm:items-end">
             <div>

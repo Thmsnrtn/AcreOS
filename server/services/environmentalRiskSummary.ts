@@ -11,7 +11,7 @@
 
 interface LookupOutcome {
   success?: boolean;
-  data?: { riskLevel?: unknown; hasWetlands?: unknown; superfundSites?: unknown } | null;
+  data?: { riskLevel?: unknown; hasWetlands?: unknown; superfundSites?: unknown; facilityCount?: unknown } | null;
 }
 
 const NAMES: Record<string, string> = {
@@ -60,7 +60,8 @@ export function summarizeEnvironmentalRisk(
       found.push("Wetlands present on property");
       score += 2;
     } else if (category === "environmental" && data.riskLevel !== "low") {
-      const count = Array.isArray(data.superfundSites) ? data.superfundSites.length : 0;
+      const listed = Array.isArray(data.superfundSites) ? data.superfundSites.length : 0;
+      const count = typeof data.facilityCount === "number" ? data.facilityCount : listed;
       found.push(`EPA Toxics Release Inventory facilities nearby${count > 0 ? ` (${count})` : ""}`);
       if (data.riskLevel === "high") score += 2;
     }

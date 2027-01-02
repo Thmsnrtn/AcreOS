@@ -5,7 +5,7 @@
 // carry-cost axis. This is the developer's analogue of the multifamily T-12: it
 // combines the four subdivision facts a project already has —
 //
-//   • the parent's purchase basis            (→ COGS as lots sell)
+//   • the lots' part of the parcel's cost    (→ COGS as lots sell)
 //   • the lot count                          (the mix being sold)
 //   • the LOCKED lot-pricing grid            (→ gross proceeds)
 //   • the carry over the county timeline     (→ p50 / p90 holding cost)
@@ -14,8 +14,8 @@
 // discipline that matters lives here so no call site can re-decide it:
 //
 //   REFUSE PER LINE, NEVER ASSUME. A line whose inputs are missing renders null
-//   with an "insufficient inputs" reason — never a fabricated number. No parent
-//   purchase price → no COGS and no net margin. No locked grid → no gross
+//   with an "insufficient inputs" reason — never a fabricated number. No lots'
+//   cost → no COGS and no net margin. No locked grid → no gross
 //   proceeds and no net margin. No lots → no lot-count line. No county timeline
 //   → no carry, so the carry-INCLUSIVE p50/p90 margin is WITHHELD (the margin
 //   before carry, which IS computable, is still reported honestly). This mirrors
@@ -33,12 +33,16 @@ export interface ProFormaLockedGridRow {
 }
 
 export interface ProFormaInputs {
-  /** The parent parcel's purchase price, in cents — the project's total basis / COGS. */
-  parentPurchasePriceCents: number | null;
+  /** What the lots cost, in cents (`splitParcelCost`): the land not in a lot keeps its own part. */
+  lotsCostCents: number | null;
+  /** Why it isn't known, in a sentence, when it isn't. */
+  lotsCostMissing?: string | null;
   /** The number of child lots in the project. */
   lotCount: number | null;
   /** The LOCKED lot-pricing grid (lot_pricing_rules.lockedGrid) — null when not yet locked. */
   lockedGrid: ProFormaLockedGridRow[] | null;
+  /** Lots with neither a locked price nor one of their own, by name: the total would be short by them. */
+  unpricedLots?: string[];
   /** The carry projection over the county timeline (from carryCost.projectCarryCost). */
   carry: CarryCostResult;
 }
@@ -52,7 +56,7 @@ export interface ProFormaCentsLine {
 export interface ProFormaResult {
   /** Sum of the locked grid's asking prices — refused when the grid isn't locked. */
   grossProceeds: ProFormaCentsLine;
-  /** The parent basis carried as cost-of-goods-sold — refused when no purchase price. */
+  /** The lots' cost carried as cost-of-goods-sold — refused when it isn't known. */
   cogs: ProFormaCentsLine;
   /** The project's lot count — refused when there are no lots. */
   lotCount: { count: number | null; refusedReason: string | null };
@@ -88,21 +92,27 @@ export function computeProForma(inputs: ProFormaInputs): ProFormaResult {
       refusedReason:
         "No locked pricing grid: lock the lot-pricing grid before projecting gross proceeds. Refusing to assume an asking price.",
     };
+  } else if (inputs.unpricedLots?.length) {
+    grossProceeds = {
+      cents: null,
+      refusedReason: `No price recorded for ${inputs.unpricedLots.join(", ")}, so the total would be short.`,
+    };
   } else {
     let sum = 0;
     for (const row of inputs.lockedGrid) sum += Math.round(Number(row.askingPriceCents));
     grossProceeds = { cents: sum, refusedReason: null };
   }
 
-  // ── COGS — the parent basis. No purchase price, no basis. ──
+  // ── COGS — what the lots cost, never the land kept beside them. ──
   const cogs: ProFormaCentsLine =
-    inputs.parentPurchasePriceCents == null
+    inputs.lotsCostCents == null
       ? {
           cents: null,
           refusedReason:
+            inputs.lotsCostMissing ??
             "Parent parcel has no purchase price: there is no basis to carry as COGS. Refusing to assume a basis.",
         }
-      : { cents: inputs.parentPurchasePriceCents, refusedReason: null };
+      : { cents: inputs.lotsCostCents, refusedReason: null };
 
   // ── Lot count. No lots, no line. ──
   const lotCount =
@@ -145,7 +155,7 @@ export function computeProForma(inputs: ProFormaInputs): ProFormaResult {
       p50Cents: null,
       p90Cents: null,
       refusedReason:
-        "Insufficient inputs for net margin: it needs both gross proceeds (a locked grid) and COGS (a parent purchase price).",
+        "Insufficient inputs for net margin: it needs both gross proceeds (a locked grid and a price for every lot) and COGS (what the lots cost).",
       carryRefusedReason: null,
     };
   } else {

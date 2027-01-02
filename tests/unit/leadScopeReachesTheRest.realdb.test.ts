@@ -225,12 +225,28 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
       await vi.waitFor(() => expect(H.sendEmail.mock.calls.map(([m]) => m.to.split("@")[0]).sort()).toEqual(["ada", "ben"]));
     });
 
-    it("in a conversation: a limited member who is not in it is not sent its words", async () => {
+    // Until 2026-12-28 only limited members were kept out; an admin who was not in the conversation still got its words.
+    it("in a conversation: nobody who is not in it is sent its words, whatever their role", async () => {
       const [c] = await db.insert(s.teamConversations).values({ organizationId: orgId, name: "#deals", isDirect: false, createdBy: OWNER, participantIds: [OWNER, BEN] }).returning();
       const res = await as(OWNER).post(`/api/team-messaging/conversations/${c.id}/messages`, { body: "@ana @ben @ada Bo signed" });
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({ body: "@ana @ben @ada Bo signed", notNotified: ["ana"] });
-      expect((await bells()).map((b) => b.u).sort()).toEqual([ADA, BEN].sort());
+      expect(res.body).toMatchObject({ body: "@ana @ben @ada Bo signed", notNotified: expect.arrayContaining(["ana", "ada"]) });
+      expect(res.body.notNotified).toHaveLength(2);
+      expect((await bells()).map((b) => b.u)).toEqual([BEN]);
+    });
+
+    it("someone who has left the team is not notified, in a comment or a conversation", async () => {
+      const left = `${tag}-left`;
+      const [gone] = await db.insert(s.teamMembers).values({ organizationId: orgId, userId: left, role: "admin", displayName: "leo", email: `leo@${tag}.test`, isActive: false }).returning();
+      try {
+        const [c] = await db.insert(s.teamConversations).values({ organizationId: orgId, name: "#old", isDirect: false, createdBy: OWNER, participantIds: [OWNER, BEN, left] }).returning();
+        expect((await as(OWNER).post(`/api/team-messaging/conversations/${c.id}/messages`, { body: "@leo @ben Bo signed" })).status).toBe(201);
+        expect((await as(OWNER).post(`/api/comments/lead/${lead.ben}`, { content: "@leo @ben she said yes" })).status).toBe(201);
+        await vi.waitFor(async () => expect(await bells()).toHaveLength(2));
+        expect((await bells()).map((b) => b.u)).toEqual([BEN, BEN]);
+      } finally {
+        await db.delete(s.teamMembers).where(orm.eq(s.teamMembers.id, gone.id));
+      }
     });
   });
 
@@ -368,7 +384,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
     });
 
     it("recent offers: only those on a property Ana may know about", async () => {
-      const offers = async (who: string) => ids((await as(who).get("/api/pax/insights")).body.expiringOffers).sort();
+      const offers = async (who: string) => ids((await as(who).get("/api/pax/insights")).body.unansweredOffers).sort();
       expect(await offers(ANA)).toEqual([deal.ana]);
       expect(await offers(OWNER)).toEqual([deal.ana, deal.ben].sort());
     });
@@ -436,7 +452,7 @@ describe.runIf(realDbAvailable)("the assigned-leads rule reaches the rest (real 
     const mine = await digestService.generateWeeklyDigest(orgId, viewer());
     expect(mine.leads).toEqual({ new: 1, bySegment: { hot: 1 }, topSources: [{ source: "source-ana", count: 1 }] });
     expect(mine.paxWaiting).toEqual({ count: 2, oldestExpiresAt: hers.expiresAt });
-    expect([mine.paxDid, mine.campaigns.responded, mine.campaigns.responseRate]).toEqual([null, null, null]);
+    expect([mine.paxDid, mine.campaigns.responded]).toEqual([null, null]);
     const everyone = await digestService.generateWeeklyDigest(orgId);
     expect([everyone.leads.new, everyone.paxWaiting.count, everyone.paxDid]).toEqual([2, 3, { recordChanges: 0, rulesRan: 0, approvedSends: 0 }]);
 

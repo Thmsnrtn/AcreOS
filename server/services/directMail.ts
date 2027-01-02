@@ -111,17 +111,6 @@ export class MailAlreadySentError extends Error {
   }
 }
 
-export interface MailEstimate {
-  perPieceCost: number;
-  totalCost: number;
-  recipientCount: number;
-  pieceType: MailPieceType;
-  expectedDeliveryDate?: string;
-  isTestMode: boolean;
-  validAddresses?: number;
-  invalidAddresses?: number;
-}
-
 export interface SendResult {
   id: string;
   expectedDeliveryDate: string;
@@ -588,23 +577,6 @@ export class DirectMailService {
     return DIRECT_MAIL_COSTS[type] * quantity;
   }
   
-  estimateBatchCost(
-    pieceType: 'postcard_4x6' | 'postcard_6x9' | 'postcard_6x11' | 'letter_1_page',
-    recipientCount: number,
-    mode: MailMode = 'live'
-  ): MailEstimate {
-    const perPiece = DIRECT_MAIL_COSTS[pieceType];
-    return {
-      perPieceCost: perPiece,
-      totalCost: perPiece * recipientCount,
-      recipientCount,
-      pieceType,
-      // Reflect what a send would ACTUALLY do — while the interlock is
-      // disarmed a 'live' request still runs in Lob's test environment.
-      isTestMode: this.effectiveMode(mode) === 'test',
-    };
-  }
-
   // (A Lob address verifier on AcreOS's env keys used to live here with no
   // caller; it was deleted 2026-10-18. Address checks run only through
   // directMailService.verifyAddress, which applies the founder's lanes.)

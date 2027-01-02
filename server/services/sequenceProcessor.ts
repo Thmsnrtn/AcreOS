@@ -14,9 +14,11 @@ import {
 } from "./compliance/contactFrequency";
 import crypto from "crypto";
 import { salutationName } from "@shared/parcel/ownerName";
+import { customerCopyToHtml, customerLetterToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
 import { logger } from '../utils/logger';
 import { getPaxControls, paxControlsRefusalMessage } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
+import { SCHEDULED_WORK_HOLD_MESSAGE } from "./orgOperating";
 import { clock } from "../utils/clock";
 import { isResponseActivityType } from "./leadResponse";
 import { leadReplyToAddress } from "./leadReplyTo";
@@ -408,6 +410,13 @@ export class SequenceProcessorService {
       return { status: "deferred", reason, retryAt };
     }
 
+    // The due list already leaves a read-only account out. This is the account
+    // that went read-only after the list was read: the step is not used up, and
+    // the list leaves it out from here until the account is back.
+    if (controls.accountHold) {
+      return { status: "deferred", reason: SCHEDULED_WORK_HOLD_MESSAGE[controls.accountHold] };
+    }
+
     // ── Gate 1: consent ──────────────────────────────────────────────────
     const channelCheck = canSendViaChannel(lead, step.channel as 'email' | 'sms' | 'direct_mail');
     if (!channelCheck.allowed) {
@@ -622,8 +631,9 @@ export class SequenceProcessorService {
         const sendResult = await emailService.sendEmail({
           to: lead.email,
           subject,
-          html: content,
-          text: content.replace(/<[^>]*>/g, ""),
+          html: customerCopyToHtml(content),
+          // Typed words are their own text version; HTML's is made by the email service.
+          text: isHtmlCopy(content) ? undefined : content,
           // Thread the reply back through the inbound seam: it resolves to the
           // lead, lands on the timeline and (slice 1) stops this sequence.
           replyTo: await leadReplyToAddress(lead.id, lead.organizationId),
@@ -781,7 +791,7 @@ export class SequenceProcessorService {
               zip: lead.zip,
             },
             pieceType: "letter_10",
-            vars: { htmlContent: content },
+            vars: { htmlContent: customerLetterToHtml(content) },
           },
         ],
         speed: "standard",

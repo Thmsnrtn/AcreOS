@@ -37,6 +37,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { QueryErrorState } from "@/components/query-error-state";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Pencil, Trash2, MoreVertical, GripVertical, Type, Hash, Calendar, List, CheckSquare } from "lucide-react";
 import type { CustomFieldDefinition, CustomFieldValue, CustomFieldEntityType, CustomFieldType } from "@shared/schema";
@@ -94,8 +97,22 @@ export function CustomFieldsManager() {
   const [newOption, setNewOption] = useState("");
   const [filterEntityType, setFilterEntityType] = useState<CustomFieldEntityType | "all">("all");
 
-  const { data: definitions = [], isLoading } = useQuery<CustomFieldDefinition[]>({
+  const { data: definitions = [], isLoading, isLoadingError, error, refetch } = useQuery<CustomFieldDefinition[]>({
     queryKey: ["/api/custom-fields/definitions"],
+  });
+
+  // If we couldn't read who may delete, the choice stays: the server decides and says why.
+  const { data: me, isError: permissionsUnread } = useUserPermissions();
+  const mayDelete = me ? me.permissions?.canAccessSettings === true : permissionsUnread;
+  const [deletingField, setDeletingField] = useState<CustomFieldDefinition | null>(null);
+  // Counted when the question is asked, never from an earlier look: the number
+  // is what the person is agreeing to lose.
+  const usage = useQuery<{ records: number }>({
+    queryKey: ["/api/custom-fields/definitions", deletingField?.id, "usage"],
+    queryFn: async () => (await apiRequest("GET", `/api/custom-fields/definitions/${deletingField!.id}/usage`)).json(),
+    enabled: deletingField !== null,
+    staleTime: 0,
+    gcTime: 0,
   });
 
   const createMutation = useMutation({
@@ -131,10 +148,12 @@ export function CustomFieldsManager() {
       return apiRequest("DELETE", `/api/custom-fields/definitions/${id}`);
     },
     onSuccess: () => {
+      setDeletingField(null);
       queryClient.invalidateQueries({ queryKey: ["/api/custom-fields/definitions"] });
       toast({ title: "Custom field deleted successfully" });
     },
     onError: (err: Error) => {
+      setDeletingField(null);
       toast({ title: "Couldn't delete custom field", description: `${err.message} — the field still exists. Records using it are unaffected.`, variant: "destructive" });
     },
   });
@@ -382,6 +401,14 @@ export function CustomFieldsManager() {
       <CardContent>
         {isLoading ? (
           <div className="text-center py-8 text-muted-foreground" role="status" aria-busy="true" aria-label="Loading custom fields">Loading custom fields…</div>
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load your custom fields"
+            testId="error-state-custom-fields"
+          />
         ) : filteredDefinitions.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground" role="status">
             No custom fields defined yet. Click "Add field" to create one.
@@ -437,14 +464,16 @@ export function CustomFieldsManager() {
                                   <Pencil className="w-4 h-4 mr-2" aria-hidden="true" />
                                   {Verbs.EDIT}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="text-destructive"
-                                  onClick={() => deleteMutation.mutate(field.id)}
-                                  data-testid={`button-delete-field-${field.id}`}
-                                >
-                                  <Trash2 className="w-4 h-4 mr-2" aria-hidden="true" />
-                                  {Verbs.DELETE}
-                                </DropdownMenuItem>
+                                {mayDelete && (
+                                  <DropdownMenuItem
+                                    className="text-destructive"
+                                    onClick={() => setDeletingField(field)}
+                                    data-testid={`button-delete-field-${field.id}`}
+                                  >
+                                    <Trash2 className="w-4 h-4 mr-2" aria-hidden="true" />
+                                    {Verbs.DELETE}
+                                  </DropdownMenuItem>
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </TableCell>
@@ -458,8 +487,26 @@ export function CustomFieldsManager() {
           </div>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={deletingField !== null}
+        onOpenChange={(open) => { if (!open) setDeletingField(null); }}
+        title={`Delete "${deletingField?.fieldLabel ?? ""}"?`}
+        description={deleteFieldWarning(usage.isError ? "unknown" : usage.isFetching ? "counting" : usage.data?.records)}
+        confirmLabel="Delete field"
+        onConfirm={() => { if (deletingField) deleteMutation.mutate(deletingField.id); }}
+        isLoading={deleteMutation.isPending}
+        confirmDisabled={usage.isFetching && !usage.isError}
+      />
     </Card>
   );
+}
+
+/** What deleting a field loses, as far as we could count it. */
+function deleteFieldWarning(records: number | "unknown" | "counting" | undefined): string {
+  if (records === undefined || records === "counting") return "Counting the records that use it…";
+  if (records === "unknown") return "We couldn't count the records that use it. Anything stored in this field is deleted for good.";
+  if (records === 0) return "No record has anything stored in it.";
+  return `${records.toLocaleString()} ${records === 1 ? "record has" : "records have"} something stored in it. That is deleted for good.`;
 }
 
 interface CustomFieldValuesEditorProps {
@@ -478,7 +525,7 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
   // Unsaved drafts only. A field with no draft shows its stored value.
   const [editingValues, setEditingValues] = useState<Record<number, string>>({});
 
-  const { data: definitions = [] } = useQuery<CustomFieldDefinition[]>({
+  const { data: definitions = [], ...definitionsQuery } = useQuery<CustomFieldDefinition[]>({
     queryKey: ["/api/custom-fields/definitions", entityType],
     queryFn: async () => {
       const res = await fetch(`/api/custom-fields/definitions?entityType=${entityType}`);
@@ -487,7 +534,7 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
     },
   });
 
-  const { data: values = [], refetch: refetchValues } = useQuery<StoredFieldValue[]>({
+  const { data: values = [], refetch: refetchValues, ...valuesQuery } = useQuery<StoredFieldValue[]>({
     queryKey: valuesKey,
     queryFn: async () => {
       const res = await fetch(`/api/custom-fields/values/${entityType}/${entityId}`);
@@ -545,6 +592,22 @@ export function CustomFieldValuesEditor({ entityType, entityId, compact = false 
     const fieldValue = values.find((v) => v.definitionId === definitionId);
     return fieldValue?.value || "";
   };
+
+  // Blank boxes over values that couldn't be read would invite typing over them.
+  if (definitionsQuery.isLoadingError || valuesQuery.isLoadingError) {
+    return (
+      <QueryErrorState
+        compact
+        error={definitionsQuery.error ?? valuesQuery.error}
+        onRetry={() => {
+          if (definitionsQuery.isLoadingError) void definitionsQuery.refetch();
+          if (valuesQuery.isLoadingError) void refetchValues();
+        }}
+        title="Couldn't load the custom fields"
+        testId="error-state-custom-field-values"
+      />
+    );
+  }
 
   if (definitions.length === 0) {
     return null;

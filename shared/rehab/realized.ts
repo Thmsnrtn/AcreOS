@@ -10,10 +10,15 @@
  *
  * A MISSING INPUT YIELDS NULL AND A NAMED EXCLUSION, NEVER AN ESTIMATE (the
  * computeMao honesty discipline). The realized net needs a purchase price,
- * recorded purchase closing costs, recorded holding-cost entries and rehab
- * scope lines; if any is absent the net is null and `netMissing` says which,
+ * recorded purchase closing costs, recorded holding-cost entries and recorded
+ * rehab spend; if any is absent the net is null and `netMissing` says which,
  * in words. A missing component is never treated as zero. Recorded-spend
- * figures are used verbatim when present.
+ * figures are used verbatim when present. A line's spend starts at $0, so a
+ * project whose lines add up to $0 has no spend recorded.
+ *
+ * ONE CALCULATION. `realizedNet` is the only place a project's profit is worked
+ * out. This panel, Pax and the Finance page (shared/outcomes/saleProfit.ts) all
+ * call it.
  *
  * BOTH SIDES ARE COMPUTED ON THE SAME BASIS (FF-DEF-2). The forecast side —
  * computeMao's `totalCashInCents`, stored as the flip_mao scenario's
@@ -73,7 +78,7 @@ export interface RealizedGradeInput {
 }
 
 export interface RealizedGrade {
-  /** Whole days startedAt → closingDate; null when either is missing/unparseable. */
+  /** Whole days startedAt → closingDate; null when either is missing, or the start is after the close. */
   holdDays: number | null;
   investedCents: number | null;
   investedParts: {
@@ -109,6 +114,44 @@ function diff(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : a - b;
 }
 
+/** Everything a project's profit is made of. null = not recorded, never 0. */
+export interface RealizedNetInput {
+  salePriceCents: number;
+  sellingCostsCents: number | null;
+  purchasePriceCents: number | null;
+  purchaseClosingCents: number | null;
+  rehabSpentCents: number;
+  rehabLineCount: number;
+  holdingEntriesTotalCents: number;
+  holdingEntryCount: number;
+}
+
+export interface RealizedNet {
+  /** The profit; null while anything in it is not recorded. */
+  netCents: number | null;
+  /** Each part not recorded, in words. */
+  missing: string[];
+  /** The sale price less every part that IS recorded: not a profit while `missing` has anything in it. */
+  lessRecordedCents: number;
+}
+
+export function realizedNet(input: RealizedNetInput): RealizedNet {
+  const missing: string[] = [];
+  if (input.purchasePriceCents === null) missing.push("purchase price");
+  if (input.purchaseClosingCents === null) missing.push("purchase closing costs");
+  if (input.holdingEntryCount === 0) missing.push("holding costs");
+  if (input.rehabLineCount === 0 || input.rehabSpentCents === 0) missing.push("rehab spend");
+  if (input.sellingCostsCents === null) missing.push("selling costs");
+  const lessRecordedCents =
+    input.salePriceCents -
+    (input.sellingCostsCents ?? 0) -
+    (input.purchasePriceCents ?? 0) -
+    (input.purchaseClosingCents ?? 0) -
+    input.rehabSpentCents -
+    input.holdingEntriesTotalCents;
+  return { netCents: missing.length === 0 ? lessRecordedCents : null, missing, lessRecordedCents };
+}
+
 export function gradeRealized(input: RealizedGradeInput): RealizedGrade {
   const {
     facts,
@@ -125,27 +168,22 @@ export function gradeRealized(input: RealizedGradeInput): RealizedGrade {
   const startMs = utcDayMs(startedAt);
   const closeMs = utcDayMs(facts.closingDate);
   const holdDays =
-    startMs === null || closeMs === null
+    startMs === null || closeMs === null || closeMs < startMs
       ? null
       : Math.round((closeMs - startMs) / MS_PER_DAY);
 
-  const netMissing: string[] = [];
-  if (purchasePriceCents === null) netMissing.push("purchase price");
-  if (purchaseClosingCents === null) netMissing.push("purchase closing costs");
-  if (holdingEntryCount === 0) netMissing.push("recorded holding costs");
-  if (rehabLineCount === 0) netMissing.push("rehab scope lines");
+  const { netCents: realizedNetCents, missing: netMissing } = realizedNet({
+    salePriceCents: facts.salePriceCents,
+    sellingCostsCents: facts.sellingCostsCents,
+    purchasePriceCents,
+    purchaseClosingCents,
+    rehabSpentCents,
+    rehabLineCount,
+    holdingEntriesTotalCents,
+    holdingEntryCount,
+  });
 
   const holdingRecordedCents = holdingEntryCount === 0 ? null : holdingEntriesTotalCents;
-
-  const realizedNetCents =
-    netMissing.length === 0 && purchasePriceCents !== null && purchaseClosingCents !== null
-      ? facts.salePriceCents -
-        facts.sellingCostsCents -
-        purchasePriceCents -
-        purchaseClosingCents -
-        rehabSpentCents -
-        holdingEntriesTotalCents
-      : null;
 
   const investedCents =
     purchasePriceCents === null || purchaseClosingCents === null || holdingRecordedCents === null

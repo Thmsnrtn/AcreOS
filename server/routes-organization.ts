@@ -37,6 +37,7 @@ import { customerAuditFromRequest, CustomerAuditActions } from "./utils/customer
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { getOrganizationId, getUserId } from "./types/request";
 import { toOrganizationView, toTeamMemberView, type ViewerRole } from "@shared/accountViews";
+import { INVITABLE_ROLES, toTeamRole } from "@shared/teamRoles";
 import type { Response } from "express";
 import {
   generateInviteToken,
@@ -63,6 +64,8 @@ import { zoneToday } from "./utils/orgToday";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
+import { isEmailShape } from "@shared/security/emailShape";
+import { namedTimeZone } from "@shared/dates/timeZones";
 
 // Customer-safe slice of the organizations.settings jsonb blob. The Settings
 // page sends the whole current blob back with one key changed, so this schema
@@ -72,13 +75,19 @@ import { routeParam } from "./utils/routeParams";
 // MERGES the parsed slice over the stored blob so privileged keys survive
 // from the DB, never from the client.
 const orgSettingsPatchSchema = z.object({
-  timezone: z.string().max(64).optional(),
   currency: z.string().max(8).optional(),
   defaultInterestRate: z.number().optional(),
   defaultTermMonths: z.number().int().optional(),
-  companyAddress: z.string().max(500).optional(),
-  companyPhone: z.string().max(50).optional(),
-  companyEmail: z.string().max(255).optional(),
+  // Settings → Organization → Company contact details. Blank clears one.
+  companyAddress: z.string().trim().max(500).optional(),
+  companyPhone: z.string().trim().max(50).optional(),
+  // Plan notices are sent here, so an address that cannot receive mail is refused.
+  companyEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => v === "" || isEmailShape(v), "Enter a full email address, like name@example.com.")
+    .optional(),
   onboardingCompleted: z.boolean().optional(),
   showTips: z.boolean().optional(),
   checklistDismissed: z.boolean().optional(),
@@ -96,6 +105,17 @@ const orgSettingsPatchSchema = z.object({
 // settings") and the UI reverted silently.
 const updateOrganizationSchema = z.object({
   name: z.string().min(1).max(255).optional(),
+  // The column every due date, report and Pax reads. It used to be accepted
+  // inside `settings` instead, where nothing reads it.
+  timezone: z
+    .string()
+    .transform((zone, ctx) => {
+      const named = namedTimeZone(zone);
+      if (named) return named;
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Choose a time zone from the list." });
+      return z.NEVER;
+    })
+    .optional(),
   onboardingCompleted: z.boolean().optional(),
   onboardingStep: z.number().int().min(0).optional(),
   onboardingData: z.record(z.string(), z.unknown()).optional(),
@@ -149,6 +169,9 @@ function withEffectiveViewOnly<T extends { role: string; viewOnlyAssignedLeads: 
   if (!member) return member;
   return {
     ...member,
+    // The role they really have: a row saved with an old label (Finance,
+    // Marketing, Acquisitions) reads as the Member it has always been.
+    role: toTeamRole(member.role),
     viewOnlyAssignedLeads: resolveViewOnlyAssignedLeads(member.role, member.viewOnlyAssignedLeads),
     viewOnlyAssignedLeadsOverride: member.viewOnlyAssignedLeads,
   };
@@ -1235,6 +1258,7 @@ export function registerOrganizationRoutes(app: Express): void {
           const effective = withEffectiveViewOnly(member);
           return {
             ...toTeamMemberView(member, viewer),
+            role: effective.role,
             viewOnlyAssignedLeads: effective.viewOnlyAssignedLeads,
             viewOnlyAssignedLeadsOverride: member.viewOnlyAssignedLeads,
           };
@@ -1611,7 +1635,7 @@ export function registerOrganizationRoutes(app: Express): void {
       const memberPerformance = teamMembers.map((member) => {
         const memberId = member.id;
         const lm = leadMetricsMap.get(memberId) || { leadsAssigned: 0, leadsContacted: 0, leadsConverted: 0 };
-        const dm = dealMetricsMap.get(memberId) || { dealsClosed: 0, revenue: 0, avgDaysToClose: 0 };
+        const dm = dealMetricsMap.get(memberId) || { dealsClosed: 0, sales: 0, avgDaysToClose: 0 };
         const tm = taskMetricsMap.get(memberId) || { tasksCompleted: 0, tasksPending: 0 };
         const trends = trendsMap.get(memberId) || [];
         const avgResponseTimeHours = responseTimeMap.get(memberId) ?? null;
@@ -1645,7 +1669,7 @@ export function registerOrganizationRoutes(app: Express): void {
             leadsConverted: lm.leadsConverted,
             conversionRate: Math.round(conversionRate * 10) / 10,
             dealsClosed: dm.dealsClosed,
-            revenue: dm.revenue,
+            sales: dm.sales,
             tasksCompleted: tm.tasksCompleted,
             tasksPending: tm.tasksPending,
             avgResponseTimeHours,
@@ -1657,11 +1681,16 @@ export function registerOrganizationRoutes(app: Express): void {
       
       const totalLeads = leadMetrics.reduce((sum, m) => sum + m.leadsAssigned, 0);
       const totalDeals = dealMetrics.reduce((sum, m) => sum + m.dealsClosed, 0);
+      const withSales = dealMetrics.filter((m) => m.salesCount > 0);
       
       const teamTotals = {
         totalLeads,
         totalDeals,
-        totalRevenue: memberPerformance.reduce((sum, m) => sum + m.metrics.revenue, 0),
+        // Every sale, as totalDeals is every deal: one with no team member on it is
+        // in the total and on nobody's line, and the page says how many there are.
+        totalSales: withSales.length > 0 && withSales.every((m) => m.sales === null) ? null : withSales.reduce((sum, m) => sum + (m.sales ?? 0), 0),
+        salesWithoutPrice: withSales.reduce((sum, m) => sum + m.salesWithoutPrice, 0),
+        salesWithoutMember: withSales.reduce((sum, m) => (teamMembers.some((t) => t.id === m.assignedTo) ? sum : sum + m.salesCount), 0),
         totalTasksCompleted: memberPerformance.reduce((sum, m) => sum + m.metrics.tasksCompleted, 0),
         avgConversionRate: memberPerformance.length > 0
           ? memberPerformance.reduce((sum, m) => sum + m.metrics.conversionRate, 0) / memberPerformance.length
@@ -1669,7 +1698,7 @@ export function registerOrganizationRoutes(app: Express): void {
       };
       
       const leaderboard = [...memberPerformance]
-        .sort((a, b) => b.metrics.revenue - a.metrics.revenue)
+        .sort((a, b) => (b.metrics.sales ?? 0) - (a.metrics.sales ?? 0))
         .map((member, index) => ({
           rank: index + 1,
           ...member
@@ -1756,7 +1785,7 @@ export function registerOrganizationRoutes(app: Express): void {
       //
       // Most of what this accepts is per-org UI state any member legitimately
       // toggles (showTips, checklistDismissed, notificationsConfigured).
-      // `mailMode`, `timezone` and `currency` are not: they are org-wide
+      // `mailMode` and `currency` are not: they are org-wide
       // operational settings, and `canAccessSettings` is false for member, va
       // and viewer precisely to deny them.
       //
@@ -1765,7 +1794,7 @@ export function registerOrganizationRoutes(app: Express): void {
       // blunt gate makes. Splitting the endpoint is the right long-term shape;
       // refusing just the org-wide subset is the honest fix that costs nobody
       // anything today.
-      const ORG_WIDE_SETTINGS = ["mailMode", "timezone", "currency"] as const;
+      const ORG_WIDE_SETTINGS = ["mailMode", "currency"] as const;
       const touchesOrgWide = ORG_WIDE_SETTINGS.some(
         (k) => (req.body ?? {})[k] !== undefined,
       );
@@ -1781,7 +1810,6 @@ export function registerOrganizationRoutes(app: Express): void {
         checklistDismissed: z.boolean().optional(),
         notificationsConfigured: z.boolean().optional(),
         mailMode: z.enum(["test", "live"]).optional(),
-        timezone: z.string().optional(),
         currency: z.string().optional(),
       }).strict();
       const parsed = allowed.safeParse(req.body);
@@ -1819,24 +1847,12 @@ export function registerOrganizationRoutes(app: Express): void {
   // link; on first sign-in with that token query param, they're attached
   // as a team member with the assigned role.
 
-  // Phase 3 Week 14 (Liana §1+§3, Reyna §1): standardized to 4 pragmatic
-  // roles + va. Legacy values (acquisitions, marketing, finance) remain in
-  // the enum ONLY to avoid breaking pending in-flight invite payloads from
-  // older clients — they're remapped to `member` at acceptance time. New
-  // surfaces (Settings → Members) emit only the canonical 5.
+  // Only the roles that mean something. An invitation already out with an old
+  // label (acquisitions, marketing, finance) still works: it is accepted as the
+  // Member it has always been.
   const createInvitationSchema = z.object({
     email: z.string().email(),
-    role: z
-      .enum([
-        "admin",
-        "member",
-        "viewer",
-        "va",
-        "acquisitions",
-        "marketing",
-        "finance",
-      ])
-      .default("member"),
+    role: z.enum(INVITABLE_ROLES).default("member"),
   });
 
   const regenerateInvitationSchema = z.object({ sendEmail: z.boolean().optional() });
@@ -2322,7 +2338,7 @@ export function registerOrganizationRoutes(app: Express): void {
         // restores access, at the role it names.
         await db
           .update(teamMembers)
-          .set({ isActive: true, role: invite.role, viewOnlyAssignedLeads: null, joinedAt: clock.now() })
+          .set({ isActive: true, role: toTeamRole(invite.role), viewOnlyAssignedLeads: null, joinedAt: clock.now() })
           .where(and(eq(teamMembers.id, existing[0].id), eq(teamMembers.organizationId, invite.organizationId)));
       }
       if (existing.length === 0) {
@@ -2331,7 +2347,7 @@ export function registerOrganizationRoutes(app: Express): void {
           userId,
           email: userEmail || null,
           displayName: user?.firstName || user?.email || null,
-          role: invite.role,
+          role: toTeamRole(invite.role),
           // No per-member override: the invited role's default applies
           // (resolveViewOnlyAssignedLeads — a VA reads only assigned leads).
           // Written explicitly so the row never depends on a column default;
@@ -2366,7 +2382,7 @@ export function registerOrganizationRoutes(app: Express): void {
         });
       } catch { /* non-fatal */ }
 
-      res.json({ ok: true, organizationId: invite.organizationId, role: invite.role });
+      res.json({ ok: true, organizationId: invite.organizationId, role: toTeamRole(invite.role) });
     } catch (err) {
       Errors.internal(res, err);
     }

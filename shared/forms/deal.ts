@@ -145,7 +145,6 @@ export type DealEnrichmentData = {
     floodZone?: string;
     floodRisk?: "low" | "medium" | "high";
     wetlandsPresent?: boolean;
-    wetlandsPercentage?: number;
     earthquakeRisk?: "low" | "medium" | "high";
     wildfireRisk?: "low" | "medium" | "high";
     overallRiskScore?: number;
@@ -157,22 +156,13 @@ export type DealEnrichmentData = {
     epaFacilitiesNearby?: number;
     epaRiskLevel?: "low" | "medium" | "high";
   };
-  infrastructure?: {
-    nearestHospitalMiles?: number;
-    nearestFireStationMiles?: number;
-    nearestSchoolMiles?: number;
-    accessScore?: number;
-  };
   demographics?: {
     population?: number;
     medianIncome?: number;
     medianHomeValue?: number;
   };
   scores?: {
-    investmentScore?: number;
-    developmentScore?: number;
     riskScore?: number;
-    overallScore?: number;
   };
   errors?: Record<string, string>;
 };

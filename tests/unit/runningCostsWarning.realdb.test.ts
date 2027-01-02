@@ -76,6 +76,7 @@ describe.runIf(realDbAvailable)("the running-costs warning", () => {
     }
   };
   const alerts = () => db.select().from(s.systemAlerts).where(eq(s.systemAlerts.type, TYPE));
+  const findings = () => db.select().from(s.domainAuditFindings).where(eq(s.domainAuditFindings.detector, TYPE));
   /** The alert row is stamped by the database's own clock; put it on the test's. */
   const stampAlert = (at: number) => db.update(s.systemAlerts).set({ createdAt: new Date(at) }).where(eq(s.systemAlerts.type, TYPE));
 
@@ -200,6 +201,54 @@ describe.runIf(realDbAvailable)("the running-costs warning", () => {
     await check();
     income.cents = 9900;
     expect(await check()).toBe("covered");
+    expect((await alerts()).map((a) => a.status)).toEqual(["resolved"]);
+    expect((await findings()).map((f) => f.status)).toEqual(["resolved"]);
+  });
+
+  it("costs ahead again within the month: the same alert opens, with no second email", async () => {
+    await ai(6000);
+    await check();
+    await stampAlert(NOW);
+    income.cents = 9900;
+    await check();
+    income.cents = 4900;
+    clockAt.ms = NOW + 5 * DAY;
+    await ai(500, clockAt.ms - DAY);
+    expect(await check()).toBe("already_told");
+    expect(mail.sent).toHaveLength(1);
+    expect((await alerts()).map((a) => a.status)).toEqual(["new"]);
+    const [finding] = await findings();
+    expect(finding).toMatchObject({ status: "open", resolvedAt: null, lastSeenAt: new Date(clockAt.ms) });
+    expect(finding.title).toContain("$75.00 against $49.00 a month");
+  });
+
+  it("only this month's alert opens again, not one from months ago", async () => {
+    await db.insert(s.systemAlerts).values({
+      type: TYPE, alertType: TYPE, severity: "warning", title: "An earlier warning", message: "An earlier warning",
+      status: "resolved", createdAt: new Date(NOW - 90 * DAY), metadata: { closedByIncome: true },
+    });
+    await ai(6000);
+    expect(await check()).toBe("told");
+    await db.update(s.systemAlerts).set({ createdAt: new Date(NOW) }).where(eq(s.systemAlerts.status, "new"));
+    income.cents = 9900;
+    await check();
+    income.cents = 4900;
+    expect(await check()).toBe("already_told");
+    const rows = (await alerts()).sort((x, y) => Number(x.createdAt) - Number(y.createdAt));
+    expect(rows.map((r) => r.status)).toEqual(["resolved", "new"]);
+  });
+
+  it("an alert the founder closed stays closed for the month", async () => {
+    await ai(6000);
+    await check();
+    // Income catches up and falls behind first, so the row has been closed and opened by the check before.
+    await stampAlert(NOW);
+    income.cents = 9900;
+    await check();
+    income.cents = 4900;
+    await check();
+    await db.update(s.systemAlerts).set({ status: "resolved" }).where(eq(s.systemAlerts.type, TYPE));
+    expect(await check()).toBe("already_told");
     expect((await alerts()).map((a) => a.status)).toEqual(["resolved"]);
   });
 

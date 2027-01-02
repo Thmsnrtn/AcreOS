@@ -155,7 +155,7 @@ const LEASE = {
   status: "active",
   startDate: "2026-01-01",
   endDate: null,
-  monthlyRentCents: 140_000,
+  monthlyRentCents: 140_000, currentRentCents: 140_000,
   rentDueDayOfMonth: 1,
   securityDepositCents: 140_000,
   isSection8: false,
@@ -382,6 +382,26 @@ describe("Proposed fee column (late-fee-proposals)", () => {
     await mountPage();
     expect(byTestId(`proposed-fee-${JULY_ID}`)!.textContent).toBe("$84.00");
     expect(byTestId(`proposed-fee-${JUNE_ID}`)!.textContent).toBe("already charged");
+  });
+
+  it("says why there is no fee on rent a housing authority pays part of, in the list and in the dialog", async () => {
+    const why = "No late fee: the tenant's own share of this charge is paid.";
+    const none = { ...JULY_PROPOSAL, proposedFeeCents: 0, explanation: why };
+    installFetch(handler({
+      proposals: { body: { proposals: [
+        { rentChargeId: JUNE_ID, proposal: { ...none, status: "tenant_share_unknown" } },
+        { rentChargeId: JULY_ID, proposal: { ...none, status: "tenant_share_paid" } },
+      ] } },
+      proposal: { body: { proposal: { ...none, status: "tenant_share_paid" }, requiresOperatorConfirmation: true } },
+    }));
+    await mountPage();
+    expect(byTestId(`proposed-fee-${JUNE_ID}`)!.textContent).toBe("none, the tenant's share isn't recorded");
+    expect(byTestId(`proposed-fee-${JULY_ID}`)!.textContent).toBe("none, the tenant's share is paid");
+    await click(byTestId(`button-propose-fee-${JULY_ID}`));
+    const dialog = document.querySelector('[role="dialog"]')!.textContent;
+    expect(dialog).toContain("Status: none, the tenant's share is paid");
+    expect(dialog).toContain(why);
+    expect(byTestId("checkbox-confirm-fee")).toBeNull();
   });
 
   it("shows a retryable error instead of guessing a fee when the proposals fail", async () => {

@@ -379,7 +379,8 @@ describe.runIf(realDbAvailable)("trial terms (real DB)", () => {
     await db.insert(schema.leads).values([1, 2, 3, 4, 5].map((i) => seller("NM", 10 + i)) as never);
 
     const queue = async (state: string, key: string) => {
-      const body = { audienceFilter: { states: [state] }, pieceType: "letter_10", speed: "standard" };
+      // 2026-12-31: a mailing needs a message.
+      const body = { audienceFilter: { states: [state] }, pieceType: "letter_10", speed: "standard", copy: "Hi {firstName}" };
       const q = await request(app).post("/api/outreach/mail/quote").set(as).send(body);
       return request(app).post("/api/outreach/mail/queue").set(as).set("Idempotency-Key", `${tag}-${key}`)
         .send({ ...body, expectedAudienceDigest: q.body.audienceDigest });

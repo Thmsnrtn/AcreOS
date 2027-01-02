@@ -149,6 +149,8 @@ function primeProposalReads(lateFeeCents: number, lockedAs?: Record<string, unkn
     .mockReturnValueOnce(chain([LEASE]))
     .mockReturnValueOnce(chain([RULE_ROW]))
     .mockReturnValueOnce(chain([]))
+    // 2027-01-01: the lease's scheduled rent changes (none).
+    .mockReturnValueOnce(chain([]))
     // The locked re-read inside the apply's transaction: unchanged by default.
     .mockReturnValueOnce(chain([lockedAs ?? chargeWithFee(lateFeeCents)]));
   dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
@@ -263,6 +265,8 @@ describe("a late fee never stacks past the rule's total", () => {
   it("the org-wide queue nets the same way", async () => {
     dbMock.select
       .mockReturnValueOnce(chain([{ charge: chargeWithFee(5_000), lease: LEASE }]))
+      // 2027-01-01: the lease's scheduled rent changes (none).
+      .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([RULE_ROW]))
       .mockReturnValueOnce(chain([]));
     dbMock.execute.mockResolvedValueOnce({ rows: [{ c: 1 }] });
@@ -331,6 +335,8 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
     dbMock.select
       .mockReturnValueOnce(chain([{ ...LEASE, ...imported, status: "active", isSection8: false, hapPortionCents: null, tenantPortionCents: null }]))
       .mockReturnValueOnce(chain([{ leaseId: LEASE.id, chargedForMonth: "2026-07-01" }]))
+      .mockReturnValueOnce(chain([]))
+      // 2026-12-30: whether the property is marked sold (rentStopsWhenSold.realdb.test.ts); it isn't.
       .mockReturnValueOnce(chain([]))
       // 2026-12-21: the route also reads the org's time zone, the leases past
       // their end, and each lease's place and tenants (rentMonthTwo.realdb.test.ts).

@@ -53,7 +53,7 @@ const FOUNDER_ONLY_TYPES = [
   "public_parcel_reports", "ensemble_cap", "county_market_rollup", "reconciliation_divergent",
   "vendorCredentialExpiry", "lcs_calibrator", "credit_pool_refund_failed", "autoTopUp", "email_byo_identity",
   "connect_endpoint_assertion", "clerk_domain_probe", "ai_calibration_failing", "autopilot_funnel_health",
-  "ai_provider_credit", "running_costs_over_income",
+  "ai_provider_credit", "running_costs_over_income", "checkout_unavailable",
 ] as const;
 
 /**
@@ -68,6 +68,8 @@ const FORWARDERS: Record<string, { arg: number; keys: string[] | null; onlyIn?: 
   raiseRefundPipelineAlert: { arg: 0, keys: ["type"] },
   createAlertIfNotExists: { arg: 1, keys: null, onlyIn: "server/services/proactiveMonitor.ts" },
   createGlobalAlert: { arg: 0, keys: null, onlyIn: "server/services/proactiveMonitor.ts" },
+  // 2026-12-30: a lease past its end, and a lease on a sold property.
+  raiseLeaseAlert: { arg: 0, keys: ["type"], onlyIn: "server/services/leaseExpiryDetector.ts" },
   // The four portfolio conditions are raised into a map, then inserted.
   raise: { arg: 0, keys: ["type"], onlyIn: "server/services/portfolioHealth.ts" },
 };

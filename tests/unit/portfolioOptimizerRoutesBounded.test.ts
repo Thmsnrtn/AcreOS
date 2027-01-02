@@ -15,7 +15,10 @@
  *     when no row of the caller's org matched.
  *
  * The router, the REAL PortfolioOptimizer class and its refusal class run.
- * Only the database chain, the AI client and the spend guard are faked.
+ * Only the database chain is faked.
+ *
+ * 2026-12-30: /analyze and the recommendations routes were removed (see the
+ * last block), so their cases became "not a route".
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
@@ -63,8 +66,6 @@ vi.mock("../../server/db", () => {
     },
   };
 });
-vi.mock("../../server/utils/openaiClient", () => ({ requireOpenAIClient: vi.fn() }));
-vi.mock("../../server/services/aiSpendGuard", () => ({ meteredChatCompletion: vi.fn() }));
 
 const prevEnv = process.env.NODE_ENV;
 beforeEach(() => {
@@ -101,36 +102,7 @@ function dbFault(): Error {
   );
 }
 
-const HOLDING = {
-  propertyId: 1,
-  currentValue: 100_000,
-  annualAppreciation: 0.04,
-  marketRisk: 30,
-};
-
-describe("POST /api/portfolio-optimizer/analyze", () => {
-  it("an empty portfolio is the fixed-copy 400, raised by the real service", async () => {
-    const res = await request(await app()).post("/api/portfolio-optimizer/analyze").send({ yearsForward: 5 });
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe("No owned properties found in portfolio");
-  });
-
-  it("a database fault is a 500 whose text stays in the log", async () => {
-    process.env.NODE_ENV = "production";
-    h.fault = dbFault();
-    const res = await request(await app()).post("/api/portfolio-optimizer/analyze").send({});
-    expect(res.status).toBe(500);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
-  });
-
-  it.each([[0], [31], [2.5], ["ten"]])("yearsForward %j is a 400 before the service runs", async (yearsForward) => {
-    const svc = await optimizer();
-    const spy = vi.spyOn(svc, "runCompleteAnalysis");
-    const res = await request(await app()).post("/api/portfolio-optimizer/analyze").send({ yearsForward });
-    expect(res.status).toBe(400);
-    expect(spy).not.toHaveBeenCalled();
-  });
-});
+const HOLDING = { propertyId: "1", currentValue: 100_000 };
 
 describe("POST /api/portfolio-optimizer/simulate", () => {
   it.each([
@@ -178,56 +150,37 @@ describe("POST /api/portfolio-optimizer/simulate", () => {
   });
 });
 
-describe("PATCH /api/portfolio-optimizer/recommendations/:id", () => {
-  it("a matched row of this org is a success", async () => {
-    const res = await request(await app())
-      .patch("/api/portfolio-optimizer/recommendations/4")
-      .send({ status: "implemented" });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true });
-    expect(h.updateCalls).toBe(1);
-  });
-
-  it("no row of this org matched is a 404, not a reported success", async () => {
-    h.updated = [];
-    const res = await request(await app())
-      .patch("/api/portfolio-optimizer/recommendations/4")
-      .send({ status: "dismissed" });
-    expect(res.status).toBe(404);
-  });
-
-  it.each([["archived"], [""], [undefined], [7]])("status %j is a 400 and nothing is written", async (status) => {
-    const res = await request(await app())
-      .patch("/api/portfolio-optimizer/recommendations/4")
-      .send({ status });
+describe("the refusals", () => {
+  it.each([
+    ["nothing is owned", [], "PortfolioEmptyError", "No owned properties found in portfolio"],
+    [
+      "nothing owned has a value",
+      [{ id: 1, county: "Navajo", state: "AZ", sizeAcres: "10", marketValue: null, purchasePrice: "0" }],
+      "PortfolioUnvaluedError",
+      "None of your owned properties has a market value or purchase price yet",
+    ],
+  ])("%s: the real service refuses, and the route answers a fixed-copy 400", async (_when, rows, name, message) => {
+    h.rows = rows;
+    const svc = await optimizer();
+    const err = await svc.runMonteCarloSimulation(7, await svc.getPortfolioHoldings(7), 5).then(() => null, (e: Error) => e);
+    expect(err?.name).toBe(name);
+    const res = await request(await app()).post("/api/portfolio-optimizer/simulate").send({});
     expect(res.status).toBe(400);
-    expect(h.updateCalls).toBe(0);
-  });
-
-  it("a non-numeric id is a 400 and nothing is written", async () => {
-    const res = await request(await app())
-      .patch("/api/portfolio-optimizer/recommendations/abc")
-      .send({ status: "reviewed" });
-    expect(res.status).toBe(400);
-    expect(h.updateCalls).toBe(0);
-  });
-
-  it("a database fault is a 500 whose text stays in the log", async () => {
-    process.env.NODE_ENV = "production";
-    h.fault = dbFault();
-    const res = await request(await app())
-      .patch("/api/portfolio-optimizer/recommendations/4")
-      .send({ status: "reviewed" });
-    expect(res.status).toBe(500);
-    expect(JSON.stringify(res.body)).not.toMatch(LEAK);
+    expect(res.body.message).toBe(message);
   });
 });
 
-describe("the refusal class", () => {
-  it("the real service throws it for an empty portfolio, message unchanged", async () => {
-    const { PortfolioEmptyError } = await import("../../server/services/portfolioOptimizerRefusal");
-    const err = await (await optimizer()).runCompleteAnalysis(7, 5).then(() => null, (e: unknown) => e);
-    expect(err).toBeInstanceOf(PortfolioEmptyError);
-    expect((err as Error).message).toBe("No properties in portfolio");
+// Removed 2026-12-30. The advice was worked out from made-up growth, risk and
+// cash flow and never reached the page, though each run paid for an AI call.
+// Rows already saved hold those figures, so nothing may serve them again.
+describe("the recommendations are gone", () => {
+  it.each([
+    ["post", "/analyze"],
+    ["get", "/recommendations"],
+    ["patch", "/recommendations/4"],
+  ] as const)("%s %s is not a route", async (method, path) => {
+    const res = await request(await app())[method](`/api/portfolio-optimizer${path}`).send({ status: "reviewed" });
+    expect(res.status).toBe(404);
+    expect(h.updateCalls).toBe(0);
   });
 });

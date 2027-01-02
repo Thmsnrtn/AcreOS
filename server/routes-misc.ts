@@ -13,6 +13,7 @@ import { registerAIOperationsRoutes } from "./routes-ai-operations";
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendErrorWithFields } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
 import { answerWriteFailure } from "./utils/writeFailure";
 import {
   verifyTwilioSignature,
@@ -222,13 +223,15 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
         return Errors.badRequest(res, "Account SID, Auth Token, and Phone Number are required");
       }
 
-      const result = await smsServiceModule.saveTwilioCredentials(
+      const { PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+      const result = await refusedOr(PhoneNumberRefused, smsServiceModule.saveTwilioCredentials(
         org.id,
         accountSid,
         authToken,
         fromPhoneNumber
-      );
+      ));
       
+      if (result instanceof PhoneNumberRefused) return Errors.badRequest(res, result.message);
       if (!result.success) {
         return Errors.badRequest(res, String(result.error ?? "Bad request"));
       }
@@ -402,89 +405,6 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
       Errors.internal(res, error);
     }
   });
-
-  // ============================================
-  // JOB QUEUE
-  // ============================================
-  
-  // Create a new job
-  api.post("/api/jobs", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const { jobQueueService } = await import("./services/jobQueue");
-      const { type, payload, maxAttempts, scheduledFor } = req.body;
-      
-      // Validate job type
-      const validTypes = ["email", "webhook", "payment_sync", "notification"];
-      if (!validTypes.includes(type)) {
-        return Errors.badRequest(
-          res,
-          `Invalid job type. Supported types: ${validTypes.join(", ")}`,
-        );
-      }
-      
-      // Validate payload is provided
-      if (!payload || typeof payload !== "object") {
-        return Errors.badRequest(res, "Payload is required and must be an object");
-      }
-      
-      // Create job
-      const job = jobQueueService.addJob(type, payload, {
-        maxAttempts,
-        scheduledFor: scheduledFor ? new Date(scheduledFor) : undefined,
-      });
-      
-      res.json(job);
-    } catch (error: any) {
-      Errors.internal(res, error);
-    }
-  });
-  
-  // stats — registered BEFORE /api/jobs/:id so the literal path wins (2026-07-11 route-order sweep).
-  // Get job queue statistics (admin only)
-  api.get("/api/jobs/stats", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
-    try {
-      const { jobQueueService } = await import("./services/jobQueue");
-      const stats = jobQueueService.getStats();
-      
-      res.json(stats);
-    } catch (error: any) {
-      Errors.internal(res, error);
-    }
-  });
-
-  // Get job status by ID
-  api.get("/api/jobs/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const { jobQueueService } = await import("./services/jobQueue");
-      const job = jobQueueService.getJobStatus(routeParam(req.params.id));
-      
-      if (!job) {
-        return Errors.notFound(res, "Job");
-      }
-      
-      res.json(job);
-    } catch (error: any) {
-      Errors.internal(res, error);
-    }
-  });
-  
-  // Get recent jobs (admin only)
-  api.get("/api/jobs", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
-    try {
-      const { jobQueueService } = await import("./services/jobQueue");
-      const limit = Math.min(100, parseInt(req.query.limit as string) || 50);
-      const jobs = jobQueueService.getRecentJobs(limit);
-      
-      res.json({
-        total: jobs.length,
-        jobs,
-        stats: jobQueueService.getStats(),
-      });
-    } catch (error: any) {
-      Errors.internal(res, error);
-    }
-  });
-  
 
   // ============================================
   // BYOK (BRING YOUR OWN KEY) SETTINGS
@@ -785,14 +705,14 @@ export async function registerMiscRoutes(app: Express): Promise<void> {
   // ============================================
 
   // A tax year the rate tables on file do not cover is refused (400, with the
-  // table years), never computed on stale brackets (taxOptimizer.ts).
+  // table years), never computed on stale brackets (taxOptimizer.ts). So is an
+  // estimate for a deal that isn't a sale, and a report with no known gain.
   async function refuseUncoveredTaxYear(res: Response, err: unknown): Promise<boolean> {
-    const { TaxTableNotOnFileError, TAX_TABLE_YEARS } = await import("./services/taxOptimizer");
-    if (!(err instanceof TaxTableNotOnFileError)) return false;
+    const { TaxEstimateRefusedError, TaxTableNotOnFileError, TAX_TABLE_YEARS } = await import("./services/taxOptimizer");
+    if (!(err instanceof TaxEstimateRefusedError || err instanceof TaxTableNotOnFileError)) return false;
     Errors.badRequest(res, err.message, {
       reason: err.reason,
-      requestedYear: err.requestedYear,
-      tableYears: TAX_TABLE_YEARS,
+      ...(err instanceof TaxTableNotOnFileError ? { requestedYear: err.requestedYear, tableYears: TAX_TABLE_YEARS } : {}),
     });
     return true;
   }

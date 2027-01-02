@@ -197,6 +197,10 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
     sites: 1,
     why: "Payment ledger sync to the accounting system: the ledger survives a note delete by ruling, so its rows still sync.",
   },
+  "server/services/borrower/notePaymentLink.ts#withdrawPaymentLinksOn": {
+    sites: 1,
+    why: "Turns off the payment links a lender sent, when they disconnect Stripe. A deleted note's link would take a card just the same.",
+  },
   "server/services/borrower/portalPaymentPosting.ts#postServicedNoteAchReversal": {
     sites: 1,
     why: "Locks the note a returned bank debit was posted to. The bank took the money back whether or not the note was deleted since, as with a card refund.",
@@ -235,6 +239,11 @@ const EXEMPT: Record<string, { sites: number; why: string }> = {
   "server/services/privacy/dsarExporters.ts#loan_notes": {
     sites: 1,
     why: "DSAR export must disclose every row about the subject, including soft-deleted notes still held.",
+  },
+  // 2027-01-01: the purge locks the note's row before it looks for a debit clearing on it.
+  "server/storage/noteRepo.ts#purgeSampleNote": {
+    sites: 1,
+    why: "Sample clear hard-deletes the sample note by its id, and one already soft-deleted must still be locked and purged.",
   },
   "server/storage/sampleBookReads.ts#notesOnParcels": {
     sites: 1,

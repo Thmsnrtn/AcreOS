@@ -267,8 +267,8 @@ function setRetryAfter(res: Response, seconds: number): void {
 const CHECKOUT_UNAVAILABLE_COPY =
   "Checkout isn't available right now, and our team has been told. Your card wasn't charged and your plan wasn't changed.";
 
-/** The setting the founder finishes, named in the log line. */
-const STRIPE_TAX_SETUP_FIX =
+/** The setting the founder finishes, named in the log line and the page. */
+export const STRIPE_TAX_SETUP_FIX =
   "Stripe Dashboard > Settings > Tax: add the head office address and finish setup (in test mode for staging, live mode for production).";
 
 /**
@@ -276,7 +276,7 @@ const STRIPE_TAX_SETUP_FIX =
  * request that asked for automatic tax because the account's Tax settings are
  * not finished. Detected by shape so utils does not import the Stripe SDK.
  */
-function isStripeTaxInactive(error: unknown): boolean {
+export function isStripeTaxInactive(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&
@@ -500,7 +500,7 @@ export const Errors = {
     ) {
       this.serviceUnavailable(
         res,
-        "AI features are temporarily unavailable. Our team has been notified — please try again shortly.",
+        "AI features are unavailable right now. Please try again later.",
         opts,
       );
       return;

@@ -30,11 +30,14 @@ import { useUserPermissions } from "@/hooks/use-organization";
 import { useDeleteProperty } from "@/hooks/use-properties";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { PermitGateDetails, type GateUpdates, type PermitGate } from "@/components/parcels/permit-gate-details";
+import { QueryErrorFor } from "@/components/query-error-state";
 import { SubdivisionPlanEditor } from "@/components/parcels/subdivision-plan-editor";
 import { BuildabilityScreenSection } from "@/components/parcels/buildability-screen";
 import { SubdivisionDecisionDeskSection } from "@/components/parcels/subdivision-decision-desk";
 import { Verbs } from "@/lib/labels";
 import { todayForInput } from "@/lib/calendar-date";
+import { formatDate } from "@/lib/format";
 
 interface ChildLot {
   id: number;
@@ -49,6 +52,10 @@ interface ChildLot {
   daysOnMarket: number | null;
   allocatedBasisCents: number | null;
   allocationMethod: string | null;
+  /** The lot's own purchase price: a cost typed there wins over the split. */
+  purchasePrice?: string | null;
+  /** How the cost was made, in words: "6 of 100 acres". */
+  costHow?: string | null;
   /** null while unsold. A null figure inside it was not recorded. */
   sale?: { priceCents: number | null; costCents: number | null; gainCents: number | null } | null;
 }
@@ -75,10 +82,21 @@ interface SubdivisionResponse {
     soldProceedsCents: number;
     remainingChildCount: number;
     remainingChildAcres: number;
+    /** The lots' part of the parcel's cost; the land not in a lot keeps the rest. */
+    lotsCostCents?: number | null;
+    keptLand?: KeptLand | null;
     blendedCostPerRemainingAcreCents: number | null;
     breakevenAtCurrentAskingCents: number | null;
     pipelineCounts: Record<string, number>;
   };
+  /** What is missing or doesn't fit in the split of the cost, one sentence each. */
+  costNotes?: string[];
+}
+
+interface KeptLand {
+  acres: number;
+  costCents: number;
+  how: string;
 }
 
 function fmtUsdCents(cents: number | null): string {
@@ -113,7 +131,10 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   const { toast } = useToast();
   const [showAdd, setShowAdd] = useState(false);
   const [removing, setRemoving] = useState<ChildLot | null>(null);
-  const mayRemove = useUserPermissions().data?.permissions.canDeleteProperties === true;
+  const permissions = useUserPermissions().data?.permissions;
+  const mayRemove = permissions?.canDeleteProperties === true;
+  // The server refuses every change from a read-only member; the page says so first.
+  const readOnly = permissions?.canEditProperties === false;
   const removeLot = useDeleteProperty();
   const [draftLots, setDraftLots] = useState<Array<{ childLotNumber: string; sizeAcres: string; listPrice: string }>>([
     { childLotNumber: "", sizeAcres: "", listPrice: "" },
@@ -146,6 +167,8 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
     onSuccess: (r) => {
       toast({ title: `${r.created.length} lot${r.created.length === 1 ? "" : "s"} created` });
       queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId, "subdivision"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId, "basis-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/lots/economics-summary"] });
       setShowAdd(false);
       setDraftLots([{ childLotNumber: "", sizeAcres: "", listPrice: "" }]);
     },
@@ -178,16 +201,19 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
   }
 
   const m = data.metrics;
-  const remainingPct = m.parentBasisCents
-    ? Math.round((m.soldProceedsCents / m.parentBasisCents) * 100)
-    : 0;
+  // Of the lots' part of the cost, as Breakeven beside it: the land kept is not being sold.
+  const recovered = m.lotsCostCents ? ` (${Math.round((m.soldProceedsCents / m.lotsCostCents) * 100)}% recovered)` : "";
   // Proceeds are unknown for these lots, so nothing derived from the total is
   // stated as if it were complete.
   const unpriced = m.soldWithoutPriceCount;
   const unpricedNote = `Sold price not recorded on ${unpriced} lot${unpriced === 1 ? "" : "s"}`;
+  const kept = m.keptLand && m.keptLand.acres > 0 ? m.keptLand : null;
+  const lotsCostUnknown = m.childCount > 0 && m.parentBasisCents !== null && m.lotsCostCents === null;
+  const costNotes = data.costNotes ?? [];
 
   return (
     <div className="space-y-4">
+      {readOnly && <p className="text-sm text-muted-foreground" role="status">Your role can look at this subdivision but not change it.</p>}
       {/* Rollup metrics */}
       <Card>
         <CardHeader>
@@ -199,22 +225,30 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
             Parent {fmtAcres(data.parent.sizeAcres)} → {m.childCount} child lot{m.childCount === 1 ? "" : "s"} ({fmtAcres(m.totalChildAcres)} cut)
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Tile label="Parent basis" value={fmtUsdCents(m.parentBasisCents)} />
-          <Tile
-            label="Sold proceeds"
-            value={unpriced > 0 && unpriced === m.soldChildCount ? "Not recorded" : fmtUsdCents(m.soldProceedsCents)}
-            sub={unpriced > 0
-              ? `${m.soldChildCount} of ${m.childCount} sold. ${unpricedNote}`
-              : `${m.soldChildCount} of ${m.childCount} sold (${remainingPct}% recovered)`}
-          />
-          <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={fmtAcres(m.remainingChildAcres) + " left" + (unpriced > 0 ? `. ${unpricedNote}` : "")} />
-          <Tile
-            label="Breakeven gap"
-            value={fmtUsdCents(m.breakevenAtCurrentAskingCents)}
-            sub={unpriced > 0 ? unpricedNote : m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
-            tone={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "pos" : "warn"}
-          />
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Tile label="Parent basis" value={fmtUsdCents(m.parentBasisCents)} sub={kept && m.lotsCostCents != null ? `${fmtUsdCents(m.lotsCostCents)} on the lots` : undefined} />
+            {kept && <Tile label="Land not in a lot" value={fmtUsdCents(kept.costCents)} sub={`${kept.how}. Includes any roads and easements.`} />}
+            <Tile
+              label="Sold proceeds"
+              value={unpriced > 0 && unpriced === m.soldChildCount ? "Not recorded" : fmtUsdCents(m.soldProceedsCents)}
+              sub={unpriced > 0
+                ? `${m.soldChildCount} of ${m.childCount} sold. ${unpricedNote}`
+                : `${m.soldChildCount} of ${m.childCount} sold${recovered}`}
+            />
+            <Tile label="Cost / remaining acre" value={fmtUsdCents(m.blendedCostPerRemainingAcreCents)} sub={lotsCostUnknown ? "Not known yet" : fmtAcres(m.remainingChildAcres) + " left in lots" + (unpriced > 0 ? `. ${unpricedNote}` : "")} />
+            <Tile
+              label="Breakeven gap"
+              value={fmtUsdCents(m.breakevenAtCurrentAskingCents)}
+              sub={unpriced > 0 ? unpricedNote : lotsCostUnknown ? "Not known yet" : m.childCount === 0 ? "No lots yet" : m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "above breakeven at asking" : "still below breakeven"}
+              tone={m.breakevenAtCurrentAskingCents !== null && m.breakevenAtCurrentAskingCents <= 0 ? "pos" : "warn"}
+            />
+          </div>
+          {costNotes.length > 0 && (
+            <ul className="space-y-1 text-xs text-muted-foreground" data-testid="lot-cost-notes">
+              {costNotes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          )}
         </CardContent>
       </Card>
 
@@ -239,7 +273,7 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
             <CardTitle className="text-base">Child lots</CardTitle>
             <CardDescription>One row per recorded child lot.</CardDescription>
           </div>
-          <Button size="sm" variant="outline" onClick={() => setShowAdd((v) => !v)}>
+          <Button size="sm" variant="outline" disabled={readOnly} onClick={() => setShowAdd((v) => !v)}>
             <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
             {showAdd ? "Cancel" : "Add lots"}
           </Button>
@@ -395,7 +429,7 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
         onOpenChange={(open) => !open && setRemoving(null)}
         title={`Remove lot ${removing?.childLotNumber ?? removing?.apn ?? ""}?`}
         description={`It leaves this subdivision and your properties, and can't be brought back.${
-          data.children.some((c) => c.allocatedBasisCents !== null) ? " Run the basis allocation again afterwards, so the remaining lots carry the whole cost." : ""
+          data.children.some((c) => c.allocatedBasisCents !== null) ? " Its acres go back to the land not in a lot, and the cost is split again." : ""
         }`}
         confirmLabel="Remove lot"
         isLoading={removeLot.isPending}
@@ -417,17 +451,18 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
       <SubdivisionDecisionDeskSection parentParcelId={parentParcelId} />
 
       {/* Permit checklists (SD-3) */}
-      <PermitChecklistsSection parentParcelId={parentParcelId} />
+      <PermitChecklistsSection parentParcelId={parentParcelId} readOnly={readOnly} />
 
       {/* Cost-basis allocation (SD-4) */}
       <BasisAllocationSection
+        readOnly={readOnly}
         parentParcelId={parentParcelId}
         parentBasisCents={data.metrics.parentBasisCents}
         children={data.children}
       />
 
       {/* SD-7: subdivision plans (A/B) */}
-      <SubdivisionPlansSection parentParcelId={parentParcelId} />
+      <SubdivisionPlansSection parentParcelId={parentParcelId} readOnly={readOnly} />
 
       {/* SD-5: pricing grid link */}
       <Card>
@@ -452,20 +487,6 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
 }
 
 // ---------- SD-3: permit checklists section ----------
-
-interface PermitGate {
-  id: string;
-  sequence: number;
-  gateKey: string;
-  label: string;
-  status: string;
-  submittedAt: string | null;
-  expectedReturnAt: string | null;
-  completedAt: string | null;
-  feeCents: number | null;
-  contactName: string | null;
-  notes: string | null;
-}
 
 interface PermitChecklist {
   id: string;
@@ -501,14 +522,9 @@ function gateBadge(status: string): { label: string; tone: "default" | "secondar
   return { label: "Not started", tone: "outline" };
 }
 
-function isStalled(g: PermitGate): boolean {
-  if (!g.expectedReturnAt) return false;
-  if (g.status !== "submitted" && g.status !== "in_review") return false;
-  return new Date(g.expectedReturnAt).getTime() < Date.now();
-}
-
-function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number }) {
+function PermitChecklistsSection({ parentParcelId, readOnly }: { parentParcelId: number; readOnly: boolean }) {
   const { toast } = useToast();
+  const [detailsOf, setDetailsOf] = useState<string | null>(null);
   const [templateKey, setTemplateKey] = useState<string>("");
 
   const checklists = useQuery<{ checklists: PermitChecklist[] }>({
@@ -553,7 +569,7 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
   });
 
   const updateGate = useMutation({
-    mutationFn: async (vars: { gateId: string; updates: Partial<PermitGate & { submittedAtIso: string }> }) => {
+    mutationFn: async (vars: { gateId: string; updates: GateUpdates; closes?: boolean }) => {
       const csrf = decodeURIComponent(document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] || "");
       const res = await fetch(`/api/permit-gates/${vars.gateId}`, {
         method: "PATCH",
@@ -567,8 +583,12 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
       }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_gate, { closes }) => {
+      if (closes) setDetailsOf(null);
       queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId, "permits"] });
+      // What is stalled is also counted on /permits and on Today.
+      queryClient.invalidateQueries({ queryKey: ["/api/permits/stalled"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/subdivider/dashboard"] });
     },
     onError: (err: any) => toast({ title: "Could not update gate", description: err.message, variant: "destructive" }),
   });
@@ -581,8 +601,8 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
           Permit checklists
         </CardTitle>
         <CardDescription>
-          County-by-county subdivision gates. Status flips here propagate to the
-          org-wide /permits dashboard.
+          Each county's subdivision steps. Add the date you expect each one back,
+          and it shows as stalled here and on the Permits page once that day comes.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -614,12 +634,14 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                         <th className="px-2 py-1 text-left font-medium">Status</th>
                         <th className="px-2 py-1 text-left font-medium">Submitted</th>
                         <th className="px-2 py-1 text-left font-medium">Expected back</th>
+                        <th className="px-2 py-1"><span className="sr-only">Details</span></th>
                       </tr>
                     </thead>
                     <tbody>
                       {cl.gates.map((g) => {
                         const b = gateBadge(g.status);
-                        const stalled = isStalled(g);
+                        const stalled = g.stalled === true;
+                        const waiting = g.status === "submitted" || g.status === "in_review";
                         return (
                           <tr key={g.id} className="border-b border-border/40">
                             <td className="px-2 py-1 text-muted-foreground">{g.sequence}</td>
@@ -632,8 +654,9 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                             <td className="px-2 py-1">
                               <Select
                                 value={g.status}
+                                disabled={readOnly}
                                 onValueChange={(next) => {
-                                  const updates: any = { status: next };
+                                  const updates: GateUpdates = { status: next };
                                   if (next === "submitted" && !g.submittedAt) {
                                     updates.submittedAt = todayForInput();
                                   }
@@ -641,9 +664,11 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                                     updates.completedAt = todayForInput();
                                   }
                                   updateGate.mutate({ gateId: g.id, updates });
+                                  // Without this date nothing can say whether it is late.
+                                  if (next === "submitted" && !g.expectedReturnAt) setDetailsOf(g.id);
                                 }}
                               >
-                                <SelectTrigger className="h-7 w-[140px] text-xs">
+                                <SelectTrigger className="h-7 w-[140px] text-xs" aria-label={`Status of ${g.label}`}>
                                   <SelectValue>
                                     <Badge variant={b.tone} className="text-xs">{b.label}</Badge>
                                   </SelectValue>
@@ -657,9 +682,22 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                             </td>
                             <td className="px-2 py-1 text-muted-foreground">{g.submittedAt ?? "—"}</td>
                             <td className={`px-2 py-1 ${stalled ? "text-acr-warning font-semibold" : "text-muted-foreground"}`}>
-                              {g.expectedReturnAt ?? "—"}
+                              {g.expectedReturnAt ?? (waiting ? "No date yet" : "—")}
                               {stalled && (
                                 <span className="ml-1 inline-flex items-center"><Clock className="w-3 h-3" aria-hidden="true" /></span>
+                              )}
+                            </td>
+                            <td className="px-2 py-1 text-right">
+                              {!readOnly && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  aria-label={`${waiting && !g.expectedReturnAt ? "Add date" : "Details"} for ${g.label}`}
+                                  onClick={() => setDetailsOf(detailsOf === g.id ? null : g.id)}
+                                >
+                                  {waiting && !g.expectedReturnAt ? "Add date" : "Details"}
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -668,6 +706,15 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
                     </tbody>
                   </table>
                 </div>
+                {cl.gates.filter((g) => g.id === detailsOf).map((g) => (
+                  <PermitGateDetails
+                    key={g.id}
+                    gate={g}
+                    isSaving={updateGate.isPending}
+                    onSave={(updates) => updateGate.mutate({ gateId: g.id, updates, closes: true })}
+                    onClose={() => setDetailsOf(null)}
+                  />
+                ))}
               </div>
             ))}
           </div>
@@ -695,7 +742,7 @@ function PermitChecklistsSection({ parentParcelId }: { parentParcelId: number })
           </div>
           <Button
             size="sm"
-            disabled={!templateKey || createChecklist.isPending}
+            disabled={readOnly || !templateKey || createChecklist.isPending}
             onClick={() => createChecklist.mutate(templateKey)}
           >
             <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" />
@@ -717,26 +764,49 @@ interface AllocationRow {
   denominator: string;
   sharePct: string;
   allocatedBasisCents: number;
+  /** "6 of 100 acres" */
+  how?: string | null;
+  /** The lot sold with this cost, so it is not split again. */
+  sold?: boolean;
+}
+
+type SplitMethod = "acreage" | "frontage" | "appraisal" | "override";
+
+/** What a person types for each lot, for the methods that need a figure. */
+const FIGURES: Record<Exclude<SplitMethod, "acreage">, { hint: string; name: string; placeholder: string; field: string }> = {
+  frontage: { hint: "Road frontage in feet per lot. CPAs often prefer this for road-front lots.", name: "Frontage feet", placeholder: "ft", field: "frontages" },
+  appraisal: { hint: "Appraised value per lot (dollars). Each lot takes its part of the total.", name: "Appraisal", placeholder: "$", field: "appraisals" },
+  override: { hint: "Each lot's share of the lots' part, as a decimal (e.g. 0.15 = 15%). Total must equal 1.0.", name: "Override share", placeholder: "0.0833", field: "overrides" },
+};
+
+interface CostTable {
+  /** How the cost is split now; null when it never was. */
+  method?: SplitMethod | null;
+  /** What was typed for that method, by lot. */
+  figures?: Record<string, number>;
+  allocations: AllocationRow[];
+  keptLand?: KeptLand | null;
+  notes?: string[];
 }
 
 function BasisAllocationSection({
   parentParcelId,
   parentBasisCents,
   children,
+  readOnly,
 }: {
   parentParcelId: number;
   parentBasisCents: number | null;
   children: ChildLot[];
+  readOnly: boolean;
 }) {
   const { toast } = useToast();
-  const [method, setMethod] = useState<"acreage" | "frontage" | "appraisal" | "override">("acreage");
-  // Per-child typed inputs for the three non-acreage methods. Keyed by
-  // child parcel id (string) to match the server contract.
-  const [frontages, setFrontages] = useState<Record<string, string>>({});
-  const [appraisals, setAppraisals] = useState<Record<string, string>>({});
-  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  // Null until the person picks: the saved method and its figures are what opens.
+  const [picked, setPicked] = useState<SplitMethod | null>(null);
+  /** What was typed here, by method and then by lot. */
+  const [typed, setTyped] = useState<Partial<Record<SplitMethod, Record<string, string>>>>({});
 
-  const allocs = useQuery<{ allocations: AllocationRow[] }>({
+  const allocs = useQuery<CostTable>({
     queryKey: ["/api/parcels", parentParcelId, "basis-allocation"],
     queryFn: async () => {
       const res = await fetch(`/api/parcels/${parentParcelId}/basis-allocation`, { credentials: "include" });
@@ -745,29 +815,28 @@ function BasisAllocationSection({
     },
   });
 
+  const allocByChild = useMemo(() => {
+    const m = new Map<number, AllocationRow>();
+    for (const a of allocs.data?.allocations ?? []) m.set(a.childParcelId, a);
+    return m;
+  }, [allocs.data]);
+
+  // A cost typed on the lot, or the one its sale was shown with, is not split again.
+  const splitting = children.filter((c) => !c.purchasePrice && !allocByChild.get(c.id)?.sold);
+  const method = picked ?? allocs.data?.method ?? "acreage";
+  const savedFigures = allocs.data?.method === method ? allocs.data.figures : undefined;
+  const figureOf = (c: ChildLot): string => typed[method]?.[String(c.id)] ?? String(savedFigures?.[String(c.id)] ?? "");
+  const asks = method === "acreage" ? null : FIGURES[method];
+  const blank = asks ? splitting.filter((c) => figureOf(c).trim() === "") : [];
   // Override shares must sum to ~1.0; surface a live total for the operator.
-  const overrideSum = useMemo(
-    () => Object.values(overrides).reduce((s, v) => s + (parseFloat(v) || 0), 0),
-    [overrides],
-  );
+  const overrideSum = method === "override" ? splitting.reduce((s, c) => s + (parseFloat(figureOf(c)) || 0), 0) : 1;
+  const kept = allocs.data?.keptLand && allocs.data.keptLand.acres > 0 ? allocs.data.keptLand : null;
 
   const allocate = useMutation({
     mutationFn: async () => {
       const csrf = decodeURIComponent(document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] || "");
       const body: Record<string, unknown> = { method };
-      if (method === "frontage") {
-        const fts: Record<string, number> = {};
-        for (const c of children) fts[String(c.id)] = parseFloat(frontages[String(c.id)] ?? "") || 0;
-        body.frontages = fts;
-      } else if (method === "appraisal") {
-        const aps: Record<string, number> = {};
-        for (const c of children) aps[String(c.id)] = parseFloat(appraisals[String(c.id)] ?? "") || 0;
-        body.appraisals = aps;
-      } else if (method === "override") {
-        const ovs: Record<string, number> = {};
-        for (const c of children) ovs[String(c.id)] = parseFloat(overrides[String(c.id)] ?? "") || 0;
-        body.overrides = ovs;
-      }
+      if (asks) body[asks.field] = Object.fromEntries(splitting.map((c) => [String(c.id), Number(figureOf(c))]));
       const res = await fetch(`/api/parcels/${parentParcelId}/basis-allocation`, {
         method: "POST",
         credentials: "include",
@@ -788,20 +857,15 @@ function BasisAllocationSection({
     onError: (err: any) => toast({ title: "Could not allocate", description: err.message, variant: "destructive" }),
   });
 
-  const allocByChild = useMemo(() => {
-    const m = new Map<number, AllocationRow>();
-    for (const a of allocs.data?.allocations ?? []) m.set(a.childParcelId, a);
-    return m;
-  }, [allocs.data]);
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Basis allocation (COGS at sale)</CardTitle>
         <CardDescription>
-          Splits the parent's purchase price across child lots so your CPA gets
-          basis-per-lot at every closing. Lots held as inventory aren't depreciated —
-          basis converts to COGS when the lot sells.
+          Splits the parcel's purchase price by acres. Land not in a lot keeps its
+          share, and the method you pick divides the lots' part. A purchase price
+          typed on a lot is used as it is, and a sold lot keeps the cost it sold with.
+          Check the method with your accountant before using it on a tax return.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -815,9 +879,9 @@ function BasisAllocationSection({
           <>
             <div className="flex items-end gap-2">
               <div>
-                <Label className="text-xs">Method</Label>
-                <Select value={method} onValueChange={(v) => setMethod(v as any)}>
-                  <SelectTrigger className="h-9 w-[180px] text-xs">
+                <Label className="text-xs" htmlFor="basis-method">Method</Label>
+                <Select value={method} onValueChange={(v) => setPicked(v as SplitMethod)} disabled={!allocs.isSuccess}>
+                  <SelectTrigger id="basis-method" className="h-9 w-[180px] text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -832,94 +896,48 @@ function BasisAllocationSection({
                 size="sm"
                 onClick={() => allocate.mutate()}
                 disabled={
-                  allocate.isPending ||
-                  (method === "override" && Math.abs(overrideSum - 1) > 0.001)
+                  readOnly || !allocs.isSuccess || allocate.isPending || blank.length > 0 ||
+                  Math.abs(overrideSum - 1) > 0.001
                 }
               >
                 {allocs.data?.allocations.length ? "Re-allocate" : "Allocate"} basis
               </Button>
             </div>
 
-            {/* Per-child inputs for non-acreage methods. */}
-            {method === "frontage" && (
+            {allocs.isError && <QueryErrorFor q={allocs} what="how this parcel's cost is split now" />}
+            {asks && allocs.isSuccess && (
               <div className="rounded-md border border-border/60 p-2">
-                <p className="text-xs text-muted-foreground mb-2">
-                  Road frontage in feet per lot. CPAs often prefer this for road-front lots.
-                </p>
+                <p className="text-xs text-muted-foreground mb-2">{asks.hint}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
+                  {splitting.map((c) => (
                     <div key={c.id} className="flex items-center gap-2">
-                      <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
+                      <Label className="text-xs w-24 shrink-0" htmlFor={`basis-figure-${c.id}`}>{c.childLotNumber ?? c.apn}</Label>
                       <Input
+                        id={`basis-figure-${c.id}`}
                         type="number"
                         min="0"
-                        step="1"
-                        inputMode="numeric"
-                        className="h-8 text-xs"
-                        value={frontages[String(c.id)] ?? ""}
-                        onChange={(e) => setFrontages((s) => ({ ...s, [String(c.id)]: e.target.value }))}
-                        placeholder="ft"
-                        aria-label={`Frontage feet for lot ${c.childLotNumber ?? c.apn}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {method === "appraisal" && (
-              <div className="rounded-md border border-border/60 p-2">
-                <p className="text-xs text-muted-foreground mb-2">
-                  Appraised value per lot (dollars). Shares are normalized at allocation.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
-                    <div key={c.id} className="flex items-center gap-2">
-                      <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="1"
+                        max={method === "override" ? "1" : undefined}
+                        step="any"
                         inputMode="decimal"
                         className="h-8 text-xs"
-                        value={appraisals[String(c.id)] ?? ""}
-                        onChange={(e) => setAppraisals((s) => ({ ...s, [String(c.id)]: e.target.value }))}
-                        placeholder="$"
-                        aria-label={`Appraisal for lot ${c.childLotNumber ?? c.apn}`}
+                        value={figureOf(c)}
+                        onChange={(e) => setTyped((t) => ({ ...t, [method]: { ...t[method], [String(c.id)]: e.target.value } }))}
+                        placeholder={asks.placeholder}
+                        aria-label={`${asks.name} for lot ${c.childLotNumber ?? c.apn}`}
                       />
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-
-            {method === "override" && (
-              <div className="rounded-md border border-border/60 p-2">
-                <p className="text-xs text-muted-foreground mb-2">
-                  Per-lot share as a decimal (e.g. 0.15 = 15%). Total must equal 1.0.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {children.map((c) => (
-                    <div key={c.id} className="flex items-center gap-2">
-                      <Label className="text-xs w-24 shrink-0">{c.childLotNumber ?? c.apn}</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        max="1"
-                        step="0.0001"
-                        inputMode="decimal"
-                        className="h-8 text-xs"
-                        value={overrides[String(c.id)] ?? ""}
-                        onChange={(e) => setOverrides((s) => ({ ...s, [String(c.id)]: e.target.value }))}
-                        placeholder="0.0833"
-                        aria-label={`Override share for lot ${c.childLotNumber ?? c.apn}`}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <p className={`text-xs mt-2 ${Math.abs(overrideSum - 1) > 0.001 ? "text-acr-warning" : "text-acr-pos"}`}>
-                  Total share: {overrideSum.toFixed(4)} {Math.abs(overrideSum - 1) > 0.001 ? "(must be 1.0000)" : "✓"}
-                </p>
+                {blank.length > 0 && (
+                  <p className="text-xs mt-2 text-acr-warning" data-testid="basis-blank">
+                    Enter a figure for lot {blank.map((c) => c.childLotNumber ?? c.apn).join(", ")}. A blank is not counted as 0.
+                  </p>
+                )}
+                {method === "override" && (
+                  <p className={`text-xs mt-2 ${Math.abs(overrideSum - 1) > 0.001 ? "text-acr-warning" : "text-acr-pos"}`}>
+                    Total share: {overrideSum.toFixed(4)} {Math.abs(overrideSum - 1) > 0.001 ? "(must be 1.0000)" : "✓"}
+                  </p>
+                )}
               </div>
             )}
 
@@ -929,7 +947,7 @@ function BasisAllocationSection({
                   <thead>
                     <tr className="text-muted-foreground border-b border-border/60">
                       <th className="px-2 py-1 text-left font-medium">Lot</th>
-                      <th className="px-2 py-1 text-right font-medium">Share</th>
+                      <th className="px-2 py-1 text-left font-medium">Share</th>
                       <th className="px-2 py-1 text-right font-medium">Allocated basis</th>
                       <th className="px-2 py-1 text-right font-medium">Sale</th>
                       <th className="px-2 py-1 text-right font-medium">Gain</th>
@@ -942,7 +960,7 @@ function BasisAllocationSection({
                       return (
                         <tr key={c.id} className="border-b border-border/40">
                           <td className="px-2 py-1 font-medium">{c.childLotNumber ?? c.apn}</td>
-                          <td className="px-2 py-1 text-right">{a ? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
+                          <td className="px-2 py-1 text-left text-muted-foreground">{a ? a.how ?? `${(parseFloat(a.sharePct) * 100).toFixed(2)}%` : "—"}</td>
                           <td className="px-2 py-1 text-right">{fmtUsdCents(a?.allocatedBasisCents ?? null)}</td>
                           <td className="px-2 py-1 text-right">{c.sale && c.sale.priceCents === null ? "Not recorded" : fmtUsdCents(c.sale?.priceCents ?? null)}</td>
                           <td className={`px-2 py-1 text-right ${gain != null && gain > 0 ? "text-acr-pos" : gain != null && gain < 0 ? "text-acr-neg" : ""}`}>
@@ -951,6 +969,15 @@ function BasisAllocationSection({
                         </tr>
                       );
                     })}
+                    {kept && (
+                      <tr data-testid="row-kept-land">
+                        <td className="px-2 py-1 font-medium">Land not in a lot</td>
+                        <td className="px-2 py-1 text-left text-muted-foreground">{kept.how}</td>
+                        <td className="px-2 py-1 text-right">{fmtUsdCents(kept.costCents)}</td>
+                        <td className="px-2 py-1 text-right">—</td>
+                        <td className="px-2 py-1 text-right">—</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
                 {children.some((c) => c.sale && c.sale.gainCents === null) && (
@@ -969,17 +996,31 @@ function BasisAllocationSection({
 
 // ---------- SD-7: subdivision plans section ----------
 
-interface SubdivisionPlanRow {
+interface PlanDrawing {
   id: string;
   name: string;
   versionNumber: number;
-  status: string;
-  lotCount: number | null;
-  totalAcres: string | null;
+  lotCount: number;
+  roadCount: number;
+  /** Null when there is no lot, or one that can't be measured. The same for roads. */
+  totalAcres: number | null;
   totalRoadFeet: number | null;
-  notes: string | null;
-  createdAt: string;
   updatedAt: string;
+}
+
+interface SubdivisionPlanRow extends PlanDrawing {
+  status: string;
+  notes: string | null;
+  /** The drawings this plan had before, newest first. */
+  versions: PlanDrawing[];
+}
+
+function drawingText(p: PlanDrawing): string {
+  if (p.lotCount === 0 && p.roadCount === 0) return "Nothing drawn yet";
+  const parts = [`${p.lotCount} lot${p.lotCount === 1 ? "" : "s"}`];
+  if (p.lotCount > 0) parts.push(p.totalAcres === null ? "acres not measured" : `${p.totalAcres.toFixed(2)} ac`);
+  if (p.roadCount > 0) parts.push(p.totalRoadFeet === null ? "road not measured" : `${p.totalRoadFeet.toLocaleString("en-US")} ft road`);
+  return parts.join(" · ");
 }
 
 const PLAN_STATUS_OPTIONS = [
@@ -993,10 +1034,11 @@ function planStatusBadge(s: string): "default" | "secondary" | "outline" | "dest
   return "outline";
 }
 
-function SubdivisionPlansSection({ parentParcelId }: { parentParcelId: number }) {
+function SubdivisionPlansSection({ parentParcelId, readOnly }: { parentParcelId: number; readOnly: boolean }) {
   const { toast } = useToast();
   const [newName, setNewName] = useState("");
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [versionsOf, setVersionsOf] = useState<string | null>(null);
 
   const plans = useQuery<{ plans: SubdivisionPlanRow[] }>({
     queryKey: ["/api/parcels", parentParcelId, "plans"],
@@ -1056,8 +1098,8 @@ function SubdivisionPlansSection({ parentParcelId }: { parentParcelId: number })
         <CardTitle className="text-base">Subdivision plans (A/B)</CardTitle>
         <CardDescription>
           Save multiple lot configurations per parent parcel (e.g. "Plan A — 12 lots,"
-          "Plan B — 8 lots, two estate"). Versions auto-increment when GeoJSON
-          changes so previous plans stay intact.
+          "Plan B — 8 lots, two estate"). When you save a changed drawing, the one
+          before it is kept as an earlier version you can open.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -1066,35 +1108,64 @@ function SubdivisionPlansSection({ parentParcelId }: { parentParcelId: number })
         ) : plans.data && plans.data.plans.length > 0 ? (
           <div className="space-y-2">
             {plans.data.plans.map((p) => (
-              <div key={p.id} className="flex items-center justify-between border rounded-md p-2 text-sm">
-                <div className="flex-1">
-                  <p className="font-medium">{p.name} <span className="text-xs text-muted-foreground">v{p.versionNumber}</span></p>
-                  <p className="text-xs text-muted-foreground">
-                    {p.lotCount ?? "—"} lot{p.lotCount === 1 ? "" : "s"}
-                    {p.totalAcres ? ` · ${parseFloat(p.totalAcres).toFixed(2)} ac` : ""}
-                    {p.totalRoadFeet ? ` · ${p.totalRoadFeet} ft road` : ""}
-                  </p>
+              <div key={p.id} className="border rounded-md p-2 text-sm" data-testid={`plan-${p.id}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-medium">{p.name} <span className="text-xs text-muted-foreground">v{p.versionNumber}</span></p>
+                    <p className="text-xs text-muted-foreground">{drawingText(p)}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {p.versions.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs"
+                        aria-expanded={versionsOf === p.id}
+                        onClick={() => setVersionsOf(versionsOf === p.id ? null : p.id)}
+                      >
+                        Earlier versions ({p.versions.length})
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs"
+                      onClick={() => setEditingPlanId(editingPlanId === p.id ? null : p.id)}
+                    >
+                      {editingPlanId === p.id ? "Close map" : readOnly ? "Open map" : "Edit on map"}
+                    </Button>
+                    <Select value={p.status} disabled={readOnly} onValueChange={(s) => updateStatus.mutate({ id: p.id, status: s, parentParcelId })}>
+                      <SelectTrigger className="h-7 w-[160px] text-xs" aria-label={`Status of ${p.name}`}>
+                        <SelectValue>
+                          <Badge variant={planStatusBadge(p.status)} className="text-xs">{p.status.replace(/_/g, " ")}</Badge>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PLAN_STATUS_OPTIONS.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, " ")}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs"
-                    onClick={() => setEditingPlanId(editingPlanId === p.id ? null : p.id)}
-                  >
-                    {editingPlanId === p.id ? "Close map" : "Edit on map"}
-                  </Button>
-                  <Select value={p.status} onValueChange={(s) => updateStatus.mutate({ id: p.id, status: s, parentParcelId })}>
-                    <SelectTrigger className="h-7 w-[160px] text-xs">
-                      <SelectValue>
-                        <Badge variant={planStatusBadge(p.status)} className="text-xs">{p.status.replace(/_/g, " ")}</Badge>
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PLAN_STATUS_OPTIONS.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, " ")}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {versionsOf === p.id && (
+                  <ul className="mt-2 space-y-1 border-t border-border/40 pt-2">
+                    {p.versions.map((v) => (
+                      <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">
+                          v{v.versionNumber}, saved {formatDate(v.updatedAt)} · {drawingText(v)}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          aria-label={`${editingPlanId === v.id ? "Close" : "Open"} version ${v.versionNumber} of ${p.name}`}
+                          onClick={() => setEditingPlanId(editingPlanId === v.id ? null : v.id)}
+                        >
+                          {editingPlanId === v.id ? "Close map" : "Open"}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
           </div>
@@ -1103,7 +1174,7 @@ function SubdivisionPlansSection({ parentParcelId }: { parentParcelId: number })
         )}
 
         {/* CT-2: mapbox-gl-draw editor renders inline when a plan is opened. */}
-        {editingPlanId && <SubdivisionPlanEditor planId={editingPlanId} />}
+        {editingPlanId && <SubdivisionPlanEditor key={editingPlanId} planId={editingPlanId} readOnly={readOnly} />}
 
         <div className="flex gap-2 pt-2 border-t border-border/40">
           <Input
@@ -1113,13 +1184,12 @@ function SubdivisionPlansSection({ parentParcelId }: { parentParcelId: number })
             placeholder="Plan A — 12 lots"
             className="h-9"
           />
-          <Button size="sm" disabled={!newName.trim() || createPlan.isPending} onClick={() => createPlan.mutate(newName.trim())}>
+          <Button size="sm" disabled={readOnly || !newName.trim() || createPlan.isPending} onClick={() => createPlan.mutate(newName.trim())}>
             <PlusCircle className="w-4 h-4 mr-1" aria-hidden="true" /> Create plan
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          GeoJSON polygon-draw on the map ships next. Until then, plans are
-          named placeholders — save them now so Earl's comments land in the right spot.
+          Create a plan, then open it with "Edit on map" to draw its lots and roads.
         </p>
       </CardContent>
     </Card>

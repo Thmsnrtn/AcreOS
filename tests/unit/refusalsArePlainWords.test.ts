@@ -71,13 +71,16 @@ const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), "utf8");
 /** Builders whose outputs are verified below by calling them. */
 const REGISTERED_BUILDERS = new Set(["paxControlsRefusalMessage", "paxRailWatchRefusalMessage", "paxLimitRefusalMessage", "undeclaredSupportScopeMessage", "supportScopeRefusalMessage"]);
 /** Constants whose text is read from source and judged below. */
-const REGISTERED_CONSTANTS = new Set(["APPLY_CREDIT_REFUSAL", "VOID_INVOICE_REFUSAL"]);
+const REGISTERED_CONSTANTS = new Set(["APPLY_CREDIT_REFUSAL", "VOID_INVOICE_REFUSAL", "PROMPT_PERSON_LEFT"]);
 /**
  * Text handed through from outside the population, counted per file. A role
  * worker's draft is frozen by the autopilot's hand registry, and when the
  * freeze is refused its words are the registry's (server/services/autopilot).
+ * A scheduled prompt stopped by a limit hands on that limit's reason, the words
+ * the chat shows for it; scheduledPromptsMeetTheLimits.realdb.test.ts judges
+ * every one of them with judgeRefusal.
  */
-const REGISTERED_PASS_THROUGH = new Set(["frozen.output"]);
+const REGISTERED_PASS_THROUGH = new Set(["frozen.output", "limit.reason"]);
 const OPTS = { registeredBuilders: REGISTERED_BUILDERS, registeredConstants: REGISTERED_CONSTANTS, registeredPassThrough: REGISTERED_PASS_THROUGH };
 
 /** Every refusal a model relays to a customer or the founder, from these files, is plain words. */
@@ -125,7 +128,7 @@ const UNCOVERED: Record<string, number> = {
   "server/services/etlOrchestrator.ts": 6,
   "server/services/integrationFrameworkV12.ts": 6,
   "server/services/agentOrchestration.ts": 5,
-  "server/services/aiOfferService.ts": 5,
+  "server/services/aiOfferService.ts": 4,
   "server/services/autopilot/hands/run-ad-campaign.ts": 5,
   "server/services/autopilot/hands/send-email.ts": 5,
   "server/services/autopilot/hands/send-sms.ts": 5,
@@ -142,7 +145,7 @@ const UNCOVERED: Record<string, number> = {
 };
 
 /** The register's total — it may only go down. */
-const UNCOVERED_TOTAL_BASELINE = 219;
+const UNCOVERED_TOTAL_BASELINE = 218;
 
 /** A file holding this many refusal objects is a dispatch surface and must be named above. */
 const DISCOVERY_MIN = 3;
@@ -291,8 +294,12 @@ describe("registered builders say plain words for every input", () => {
     }
     expect(new Set(kinds.map(paxLimitRefusalMessage)).size, "each cap names itself").toBe(kinds.length);
   });
-  it.each(["APPLY_CREDIT_REFUSAL", "VOID_INVOICE_REFUSAL"])("%s, read from its declaration", (constName) => {
-    const sf = parseSource("supportAgent.ts", read("server/ai/supportAgent.ts"));
+  it.each([
+    ["APPLY_CREDIT_REFUSAL", "server/ai/supportAgent.ts"],
+    ["VOID_INVOICE_REFUSAL", "server/ai/supportAgent.ts"],
+    ["PROMPT_PERSON_LEFT", "server/services/scheduledPromptStops.ts"],
+  ])("%s, read from its declaration", (constName, file) => {
+    const sf = parseSource(path.basename(file), read(file));
     let text: string | null = null;
     const visit = (n: ts.Node) => {
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === constName && n.initializer) {

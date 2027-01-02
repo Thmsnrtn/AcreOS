@@ -94,12 +94,17 @@ import {
   parseLateFeeRuleRow,
   proposeLateFee,
   netOfLateFeesAlreadyCharged,
+  noFeeOnTenantPart,
+  proposeOnTenantPart,
   type LateFeeProposal,
   type LateFeeRuleData,
+  type TenantPart,
 } from "@shared/rental/lateFeeProposal";
 import {
+  lockRentLedger,
   recordRentPayment,
   PartialPaymentUnderNoticeError,
+  type RentLedgerTx,
 } from "./services/rental/paymentPosting";
 import { voidRentPayment, RentPaymentVoidRefused, MONEY_BACK_ASKED_RULE, MONEY_BACK_RULE, MONEY_KEPT_RULE, isMoneyBack, isVoidReversal, voidOperationKey } from "./services/rental/paymentVoid";
 import { askStripeWhatWentBack, bookRentMoneyBack } from "./services/rental/rentMoneyBack";
@@ -116,10 +121,12 @@ import {
 import { readOwnCheckoutSession } from "./services/connectedAccountReads";
 import { startDepositClock, resolveMoveOutDate } from "./services/rental/depositClock";
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { currentLeaseRents, leaseRentForMonths } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
 import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
 import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
+import { chargeOwedOn } from "./services/rental/chargeOwedOn";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import {
   buildDispositionLetter,
@@ -137,6 +144,9 @@ import {
   monthsInPeriod,
   resolveCamEstimatedBilled,
   findCamDoubleRecovery,
+  camPoolActual,
+  looksLikeOccupancy,
+  occupancyQuestion,
 } from "@shared/rental/camReconciliation";
 import { computePercentageRent } from "@shared/rental/percentageRent";
 import { sumEffectiveBaseRentOverPeriod } from "@shared/rental/rentEscalation";
@@ -146,6 +156,7 @@ import {
 } from "@shared/rental/lotRentSplit";
 import {
   computeUtilityBillback,
+  isRateReadable,
   pairPeriodReads,
   renderUtilityBillbackStatement,
   renderPadStatement,
@@ -165,6 +176,10 @@ import { Errors, sendError } from "./utils/errors";
 import { storage } from "./storage";
 import { refusedOr } from "./utils/refusedOr";
 import { openRentCheckout, RentCheckoutRefused, rentToCollect, withdrawRentCheckout } from "./services/rental/rentCheckoutLink";
+import { hasHousingAuthorityPart, loadTenantParts, tenantShareOf } from "./services/rental/tenantShare";
+import { recordSalesReport, removeSalesReport, SalesReportRefused } from "./services/rental/salesReports";
+import { RecordInUse, removeMeterRead, removeRentStep } from "./services/rental/recordRemoval";
+import { listed, overlappingReports, periodName, type SalesPeriod } from "@shared/rental/salesPeriods";
 import { landlordOfRentReturn, renderRentReturnPage, rentReturnUrl } from "./services/rental/rentReturnPage";
 import { logger } from "./utils/logger";
 
@@ -243,7 +258,8 @@ const generateScheduledSchema = scheduledPreviewSchema.extend({
 }).refine((b) => !b.fromMonth || b.leaseId, { path: ["leaseId"], message: "Choose one lease to post earlier months for." });
 
 // P3-3 rent collection: create a card checkout for what the lease still owes.
-// Amount omitted ⇒ the full derived outstanding across every open charge.
+// Amount omitted ⇒ the full derived outstanding across every open charge, or on
+// a subsidised lease the tenant's own part of it (services/rental/tenantShare.ts).
 const rentCheckoutSchema = z.object({
   amountCents: z.number().int().positive().optional(),
 });
@@ -327,11 +343,41 @@ const camPoolSchema = z.object({
     .min(1),
   totalRentableSqft: z.number().int().positive().nullable().optional(),
   adminFeeBps: bpField.nullable().optional(),
+  // Added on top of the recorded costs (5 = 5% more), never an occupancy to reach.
   grossUpPct: z.number().min(0).max(100).nullable().optional(),
+  /** The landlord was asked about a figure that reads like an occupancy, and meant it. */
+  grossUpConfirmed: z.boolean().optional(),
   capNote: z.string().max(2000).nullable().optional(),
   exclusionNote: z.string().max(2000).nullable().optional(),
   status: z.enum(["draft", "reconciling", "reconciled"]).optional(),
 });
+
+const camCostsQuery = z.object({
+  from: isoDate,
+  to: isoDate,
+  categories: z.string().transform((c) => c.split(",")).pipe(
+    z.array(z.enum([...PROPERTY_EXPENSE_CATEGORIES] as [string, ...string[]])).min(1),
+  ),
+});
+
+/** A property's recorded expenses over a period, as the CAM engine reads them. */
+async function camExpenseRows(organizationId: number, propertyId: number, from: string, to: string) {
+  const rows = await db
+    .select({
+      category: propertyExpenses.category,
+      amountCents: propertyExpenses.amountCents,
+      isOperating: propertyExpenses.isOperating,
+      incurredOn: propertyExpenses.incurredOn,
+    })
+    .from(propertyExpenses)
+    .where(and(
+      eq(propertyExpenses.organizationId, organizationId),
+      eq(propertyExpenses.propertyId, propertyId),
+      gte(propertyExpenses.incurredOn, from),
+      lte(propertyExpenses.incurredOn, to),
+    ));
+  return rows.map((r) => ({ ...r, amountCents: Number(r.amountCents) }));
+}
 
 /**
  * Generate a CAM reconciliation (the engine path — the only writer of
@@ -430,8 +476,14 @@ const utilityBillbackSchema = z
     periodStart: isoDate,
     periodEnd: isoDate,
     method: z.enum(["submeter", "rubs", "fixed_share"]),
-    // submeter
-    ratePerUnitCents: z.number().int().min(0).nullable().optional(),
+    // submeter: part of a cent is allowed, because utilities price below one
+    ratePerUnitCents: z
+      .number()
+      .min(0, "Enter a rate of $0 or more.")
+      .max(1_000_000, "Enter a rate of $10,000 or less per meter unit.")
+      .refine(isRateReadable, "Enter the rate with six decimals of a dollar or fewer, like 0.125.")
+      .nullable()
+      .optional(),
     // rubs
     masterBillCents: z.number().int().min(0).nullable().optional(),
     basis: z.enum(["equal", "occupants", "sqft"]).nullable().optional(),
@@ -859,10 +911,15 @@ export function proposeLateFeeForUnitCount(args: {
  * `lateFeeAlreadyChargedCents` is required so no caller can forget it.
  */
 function chargeableLateFeeProposal(
-  args: Parameters<typeof proposeLateFeeForUnitCount>[0] & { lateFeeAlreadyChargedCents: number; lateFeeWaivedCents: number },
+  args: Parameters<typeof proposeLateFeeForUnitCount>[0] & {
+    lateFeeAlreadyChargedCents: number;
+    lateFeeWaivedCents: number;
+    /** Set when a housing authority pays part of the rent. Required, so no caller can forget it. */
+    tenantPart: TenantPart | undefined;
+  },
 ): UnitAwareLateFeeProposal {
   return netOfLateFeesAlreadyCharged(
-    proposeLateFeeForUnitCount(args),
+    proposeOnTenantPart((rentCents) => proposeLateFeeForUnitCount({ ...args, monthlyRentCents: rentCents }), args.monthlyRentCents, args.tenantPart),
     args.lateFeeAlreadyChargedCents,
     args.lateFeeWaivedCents,
   );
@@ -890,26 +947,49 @@ async function lateFeeRuleForState(state: string): Promise<LateFeeRule | null> {
   return rule ?? null;
 }
 
+/** The tenant's own part of a charge, when a housing authority pays the rest. Undefined when nobody else does. */
+async function tenantPartOf(
+  organizationId: number,
+  lease: Pick<RentalLease, "id" | "isSection8">,
+  charge: Pick<typeof rentCharges.$inferSelect, "id" | "hapPortionCents">,
+  from?: RentLedgerTx,
+): Promise<TenantPart | undefined> {
+  if (!hasHousingAuthorityPart(lease, charge)) return undefined;
+  return (await loadTenantParts(organizationId, [lease.id], from)).get(charge.id);
+}
+
+/**
+ * The rent a late fee's percentage is taken of: the rent for the month that is
+ * late, and never more than was billed for it. An increase added after the
+ * month was charged leaves that charge as it was, so the fee must not use it.
+ */
+function rentTheFeeIsOn(rentForMonth: number, charge: Pick<typeof rentCharges.$inferSelect, "chargeType" | "amountCents">): number {
+  return charge.chargeType === "base_rent" ? Math.min(rentForMonth, charge.amountCents) : rentForMonth;
+}
+
 /** Propose (never charge) a late fee for one overdue charge. */
 async function proposalForCharge(args: {
   organizationId: number;
-  charge: Pick<typeof rentCharges.$inferSelect, "id" | "dueDate" | "lateFeeCents" | "lateFeeWaivedCents">;
-  lease: Pick<typeof rentalLeases.$inferSelect, "id" | "propertyId" | "monthlyRentCents" | "state">;
+  charge: Pick<typeof rentCharges.$inferSelect, "id" | "chargedForMonth" | "chargeType" | "amountCents" | "dueDate" | "lateFeeCents" | "lateFeeWaivedCents" | "hapPortionCents">;
+  lease: Pick<typeof rentalLeases.$inferSelect, "id" | "propertyId" | "monthlyRentCents" | "state" | "isSection8">;
   asOf: Date;
-}): Promise<{ proposal: UnitAwareLateFeeProposal; rule: LateFeeRule | null; daysLate: number }> {
+}): Promise<{ proposal: UnitAwareLateFeeProposal; rule: LateFeeRule | null; daysLate: number; tenantPart: TenantPart | undefined }> {
   const rule = await lateFeeRuleForState(args.lease.state);
   const units = await unitCountForProperty(args.organizationId, args.lease.propertyId);
   const daysLate = daysOverdue(String(args.charge.dueDate), args.asOf) ?? 0;
+  const tenantPart = await tenantPartOf(args.organizationId, args.lease, args.charge);
+  const rentFor = await leaseRentForMonths(args.organizationId, [args.lease]);
   const proposal = chargeableLateFeeProposal({
     rule: rule ? parseLateFeeRuleRow(rule) : null,
-    monthlyRentCents: args.lease.monthlyRentCents,
+    monthlyRentCents: rentTheFeeIsOn(rentFor(args.lease, args.charge.chargedForMonth), args.charge),
     daysLate,
     units,
     state: args.lease.state,
     leaseDerivedFloor: units.leaseDerivedFloor,
+    tenantPart,
     ...lateFeesSoFar(args.charge),
   });
-  return { proposal, rule, daysLate };
+  return { proposal, rule, daysLate, tenantPart };
 }
 
 // ----------------------------------------------------------------------------
@@ -1160,9 +1240,12 @@ export function registerRentLedgerRoutes(app: Express): void {
   app.get("/api/leases/:id/ledger", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [lease] = await db.select().from(rentalLeases)
+      const [row] = await db.select().from(rentalLeases)
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!lease) return Errors.notFound(res, "Lease");
+      if (!row) return Errors.notFound(res, "Lease");
+      // The row holds the rent the lease started at; this is the rent now.
+      const rents = await currentLeaseRents(orgId, [row], zoneTodayIso(req.organization?.timezone));
+      const lease = { ...row, currentRentCents: rents.get(row.id) };
 
       const charges = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.leaseId, lease.id), eq(rentCharges.organizationId, orgId)))
@@ -1238,8 +1321,15 @@ export function registerRentLedgerRoutes(app: Express): void {
         moneyWentBack: moneyBackIds.has(p.id) || isMoneyBack(p),
         isVoidReversal: isVoidReversal(p),
       });
+      // Whose the balance is, on a lease a housing authority pays part of.
+      const share = tenantShareOf({
+        isSection8: lease.isSection8,
+        charges,
+        hapPaidCents: payments.reduce((s, p) => s + (p.payorType === "hap" ? p.allocatedCents : 0), 0),
+      });
       return res.json({
         lease,
+        tenantShare: share.subsidised ? share : null,
         charges: chargesWithPayments.map((c) => ({ ...c, payments: c.payments.map(mark) })),
         unappliedPayments: unappliedPayments.map(mark),
         totals: {
@@ -1785,6 +1875,11 @@ export function registerRentLedgerRoutes(app: Express): void {
       // across charges — an org with 200 open charges must not issue 400 queries.
       const rulesByState = new Map<string, LateFeeRule | null>();
       const unitsByProperty = new Map<number, PropertyUnitCount>();
+      const tenantParts = await loadTenantParts(
+        orgId,
+        rows.filter((r) => hasHousingAuthorityPart(r.lease, r.charge)).map((r) => r.lease.id),
+      );
+      const rentFor = await leaseRentForMonths(orgId, rows.map((r) => r.lease));
       const proposals: Array<Record<string, unknown>> = [];
       const commercialLaneCharges: Array<Record<string, unknown>> = [];
 
@@ -1816,7 +1911,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         const daysLate = daysOverdue(String(charge.dueDate), asOf) ?? 0;
         const proposal = chargeableLateFeeProposal({
           rule: rule ? parseLateFeeRuleRow(rule) : null,
-          monthlyRentCents: lease.monthlyRentCents,
+          monthlyRentCents: rentTheFeeIsOn(rentFor(lease, charge.chargedForMonth), charge),
           daysLate,
           // A property with no leases and no units cannot reach this loop (the
           // row came off a lease), so the memo is always populated here; the
@@ -1825,6 +1920,7 @@ export function registerRentLedgerRoutes(app: Express): void {
             ?? { count: 1, basis: "lease_derived_floor" as const },
           leaseDerivedFloor: unitsByProperty.get(lease.propertyId)?.leaseDerivedFloor,
           state: lease.state,
+          tenantPart: hasHousingAuthorityPart(lease, charge) ? tenantParts.get(charge.id) : undefined,
           ...lateFeesSoFar(charge),
         });
         proposals.push({
@@ -1887,7 +1983,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       // the fence keys on the LEASE's kind, not the org's type.
       if (refuseStatutoryLateFeeForCommercialLease(res, lease)) return;
 
-      const { proposal, rule, daysLate } = await proposalForCharge({
+      const { proposal, rule, daysLate, tenantPart } = await proposalForCharge({
         organizationId: orgId,
         charge,
         lease,
@@ -1960,11 +2056,17 @@ export function registerRentLedgerRoutes(app: Express): void {
       // showed paid AND still owing (risk-money audit M10, #1099). A fee
       // applied by someone else in between is refused, not stacked.
       const outcome = await db.transaction(async (tx) => {
+        // What the tenant still owes of their own share can move with a payment on
+        // any of the lease's months, so that lease is held and the share re-read.
+        if (tenantPart) await lockRentLedger(tx, { organizationId: orgId, leaseId: lease.id });
         const [locked] = await tx.select().from(rentCharges)
           .where(and(eq(rentCharges.id, charge.id), eq(rentCharges.organizationId, orgId)))
           .for("update");
         if (!locked) return "gone" as const;
+        const partNow = tenantPart && (await tenantPartOf(orgId, lease, charge, tx));
         if (
+          partNow?.shareCents !== tenantPart?.shareCents ||
+          partNow?.unpaidCents !== tenantPart?.unpaidCents ||
           locked.voidedAt ||
           locked.lateFeeCents !== charge.lateFeeCents ||
           locked.lateFeeWaivedCents !== charge.lateFeeWaivedCents
@@ -2538,6 +2640,11 @@ export function registerRentLedgerRoutes(app: Express): void {
         return Errors.badRequest(res, "periodEnd must not precede periodStart");
       }
 
+      const grossUp = parsed.data.grossUpPct ?? null;
+      if (grossUp !== null && looksLikeOccupancy(grossUp) && !parsed.data.grossUpConfirmed) {
+        return Errors.badRequest(res, occupancyQuestion(grossUp), { reason: "gross_up_looks_like_occupancy" });
+      }
+
       const [property] = await db.select({ id: properties.id }).from(properties)
         .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId)));
       if (!property) return Errors.notFound(res, "Property");
@@ -2591,6 +2698,86 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  // What is recorded today in the categories a new pool would recover, so the
+  // landlord sees the total the pool starts from before saving it.
+  app.get("/api/properties/:propertyId/cam-pools/recorded-costs", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const propertyId = Number(routeParam(req.params.propertyId));
+      if (!Number.isInteger(propertyId)) return Errors.badRequest(res, "Invalid property id");
+      const parsed = camCostsQuery.safeParse(req.query);
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const { from, to, categories } = parsed.data;
+      if (to < from) return Errors.badRequest(res, "The period ends before it starts.");
+      const [property] = await db.select({ id: properties.id }).from(properties)
+        .where(and(eq(properties.id, propertyId), eq(properties.organizationId, orgId)));
+      if (!property) return Errors.notFound(res, "Property");
+      const { poolActualCents } = camPoolActual(await camExpenseRows(orgId, propertyId, from, to), categories as PropertyExpenseCategory[]);
+      return res.json({ poolActualCents });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Remove a pool that was set up wrongly. A pool cannot be edited, so without
+  // this its mistake stays for good. Refused while a statement was made from it.
+  app.delete("/api/cam-pools/:poolId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const thisPool = and(eq(camExpensePools.id, routeParam(req.params.poolId)), eq(camExpensePools.organizationId, orgId));
+      const outcome = await db.transaction(async (tx) => {
+        // Held, so a statement made at the same moment is either seen here or has no pool to belong to.
+        const [pool] = await tx.select().from(camExpensePools).where(thisPool).for("update");
+        if (!pool) return null;
+        const statements = await tx.select({ leaseId: camReconciliations.leaseId }).from(camReconciliations)
+          .where(and(eq(camReconciliations.organizationId, orgId), eq(camReconciliations.poolId, pool.id)));
+        if (statements.length === 0) await tx.delete(camExpensePools).where(thisPool);
+        return { pool, statements };
+      });
+      if (!outcome) return Errors.notFound(res, "CAM pool");
+      const { pool, statements } = outcome;
+      if (statements.length > 0) {
+        const names = await leaseLabels(orgId, statements.map((r) => r.leaseId));
+        const whose = statements.map((r) => names.get(r.leaseId) ?? "a lease that can't be named");
+        return Errors.conflict(
+          res,
+          `This pool was kept, because ${statements.length === 1 ? "a statement was" : `${statements.length} statements were`} made from it: ${whose.join("; ")}. ` +
+            `Open ${statements.length === 1 ? "that lease" : "each of those leases"} and delete its statement for this pool first. If a tenant already has it, tell them it is withdrawn.`,
+          { reason: "pool_has_statements", leaseIds: statements.map((r) => r.leaseId) },
+        );
+      }
+      logger.info("[W4] CAM expense pool deleted", {
+        orgId, userId: getUserId(req), poolId: pool.id, propertyId: pool.propertyId, poolKind: pool.poolKind,
+        periodStart: pool.periodStart, periodEnd: pool.periodEnd, grossUpPct: pool.grossUpPct,
+      });
+      return res.json({ deleted: true, id: pool.id });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Delete one lease's statement in a pool: the step before the pool itself can go.
+  app.delete("/api/cam-pools/:poolId/reconciliations/:leaseId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const [gone] = await db.delete(camReconciliations)
+        .where(and(
+          eq(camReconciliations.organizationId, orgId),
+          eq(camReconciliations.poolId, routeParam(req.params.poolId)),
+          eq(camReconciliations.leaseId, routeParam(req.params.leaseId)),
+        ))
+        .returning();
+      if (!gone) return Errors.notFound(res, "Statement");
+      logger.info("[W4] CAM reconciliation deleted", {
+        orgId, userId: getUserId(req), reconciliationId: gone.id, poolId: gone.poolId, leaseId: gone.leaseId,
+        recoverableShareCents: gone.recoverableShareCents, deltaCents: gone.deltaCents,
+      });
+      return res.json({ deleted: true, id: gone.id });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // ── CAM reconciliations — the per-lease true-up statement ──────────────────
   // Engine-generated reconciliation: computes the frozen true-up from the pool's
   // recoverable property_expenses × the lease's pro-rata and FREEZES it. Refuses
@@ -2623,20 +2810,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       // The pool actual: recoverable OPERATING spend on the pool's property over
       // the period. The engine re-filters to operating + recoverable categories;
       // we hand it every row in the window.
-      const expenseRows = await db
-        .select({
-          category: propertyExpenses.category,
-          amountCents: propertyExpenses.amountCents,
-          isOperating: propertyExpenses.isOperating,
-          incurredOn: propertyExpenses.incurredOn,
-        })
-        .from(propertyExpenses)
-        .where(and(
-          eq(propertyExpenses.organizationId, orgId),
-          eq(propertyExpenses.propertyId, pool.propertyId),
-          gte(propertyExpenses.incurredOn, pool.periodStart),
-          lte(propertyExpenses.incurredOn, pool.periodEnd),
-        ));
+      const expenseRows = await camExpenseRows(orgId, pool.propertyId, pool.periodStart, pool.periodEnd);
 
       // What the tenant was billed in CAM estimates over the period — a RECORD
       // only: the ledger's CAM charges, else the landlord's own stated total, else
@@ -2706,12 +2880,7 @@ export function registerRentLedgerRoutes(app: Express): void {
           termStart: String(lease.startDate),
           termEnd: lease.endDate ? String(lease.endDate) : null,
         },
-        rows: expenseRows.map((r) => ({
-          category: r.category,
-          amountCents: Number(r.amountCents),
-          isOperating: r.isOperating,
-          incurredOn: r.incurredOn,
-        })),
+        rows: expenseRows,
         estimatedBilledCents: billed.cents,
       });
 
@@ -2752,8 +2921,14 @@ export function registerRentLedgerRoutes(app: Express): void {
         generatedBy: "engine",
       };
 
-      const [saved] = await db.insert(camReconciliations).values(frozen)
-        .onConflictDoUpdate({
+      const saved = await db.transaction(async (tx) => {
+        // Held until the statement is saved: a pool deleted since it was read above is
+        // gone here, and one being deleted now finds this statement and is kept.
+        const [stillThere] = await tx.select({ id: camExpensePools.id }).from(camExpensePools)
+          .where(and(eq(camExpensePools.id, pool.id), eq(camExpensePools.organizationId, orgId)))
+          .for("share");
+        if (!stillThere) return null;
+        const [row] = await tx.insert(camReconciliations).values(frozen).onConflictDoUpdate({
           target: [camReconciliations.poolId, camReconciliations.leaseId],
           set: {
             periodStart: frozen.periodStart,
@@ -2775,11 +2950,15 @@ export function registerRentLedgerRoutes(app: Express): void {
             generatedAt: frozen.generatedAt,
             generatedBy: frozen.generatedBy,
           },
-        })
-        .returning();
+        }).returning();
+        return row;
+      });
+      if (!saved) {
+        return Errors.conflict(res, "That pool is gone: it was deleted while this statement was being made. Nothing was saved.", { reason: "pool_gone" });
+      }
 
       logger.info("[W4] CAM reconciliation generated", {
-        orgId, poolId: pool.id, leaseId: lease.id, reconciliationId: saved?.id,
+        orgId, poolId: pool.id, leaseId: lease.id, reconciliationId: saved.id,
         deltaCents: result.deltaCents, coverageComplete: result.coverageComplete,
       });
       return res.json({
@@ -2818,7 +2997,8 @@ export function registerRentLedgerRoutes(app: Express): void {
 
   // ── Commercial sales reports — the percentage-rent input ───────────────────
   // Re-reporting the same (lease, period) UPSERTs (an amendment) rather than
-  // double-counting sales; the operator asserts the source, never inferred.
+  // double-counting sales, and a period that overlaps another report is refused
+  // (services/rental/salesReports.ts); the operator asserts the source, never inferred.
   app.post("/api/leases/:id/sales-reports", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
@@ -2832,7 +3012,7 @@ export function registerRentLedgerRoutes(app: Express): void {
         .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
 
-      const [saved] = await db.insert(commercialSalesReports).values({
+      const recorded = await refusedOr(SalesReportRefused, recordSalesReport({
         organizationId: orgId,
         leaseId: lease.id,
         periodStart: parsed.data.periodStart,
@@ -2841,22 +3021,9 @@ export function registerRentLedgerRoutes(app: Express): void {
         reportedBy: parsed.data.reportedBy ?? null,
         reportSource: parsed.data.reportSource ?? null,
         notes: parsed.data.notes ?? null,
-      })
-        .onConflictDoUpdate({
-          target: [
-            commercialSalesReports.leaseId,
-            commercialSalesReports.periodStart,
-            commercialSalesReports.periodEnd,
-          ],
-          set: {
-            grossSalesCents: parsed.data.grossSalesCents,
-            reportedBy: parsed.data.reportedBy ?? null,
-            // An amendment to an existing period is exactly that.
-            reportSource: parsed.data.reportSource ?? "amended",
-            notes: parsed.data.notes ?? null,
-          },
-        })
-        .returning();
+      }));
+      if (recorded instanceof SalesReportRefused) return Errors.conflict(res, recorded.message, { reason: recorded.reason });
+      const { saved } = recorded;
 
       logger.info("[W4] commercial sales report recorded", {
         orgId, leaseId: lease.id, reportId: saved?.id,
@@ -2886,6 +3053,27 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  app.delete("/api/leases/:id/sales-reports/:reportId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const [lease] = await db.select({ id: rentalLeases.id }).from(rentalLeases)
+        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
+      if (!lease) return Errors.notFound(res, "Lease");
+      const removed = await refusedOr(SalesReportRefused, removeSalesReport({
+        organizationId: orgId, leaseId: lease.id, reportId: routeParam(req.params.reportId),
+      }));
+      if (removed instanceof SalesReportRefused) return Errors.conflict(res, removed.message, { reason: removed.reason });
+      if (!removed) return Errors.notFound(res, "Sales report");
+      logger.info("[W4] commercial sales report removed", {
+        orgId, userId: getUserId(req), leaseId: lease.id, reportId: removed.id,
+        periodStart: removed.periodStart, periodEnd: removed.periodEnd, grossSalesCents: removed.grossSalesCents,
+      });
+      return res.json({ removed: true, id: removed.id });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // ── Percentage rent — compute the overage from REPORTED sales ──────────────
   // Read-and-compute (persists nothing): the sales reports are the frozen facts,
   // and the overage is a pure function of them + the lease terms, computed on
@@ -2909,15 +3097,33 @@ export function registerRentLedgerRoutes(app: Express): void {
 
       // Sum the reported gross sales whose period falls inside the window. No
       // report → grossSales stays null and the engine refuses (no assumed sales).
-      const salesRows = await db
-        .select({ grossSalesCents: commercialSalesReports.grossSalesCents })
+      // A report that crosses the window's edge is left out whole, and named.
+      const touching = await db
+        .select({
+          id: commercialSalesReports.id,
+          periodStart: commercialSalesReports.periodStart,
+          periodEnd: commercialSalesReports.periodEnd,
+          grossSalesCents: commercialSalesReports.grossSalesCents,
+        })
         .from(commercialSalesReports)
         .where(and(
           eq(commercialSalesReports.organizationId, orgId),
           eq(commercialSalesReports.leaseId, lease.id),
-          gte(commercialSalesReports.periodStart, parsed.data.periodStart),
-          lte(commercialSalesReports.periodEnd, parsed.data.periodEnd),
-        ));
+          lte(commercialSalesReports.periodStart, parsed.data.periodEnd),
+          gte(commercialSalesReports.periodEnd, parsed.data.periodStart),
+        ))
+        .orderBy(asc(commercialSalesReports.periodStart));
+      const isInside = (r: SalesPeriod) => r.periodStart >= parsed.data.periodStart && r.periodEnd <= parsed.data.periodEnd;
+      const salesRows = touching.filter(isInside);
+      // Reports saved before overlaps were refused can still count a day twice.
+      const overlapping = overlappingReports(salesRows);
+      if (overlapping.length > 0) {
+        return Errors.conflict(
+          res,
+          `The sales reports for ${listed(overlapping.map(periodName))} overlap, so some sales would be counted twice. No amount is worked out until that is fixed: remove the report that is wrong, then try again.`,
+          { reason: "reports_overlap", reportIds: overlapping.map((r) => r.id) },
+        );
+      }
       const grossSalesCents = salesRows.length
         ? salesRows.reduce((s, r) => s + Number(r.grossSalesCents), 0)
         : null;
@@ -2968,7 +3174,16 @@ export function registerRentLedgerRoutes(app: Express): void {
         grossSalesCents,
       });
 
+      const reportsLeftOut = touching.filter((r) => !isInside(r));
       if (result.refusedReason) {
+        if (salesRows.length === 0 && reportsLeftOut.length > 0) {
+          const one = reportsLeftOut.length === 1;
+          return Errors.badRequest(
+            res,
+            `No sales can be counted for this period. The ${one ? "report" : "reports"} for ${listed(reportsLeftOut.map(periodName))} ` +
+              `${one ? "was" : "were"} left out, because part of ${one ? "it" : "each"} falls outside the period. Use dates that cover the whole report.`,
+          );
+        }
         return Errors.badRequest(res, result.refusedReason);
       }
 
@@ -2976,6 +3191,8 @@ export function registerRentLedgerRoutes(app: Express): void {
         percentageRent: result,
         period: { start: parsed.data.periodStart, end: parsed.data.periodEnd, months: periodMonths },
         salesReportCount: salesRows.length,
+        reportsCounted: salesRows,
+        reportsLeftOut,
       });
     } catch (err) {
       return Errors.internal(res, err);
@@ -3054,6 +3271,25 @@ export function registerRentLedgerRoutes(app: Express): void {
     }
   });
 
+  // Remove a step that was typed wrong. Refused once rent was charged with it.
+  app.delete("/api/leases/:id/rent-schedule/:stepId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const removed = await refusedOr(RecordInUse, removeRentStep({
+        organizationId: orgId, leaseId: routeParam(req.params.id), stepId: routeParam(req.params.stepId),
+      }));
+      if (removed instanceof RecordInUse) return Errors.conflict(res, removed.message, { reason: "in_use" });
+      if (!removed) return Errors.notFound(res, "Rent step");
+      logger.info("[W4] rent schedule step removed", {
+        orgId, userId: getUserId(req), leaseId: removed.leaseId, stepId: removed.id, effectiveMonth: removed.effectiveMonth,
+        stepType: removed.stepType, amountCents: removed.amountCents, pctBps: removed.pctBps,
+      });
+      return res.json({ removed: true, id: removed.id });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   // ── Commercial contractual late fee — a PROPOSAL from the lease's own terms ─
   // The symmetric counterpart to the residential statutory late-fee proposal:
   // this computes a late fee from the lease's CONTRACTUAL terms (type, amount/
@@ -3068,21 +3304,27 @@ export function registerRentLedgerRoutes(app: Express): void {
       const parsed = z.object({ asOf: isoDate.optional() }).safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const [charge] = await db.select().from(rentCharges)
+      const [stored] = await db.select().from(rentCharges)
         .where(and(eq(rentCharges.id, routeParam(req.params.id)), eq(rentCharges.organizationId, orgId)));
-      if (!charge) return Errors.notFound(res, "Rent charge");
-      if (refuseVoidedCharge(res, charge)) return;
+      if (!stored) return Errors.notFound(res, "Rent charge");
+      if (refuseVoidedCharge(res, stored)) return;
 
       const [lease] = await db.select().from(rentalLeases)
-        .where(and(eq(rentalLeases.id, charge.leaseId), eq(rentalLeases.organizationId, orgId)));
+        .where(and(eq(rentalLeases.id, stored.leaseId), eq(rentalLeases.organizationId, orgId)));
       if (!lease) return Errors.notFound(res, "Lease");
 
       // W-14: the contractual lane refuses by the LEASE's kind, not the org's.
       if (refuseContractualLateFeeForResidentialLease(res, lease)) return;
 
-      const asOf = parsed.data.asOf ? new Date(parsed.data.asOf) : zoneToday(req.organization?.timezone);
+      // What was owed on that day, not today. Once it was paid, the fee stops there.
+      const owed = await chargeOwedOn(stored, parsed.data.asOf ?? zoneTodayIso(req.organization?.timezone));
+      if (owed.balanceCents <= 0) return Errors.badRequest(res, "Nothing was owed on this charge, so there is no late fee to work out.");
+      if (owed.paidOn && owed.paidOn <= stored.dueDate) return Errors.badRequest(res, "This charge was paid by its due date, so there is no late fee.");
+      const charge = { ...stored, balanceCents: owed.balanceCents };
+      const asOf = new Date(owed.day);
       const daysLate = daysOverdue(charge.dueDate, asOf) ?? 0;
 
+      const tenantPart = await tenantPartOf(orgId, lease, charge);
       const result = computeCommercialLateFee({
         lease: {
           lateFeeType: lease.lateFeeType,
@@ -3092,23 +3334,28 @@ export function registerRentLedgerRoutes(app: Express): void {
           lateFeeMaxCents: lease.lateFeeMaxCents,
           lateFeePerDayCents: lease.lateFeePerDayCents,
         },
-        overdueBalanceCents: charge.balanceCents,
+        overdueBalanceCents: tenantPart ? tenantPart.unpaidCents : charge.balanceCents,
         daysLate,
       });
 
       if (result.refusedReason) {
         return Errors.badRequest(res, result.refusedReason);
       }
+      // A housing authority pays part of this rent: only the tenant's own unpaid share can take a fee.
+      const noFee = tenantPart && !result.withinGrace && result.basis !== "none" ? noFeeOnTenantPart(tenantPart) : null;
+      if (noFee) return Errors.conflict(res, noFee);
 
       // Proposal only — nothing is posted. RangeMeridian has no manual-charge route yet,
       // so a fee the operator chooses to charge is recorded on their own books.
       return res.json({
         proposal: result,
+        paidOn: owed.paidOn,
         charge: {
           id: charge.id,
           balanceCents: charge.balanceCents,
           dueDate: charge.dueDate,
           daysLate,
+          ...(tenantPart?.known ? { tenantUnpaidCents: tenantPart.unpaidCents } : {}),
         },
       });
     } catch (err) {
@@ -3338,6 +3585,25 @@ export function registerRentLedgerRoutes(app: Express): void {
         ))
         .orderBy(desc(meterReads.readOn));
       return res.json({ reads, count: reads.length });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
+  // Remove a reading that was typed wrong. Refused once a saved statement billed from it.
+  app.delete("/api/rentals/units/:id/meter-reads/:readId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const removed = await refusedOr(RecordInUse, removeMeterRead({
+        organizationId: orgId, unitId: routeParam(req.params.id), readId: routeParam(req.params.readId),
+      }));
+      if (removed instanceof RecordInUse) return Errors.conflict(res, removed.message, { reason: "in_use" });
+      if (!removed) return Errors.notFound(res, "Meter reading");
+      logger.info("[MH] meter read removed", {
+        orgId, userId: getUserId(req), unitId: removed.unitId, readId: removed.id,
+        utilityKind: removed.utilityKind, readOn: removed.readOn, reading: removed.reading,
+      });
+      return res.json({ removed: true, id: removed.id });
     } catch (err) {
       return Errors.internal(res, err);
     }

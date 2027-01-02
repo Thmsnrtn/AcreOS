@@ -129,6 +129,8 @@ export interface OwnerTenure {
   currentOwnerSince: Date | null;
   /** Whole years the current owner has held as of `asOf`. Null if unknown. */
   currentTenureYears: number | null;
+  /** True when no sale or change of owner was seen, so the clock starts at our own first look and the hold is at least this long. */
+  tenureIsAtLeast: boolean;
   /**
    * Median whole-year gap between owner changes (deed cadence). Null until we
    * have observed ≥2 changes.
@@ -183,6 +185,12 @@ export interface ParcelBiography {
 // ----------------------------------------------------------------------------
 
 const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+/**
+ * The shortest wait between two readings that a yearly rate may be worked out
+ * from. Counties assess about once a year, so two lookups days apart that differ
+ * straddle one step, and multiplied up it read as millions a year.
+ */
+const SHORTEST_RATE_SPAN_MS = MS_PER_YEAR / 2;
 
 /** Best-effort numeric coercion. Strips $ , and whitespace. Null on failure. */
 export function coerceNumeric(value: unknown): number | null {
@@ -238,7 +246,7 @@ export function deriveNumericTrend(points: SeriesPoint[]): NumericTrend | null {
   const spanMs = last.observedAt.getTime() - first.observedAt.getTime();
 
   const pctChange = first.numeric === 0 ? null : delta / Math.abs(first.numeric);
-  const velocityPerYear = spanMs > 0 ? delta / (spanMs / MS_PER_YEAR) : null;
+  const velocityPerYear = spanMs >= SHORTEST_RATE_SPAN_MS ? delta / (spanMs / MS_PER_YEAR) : null;
 
   // Direction: rises vs falls across consecutive numeric pairs.
   let rises = 0;
@@ -264,7 +272,7 @@ export function deriveNumericTrend(points: SeriesPoint[]): NumericTrend | null {
     const aLast = numeric[numeric.length - 1];
     const span1 = aMid.observedAt.getTime() - a0.observedAt.getTime();
     const span2 = aLast.observedAt.getTime() - aMid.observedAt.getTime();
-    if (span1 > 0 && span2 > 0) {
+    if (span1 >= SHORTEST_RATE_SPAN_MS && span2 >= SHORTEST_RATE_SPAN_MS) {
       const v1 = (aMid.numeric - a0.numeric) / (span1 / MS_PER_YEAR);
       const v2 = (aLast.numeric - aMid.numeric) / (span2 / MS_PER_YEAR);
       // Years between the two segment midpoints.
@@ -339,10 +347,12 @@ export function deriveOwnerTenure(
   // must fall AFTER that owner was last seen (otherwise it belongs to an
   // earlier transition, not this one).
   let currentOwnerSince = current.since;
+  let tenureIsAtLeast = previous === null;
   for (const sale of sales) {
     if (sale.getTime() > current.since.getTime()) break;
     if (previous && sale.getTime() <= previous.lastSeen.getTime()) continue;
     currentOwnerSince = sale; // last qualifying sale wins (sorted ascending)
+    tenureIsAtLeast = false;
   }
 
   const currentTenureYears = Math.max(
@@ -380,6 +390,7 @@ export function deriveOwnerTenure(
     changeCount,
     currentOwnerSince,
     currentTenureYears,
+    tenureIsAtLeast,
     medianYearsBetweenChanges,
   };
 }

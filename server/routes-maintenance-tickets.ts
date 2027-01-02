@@ -15,18 +15,22 @@
  *   GET    /api/maintenance-tickets/:id         — single
  *   POST   /api/maintenance-tickets             — create (landlord-side)
  *   PATCH  /api/maintenance-tickets/:id         — update status/severity/notes
- *   POST   /api/maintenance-tickets/:id/dispatch — assign to a contractor
+ *   POST   /api/maintenance-tickets/:id/dispatch — record which contractor has
+ *          the job, change it, or clear it. It contacts nobody.
  *   POST   /api/maintenance-tickets/:id/complete — mark done w/ invoice
  */
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, sql } from "drizzle-orm";
+import { and, eq, desc, notInArray } from "drizzle-orm";
 import { db } from "./db";
 import {
   maintenanceTickets,
   contractors,
   properties,
+  rentalLeases,
+  rentalUnits,
+  reservations,
   TICKET_STATUSES,
   TICKET_SEVERITIES,
 } from "@shared/schema";
@@ -65,7 +69,8 @@ const updateSchema = z.object({
 });
 
 const dispatchSchema = z.object({
-  contractorId: z.string().uuid(),
+  /** null: nobody has the job any more. */
+  contractorId: z.string().uuid().nullable(),
 });
 
 const completeSchema = z.object({
@@ -83,9 +88,39 @@ export function registerMaintenanceTicketRoutes(app: Express): void {
       const conditions = [eq(maintenanceTickets.organizationId, orgId)];
       if (status) conditions.push(eq(maintenanceTickets.status, status as any));
       if (propertyId) conditions.push(eq(maintenanceTickets.propertyId, propertyId));
-      const rows = await db.select().from(maintenanceTickets).where(and(...conditions))
+      // Where the job is and who has it, by name. Every join names the
+      // organization, so a link to another account's row shows nothing.
+      const rows = await db.select({
+        ticket: maintenanceTickets,
+        // The id comes first: when the first column is empty the whole group reads
+        // as no property, and land often has no street address.
+        property: {
+          id: properties.id,
+          address: properties.address, city: properties.city, state: properties.state,
+          zip: properties.zip, county: properties.county, apn: properties.apn,
+        },
+        leaseUnit: rentalLeases.unitLabel,
+        stayUnit: rentalUnits.label,
+        contractor: {
+          id: contractors.id, name: contractors.name, businessName: contractors.businessName,
+          email: contractors.email, phone: contractors.phone,
+        },
+      }).from(maintenanceTickets)
+        .leftJoin(properties, and(eq(properties.id, maintenanceTickets.propertyId), eq(properties.organizationId, orgId)))
+        .leftJoin(rentalLeases, and(eq(rentalLeases.id, maintenanceTickets.leaseId), eq(rentalLeases.organizationId, orgId)))
+        .leftJoin(reservations, and(eq(reservations.id, maintenanceTickets.reservationId), eq(reservations.organizationId, orgId)))
+        .leftJoin(rentalUnits, and(eq(rentalUnits.id, reservations.unitId), eq(rentalUnits.organizationId, orgId)))
+        .leftJoin(contractors, and(eq(contractors.id, maintenanceTickets.assignedContractorId), eq(contractors.organizationId, orgId)))
+        .where(and(...conditions))
         .orderBy(desc(maintenanceTickets.submittedAt));
-      return res.json({ tickets: rows });
+      return res.json({
+        tickets: rows.map((r) => ({
+          ...r.ticket,
+          property: r.property,
+          unitLabel: r.leaseUnit ?? r.stayUnit ?? null,
+          assignedContractor: r.contractor,
+        })),
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -189,6 +224,32 @@ export function registerMaintenanceTicketRoutes(app: Express): void {
       const userId = getUserId(req);
       const parsed = dispatchSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const id = routeParam(req.params.id);
+      // A finished ticket keeps the record of who did the work.
+      const stillToDo = and(
+        eq(maintenanceTickets.id, id),
+        eq(maintenanceTickets.organizationId, orgId),
+        notInArray(maintenanceTickets.status, ["completed", "cancelled"]),
+      );
+      const refuse = async () => {
+        const [ticket] = await db.select({ id: maintenanceTickets.id }).from(maintenanceTickets)
+          .where(and(eq(maintenanceTickets.id, id), eq(maintenanceTickets.organizationId, orgId)));
+        return ticket
+          ? Errors.conflict(res, "This ticket is already finished, so who has the job can't be changed.")
+          : Errors.notFound(res, "Ticket");
+      };
+
+      if (parsed.data.contractorId === null) {
+        const [cleared] = await db.update(maintenanceTickets).set({
+          assignedContractorId: null,
+          status: "open",
+          dispatchedAt: null,
+          updatedAt: clock.now(),
+        }).where(stillToDo).returning();
+        if (!cleared) return await refuse();
+        logger.info("[BH-6] ticket contractor cleared", { orgId, userId, ticketId: cleared.id });
+        return res.json({ ticket: cleared });
+      }
 
       // SEC (2026-09-04): a body-supplied FK must be in the caller's tenant.
       // `contractorId` arrives from the request and was stored with no check
@@ -212,11 +273,8 @@ export function registerMaintenanceTicketRoutes(app: Express): void {
         status: "dispatched",
         dispatchedAt: clock.now(),
         updatedAt: clock.now(),
-      }).where(and(
-        eq(maintenanceTickets.id, routeParam(req.params.id)),
-        eq(maintenanceTickets.organizationId, orgId),
-      )).returning();
-      if (!updated) return Errors.notFound(res, "Ticket");
+      }).where(stillToDo).returning();
+      if (!updated) return await refuse();
 
       logger.info("[BH-6] ticket dispatched", { orgId, userId, ticketId: updated.id, contractorId: parsed.data.contractorId });
       return res.json({ ticket: updated });

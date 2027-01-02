@@ -28,6 +28,7 @@
  *   - Render an uncomputable number as 0. A null metric shows "—".
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { refusalMessage } from "@/lib/error-utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,6 +46,7 @@ import { Verbs } from "@/lib/labels";
 import { metricById, type ScenarioAssumption, type ScenarioMetric } from "@shared/economics/scenario";
 import type { DecisionKind } from "@shared/decisions/snapshot";
 import { wireInputs, type EngineField } from "@shared/economics/engineFields";
+import { formatAssumption, formatMetric } from "@shared/economics/formatFigure";
 
 export interface PreviewResult {
   engineId: string;
@@ -71,25 +73,6 @@ const ORIGIN_LABEL: Record<ScenarioAssumption["origin"], string> = {
   derived: "Derived",
   "platform-default": "Platform default — replace with your own",
 };
-
-/** Format one metric by its registered unit. Null is "—", never zero. */
-export function formatMetric(m: Pick<ScenarioMetric, "value" | "unit">): string {
-  if (m.value === null) return "—";
-  switch (m.unit) {
-    case "cents":
-      return `${m.value < 0 ? "−" : ""}$${Math.abs(Math.round(m.value / 100)).toLocaleString("en-US")}`;
-    case "ratio":
-      return `${(m.value * 100).toFixed(1)}%`;
-    case "percent":
-      return `${m.value.toFixed(1)}%`;
-    case "multiple":
-      return `${m.value.toFixed(2)}×`;
-    case "months":
-      return `${m.value} mo`;
-    case "days":
-      return `${m.value} days`;
-  }
-}
 
 export interface UnderwritingWorkbenchProps {
   /** The registered engine (must declare this vertical). */
@@ -385,7 +368,7 @@ export function UnderwritingWorkbench({
                   <ul className="mt-1 space-y-1">
                     {preview.data.assumptions.map((a) => (
                       <li key={a.key} className="flex flex-wrap items-center gap-2 text-sm">
-                        <span>{a.basis ?? a.key}: {String(a.value)}</span>
+                        <span>{a.basis ?? a.key}: {formatAssumption(a)}</span>
                         <Badge variant={a.origin === "user" ? "secondary" : "outline"}>{ORIGIN_LABEL[a.origin]}</Badge>
                       </li>
                     ))}
@@ -485,7 +468,7 @@ export function UnderwritingWorkbench({
               <ReviewDateChoice value={reviewInDays} onChange={setReviewInDays} testIdPrefix={`${testIdPrefix}-review-in`} />
               {record.isError ? (
                 <p className="text-sm text-destructive" role="alert">
-                  {(record.error as Error).message} — nothing was recorded.
+                  {refusalMessage(record.error)} Nothing was recorded.
                 </p>
               ) : null}
               <Button

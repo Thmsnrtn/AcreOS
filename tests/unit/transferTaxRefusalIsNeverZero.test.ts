@@ -134,12 +134,22 @@ describe("finding 2 — the property class reaches the estimate", () => {
   it("GET /api/recording-fees/closing with propertyClass=vacant_land estimates WA (marginal $6,735 on $600,000)", async () => {
     const app = express();
     app.use("/api/recording-fees", recordingFeesRouter);
+    // Inside 2026, whose thresholds this figure is for. It used to read the day it ran on.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-20T12:00:00Z"));
     const ok = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=vacant_land");
     expect(ok.body.transferTaxTotal).toBe(6735);
     const none = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000");
     expect(none.body.transferTaxTotal).toBeNull();
     const bad = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=mansion");
     expect(bad.status).toBe(400);
+    // 2027-01-01: Washington's 2027 thresholds are in the table, through 2030. This was pinned on the day 2026's ran out.
+    vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+    const next = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=vacant_land");
+    expect(next.body.transferTaxTotal).toBe(6688.2);
+    vi.setSystemTime(new Date("2031-01-01T12:00:00Z"));
+    const lapsed = await request(app).get("/api/recording-fees/closing?state=WA&county=King&price=600000&propertyClass=vacant_land");
+    expect([lapsed.status, lapsed.body.transferTaxTotal]).toEqual([200, null]); // no figure, not last year's
   });
 
   function contractApp() {
@@ -161,6 +171,19 @@ describe("finding 2 — the property class reaches the estimate", () => {
     expect(line).toContain("Estimated $6,735");
   });
 
+  it("contract preview: a deal that closed in 2026 states 2026's rule when it is read in 2027", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-01T12:00:00Z"));
+    h.property = { ...baseProperty, structureType: "vacant_land" };
+    const res = await request(contractApp()).get("/api/deals/1/contract-preview?kind=purchase_agreement");
+    expect(res.status).toBe(200);
+    const line = String(res.body.content).match(/<li><strong>Transfer tax:<\/strong>[^<]*<\/li>/)?.[0] ?? "";
+    expect(line).toContain("Estimated $6,735");
+    for (const rule of [line, res.body.stateRequirements.transferTaxNotes]) {
+      expect(rule).toContain("(RCW 82.45.060)"); // 2027's row names the day its thresholds began
+    }
+  });
+
   it("contract preview: an unrecorded structure type keeps the refusal (no guessed bracket)", async () => {
     h.property = { ...baseProperty, structureType: null };
     const res = await request(contractApp()).get("/api/deals/1/contract-preview?kind=purchase_agreement");
@@ -172,9 +195,10 @@ describe("finding 2 — the property class reaches the estimate", () => {
 });
 
 describe("finding 4 — an omitted date is today, so a lapsed row refuses", () => {
-  it("WA (brackets through 2026-12-31) refuses on 2027-02-01 when no date is passed", () => {
+  // 2027-01-01: both moved from 2027 to 2031, when the thresholds entered for 2027 through 2030 run out in their turn.
+  it("WA (brackets through 2030-12-31) refuses on 2031-02-01 when no date is passed", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2027-02-01T12:00:00Z"));
+    vi.setSystemTime(new Date("2031-02-01T12:00:00Z"));
     expect(estimateTransferTax("WA", 600_000, { propertyClass: "vacant_land" }).kind).toBe("refused");
   });
 
@@ -192,7 +216,7 @@ describe("finding 4 — an omitted date is today, so a lapsed row refuses", () =
 
   it("the server estimators read the server clock when no closing date is given", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2027-02-01T12:00:00Z"));
+    vi.setSystemTime(new Date("2031-02-01T12:00:00Z"));
     expect(estimateAllIn("WA", "King", 600_000, undefined, undefined, "vacant_land").transferTax).toBeNull();
     expect(estimateClosingCosts(600_000, "WA", "King", { propertyClass: "vacant_land" }).transferTaxTotal).toBeNull();
   });

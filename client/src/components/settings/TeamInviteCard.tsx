@@ -22,18 +22,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { INVITABLE_ROLES, teamRoleCan, teamRoleLabel, type TeamRole } from "@shared/teamRoles";
+import { TeamRoleSelect } from "@/components/settings/team-role-select";
+import { useUserPermissions } from "@/hooks/use-organization";
 import { UserPlus, X, Upload, RefreshCw, Link2 } from "lucide-react";
 import type { TeamInviteDeliveryStatus } from "@shared/teamInviteDelivery";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, ApiError } from "@/lib/queryClient";
 import { CopyButton } from "@/components/ui/copy-button";
+import { QueryErrorState } from "@/components/query-error-state";
 import { shortDate } from "@/lib/format";
 
 interface Invitation {
@@ -84,14 +81,14 @@ export function TeamInviteCard() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<string>("member");
+  const [role, setRole] = useState<TeamRole>("member");
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState("");
   const [shared, setShared] = useState<Record<number, ShareEntry>>({});
   const inviteFormId = useId();
   const bulkTextareaId = useId();
 
-  const { data: invitationsData } = useQuery<{ invitations: Invitation[] }>({
+  const { data: invitationsData, isLoadingError: invitationsFailed, error: invitationsError, refetch: refetchInvitations, isRefetching: invitationsRetrying } = useQuery<{ invitations: Invitation[] }>({
     queryKey: ["/api/organization/invitations"],
   });
   const pending = (invitationsData?.invitations ?? []).filter(
@@ -206,14 +203,9 @@ export function TeamInviteCard() {
     },
   });
 
-  const roleOptions: Array<{ value: string; label: string }> = [
-    { value: "admin", label: "Admin" },
-    { value: "member", label: "Member" },
-    { value: "viewer", label: "Viewer" },
-    { value: "acquisitions", label: "Acquisitions" },
-    { value: "marketing", label: "Marketing" },
-    { value: "finance", label: "Finance" },
-  ];
+  // Only the owner may invite an admin; the server refuses anyone else.
+  const invitedByAdmin = useUserPermissions().data?.role === "admin";
+  const roles = INVITABLE_ROLES.filter((r) => r !== "admin" || !invitedByAdmin);
 
   function onInvite() {
     if (!email) return;
@@ -230,9 +222,18 @@ export function TeamInviteCard() {
       const [rawEmail, rawRole] = line.split(":").length === 2
         ? line.split(":")
         : [line, role];
-      return { email: rawEmail.trim(), role: (rawRole || role).trim() };
+      return { email: rawEmail.trim(), role: (rawRole || role).trim().toLowerCase() };
     });
     if (invites.length === 0) return;
+    const unknown = invites.find((i) => !roles.some((r) => r === i.role));
+    if (unknown) {
+      toast({
+        title: `"${unknown.role}" isn't a role you can give`,
+        description: `Nobody was invited. Use ${roles.join(", ")}.`,
+        variant: "destructive",
+      });
+      return;
+    }
     createMutation.mutate({ invites });
   }
 
@@ -278,18 +279,7 @@ export function TeamInviteCard() {
             <Label htmlFor="invite-role" className="text-xs">
               Role
             </Label>
-            <Select value={role} onValueChange={setRole}>
-              <SelectTrigger id="invite-role" data-testid="select-invite-role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {roleOptions.map((r) => (
-                  <SelectItem key={r.value} value={r.value}>
-                    {r.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <TeamRoleSelect id="invite-role" value={role} roles={roles} onChange={setRole} data-testid="select-invite-role" />
           </div>
           <div className="flex items-end">
             <Button
@@ -301,6 +291,9 @@ export function TeamInviteCard() {
             </Button>
           </div>
         </form>
+        <p id="invite-role-can" className="text-xs text-muted-foreground" data-testid="text-invite-role-can">
+          {teamRoleLabel(role)}: {teamRoleCan(role)}
+        </p>
 
         <div className="flex items-center gap-2">
           <button
@@ -318,7 +311,7 @@ export function TeamInviteCard() {
           <div className="space-y-2 rounded-md border p-3">
             <Label htmlFor={bulkTextareaId} className="text-xs">
               One email per line, or <code>email:role</code> to override the
-              default role.
+              default role. Roles: {roles.join(", ")}.
             </Label>
             <Textarea
               id={bulkTextareaId}
@@ -372,6 +365,17 @@ export function TeamInviteCard() {
           </div>
         )}
 
+        {invitationsFailed && (
+          <QueryErrorState
+            error={invitationsError}
+            onRetry={() => void refetchInvitations()}
+            isRetrying={invitationsRetrying}
+            title="Couldn't load your pending invitations"
+            compact
+            testId="error-state-invitations"
+          />
+        )}
+
         {pending.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs font-medium">Pending invitations</h3>
@@ -390,7 +394,7 @@ export function TeamInviteCard() {
                     </p>
                   </div>
                   <Badge variant="outline" className="uppercase text-micro">
-                    {inv.role}
+                    {teamRoleLabel(inv.role)}
                   </Badge>
                   <Button
                     size="sm"

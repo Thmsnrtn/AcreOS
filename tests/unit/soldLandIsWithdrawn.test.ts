@@ -22,15 +22,23 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../server/db", () => {
-  const select = () => {
+  const select = (fields?: Record<string, unknown>) => {
     let table = "";
     const q: Record<string, unknown> = {};
     q.from = (t: Parameters<typeof getTableName>[0]) => {
       table = getTableName(t);
       return q;
     };
-    q.where = async () =>
-      table === "property_listings" ? h.listings : table === "properties" ? h.ownedIds.map((id) => ({ id })) : [];
+    // `parcelId` asks which of them are lots of a parcel (lotCosts.ts); none is here.
+    q.where = () => {
+      const rows =
+        table === "property_listings" ? h.listings
+          : table === "properties" && !(fields && "parcelId" in fields) ? h.ownedIds.map((id) => ({ id }))
+            : table === "deals" ? h.ownedIds.map((id) => ({ id, organizationId: 7, status: "negotiating" })) : [];
+      // 2027-01-01: the shared deal delete reads its rows in order, locked.
+      const read = Object.assign(Promise.resolve(rows), { orderBy: () => read, for: () => read });
+      return read;
+    };
     return q;
   };
   const update = (t: Parameters<typeof getTableName>[0]) => ({
@@ -55,7 +63,8 @@ vi.mock("../../server/db", () => {
       h.deletes.push(getTableName(t));
     },
   });
-  return { db: { select, update, delete: del } };
+  const db = { select, update, delete: del };
+  return { db, withTransaction: async (fn: (tx: typeof db) => unknown) => fn(db) };
 });
 vi.mock("../../server/services/legalHold", () => ({ assertNotUnderLegalHold: vi.fn(async () => undefined) }));
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));

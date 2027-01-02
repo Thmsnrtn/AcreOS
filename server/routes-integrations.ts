@@ -9,10 +9,13 @@ import {
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireAdminOrAbove, requirePermission } from "./utils/permissions";
-import { insertAbTestSchema, insertAbTestVariantSchema, Z_SCORES } from "@shared/schema";
+import { Z_SCORES } from "@shared/schema";
+import { AB_TESTS_NOT_RUN, AB_TEST_NO_SENDS, abTestHasSends } from "@shared/outreach/abTests";
 import { logger } from "./utils/logger";
 import { isTwilioAccountSid, twilioCountryCode, twilioAccountUrl } from "./utils/twilioIds";
 import { Errors, sendError } from "./utils/errors";
+import { refusedOr } from "./utils/refusedOr";
+import { NOT_YOUR_VIEW, withMayChange } from "./services/savedViewOwnership";
 import { omitProtectedFields } from "./utils/updatePayload";
 import { getOrganizationId, getUserId, type AuthenticatedRequest } from "./types/request";
 import { clock } from "./utils/clock";
@@ -974,7 +977,11 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const phones = await storage.getProvisionedPhoneNumbers(org.id);
-      res.json(phones);
+      // The default is the number texts really leave from, not a flag of ours.
+      const { orgByoTwilioNumber } = await import("./services/comms/providers/twilio");
+      const { sameNumber } = await import("./services/sms/orgPhoneNumbers");
+      const sendsFrom = await orgByoTwilioNumber(org.id);
+      res.json(phones.map((p) => ({ ...p, isDefault: sameNumber(p.phoneNumber, sendsFrom) })));
     } catch (err) {
       logger.error("Get phone numbers error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
@@ -1060,6 +1067,14 @@ export function registerIntegrationRoutes(app: Express): void {
       
       const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
       
+      const { inboundSmsWebhook, whyNotBought } = await import("./services/sms/orgPhoneNumbers");
+      // Once asked, Twilio may have sold the number even if its answer is lost or
+      // our own list can't be written. Only then does the customer have to look
+      // there before trying again, so it is said here and not by the outer catch.
+      const unsure = (err: unknown) => {
+        logger.error("[Twilio] Phone purchase ended without a clear answer", err instanceof Error ? err : undefined);
+        return null;
+      };
       const purchaseResponse = await fetch(
         twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers.json"),
         {
@@ -1072,18 +1087,23 @@ export function registerIntegrationRoutes(app: Express): void {
           body: new URLSearchParams({
             PhoneNumber: phoneNumber,
             FriendlyName: friendlyName || `Acreage - ${org.name}`,
+            // Without an address of ours, a reply to the number never reaches the Inbox.
+            SmsUrl: inboundSmsWebhook(),
+            SmsMethod: "POST",
           }).toString(),
         }
-      );
-      
+      ).catch(unsure);
+      if (!purchaseResponse) return Errors.badRequest(res, whyNotBought(0));
+
       if (!purchaseResponse.ok) {
         const errText = await purchaseResponse.text();
         logger.error("[Twilio] Phone purchase failed", { detail: errText });
-        return Errors.badRequest(res, "Failed to purchase phone number");
+        return Errors.badRequest(res, whyNotBought(purchaseResponse.status));
       }
       
-      const purchaseData = await purchaseResponse.json();
-      
+      const purchaseData = await purchaseResponse.json().catch(unsure);
+      if (!purchaseData) return Errors.badRequest(res, whyNotBought(0));
+
       const newPhone = await storage.createProvisionedPhoneNumber({
         organizationId: org.id,
         phoneNumber: purchaseData.phone_number,
@@ -1097,7 +1117,8 @@ export function registerIntegrationRoutes(app: Express): void {
         status: 'active',
         isDefault: false,
         purchasedAt: clock.now(),
-      });
+      }).catch(unsure);
+      if (!newPhone) return Errors.badRequest(res, whyNotBought(0));
 
       try {
         const user = req.user;
@@ -1133,17 +1154,13 @@ export function registerIntegrationRoutes(app: Express): void {
       }
 
       if (isDefault === true) {
-        const allPhones = await storage.getProvisionedPhoneNumbers(org.id);
-        for (const p of allPhones) {
-          if (p.id !== phoneId && p.isDefault) {
-            await storage.updateProvisionedPhoneNumber(p.id, { isDefault: false }, org.id);
-          }
-        }
+        const { sendFromNumber, PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+        const refused = await refusedOr(PhoneNumberRefused, sendFromNumber(org.id, phoneRecord));
+        if (refused instanceof PhoneNumberRefused) return Errors.badRequest(res, refused.message);
       }
 
       const updatedPhone = await storage.updateProvisionedPhoneNumber(phoneId, {
         friendlyName: friendlyName ?? phoneRecord.friendlyName,
-        isDefault: isDefault ?? phoneRecord.isDefault,
       }, org.id);
 
       try {
@@ -1178,28 +1195,12 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Phone number");
       }
 
+      let released = false;
       if (phoneRecord.twilioSid) {
-        // P9-2d: the tuple resolves vault-first (legacy bag as fallback).
-        const credentials = await resolveTwilioTuple(org.id);
-        if (credentials?.accountSid && credentials?.authToken) {
-          try {
-
-            const auth = Buffer.from(`${credentials.accountSid}:${credentials.authToken}`).toString('base64');
-
-            await fetch(
-              twilioAccountUrl(credentials.accountSid, "IncomingPhoneNumbers", `${phoneRecord.twilioSid}.json`),
-              {
-                method: 'DELETE',
-                redirect: 'manual', // fixed Twilio host; one rule for every fetch in this file (AUTH-3)
-                headers: {
-                  'Authorization': `Basic ${auth}`,
-                },
-              }
-            );
-          } catch (twilioErr) {
-            logger.error("[Twilio] Phone release failed", twilioErr instanceof Error ? twilioErr : undefined);
-          }
-        }
+        const { releaseFromTwilio, PhoneNumberRefused } = await import("./services/sms/orgPhoneNumbers");
+        const refused = await refusedOr(PhoneNumberRefused, releaseFromTwilio(await resolveTwilioTuple(org.id), phoneRecord.twilioSid));
+        if (refused instanceof PhoneNumberRefused) return Errors.badRequest(res, refused.message);
+        released = refused;
       }
 
       await storage.deleteProvisionedPhoneNumber(phoneId, org.id);
@@ -1219,7 +1220,7 @@ export function registerIntegrationRoutes(app: Express): void {
         });
       } catch (e) { /* non-fatal */ }
 
-      res.json({ success: true });
+      res.json({ success: true, released });
     } catch (err) {
       logger.error("Delete phone number error", err instanceof Error ? err : undefined);
       Errors.internal(res, err);
@@ -1330,93 +1331,19 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  // Create A/B test for campaign
-  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (req, res) => {
-    try {
-      const org = req.organization;
-      const campaignId = Number(routeParam(req.params.id));
-      
-      const campaign = await storage.getCampaign(org.id, campaignId);
-      if (!campaign) {
-        return Errors.notFound(res, "Campaign");
-      }
-      
-      // Check if campaign already has an active test
-      const existingTest = await storage.getAbTestByCampaign(org.id, campaignId);
-      if (existingTest && existingTest.status !== "completed") {
-        return Errors.badRequest(res, "Campaign already has an active A/B test");
-      }
-      
-      const input = insertAbTestSchema.parse({
-        organizationId: org.id,
-        campaignId,
-        name: req.body.name || `A/B Test for ${campaign.name}`,
-        testType: req.body.testType || "subject",
-        sampleSizePercent: req.body.sampleSizePercent || 20,
-        winningMetric: req.body.winningMetric || "response_rate",
-        minSampleSize: req.body.minSampleSize || 100,
-        autoCompleteOnSignificance: req.body.autoCompleteOnSignificance ?? true,
-      });
-      
-      const test = await storage.createAbTest(input);
-      
-      // Create default variants if provided
-      const variants = req.body.variants || [
-        { name: "Control", isControl: true, subject: campaign.subject, content: campaign.content },
-        { name: "Variant B", isControl: false, subject: req.body.variantSubject, content: req.body.variantContent }
-      ];
-      
-      const createdVariants = await Promise.all(
-        variants.map((v: any) => 
-          storage.createAbTestVariant({
-            testId: test.id,
-            name: v.name,
-            isControl: v.isControl || false,
-            subject: v.subject,
-            content: v.content,
-            offerAmount: v.offerAmount,
-          })
-        )
-      );
-      
-      res.status(201).json({ ...test, variants: createdVariants });
-    } catch (err: any) {
-      if (err.name === "ZodError") {
-        return Errors.badRequest(res, "Invalid input");
-      }
-      Errors.internal(res, err);
-    }
+  // A test cannot be created, started, given another version or handed its own
+  // counts: no send splits a campaign, so none of it would ever be real.
+  api.post("/api/campaigns/:id/ab-test", isAuthenticated, getOrCreateOrg, requirePermission("canCreateCampaign"), async (_req, res) => {
+    Errors.badRequest(res, AB_TESTS_NOT_RUN);
   });
-
-  // Start A/B test (split recipients)
-  api.patch("/api/ab-tests/:id/start", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const testId = Number(routeParam(req.params.id));
-      
-      const result = await storage.getAbTestWithVariants(org.id, testId);
-      if (!result) {
-        return Errors.notFound(res, "A/B test");
-      }
-
-      if (result.test.status !== "draft") {
-        return Errors.badRequest(res, "Test is not in draft status");
-      }
-
-      if (result.variants.length < 2) {
-        return Errors.badRequest(res, "Test must have at least 2 variants");
-      }
-      
-      // Update test status to running
-      const updatedTest = await storage.updateAbTest(org.id, testId, {
-        status: "running",
-        startedAt: clock.now(),
-      });
-      
-      res.json({ ...updatedTest, variants: result.variants });
-    } catch (err) {
-      Errors.internal(res, err);
-    }
+  api.patch("/api/ab-tests/:id/start", isAuthenticated, getOrCreateOrg, async (_req, res) => {
+    Errors.badRequest(res, AB_TESTS_NOT_RUN);
+  });
+  api.post("/api/ab-tests/:id/variants", isAuthenticated, getOrCreateOrg, async (_req, res) => {
+    Errors.badRequest(res, AB_TESTS_NOT_RUN);
+  });
+  api.patch("/api/ab-test-variants/:id/metrics", isAuthenticated, getOrCreateOrg, async (_req, res) => {
+    Errors.badRequest(res, AB_TESTS_NOT_RUN);
   });
 
   // Complete A/B test and declare winner
@@ -1432,6 +1359,9 @@ export function registerIntegrationRoutes(app: Express): void {
 
       if (result.test.status === "completed") {
         return Errors.badRequest(res, "Test is already completed");
+      }
+      if (!abTestHasSends(result.variants.map((v) => v.sent))) {
+        return Errors.badRequest(res, AB_TEST_NO_SENDS);
       }
       
       // Determine winner based on winning metric
@@ -1496,80 +1426,6 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  // Update variant metrics (for tracking)
-  api.patch("/api/ab-test-variants/:id/metrics", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const variantId = Number(routeParam(req.params.id));
-      // F-D39: variants reference an A/B test which is org-scoped — resolve and
-      // gate so another org can't poison metrics on yours.
-      const { abTestVariants } = await import("@shared/schema");
-      const [variant] = await db.select().from(abTestVariants).where(eq(abTestVariants.id, variantId));
-      if (!variant) return Errors.notFound(res, "Variant");
-      const parentTest = await storage.getAbTest(org.id, variant.testId);
-      if (!parentTest) return Errors.notFound(res, "Variant");
-      const { sent, delivered, opened, clicked, responded, converted } = req.body;
-      
-      const updates: any = {};
-      if (sent !== undefined) updates.sent = sent;
-      if (delivered !== undefined) updates.delivered = delivered;
-      if (opened !== undefined) updates.opened = opened;
-      if (clicked !== undefined) updates.clicked = clicked;
-      if (responded !== undefined) updates.responded = responded;
-      if (converted !== undefined) updates.converted = converted;
-      
-      // Calculate rates
-      const currentSent = sent || 0;
-      if (currentSent > 0) {
-        if (delivered !== undefined) updates.deliveryRate = String((delivered / currentSent * 100).toFixed(2));
-        if (opened !== undefined) updates.openRate = String((opened / currentSent * 100).toFixed(2));
-        if (clicked !== undefined) updates.clickRate = String((clicked / currentSent * 100).toFixed(2));
-        if (responded !== undefined) updates.responseRate = String((responded / currentSent * 100).toFixed(2));
-        if (converted !== undefined) updates.conversionRate = String((converted / currentSent * 100).toFixed(2));
-      }
-      
-      const updatedVariant = await storage.updateAbTestVariant(org.id, variantId, updates);
-      res.json(updatedVariant);
-    } catch (err) {
-      Errors.internal(res, err);
-    }
-  });
-
-
-  // Add variant to existing test
-  api.post("/api/ab-tests/:id/variants", isAuthenticated, getOrCreateOrg, async (req, res) => {
-    try {
-      const org = req.organization;
-      const testId = Number(routeParam(req.params.id));
-      
-      const result = await storage.getAbTestWithVariants(org.id, testId);
-      if (!result) {
-        return Errors.notFound(res, "A/B test");
-      }
-
-      if (result.test.status !== "draft") {
-        return Errors.badRequest(res, "Cannot add variants to a running or completed test");
-      }
-      
-      const input = insertAbTestVariantSchema.parse({
-        testId,
-        name: req.body.name,
-        isControl: req.body.isControl || false,
-        subject: req.body.subject,
-        content: req.body.content,
-        offerAmount: req.body.offerAmount,
-      });
-      
-      const variant = await storage.createAbTestVariant(input);
-      res.status(201).json(variant);
-    } catch (err: any) {
-      if (err.name === "ZodError") {
-        return Errors.badRequest(res, "Invalid input");
-      }
-      Errors.internal(res, err);
-    }
-  });
-
   // Delete A/B test
   api.delete("/api/ab-tests/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
@@ -1601,6 +1457,9 @@ export function registerIntegrationRoutes(app: Express): void {
 
       if (result.test.status !== "completed" || !result.test.winnerId) {
         return Errors.badRequest(res, "Test is not completed or has no winner");
+      }
+      if (!abTestHasSends(result.variants.map((v) => v.sent))) {
+        return Errors.badRequest(res, AB_TEST_NO_SENDS);
       }
       
       const winningVariant = result.variants.find(v => v.id === result.test.winnerId);
@@ -1650,6 +1509,19 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Custom field definition");
       }
       res.json(definition);
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
+  // Asked before a field is deleted, because its values go with it.
+  api.get("/api/custom-fields/definitions/:id/usage", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const orgId = getOrganizationId(req as AuthenticatedRequest);
+      const id = Number(routeParam(req.params.id));
+      const definition = await storage.getCustomFieldDefinition(orgId, id);
+      if (!definition) return Errors.notFound(res, "Custom field definition");
+      res.json({ records: await storage.countCustomFieldRecords(orgId, id) });
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1721,7 +1593,9 @@ export function registerIntegrationRoutes(app: Express): void {
     }
   });
 
-  api.delete("/api/custom-fields/definitions/:id", isAuthenticated, getOrCreateOrg, async (req, res) => {
+  // Takes every record's value with it, so it is the owner's and admins', as
+  // deleting the records themselves is.
+  api.delete("/api/custom-fields/definitions/:id", isAuthenticated, getOrCreateOrg, requirePermission("canAccessSettings"), async (req, res) => {
     try {
       const org = req.organization;
       const id = Number(routeParam(req.params.id));
@@ -1815,8 +1689,10 @@ export function registerIntegrationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const entityType = req.query.entityType as string | undefined;
-      const views = await storage.getSavedViews(org.id, getUserId(req as AuthenticatedRequest), entityType);
-      res.json(views);
+      const viewerId = getUserId(req as AuthenticatedRequest);
+      const views = await storage.getSavedViews(org.id, viewerId, entityType);
+      // `mayChange`: whether to offer this person Delete.
+      res.json(await withMayChange(org, viewerId, views));
     } catch (err) {
       Errors.internal(res, err);
     }
@@ -1880,6 +1756,9 @@ export function registerIntegrationRoutes(app: Express): void {
         return Errors.notFound(res, "Saved view");
       }
 
+      const [{ mayChange }] = await withMayChange(org, getUserId(req as AuthenticatedRequest), [existing]);
+      if (!mayChange) return Errors.forbidden(res, NOT_YOUR_VIEW);
+
       const updated = await storage.updateSavedView(id, omitProtectedFields(req.body), org.id);
 
       try {
@@ -1912,6 +1791,9 @@ export function registerIntegrationRoutes(app: Express): void {
       if (!existing) {
         return Errors.notFound(res, "Saved view");
       }
+
+      const [{ mayChange }] = await withMayChange(org, getUserId(req as AuthenticatedRequest), [existing]);
+      if (!mayChange) return Errors.forbidden(res, NOT_YOUR_VIEW);
 
       await storage.deleteSavedView(id, org.id);
 

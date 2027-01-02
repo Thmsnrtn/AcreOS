@@ -43,6 +43,7 @@ import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { Errors } from "./utils/errors";
 import { emitRehabStatusChange } from "./services/rehabEvents";
 import { logger } from "./utils/logger";
+import { NEC_THRESHOLD_CENTS } from "./services/form1099NecPayer";
 import { clock } from "./utils/clock";
 import { zoneTodayIso } from "./utils/orgToday";
 import {
@@ -71,9 +72,12 @@ import {
 } from "@shared/rehab/changeOrders";
 import type { ChangeOrderLike } from "@shared/rehab/changeOrders";
 import { gradeRealized } from "@shared/rehab/realized";
+import { rehabBudget } from "@shared/rehab/budget";
+import { holdingClock } from "@shared/rehab/holdingClock";
 import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { recordDecision, decisionsForSubject } from "./services/decisions/decisionStore";
 import { UnavailableScenarioError } from "./services/economics/scenarioStore";
+import { pricedLineTotals } from "./storage/rehabCosts";
 
 // ----------------------------------------------------------------------------
 // Scope templates — a STARTING SCOPE, not an estimate.
@@ -169,14 +173,20 @@ const TEMPLATES_BY_KEY = new Map(SCOPE_TEMPLATES.map((t) => [t.key, t]));
 // Validation
 // ----------------------------------------------------------------------------
 
+const dateOnly = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected a YYYY-MM-DD date")
+  .refine((v) => isCalendarDate(v), "Not a real calendar date");
+
 const createRehabSchema = z.object({
   propertyId: z.coerce.number().int().positive(),
   name: z.string().min(1).max(200),
   status: z.enum(REHAB_STATUSES).default("planning"),
   startedAt: z.string().optional(),
   plannedListingDate: z.string().optional(),
-  purchasePriceCents: z.coerce.number().int().nonnegative().optional(),
-  purchaseClosingCents: z.coerce.number().int().nonnegative().optional(),
+  // null puts either back to "not recorded"; coerced on its own it would become $0.
+  purchasePriceCents: z.coerce.number().int().nonnegative().nullable().optional(),
+  purchaseClosingCents: z.coerce.number().int().nonnegative().nullable().optional(),
   budgetTotalCents: z.coerce.number().int().nonnegative().optional(),
   holdingCostMonthlyCents: z.coerce.number().int().nonnegative().optional(),
   arvCents: z.coerce.number().int().nonnegative().optional(),
@@ -186,7 +196,7 @@ const createRehabSchema = z.object({
   lenderRateBps: z.coerce.number().int().nonnegative().optional(),
 });
 
-const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true });
+const updateRehabSchema = patchSchemaOf(createRehabSchema).omit({ propertyId: true }).extend({ startedAt: dateOnly.nullish(), budgetTotalCents: z.coerce.number().int().nonnegative().nullish(), holdingCostMonthlyCents: z.coerce.number().int().nonnegative().nullish(), lenderName: z.string().nullish(), lenderLoanCents: z.coerce.number().int().nonnegative().nullish(), lenderRateBps: z.coerce.number().int().nonnegative().nullish() }); // null clears one: coerced on its own it would become $0
 
 const lineItemSchema = z.object({
   category: z.enum(REHAB_LINE_CATEGORIES),
@@ -218,11 +228,6 @@ const seedTemplateSchema = z.object({
 // what it corrects. There is deliberately no PATCH and no DELETE route for
 // either — an edit would rewrite the denominator variance is measured against.
 // ----------------------------------------------------------------------------
-
-const dateOnly = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Expected a YYYY-MM-DD date")
-  .refine((v) => isCalendarDate(v), "Not a real calendar date");
 
 const phasePlanSchema = z.object({
   phase: z.enum(REHAB_STATUSES),
@@ -414,6 +419,20 @@ async function estimateLockedFor(orgId: number, rehabId: string): Promise<boolea
   return r.status !== ESTIMATE_EDITABLE_STATUS;
 }
 
+/** How many projects the Today card lists. Its counts and totals cover all of them. */
+const FLIPPER_CARD_LIST_LIMIT = 5;
+
+const isUnderWay = (status: string): boolean => status !== ESTIMATE_EDITABLE_STATUS && status !== "on_hold" && status !== "closed";
+
+/** Was this project put on hold from planning, with no work phase since? False when its moves weren't recorded. */
+async function heldBeforeWorkBegan(orgId: number, rehabId: string): Promise<boolean> {
+  const moves = await db.select({ from: rehabStatusTransitions.fromStatus, to: rehabStatusTransitions.toStatus })
+    .from(rehabStatusTransitions)
+    .where(and(eq(rehabStatusTransitions.organizationId, orgId), eq(rehabStatusTransitions.rehabId, rehabId)));
+  return moves.some((m) => m.from === ESTIMATE_EDITABLE_STATUS && m.to === "on_hold")
+    && !moves.some((m) => isUnderWay(m.to) || (m.from !== null && isUnderWay(m.from)));
+}
+
 export function registerRehabRoutes(app: Express): void {
   app.get("/api/rehab-scope-templates", isAuthenticated, async (_req: AuthenticatedRequest, res: Response) => {
     return res.json({
@@ -446,7 +465,10 @@ export function registerRehabRoutes(app: Express): void {
         .from(rehabs)
         .where(eq(rehabs.organizationId, orgId))
         .orderBy(desc(rehabs.updatedAt));
-      return res.json({ rehabs: rows });
+      const priced = await pricedLineTotals(orgId);
+      return res.json({
+        rehabs: rows.map((r) => ({ ...r, budget: rehabBudget(priced.get(r.id), r.budgetTotalCents) })),
+      });
     } catch (err) {
       return Errors.internal(res, err);
     }
@@ -486,21 +508,6 @@ export function registerRehabRoutes(app: Express): void {
         cat.budget += b; cat.committed += c; cat.spent += s; cat.variance = cat.spent - cat.budget;
         byCategory[it.category] = cat;
       }
-
-      // Daily holding-cost meter — Devon §3.5: "When my GC says 'we're a
-      // week behind,' I want the platform to translate that into '$2,140
-      // in additional carry, here's the new break-even sale price.'"
-      let daysOnSite: number | null = null;
-      if (r.startedAt) {
-        const startedMs = new Date(r.startedAt).getTime();
-        if (Number.isFinite(startedMs)) {
-          daysOnSite = Math.floor((clock.nowMs() - startedMs) / 86_400_000);
-        }
-      }
-      const holdingDaily = r.holdingCostMonthlyCents ? Math.round(r.holdingCostMonthlyCents / 30) : null;
-      const accruedHoldingCents = holdingDaily !== null && daysOnSite !== null
-        ? holdingDaily * daysOnSite
-        : null;
 
       // Estimate → committed → actual, per line and rolled up, plus the facts
       // worth flagging (fix-and-flip package, Leg 2). Computed from the lines;
@@ -558,6 +565,20 @@ export function registerRehabRoutes(app: Express): void {
         transitionedAt: t.transitionedAt instanceof Date ? t.transitionedAt.toISOString() : String(t.transitionedAt),
       }));
       const original = originalBaseline(baselinesForMath);
+
+      // Daily holding-cost meter — Devon §3.5: "When my GC says 'we're a
+      // week behind,' I want the platform to translate that into '$2,140
+      // in additional carry, here's the new break-even sale price.'"
+      const held = holdingClock({
+        status: r.status,
+        startedAt: r.startedAt,
+        realizedClosingDate: r.realizedClosingDate,
+        closedAt: r.closedAt,
+        transitions: transitionsForMath,
+        monthlyCents: r.holdingCostMonthlyCents,
+        today: zoneTodayIso(req.organization?.timezone),
+        timeZone: req.organization?.timezone,
+      });
       const entriesTotalCents = holdingEntries.reduce((sum, e) => sum + (Number(e.amountCents) || 0), 0);
 
       // The latest flip_mao scenario for this rehab's property — the holding
@@ -644,8 +665,8 @@ export function registerRehabRoutes(app: Express): void {
             scenario: scenarioBlock,
             baseline: original,
             entriesTotalCents,
-            elapsedDays: daysOnSite,
-            meterAccruedCents: accruedHoldingCents,
+            elapsedDays: held.daysOnSite,
+            meterAccruedCents: held.accruedCents,
           }),
         },
         changeOrders: { orders: changeOrderRows, totals: changeOrderTotals },
@@ -657,8 +678,10 @@ export function registerRehabRoutes(app: Express): void {
           spentCents: totalSpent,
           varianceCents: totalSpent - totalBudget,
           byCategory,
-          daysOnSite,
-          accruedHoldingCents,
+          daysOnSite: held.daysOnSite,
+          accruedHoldingCents: held.accruedCents,
+          holdingEndedOn: held.endedOn,
+          holdingNotCounted: held.notCounted,
         },
       });
     } catch (err) {
@@ -736,7 +759,10 @@ export function registerRehabRoutes(app: Express): void {
       // emitter can detect a GENUINE status transition (audit Wave 1 — wire
       // the fix-and-flip milestone loop).
       const [prev] = await db
-        .select({ status: rehabs.status, propertyId: rehabs.propertyId })
+        .select({
+          status: rehabs.status, propertyId: rehabs.propertyId,
+          startedAt: rehabs.startedAt, realizedClosingDate: rehabs.realizedClosingDate,
+        })
         .from(rehabs)
         .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
       if (!prev) return Errors.notFound(res, "Rehab");
@@ -750,6 +776,24 @@ export function registerRehabRoutes(app: Express): void {
           "A project that has left planning cannot go back to it: its estimates are locked so variance is measured against what was planned. Scope changes after work starts are change orders.",
           { field: "status" },
         );
+      }
+      if (parsed.data.startedAt && prev.realizedClosingDate && parsed.data.startedAt > prev.realizedClosingDate) {
+        return Errors.badRequest(
+          res,
+          `The start date can't be after the day the sale closed (${prev.realizedClosingDate}).`,
+          { field: "startedAt" },
+        );
+      }
+      // Holding cost is counted from the start date, which is the day work
+      // begins, unless the customer already said otherwise. Going straight to
+      // closed is catching up on a finished one: today isn't its start. Nothing
+      // has begun on a project put on hold from planning, until it comes off.
+      if (
+        prev.startedAt === null && parsed.data.startedAt === undefined &&
+        typeof parsed.data.status === "string" && isUnderWay(parsed.data.status) &&
+        (prev.status === ESTIMATE_EDITABLE_STATUS || (prev.status === "on_hold" && (await heldBeforeWorkBegan(orgId, routeParam(req.params.id)))))
+      ) {
+        updates.startedAt = zoneTodayIso(req.organization?.timezone);
       }
       const beforeStatus: string | null = parsed.data.status !== undefined ? prev.status ?? null : null;
       const [updated] = await db.update(rehabs).set(updates)
@@ -768,10 +812,12 @@ export function registerRehabRoutes(app: Express): void {
           toStatus: updated.status,
           recordedBy: getUserId(req),
         });
+        const priced = await pricedLineTotals(orgId, updated.id);
+        const budget = rehabBudget(priced.get(updated.id), updated.budgetTotalCents);
+        // Fire the flip lifecycle workflow on a real status transition
+        // (fire-and-forget; a workflow failure never fails the rehab write).
+        emitRehabStatusChange(beforeStatus, { ...updated, budgetTotalCents: budget.cents }, zoneTodayIso(req.organization?.timezone));
       }
-      // Fire the flip lifecycle workflow on a real status transition
-      // (fire-and-forget; a workflow failure never fails the rehab write).
-      emitRehabStatusChange(beforeStatus, updated, zoneTodayIso(req.organization?.timezone));
       return res.json({ rehab: updated });
     } catch (err) {
       return Errors.internal(res, err);
@@ -897,27 +943,28 @@ export function registerRehabRoutes(app: Express): void {
         WHERE organization_id = ${orgId}
           AND status IN (${statusList})
         ORDER BY updated_at DESC
-        LIMIT 5
       `);
 
-      const activeRehabs = (rows.rows ?? []).map((r) => {
-        const budget = Number(r.budget_total_cents) || 0;
+      const priced = await pricedLineTotals(orgId);
+      const active = (rows.rows ?? []).map((r) => {
+        const id = String(r.id);
+        const budget = rehabBudget(priced.get(id), r.budget_total_cents === null ? null : Number(r.budget_total_cents));
         const spent = Number(r.spent_total_cents) || 0;
         return {
-          id: r.id as string,
+          id,
           name: r.name,
           status: r.status,
-          budgetCents: budget,
+          budgetCents: budget.cents,
+          budgetSource: budget.source,
           spentCents: spent,
-          spentPct: budget > 0 ? Math.round((spent / budget) * 100) : 0,
+          spentPct: budget.cents ? Math.round((spent / budget.cents) * 100) : null,
           arvCents: Number(r.arv_cents) || null,
           plannedListingDate: r.planned_listing_date,
         };
       });
 
-      if (activeRehabs.length === 0) {
-        return res.json({ hasData: false });
-      }
+      // Counts and totals are over every active project; only the list is short.
+      const activeRehabs = active.slice(0, FLIPPER_CARD_LIST_LIMIT);
 
       // Variance flags per project — facts from the lines, no threshold
       // (fix-and-flip package, Leg 2 §4.4). Following one is a link, not a write.
@@ -932,8 +979,11 @@ export function registerRehabRoutes(app: Express): void {
         r.flags = varianceFlags(lineRows.filter((l) => l.rehabId === r.id).map((l) => ({ ...l, id: String(l.id) })));
       }
 
-      const totalBudget = activeRehabs.reduce((s, r) => s + r.budgetCents, 0);
-      const totalSpent = activeRehabs.reduce((s, r) => s + r.spentCents, 0);
+      // Spent against budget is over the projects that have a budget, so one
+      // without can't make the others look overspent.
+      const budgeted = active.filter((r) => r.budgetCents !== null && r.budgetCents > 0);
+      const totalBudget = budgeted.reduce((s, r) => s + (r.budgetCents ?? 0), 0);
+      const totalSpent = budgeted.reduce((s, r) => s + r.spentCents, 0);
 
       // Stalled draws — past inspection date and not funded yet.
       const today = zoneTodayIso(req.organization?.timezone);
@@ -948,7 +998,7 @@ export function registerRehabRoutes(app: Express): void {
       `);
       const stalledDraws = Number((stalledRows.rows?.[0]?.c) ?? 0);
 
-      // YTD-eligible 1099 contractors (over $600 paid this year, not excluded).
+      // YTD-eligible 1099 contractors (at or over the threshold this year, not excluded).
       const taxYear = Number(today.slice(0, 4));
       const necRows = await db.execute(sql`
         SELECT COUNT(*) AS c FROM (
@@ -958,18 +1008,26 @@ export function registerRehabRoutes(app: Express): void {
             AND tax_year = ${taxYear}
             AND excluded_from_1099 = false
           GROUP BY contractor_id
-          HAVING SUM(amount_cents) >= 60000
+          HAVING SUM(amount_cents) >= ${NEC_THRESHOLD_CENTS}
         ) t
       `);
       const necEligible = Number((necRows.rows?.[0]?.c) ?? 0);
+
+      if (active.length === 0 && stalledDraws === 0 && necEligible === 0) {
+        return res.json({ hasData: false });
+      }
 
       return res.json({
         hasData: true,
         activeRehabs,
         totals: {
+          projectCount: active.length,
+          totalArvCents: active.reduce((s, r) => s + (r.arvCents ?? 0), 0),
+          noArvCount: active.filter((r) => r.arvCents === null).length,
           totalBudgetCents: totalBudget,
           totalSpentCents: totalSpent,
-          spentPct: totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0,
+          noBudgetCount: active.length - budgeted.length,
+          spentPct: totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : null,
         },
         stalledDraws,
         necEligible,

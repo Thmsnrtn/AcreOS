@@ -1,7 +1,7 @@
 // Properties.
 // Extracted from the god-class server/storage.ts.
 
-import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, asc, eq, sql, count, inArray, ilike, ne, or } from "drizzle-orm";
 import { sortColumnOf } from "./sortColumn";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { assertWritableLandStatus } from "../utils/landStatus";
@@ -12,13 +12,15 @@ import {
   type Property, type InsertProperty,
 } from "@shared/schema";
 import { assertNotUnderLegalHold } from "../services/legalHold";
-import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
+import { deleteDealsWhere } from "./deleteDeals";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
+import { savedData } from "./paxNotes";
 import { leadPaintFlagForYear } from "@shared/rental/leadPaint";
 import { checklistProgress, reopenPointLookups, type DiligenceItem } from "@shared/diligence/checklistLookups";
 import { apnMatches, apnSearchKey } from "@shared/parcel/apnSearch";
+import { samePin } from "@shared/property/samePin";
 
 /** Search / lookup filters for the paginated property list (DEFECT-0168). */
 interface PropertyListFilters {
@@ -41,8 +43,6 @@ function withLeadPaintFlag(updates: Partial<InsertProperty>): Partial<InsertProp
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Numeric columns come back as text: "30.10" and "30.1" are one place. */
-const sameCoordinate = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Number(a) === Number(b));
-
 /** The flood, wetlands, soil and EPA checks were about the old point: they need a check again. */
 async function reopenChecklistForNewLocation(tx: Tx, organizationId: number, propertyId: number): Promise<void> {
   const checklists = await tx.select().from(dueDiligenceChecklists)
@@ -62,6 +62,13 @@ async function reopenChecklistForNewLocation(tx: Tx, organizationId: number, pro
       })
       .where(and(eq(dueDiligenceChecklists.id, checklist.id), eq(dueDiligenceChecklists.organizationId, organizationId)));
   }
+}
+
+/** A lot marked sold keeps what it cost that day (services/subdivision/lotCosts.ts). */
+async function lotsSelling(orgId: number, ids: number[], status: unknown): Promise<(() => Promise<void>) | null> {
+  if (status !== "sold") return null;
+  const { lotsBeingSold } = await import("../services/subdivision/lotCosts");
+  return lotsBeingSold(orgId, ids, status);
 }
 
 export const propertyRepo = {
@@ -153,21 +160,36 @@ export const propertyRepo = {
     else await assertParentParcelSharesOrganization(updates, id);
     const conditions = [eq(properties.id, id)];
     if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
+    // `dueDiligenceData` is one JSON column holding several things. A caller
+    // sends the keys it changed; the database keeps the rest, read as the row is
+    // now, so what someone else saved a moment ago stays.
+    const facts = updates.dueDiligenceData;
+    const keepOtherFacts = facts && typeof facts === "object"
+      ? { dueDiligenceData: sql`${savedData} || ${JSON.stringify(facts)}::jsonb` }
+      : {};
     const write = async (on: Pick<Tx, "update">) => (await on.update(properties)
-      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
+      .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), ...keepOtherFacts, updatedAt: clock.now() })
       .where(and(...conditions))
       .returning())[0];
+    const keepSaleCosts = organizationId ? await lotsSelling(organizationId, [id], updates.status) : null;
     const updated = updates.latitude === undefined && updates.longitude === undefined
       ? await write(db)
       : await db.transaction(async (tx) => {
           const [before] = await tx.select({ latitude: properties.latitude, longitude: properties.longitude })
             .from(properties).where(and(...conditions)).for("update");
           const after = await write(tx);
-          if (before && after && !(sameCoordinate(before.latitude, after.latitude) && sameCoordinate(before.longitude, after.longitude))) {
+          if (before && after && !samePin(before, after)) {
             await reopenChecklistForNewLocation(tx, after.organizationId, after.id);
+            // So is everything looked up about the old point, unless this write brings its own.
+            if (updates.enrichmentData === undefined && after.enrichmentData !== null) {
+              const gone = { enrichmentData: null, enrichmentStatus: null, enrichedAt: null };
+              await tx.update(properties).set(gone).where(and(eq(properties.id, after.id), eq(properties.organizationId, after.organizationId)));
+              return { ...after, ...gone };
+            }
           }
           return after;
         });
+    if (updated) await keepSaleCosts?.();
     // Land that is no longer held comes off the market (DEFECT-0181).
     if (updated && updates.status !== undefined) {
       const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
@@ -179,7 +201,7 @@ export const propertyRepo = {
   async deleteProperty(
     this: DatabaseStorage,
     id: number,
-    organizationId?: number,
+    organizationId: number,
     options?: { cascadeDeals?: boolean },
   ): Promise<void> {
     // Task 223: Soft delete — set status='deleted' on the property (and cascade soft-delete
@@ -190,32 +212,15 @@ export const propertyRepo = {
     // already soft-deleted the recorded sample deals itself via bulkDeleteDeals,
     // and every other deal on the parcel is the customer's — deleting the sample
     // parcel must not take them with it. Every other caller keeps the cascade.
-    if (organizationId !== undefined) {
-      await assertNotUnderLegalHold(organizationId, "property", id);
-    }
-    const conditions = [eq(properties.id, id)];
-    if (organizationId) conditions.push(eq(properties.organizationId, organizationId));
+    await assertNotUnderLegalHold(organizationId, "property", id);
     await db.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(...conditions));
-    if (organizationId !== undefined) {
-      const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
-      await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
-    }
+      .where(and(eq(properties.id, id), eq(properties.organizationId, organizationId)));
+    const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
+    await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
     if (options?.cascadeDeals === false) return;
     // Soft-delete any deals tied to this property so they also disappear from list views
-    const dealConditions: SQL[] = [eq(deals.propertyId, id)];
-    if (organizationId) dealConditions.push(eq(deals.organizationId, organizationId));
-    // A deleted closed deal is not a sale: its recorded comp is retracted.
-    const closedBefore = await db.select({ id: deals.id, organizationId: deals.organizationId })
-      .from(deals)
-      .where(and(...dealConditions, eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(...dealConditions));
-    for (const d of closedBefore) {
-      recordDealTransitionEvidence(d.organizationId, { status: "closed" }, { id: d.id, status: "deleted" });
-    }
+    await deleteDealsWhere(organizationId, eq(deals.propertyId, id));
   },
 
   async getPropertyCount(this: DatabaseStorage, orgId: number): Promise<number> {
@@ -241,13 +246,7 @@ export const propertyRepo = {
     await db.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })
       .where(and(eq(properties.organizationId, orgId), inArray(properties.id, owned)));
-    const closedBefore = await db.select({ id: deals.id })
-      .from(deals)
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.propertyId, owned), eq(deals.status, "closed")));
-    await db.update(deals)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(eq(deals.organizationId, orgId), inArray(deals.propertyId, owned)));
-    for (const d of closedBefore) recordDealTransitionEvidence(orgId, { status: "closed" }, { id: d.id, status: "deleted" });
+    await deleteDealsWhere(orgId, inArray(deals.propertyId, owned));
     const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
     for (const id of owned) await withdrawListingsForUnheldProperty(orgId, id, "deleted");
     return owned.length;
@@ -257,10 +256,12 @@ export const propertyRepo = {
     if (ids.length === 0) return 0;
     assertWritableLandStatus(updates);
     await assertParentParcelInOrganization(updates, orgId);
+    const keepSaleCosts = await lotsSelling(orgId, ids, updates.status);
     const updated = await db.update(properties)
       .set({ ...omitProtectedFields(withLeadPaintFlag(updates)), updatedAt: clock.now() })
       .where(and(eq(properties.organizationId, orgId), inArray(properties.id, ids)))
       .returning({ id: properties.id, status: properties.status });
+    await keepSaleCosts?.();
     // A bulk status change that ends the holding withdraws the listings
     // (DEFECT-0181 audit: this path left sold land live).
     if (updates.status !== undefined) {

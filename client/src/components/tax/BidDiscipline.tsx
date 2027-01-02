@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { isOfflineQueuedResponse, KEPT_NOT_RECORDED } from "@/hooks/useOfflineSync";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { Verbs } from "@/lib/labels";
 import {
@@ -38,6 +39,7 @@ import {
   type RightsStackInput,
   type StackAmount,
 } from "@shared/tax/maxBid";
+import { TableScroll } from "@/components/ui/table";
 
 export interface BidDisciplineListing {
   id: number;
@@ -92,6 +94,7 @@ export function MaxBidLine({ listing }: { listing: BidDisciplineListing }) {
 
 function StackLines({ lines }: { lines: MaxBidRecord["lines"] }) {
   return (
+    <TableScroll>
     <table className="w-full text-xs" aria-label="Rights stack">
       <tbody>
         {lines.map((l) => (
@@ -103,6 +106,7 @@ function StackLines({ lines }: { lines: MaxBidRecord["lines"] }) {
         ))}
       </tbody>
     </table>
+    </TableScroll>
   );
 }
 
@@ -342,14 +346,16 @@ export function BidDialog({ listing, open, onOpenChange }: { listing: BidDiscipl
   const [reason, setReason] = useState("");
   const amountCents = toCents(amount);
   const log = useMutation({
-    mutationFn: async () =>
-      apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/bid-log`, {
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/tax-researcher/listings/${listing.id}/bid-log`, {
         action: "bid",
         amountCents,
         ...(reason.trim() ? { overMaxReason: reason.trim() } : {}),
-      }),
-    onSuccess: () => {
-      toast({ title: `Bid of ${usd(amountCents)} logged` });
+      });
+      return { kept: isOfflineQueuedResponse(res.status, await res.json().catch(() => null)) };
+    },
+    onSuccess: ({ kept }) => {
+      toast(kept ? KEPT_NOT_RECORDED : { title: `Bid of ${usd(amountCents)} logged` });
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/auction-worksheet"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tax-researcher/listings", listing.id, "bid-log"] });
       setAmount("");
@@ -421,7 +427,7 @@ export function DiscardControl({ listing }: { listing: BidDisciplineListing }) {
     return (
       <div className="flex items-center gap-2 text-xs" data-testid={`discarded-${listing.id}`}>
         <span className="text-acr-warning">Discarded: {DISCARD_REASON_LABEL[d.reason]}{d.note ? ` — ${d.note}` : ""}</span>
-        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => reopen.mutate()} disabled={reopen.isPending}>
+        <Button variant="outline" size="sm" className="h-7 shrink-0 text-xs" onClick={() => reopen.mutate()} disabled={reopen.isPending}>
           <RotateCcw className="w-3 h-3 mr-1" aria-hidden="true" /> Reopen
         </Button>
       </div>
@@ -429,7 +435,7 @@ export function DiscardControl({ listing }: { listing: BidDisciplineListing }) {
   }
   return (
     <>
-      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setOpen(true)} data-testid={`button-discard-${listing.id}`}>
+      <Button variant="outline" size="sm" className="h-7 shrink-0 text-xs" onClick={() => setOpen(true)} data-testid={`button-discard-${listing.id}`}>
         <Ban className="w-3 h-3 mr-1" aria-hidden="true" /> Discard
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

@@ -5,6 +5,7 @@ import { DoorSections, DEALS_SECTIONS } from "@/components/door-sections";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CampaignsContent } from "@/components/campaigns-content";
 import { AbTestsContent } from "@/components/ab-tests-content";
+import { useAbTestRecords } from "@/components/ab-test-manager";
 import { SequencesContent } from "@/components/sequences-content";
 import { LowBalanceAlert } from "@/components/low-balance-alert";
 import { BuyerBlastsPanel } from "@/pages/buyer-blasts";
@@ -25,6 +26,11 @@ export default function MarketingHub() {
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
+
+  // Only saved tests are left to read. The tab stays for them, for a link that
+  // points at it, and when the read failed and there may be some.
+  const abTests = useAbTestRecords();
+  const showAbTests = activeTab === "ab-tests" || abTests.isError || (abTests.data?.length ?? 0) > 0;
 
   const handleTabChange = (value: string) => {
     setActiveTab(value as TabValue);
@@ -50,7 +56,7 @@ export default function MarketingHub() {
               <h1 className="acr-cc-greeting" data-testid="text-marketing-hub-title">
                 Reach the right sellers.
                 <span className="acr-cc-greeting-soft">
-                  {" "}Campaigns, A/B tests, and drip sequences in one place.
+                  {" "}Campaigns, drip sequences, and buyer blasts in one place.
                 </span>
               </h1>
             </div>
@@ -69,14 +75,16 @@ export default function MarketingHub() {
                 <Target className="w-4 h-4" aria-hidden="true" />
                 Campaigns
               </TabsTrigger>
-              <TabsTrigger
-                value="ab-tests"
-                className="flex items-center gap-2"
-                data-testid="tab-ab-tests"
-              >
-                <TestTube className="w-4 h-4" aria-hidden="true" />
-                A/B tests
-              </TabsTrigger>
+              {showAbTests && (
+                <TabsTrigger
+                  value="ab-tests"
+                  className="flex items-center gap-2"
+                  data-testid="tab-ab-tests"
+                >
+                  <TestTube className="w-4 h-4" aria-hidden="true" />
+                  A/B tests
+                </TabsTrigger>
+              )}
               <TabsTrigger
                 value="sequences"
                 className="flex items-center gap-2"

@@ -57,10 +57,12 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "./db";
-import { organizations, properties, offers } from "@shared/schema";
+import { organizations, properties, offers, offerLetters, leads } from "@shared/schema";
 import { arvCalculations, rehabs } from "@shared/schema/fix-and-flip";
+import { rehabBudget } from "@shared/rehab/budget";
+import { pricedLineTotals } from "./storage/rehabCosts";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
@@ -69,9 +71,10 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import {
   computeMao,
-  computeRentalReturns,
+  computeHoldComparison,
   resolveFlipDefaults,
   stampAssumptionSources,
+  withProjectHoldingCost,
   PLATFORM_FLIP_DEFAULTS,
   type FlipDefaults,
 } from "./services/flipUnderwriting";
@@ -97,15 +100,19 @@ function centsToDecimalDollars(cents: number): string {
 
 // ── schemas ────────────────────────────────────────────────────────────────
 
+/**
+ * Only the rules the operator changed. `null` drops their rule and goes back to
+ * the default. Not coerced: "" would become 0, a free resale instead of a 7% one.
+ */
 const flipDefaultsPatchSchema = z
   .object({
-    maoRulePct: z.coerce.number().min(1).max(100),
-    rehabContingencyPct: z.coerce.number().min(0).max(100),
-    sellingCostPct: z.coerce.number().min(0).max(50),
-    purchaseClosingPct: z.coerce.number().min(0).max(50),
-    holdMonths: z.coerce.number().int().min(1).max(60),
-    monthlyHoldingCostCents: z.coerce.number().int().min(0).max(100_000_00),
-    targetProfitPct: z.coerce.number().min(0).max(100),
+    maoRulePct: z.number().min(1).max(100).nullable(),
+    rehabContingencyPct: z.number().min(0).max(100).nullable(),
+    sellingCostPct: z.number().min(0).max(50).nullable(),
+    purchaseClosingPct: z.number().min(0).max(50).nullable(),
+    holdMonths: z.number().int().min(1).max(60).nullable(),
+    monthlyHoldingCostCents: z.number().int().min(0).max(100_000_00).nullable(),
+    targetProfitPct: z.number().min(0).max(100).nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, {
@@ -125,6 +132,8 @@ const rentalSchema = z.object({
   purchasePriceCents: z.coerce.number().int().positive(),
   monthlyRentCents: z.coerce.number().int().min(0),
   monthlyExpensesCents: z.coerce.number().int().min(0).optional(),
+  /** Before contingency. Null/omitted = not entered, and the return says so. */
+  rehabEstimateCents: z.number().int().min(0).nullable().optional(),
 });
 
 const offerSchema = maoSchema.extend({
@@ -165,6 +174,15 @@ const compsSchema = z.object({
 function readStoredFlip(req: AuthenticatedRequest): Partial<FlipDefaults> | null {
   const org = getOrganization(req);
   return org.underwritingDefaults?.flip ?? null;
+}
+
+/** The monthly holding cost on this property's own rehab project, if it has one. */
+async function loadProjectHoldingCost(orgId: number, propertyId: number): Promise<number | null> {
+  const [rehab] = await db
+    .select({ holdingCostMonthlyCents: rehabs.holdingCostMonthlyCents })
+    .from(rehabs)
+    .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId)));
+  return rehab?.holdingCostMonthlyCents ?? null;
 }
 
 // ── ARV / subject resolution ───────────────────────────────────────────────
@@ -240,10 +258,10 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
 
         const org = getOrganization(req);
         const current = org.underwritingDefaults ?? {};
-        const next = {
-          ...current,
-          flip: { ...(current.flip ?? {}), ...parsed.data },
-        };
+        const flip = Object.fromEntries(
+          Object.entries({ ...(current.flip ?? {}), ...parsed.data }).filter(([, v]) => v !== null),
+        ) as Partial<FlipDefaults>;
+        const next = { ...current, flip };
 
         await db
           .update(organizations)
@@ -397,7 +415,10 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
         const parsed = maoSchema.safeParse(req.body ?? {});
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-        const resolved = resolveFlipDefaults(readStoredFlip(req));
+        const resolved = withProjectHoldingCost(
+          resolveFlipDefaults(readStoredFlip(req)),
+          parsed.data.propertyId ? await loadProjectHoldingCost(orgId, parsed.data.propertyId) : null,
+        );
 
         let arvCents = parsed.data.arvCents ?? null;
         let arvSource: "operator_input" | "saved_arv" = "operator_input";
@@ -461,10 +482,12 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
         const parsed = rentalSchema.safeParse(req.body ?? {});
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
         return res.json(
-          computeRentalReturns({
+          computeHoldComparison({
             purchasePriceCents: parsed.data.purchasePriceCents,
             monthlyRentCents: parsed.data.monthlyRentCents,
             monthlyExpensesCents: parsed.data.monthlyExpensesCents ?? null,
+            rehabEstimateCents: parsed.data.rehabEstimateCents ?? null,
+            defaults: resolveFlipDefaults(readStoredFlip(req)).values,
           }),
         );
       } catch (err) {
@@ -494,7 +517,10 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
         // Recompute server-side from the same inputs. The offer amount written
         // to the row is therefore provably the operator's own rule applied to a
         // real ARV, not a number typed into a form.
-        const resolved = resolveFlipDefaults(readStoredFlip(req));
+        const resolved = withProjectHoldingCost(
+          resolveFlipDefaults(readStoredFlip(req)),
+          await loadProjectHoldingCost(orgId, prop.id),
+        );
         let arvCents = parsed.data.arvCents ?? null;
         if (arvCents === null) {
           const savedArv = await loadCurrentArv(orgId, parsed.data.propertyId);
@@ -595,10 +621,13 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
                 // server and client wording identical.
                 value: a.display,
                 origin:
-                  a.source === "org_rule"
+                  a.source === "org_rule" || a.source === "rehab_project"
                     ? ("user" as const)
                     : ("platform-default" as const),
-                basis: a.label,
+                basis:
+                  a.source === "rehab_project"
+                    ? `${a.label}, from this property's rehab project`
+                    : a.label,
               }),
             ),
           });
@@ -648,22 +677,51 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           );
         }
 
-        const [created] = await db
-          .insert(offers)
-          .values({
-            organizationId: orgId,
-            propertyId: prop.id,
-            leadId: prop.sellerId,
-            status: "draft",
-            cashOffer: centsToDecimalDollars(parsed.data.offerCents),
-            estimatedMarketValue: centsToDecimalDollars(arvCents),
-            offerPercentage: offerPct,
-            // The reasoning is recorded BEFORE the offer row, so the link is
-            // written in the insert rather than patched in afterwards. A failed
-            // recording leaves this null and the offer is created regardless.
-            decisionSnapshotId,
-          })
-          .returning();
+        // The seller this letter would go to. The property's link is the only
+        // recipient known here, and a removed lead is nobody to write to.
+        const [seller] = prop.sellerId
+          ? await db
+              .select({ id: leads.id })
+              .from(leads)
+              .where(and(eq(leads.id, prop.sellerId), eq(leads.organizationId, orgId), isNull(leads.deletedAt)))
+          : [];
+
+        // `offers` holds the number and its reasoning, and no screen lists it.
+        // The Offers page lists `offer_letters`, so a draft there is what the
+        // customer can open, write and queue. It is a draft with no text: the
+        // queue refuses it until they write one, so nothing can go out from here.
+        const { created, letterId } = await db.transaction(async (tx) => {
+          const [created] = await tx
+            .insert(offers)
+            .values({
+              organizationId: orgId,
+              propertyId: prop.id,
+              leadId: prop.sellerId,
+              status: "draft",
+              cashOffer: centsToDecimalDollars(parsed.data.offerCents),
+              estimatedMarketValue: centsToDecimalDollars(arvCents),
+              offerPercentage: offerPct,
+              // The reasoning is recorded BEFORE the offer row, so the link is
+              // written in the insert rather than patched in afterwards. A failed
+              // recording leaves this null and the offer is created regardless.
+              decisionSnapshotId,
+            })
+            .returning();
+          if (!seller) return { created, letterId: null };
+          const [letter] = await tx
+            .insert(offerLetters)
+            .values({
+              organizationId: orgId,
+              leadId: seller.id,
+              propertyId: prop.id,
+              offerAmount: centsToDecimalDollars(parsed.data.offerCents),
+              status: "draft",
+              // The column defaults to 30 days, which nobody chose here.
+              expirationDays: null,
+            })
+            .returning({ id: offerLetters.id });
+          return { created, letterId: letter.id };
+        });
 
         logger.info("[flip-analyzer] draft offer created from MAO", {
           source: "routes-flip-analyzer",
@@ -690,7 +748,12 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           // Null when the reasoning could not be recorded. Reported rather than
           // omitted, so a caller can tell "not recorded" from "not asked for".
           decisionSnapshotId,
-          note: "Draft offer saved. Nothing has been sent and no money has moved — open it under Deals to review and send.",
+          // The draft on the Offers page, or null when no seller is linked.
+          letterId,
+          note:
+            letterId === null
+              ? "Recorded on this property. No seller is linked to it, so there is no letter to write yet. Nothing was sent."
+              : "Your draft is under Offers. Write the letter there, then queue it. Nothing was sent.",
         });
       } catch (err) {
         return Errors.internal(res, err);
@@ -739,6 +802,9 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           })
           .from(rehabs)
           .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId)));
+        const rehabBudgeted = rehab
+          ? rehabBudget((await pricedLineTotals(orgId, rehab.id)).get(rehab.id), rehab.budgetTotalCents)
+          : null;
 
         // Each candidate carries where it came from so the client can badge it
         // and the operator can see WHY a field pre-filled.
@@ -757,8 +823,12 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
           },
           arv,
           rehabEstimate:
-            rehab?.budgetTotalCents != null
-              ? { cents: rehab.budgetTotalCents, source: "rehab_budget", rehabId: rehab.id }
+            rehab && rehabBudgeted && rehabBudgeted.cents !== null
+              ? {
+                  cents: rehabBudgeted.cents,
+                  source: rehabBudgeted.source === "lines" ? "rehab_lines" : "rehab_budget",
+                  rehabId: rehab.id,
+                }
               : decimalDollarsToCents(prop.estimatedRepairCost) !== null
                 ? {
                     cents: decimalDollarsToCents(prop.estimatedRepairCost) as number,

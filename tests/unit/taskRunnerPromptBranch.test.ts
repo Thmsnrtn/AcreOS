@@ -51,6 +51,18 @@ vi.mock("../../server/services/paxControls", async (importOriginal) => {
 vi.mock("../../server/services/workflow-engine", () => ({
   workflowEngine: { executeWorkflow: vi.fn(async () => ({})) },
 }));
+// What a run counts, costs and is refused for is proved on a real database in
+// scheduledPromptsMeetTheLimits.realdb.test.ts. Here every run may start.
+vi.mock("../../server/services/scheduledPromptStops", () => ({
+  startScheduledTurn: vi.fn(async () => {
+    const message = { delivered: false, received: () => (message.delivered = true), settle: vi.fn(async () => undefined) };
+    return { ok: true, message, charge: {} };
+  }),
+  promptPersonLeft: vi.fn(async () => false),
+  limitFromTurnError: vi.fn(() => null),
+}));
+vi.mock("../../server/services/paxPromptScreen", () => ({ screenPaxPrompt: vi.fn(async () => ({ allowed: true })) }));
+vi.mock("../../server/services/paxTurnFunding", () => ({ settlePaxTurn: vi.fn(async () => undefined) }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -157,7 +169,7 @@ describe("task-runner pax_prompt branch", () => {
     expect(H.processChat.mock.calls[0][3]).toMatchObject({ agentRole: "executive" });
   });
 
-  it("on success: reschedules by the preset math in the ORG timezone, writes a success run row, renames the conversation", async () => {
+  it("on success: reschedules by the preset math in the PROMPT's timezone, writes a success run row, renames the conversation", async () => {
     setSimulatedClockOffset(new Date("2026-01-05T13:30:00.000Z").getTime() - Date.now());
     H.storage.getScheduledTask.mockResolvedValue(promptTask());
 
@@ -165,10 +177,13 @@ describe("task-runner pax_prompt branch", () => {
 
     expect(result.success).toBe(true);
     const updates = lastUpdate();
-    // Org timezone (America/Chicago) wins over the task's own — the Pax
-    // effectiveTimezone rule. Expected value from the ported math itself,
-    // read at the same frozen instant.
+    // 2026-12-31: the zone saved with the prompt wins. The org's won before,
+    // and every org has one (it starts as New York), so a prompt set for 8 AM
+    // in Los Angeles ran at 5 from its second day.
     expect((updates.nextRunAt as Date).getTime()).toBe(
+      computeNextPromptRun("daily_8am", "America/New_York").getTime(),
+    );
+    expect(computeNextPromptRun("daily_8am", "America/New_York").getTime()).not.toBe(
       computeNextPromptRun("daily_8am", "America/Chicago").getTime(),
     );
     expect(updates.lastError).toBeNull();
@@ -186,6 +201,13 @@ describe("task-runner pax_prompt branch", () => {
       555,
       { title: expect.stringMatching(/^\[Scheduled\] Morning briefing — /) },
     );
+  });
+
+  it("a prompt saved without a timezone falls back to the org's", async () => {
+    setSimulatedClockOffset(new Date("2026-01-05T13:30:00.000Z").getTime() - Date.now());
+    H.storage.getScheduledTask.mockResolvedValue(promptTask({ config: { prompt: "p", userId: "user-1" } }));
+    await taskRunnerService.runTask(42);
+    expect((lastUpdate().nextRunAt as Date).getTime()).toBe(computeNextPromptRun("daily_8am", "America/Chicago").getTime());
   });
 
   it("leads the summary with the parked-ask count, distinct actions only", async () => {
@@ -224,7 +246,7 @@ describe("task-runner pax_prompt branch", () => {
     expect(updates.status).toBeUndefined(); // NOT marked failed
     expect(updates.retryCount).toBeUndefined(); // retry machinery untouched
     expect((updates.nextRunAt as Date).getTime()).toBe(
-      computeNextPromptRun("daily_8am", "America/Chicago").getTime(),
+      computeNextPromptRun("daily_8am", "America/New_York").getTime(),
     );
     const rows = runRows();
     expect(rows).toHaveLength(1);

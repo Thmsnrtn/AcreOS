@@ -9,7 +9,8 @@
  *   - Preview-all modal (Dialog) renders per-piece recipient + copy.
  *   - 30-minute hold banner after successful queue, with one-click Cancel.
  *   - Recent-mail dedupe modal if >20% of selected recipients have been
- *     mailed in the last 30d.
+ *     mailed in the last 30d, with a way to leave them out.
+ *   - Send stays off until there is a message.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -31,11 +32,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
 import {
   Dialog,
@@ -107,6 +110,9 @@ export default function ComposeTab() {
   const [countiesText, setCountiesText] = useState("");
   const [acreageMinText, setAcreageMinText] = useState("");
   const [acreageMaxText, setAcreageMaxText] = useState("");
+  const [ownerStatesText, setOwnerStatesText] = useState("");
+  const [includeBuyers, setIncludeBuyers] = useState(false);
+  const [skipRecentlyMailed, setSkipRecentlyMailed] = useState(false);
 
   // Piece + speed + copy
   const [pieceType, setPieceType] = useState<PieceType>("postcard_4x6");
@@ -117,6 +123,8 @@ export default function ComposeTab() {
   const [copyLanguage, setCopyLanguage] = useState<OutreachLanguage>("en");
   const [label, setLabel] = useState("");
   const [templateId, setTemplateId] = useState<number | null>(null);
+  // A template waiting for a yes, because its text would replace typed words.
+  const [replaceWith, setReplaceWith] = useState<{ id: number; name: string; copy: string } | null>(null);
 
   // UI state
   const [showPreview, setShowPreview] = useState(false);
@@ -145,7 +153,7 @@ export default function ComposeTab() {
   // resolve to [] and tell the customer "No templates yet. Save your first
   // copy…" about templates it never read (DEFECT-0281).
   const templates = useQuery<
-    { id: number; name: string; responseRate?: number; campaigns?: number; sends?: number }[]
+    { id: number; name: string; copy: string; responseRate?: number; campaigns?: number; sends?: number }[]
   >({
     queryKey: ["/api/outreach/mail/templates"],
     queryFn: async () => {
@@ -159,10 +167,13 @@ export default function ComposeTab() {
 
   // Build the audience filter snapshot we feed to the quote endpoint.
   const audienceFilter: AudienceFilter = useMemo(() => {
-    const states = statesText
-      .split(/[,\s]+/)
-      .map((s) => s.trim().toUpperCase())
-      .filter((s) => s.length === 2);
+    const stateCodes = (t: string) => {
+      const codes = t
+        .split(/[,\s]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter((s) => /^[A-Z]{2}$/.test(s));
+      return codes.length > 0 ? codes : undefined;
+    };
     const counties = countiesText
       .split(/[,;]/)
       .map((s) => s.trim())
@@ -172,12 +183,15 @@ export default function ComposeTab() {
       return t.trim() !== "" && Number.isFinite(n) && n >= 0 ? n : undefined;
     };
     return {
-      states: states.length > 0 ? states : undefined,
+      states: stateCodes(statesText),
       counties: counties.length > 0 ? counties : undefined,
       acreageMin: acres(acreageMinText),
       acreageMax: acres(acreageMaxText),
+      ownerStates: stateCodes(ownerStatesText),
+      includeBuyers: includeBuyers || undefined,
+      skipRecentlyMailed: skipRecentlyMailed || undefined,
     };
-  }, [statesText, countiesText, acreageMinText, acreageMaxText]);
+  }, [statesText, countiesText, acreageMinText, acreageMaxText, ownerStatesText, includeBuyers, skipRecentlyMailed]);
 
   // Debounce the quote request so each keystroke doesn't fire a POST. The
   // copy is part of what the investor confirms, so it is debounced with it.
@@ -192,7 +206,10 @@ export default function ComposeTab() {
   }, [audienceFilter, copy]);
 
   const hasAudience =
-    (debouncedFilter.states?.length ?? 0) > 0 || (debouncedFilter.counties?.length ?? 0) > 0;
+    (debouncedFilter.states?.length ?? 0) > 0 ||
+    (debouncedFilter.counties?.length ?? 0) > 0 ||
+    (debouncedFilter.ownerStates?.length ?? 0) > 0;
+  const hasMessage = copy.trim() !== "";
 
   const quote = useMailQuote(
     hasAudience
@@ -318,7 +335,8 @@ export default function ComposeTab() {
             <CardContent className="space-y-4">
               <p className="text-sm text-muted-foreground" data-testid="audience-exact-note">
                 Mail goes to the leads in your CRM that match these filters — exactly those, and a
-                county needs its state. Marketing lists don&apos;t record their members yet, so they
+                county needs its state. An owner who lives somewhere else is included; land whose state
+                we don&apos;t know is not. Marketing lists don&apos;t record their members yet, so they
                 can&apos;t pick recipients.
               </p>
 
@@ -359,7 +377,7 @@ export default function ComposeTab() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="audience-states">States (2-letter, comma-separated)</Label>
+                  <Label htmlFor="audience-states">Land is in (2-letter states)</Label>
                   <Input
                     id="audience-states"
                     value={statesText}
@@ -369,7 +387,7 @@ export default function ComposeTab() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="audience-counties">Counties</Label>
+                  <Label htmlFor="audience-counties">Land is in (counties)</Label>
                   <Input
                     id="audience-counties"
                     value={countiesText}
@@ -377,6 +395,40 @@ export default function ComposeTab() {
                     placeholder="Hidalgo, Cameron"
                     data-testid="input-counties"
                   />
+                </div>
+                <div>
+                  <Label htmlFor="audience-owner-states">Owner lives in (2-letter states, optional)</Label>
+                  <Input
+                    id="audience-owner-states"
+                    value={ownerStatesText}
+                    onChange={(e) => setOwnerStatesText(e.target.value)}
+                    placeholder="CA, FL"
+                    data-testid="input-owner-states"
+                  />
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="audience-skip-recent"
+                    checked={skipRecentlyMailed}
+                    onCheckedChange={(v) => setSkipRecentlyMailed(v === true)}
+                    data-testid="checkbox-skip-recent"
+                  />
+                  <Label htmlFor="audience-skip-recent" className="font-normal">
+                    Leave out anyone mailed in the last 30 days
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="audience-include-buyers"
+                    checked={includeBuyers}
+                    onCheckedChange={(v) => setIncludeBuyers(v === true)}
+                    data-testid="checkbox-include-buyers"
+                  />
+                  <Label htmlFor="audience-include-buyers" className="font-normal">
+                    Include leads saved as buyers
+                  </Label>
                 </div>
               </div>
             </CardContent>
@@ -457,7 +509,7 @@ export default function ComposeTab() {
                 />
               ) : (templates.data?.length ?? 0) === 0 ? (
                 <p className="text-sm text-muted-foreground" data-testid="templates-empty">
-                  No templates yet. Save your first copy below to start tracking response rates.
+                  No templates yet. Write your message below.
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -486,19 +538,18 @@ export default function ComposeTab() {
                           <Button
                             size="sm"
                             variant={selected ? "default" : "outline"}
-                            onClick={() => setTemplateId(selected ? null : t.id)}
+                            onClick={() => {
+                              if (selected) return setTemplateId(null);
+                              if (!t.copy) return setTemplateId(t.id);
+                              const typed = copy.trim() !== "" && !templates.data!.some((o) => o.copy === copy);
+                              if (typed) return setReplaceWith({ id: t.id, name: t.name, copy: t.copy });
+                              setTemplateId(t.id);
+                              setCopy(t.copy);
+                            }}
                             aria-label={selected ? "Deselect template" : "Use template"}
                             data-testid={`template-use-${t.id}`}
                           >
                             {selected ? "Selected" : "Use"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Compare template ${t.name}`}
-                            data-testid={`template-compare-${t.id}`}
-                          >
-                            Compare
                           </Button>
                         </div>
                       </li>
@@ -516,7 +567,7 @@ export default function ComposeTab() {
             <CardHeader>
               <CardTitle>Copy</CardTitle>
               <CardDescription>
-                Free-text overrides the template. Use {"{firstName}"} / {"{city}"} / {"{state}"} for merge fields.
+                This is what gets printed. Picking a template puts its text here to edit. Use {"{firstName}"} / {"{city}"} / {"{state}"} for merge fields.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -647,7 +698,7 @@ export default function ComposeTab() {
           <CardContent className="space-y-3">
             {!hasAudience ? (
               <p className="text-sm text-muted-foreground" data-testid="summary-empty">
-                Enter a state (and counties, if you like) to see recipients + cost.
+                Enter where the land is (a state, and counties if you like) to see recipients + cost.
               </p>
             ) : quote.isLoading ? (
               <div className="space-y-2" data-testid="summary-loading">
@@ -700,10 +751,15 @@ export default function ComposeTab() {
                       <p className="font-medium">Recent-mail overlap</p>
                       <p className="text-xs text-muted-foreground">
                         {quote.data.recentlyMailedCount} of {quote.data.pieceCount} were mailed in
-                        the last 30 days.
+                        the last 30 days, or have mail waiting to leave.
                       </p>
                     </div>
                   </div>
+                )}
+                {quote.data.recentlyMailedLeftOut > 0 && (
+                  <p className="text-sm text-muted-foreground" data-testid="recent-left-out">
+                    {quote.data.recentlyMailedLeftOut.toLocaleString()} mailed in the last 30 days, left out.
+                  </p>
                 )}
                 {quote.data.heirsPropertyCount > 0 && quote.data.heirsPropertyWarning && (
                   <div
@@ -764,6 +820,7 @@ export default function ComposeTab() {
               size="lg"
               disabled={
                 !canSend ||
+                !hasMessage ||
                 !hasAudience ||
                 quote.isLoading ||
                 !quote.data ||
@@ -785,6 +842,11 @@ export default function ComposeTab() {
                   } for ${formatUsd(quote.data.totalCents)}`
                 : "Queue"}
             </Button>
+            {canSend && !hasMessage && (
+              <p className="text-xs text-center text-muted-foreground" data-testid="text-send-needs-message">
+                Write your message first.
+              </p>
+            )}
             {!canSend && (
               <p className="text-xs text-center text-muted-foreground" data-testid="text-send-needs-role">
                 Sending mail needs an owner or admin. You can still build the audience, see the quote and
@@ -873,6 +935,22 @@ export default function ComposeTab() {
       </Dialog>
 
       {/* ── Dedupe warning modal ─────────────────────────────────────────── */}
+      <ConfirmDialog
+        open={replaceWith !== null}
+        onOpenChange={(open) => { if (!open) setReplaceWith(null); }}
+        title="Replace your message?"
+        description={`"${replaceWith?.name ?? ""}" will take the place of what you wrote. Your words are not kept.`}
+        confirmLabel="Replace it"
+        cancelLabel="Keep mine"
+        variant="default"
+        onConfirm={() => {
+          if (!replaceWith) return;
+          setTemplateId(replaceWith.id);
+          setCopy(replaceWith.copy);
+          setReplaceWith(null);
+        }}
+      />
+
       <Dialog open={showDedupeWarn} onOpenChange={setShowDedupeWarn}>
         <DialogContent>
           <DialogHeader>
@@ -882,13 +960,23 @@ export default function ComposeTab() {
             </DialogTitle>
             <DialogDescription>
               {quote.data?.recentlyMailedCount} of {quote.data?.pieceCount} selected recipients have
-              been mailed in the last 30 days. Mailing again this soon usually lowers response
-              rate.
+              been mailed in the last 30 days, or have mail waiting to leave. Mailing again this
+              soon usually lowers response rate.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setShowDedupeWarn(false)}>
               Re-tune audience
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSkipRecentlyMailed(true);
+                setShowDedupeWarn(false);
+              }}
+              data-testid="button-leave-out-recent"
+            >
+              Leave them out
             </Button>
             <Button onClick={() => handleSend(true)} data-testid="button-send-anyway">
               Send anyway

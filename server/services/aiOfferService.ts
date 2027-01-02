@@ -1,3 +1,4 @@
+import { toolRefusal } from "@shared/refusal/plainRefusal";
 import {
   getComparableProperties,
   calculateMarketValue,
@@ -52,9 +53,15 @@ export interface OfferSuggestion {
   marketValuePercent: number;
 }
 
+/** Where the estimated value came from, so the screen can say it. */
+export type MarketValueSource = "comparable_sales" | "saved_market_value" | "county_assessment";
+
 export interface GenerateOfferResponse {
   success: boolean;
   estimatedMarketValue: number;
+  marketValueSource?: MarketValueSource;
+  /** Set when the property is missing what an offer is priced from: what, why, and what to add. */
+  refusal?: ReturnType<typeof toolRefusal>;
   suggestions: OfferSuggestion[];
   marketAnalysis: {
     averagePricePerAcre: number;
@@ -121,6 +128,12 @@ export interface AcceptancePredictionResponse {
   error?: string;
 }
 
+const MARKET_VALUE_BASIS: Record<MarketValueSource, string> = {
+  comparable_sales: "from comparable sales",
+  saved_market_value: "the market value saved on the property, not from sales",
+  county_assessment: "the county's assessed value plus 10%, not from sales",
+};
+
 export async function generateOfferSuggestions(
   property: PropertyData,
   // W4.1: callers pass the org so the router can apply the per-org cost
@@ -130,8 +143,12 @@ export async function generateOfferSuggestions(
 ): Promise<GenerateOfferResponse> {
   try {
     if (!property.latitude || !property.longitude) {
+      const refusal = toolRefusal({
+        what: "No offer was worked out",
+        why: "This property has no location on file, and comparable sales are looked for around it",
+        unlock: "Add its latitude and longitude on the property, then try again",
+      });
       return {
-        success: false,
         estimatedMarketValue: 0,
         suggestions: [],
         marketAnalysis: {
@@ -146,7 +163,8 @@ export async function generateOfferSuggestions(
           factors: [],
         },
         aiReasoning: "",
-        error: "Property coordinates are required for market analysis",
+        ...refusal,
+        refusal,
       };
     }
 
@@ -174,11 +192,34 @@ export async function generateOfferSuggestions(
     const marketAnalysis = calculateMarketValue(property.sizeAcres, compsResult.comps);
 
     let estimatedMarketValue = marketAnalysis?.estimatedValue || 0;
+    let marketValueSource: MarketValueSource = "comparable_sales";
     if (!estimatedMarketValue && property.marketValue) {
       estimatedMarketValue = Number(property.marketValue);
+      marketValueSource = "saved_market_value";
     }
     if (!estimatedMarketValue && property.assessedValue) {
       estimatedMarketValue = Number(property.assessedValue) * 1.1;
+      marketValueSource = "county_assessment";
+    }
+    // Every offer below is a share of this value. With nothing behind it the
+    // ranges are $0 and any price the model names is a guess, so it isn't asked.
+    if (!(estimatedMarketValue > 0)) {
+      const refusal = toolRefusal({
+        what: "No offer was worked out",
+        why: compsResult.success
+          ? "There is no price to work from: no comparable sales were found, and this property has no market value or assessed value saved"
+          : "There is no price to work from: the search for comparable sales didn't finish, and this property has no market value or assessed value saved",
+        unlock: "Add one on the property, then try again",
+      });
+      return {
+        estimatedMarketValue: 0,
+        suggestions: [],
+        marketAnalysis: { averagePricePerAcre: 0, medianPricePerAcre: 0, comparablesCount: compsResult.comps.length, marketTrend: "unknown" },
+        propertyScore: { totalScore: 0, grade: "N/A", factors: [] },
+        aiReasoning: "",
+        ...refusal,
+        refusal,
+      };
     }
 
     const propertyAttributes: PropertyAttributes = {
@@ -222,7 +263,7 @@ Property Details:
 - Days on Market: ${property.daysOnMarket || "Unknown"}
 
 Market Analysis:
-- Estimated Market Value: $${estimatedMarketValue.toLocaleString()}
+- Estimated Market Value: $${estimatedMarketValue.toLocaleString()} (${MARKET_VALUE_BASIS[marketValueSource]})
 ${isResidential
   ? `- Comparable Sales (residential, via ATTOM): ${compsResult.comps.filter(c => c.salePrice).length}`
   : `- Average Price/Acre in Area: $${marketAnalysis?.averagePricePerAcre?.toLocaleString() || "Unknown"}
@@ -342,6 +383,7 @@ Provide exactly 3 offer strategies as JSON with this structure:
     return {
       success: true,
       estimatedMarketValue,
+      marketValueSource,
       suggestions: validatedSuggestions,
       marketAnalysis: {
         averagePricePerAcre: marketAnalysis?.averagePricePerAcre || 0,

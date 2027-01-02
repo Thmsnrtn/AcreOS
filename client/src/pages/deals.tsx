@@ -2,6 +2,7 @@ import { PageShell } from "@/components/page-shell";
 import { DoorSections, DEALS_SECTIONS } from "@/components/door-sections";
 import { ForecastCalibration } from "@/components/deals/ForecastCalibration";
 import { plural, usd } from "@/lib/format";
+import { DELETE_ALSO, WITHDRAWS_DOCUMENTS } from "@/lib/deal-endings";
 import "./today.css";
 import { DealJourney } from "@/components/ui/deal-journey";
 import { DealCoach } from "@/components/deals/DealCoach";
@@ -816,6 +817,11 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                         {usd(totalPipelineValue, { noCents: true })}
                       </p>
                     )}
+                    {!aggregatesFailed && !!aggTotals?.openWithoutPriceCount && (
+                      <p className="text-xs text-muted-foreground" data-testid="text-pipeline-without-price">
+                        {plural(aggTotals.openWithoutPriceCount, dealLower, dealsLower)} with no price, not counted
+                      </p>
+                    )}
                   </div>
                 </div>
               </CardContent>
@@ -1291,7 +1297,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
         open={!!deletingDeal}
         onOpenChange={(open) => !open && setDeletingDeal(null)}
         title={`Delete ${dealLower}`}
-        description={`Are you sure you want to delete this ${deletingDeal?.type === 'acquisition' ? 'acquisition' : 'disposition'} ${dealLower}${deletingDeal?.property ? ` for ${deletingDeal.property.county}, ${deletingDeal.property.state}` : ''}? This action cannot be undone.`}
+        description={`Are you sure you want to delete this ${deletingDeal?.type === 'acquisition' ? 'acquisition' : 'disposition'} ${dealLower}${deletingDeal?.property ? ` for ${deletingDeal.property.county}, ${deletingDeal.property.state}` : ''}? This action cannot be undone. ${DELETE_ALSO}`}
         confirmLabel={`Delete ${dealLower}`}
         onConfirm={handleDelete}
         isLoading={isDeleting}
@@ -1302,7 +1308,7 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
         open={showBulkDeleteConfirm}
         onOpenChange={(open) => !open && setShowBulkDeleteConfirm(false)}
         title={`Delete selected ${dealsLower}`}
-        description={`Delete ${plural(selectedDealIds.size, dealLower, dealsLower)}? This cannot be undone.`}
+        description={`Delete ${plural(selectedDealIds.size, dealLower, dealsLower)}? This cannot be undone. ${DELETE_ALSO}`}
         confirmLabel="Delete All"
         onConfirm={handleBulkDelete}
         isLoading={isBulkDeleting}
@@ -1336,7 +1342,9 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
         open={bulkStageDialogOpen && !stageAsksForDetails(bulkTargetStage)}
         onOpenChange={setBulkStageDialogOpen}
         title={`Update ${dealLower} stages`}
-        description={`Move ${plural(selectedDealIds.size, dealLower, dealsLower)} to "${dealStages.find(s => s.value === bulkTargetStage)?.label || bulkTargetStage}"? You can undo this action.`}
+        description={bulkTargetStage === "cancelled"
+          ? `Cancel ${plural(selectedDealIds.size, dealLower, dealsLower)}? ${WITHDRAWS_DOCUMENTS} You can undo the move, but not bring those links back.`
+          : `Move ${plural(selectedDealIds.size, dealLower, dealsLower)} to "${dealStages.find(s => s.value === bulkTargetStage)?.label || bulkTargetStage}"? You can undo this action.`}
         confirmLabel="Update Stages"
         onConfirm={() => handleBulkStageUpdate()}
         isLoading={isBulkStageUpdating}

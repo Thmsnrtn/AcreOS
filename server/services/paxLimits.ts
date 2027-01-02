@@ -18,7 +18,10 @@
  *   browse    activity_log receipts (agent 'pax', action 'browse_web') today —
  *             every outcome counts; an attempted visit is a call.
  *   batchRows rows created by create_properties_batch today, read from the
- *             `rowsCreated` its receipt carries in `after`.
+ *             `rowsCreated` its receipt carries in `after`, plus the rows in
+ *             batches asked today that still wait for a tap. The tap itself is
+ *             not judged, so without them several batches could each fit the
+ *             cap and together go far past it.
  *
  * BOUNDARIES (consistent on purpose):
  *   asks / browse   deny when used >= cap BEFORE the action, so the cap-th
@@ -26,6 +29,9 @@
  *   credits / batch deny when used + this call > cap, so landing EXACTLY on
  *                   the cap is allowed. A batch is refused WHOLE, never
  *                   truncated.
+ *
+ * ASKING AGAIN for what already waits for a tap is never refused: the customer
+ * is handed the ask that waits, and nothing is added to any count.
  *
  * "Today" is the org's local day (PaxControlsState.timezone) read through
  * server/utils/clock. Counters read only when the relevant cap is set, so an
@@ -37,7 +43,7 @@
  * and this module never touches the platform's own AI-cost accounting.
  */
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { activityLog, paxSends, pendingActions } from "@shared/schema";
 import type { PaxLimits, PaxStance } from "@shared/pax-controls";
 import { PAX_LIMIT_COPY } from "@shared/pax-glossary";
@@ -76,6 +82,8 @@ export function paxLimitRefusalMessage(kind: PaxLimitKind): string {
 
 /** The counting seams — small, injectable, org-scoped, each given the start of the org's day. */
 export interface PaxUsageSeams {
+  /** Is exactly this call already waiting for a tap? Asking again makes nothing new. */
+  isWaiting(orgId: number, toolName: string, args: Record<string, unknown>): Promise<boolean>;
   asksSince(orgId: number, since: Date): Promise<number>;
   browseSince(orgId: number, since: Date): Promise<number>;
   batchRowsSince(orgId: number, since: Date): Promise<number>;
@@ -83,6 +91,7 @@ export interface PaxUsageSeams {
 }
 
 const realSeams: PaxUsageSeams = {
+  isWaiting: async (orgId, toolName, args) => (await (await import("./waitingAsk")).waitingAsk(orgId, toolName, args)) !== null,
   async asksSince(orgId, since) {
     const db = await getDb();
     const [row] = await db
@@ -120,7 +129,21 @@ const realSeams: PaxUsageSeams = {
           gte(activityLog.createdAt, since),
         ),
       );
-    return Number(row?.n ?? 0);
+    const asked = sql`${pendingActions.args}->'properties'`;
+    const [waiting] = await db
+      .select({ n: sql<number>`coalesce(sum(case when jsonb_typeof(${asked}) = 'array' then jsonb_array_length(${asked}) else 0 end), 0)::int` })
+      .from(pendingActions)
+      .where(
+        and(
+          eq(pendingActions.organizationId, orgId),
+          eq(pendingActions.toolName, "create_properties_batch"),
+          // "approved" is one being carried out now: its receipt is not written yet.
+          inArray(pendingActions.status, ["pending", "approved"]),
+          gt(pendingActions.expiresAt, clock.now()),
+          gte(pendingActions.createdAt, since),
+        ),
+      );
+    return Number(row?.n ?? 0) + Number(waiting?.n ?? 0);
   },
   async creditsSince(orgId, since) {
     // pax_sends rows exist only for sends that went out; the join reads each
@@ -257,6 +280,7 @@ export async function checkPaxLimit(input: {
   for (const c of plan) {
     const used = await read[c.kind](input.orgId, since);
     if (overCap(c, used)) {
+      if (input.stage === "ask" && (await seams.isWaiting(input.orgId, input.toolName, input.args))) return { allowed: true };
       return { allowed: false, kind: c.kind, cap: c.cap, used, message: paxLimitRefusalMessage(c.kind) };
     }
   }

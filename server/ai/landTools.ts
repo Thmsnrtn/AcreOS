@@ -38,6 +38,7 @@ import { LAND_PROFILE_FIELD_LABELS, LAND_PROFILE_FIELD_ORDER } from "@shared/lan
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { clock } from "../utils/clock";
 import { orgTodayIso } from "../utils/orgToday";
+import { liveProperty } from "../storage/liveBook";
 import { liveNote } from "../storage/liveNotes";
 
 export type LandToolOutcome = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: RefusalParts };
@@ -48,7 +49,7 @@ const LISTING_STATUSES = ["draft", "listed", "active", "pending", "sold", "withd
 const PASSPORT_NOT_COVERED =
   "It does not include parcels in any other account, tax-sale listings, or a fresh data lookup — Pax reads the passport recorded for this account, and fields that were never looked up are listed as gaps, never filled in.";
 const LISTING_NOT_COVERED =
-  "It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded.";
+  "It does not include external MLS listings, marketplace listings, or any other account's listings, and RangeMeridian has not posted any of these anywhere — a channel status below is exactly what is recorded. RangeMeridian does not count views or inquiries on a listing.";
 
 function positiveInt(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
@@ -98,7 +99,7 @@ async function loadProperty(orgId: number, propertyId: unknown) {
   const [row] = await db
     .select()
     .from(properties)
-    .where(and(eq(properties.id, id), eq(properties.organizationId, orgId)))
+    .where(and(eq(properties.id, id), eq(properties.organizationId, orgId), liveProperty()))
     .limit(1);
   return row ?? null;
 }
@@ -135,7 +136,8 @@ function shapeListing(row: ListingRow) {
     minimumPrice: row.minimumPrice ?? null,
     status: row.status,
     sellerFinancingAvailable: row.sellerFinancingAvailable === true,
-    downPaymentMin: row.downPaymentMin ?? null,
+    // A percent of the asking price, named so: "10" was there to be read as $10.
+    downPaymentMinPercent: row.downPaymentMin ?? null,
     monthlyPaymentMin: row.monthlyPaymentMin ?? null,
     interestRate: row.interestRate ?? null,
     termMonths: row.termMonths ?? null,
@@ -230,7 +232,7 @@ export async function paxGetLandListing(orgId: number, listingId: unknown): Prom
         `Coverage: ONE listing in THIS account, with the channel status recorded on it. ` +
         `A status of "listed" is the operator's own word that they posted it; "active" means a channel accepted a posting through RangeMeridian. ` +
         LISTING_NOT_COVERED,
-      listing: { ...shapeListing(row), description: row.description ?? null, viewCount: row.viewCount ?? 0, inquiryCount: row.inquiryCount ?? 0 },
+      listing: { ...shapeListing(row), description: row.description ?? null },
     },
   };
 }

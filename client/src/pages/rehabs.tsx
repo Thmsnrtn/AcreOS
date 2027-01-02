@@ -25,6 +25,8 @@ import {
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { TableScroll } from "@/components/ui/table";
+import { REHAB_BUDGET_SOURCE_LABEL, type RehabBudget } from "@shared/rehab/budget";
 
 interface RehabRow {
   id: string;
@@ -34,7 +36,8 @@ interface RehabRow {
   startedAt: string | null;
   plannedListingDate: string | null;
   purchasePriceCents: number | null;
-  budgetTotalCents: number | null;
+  /** What the project is budgeted at, and which figure that is (shared/rehab/budget.ts). */
+  budget: RehabBudget;
   spentTotalCents: number | null;
   arvCents: number | null;
   updatedAt: string;
@@ -43,6 +46,16 @@ interface RehabRow {
 function fmtUsdCents(c: number | null): string {
   if (c === null || c === undefined) return "—";
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
+}
+
+/** Spent less budget. With no budget there is nothing to be over. */
+function overBudgetCents(r: RehabRow): number | null {
+  return r.budget.cents === null ? null : (r.spentTotalCents ?? 0) - r.budget.cents;
+}
+
+function varianceTone(variance: number | null): string {
+  if (variance === null || variance === 0) return "";
+  return variance > 0 ? "text-acr-warning" : "text-acr-pos";
 }
 
 function statusTone(s: string): "default" | "secondary" | "outline" | "destructive" {
@@ -70,6 +83,7 @@ export default function RehabsPage() {
   const [name, setName] = useState("");
   const [propertyId, setPropertyId] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [purchaseClosing, setPurchaseClosing] = useState("");
   const [budgetTotal, setBudgetTotal] = useState("");
   const [arv, setArv] = useState("");
   const [holdingMonthly, setHoldingMonthly] = useState("");
@@ -93,6 +107,7 @@ export default function RehabsPage() {
           propertyId: parseInt(propertyId, 10),
           name,
           purchasePriceCents: purchasePrice ? Math.round(parseFloat(purchasePrice) * 100) : undefined,
+          purchaseClosingCents: purchaseClosing ? Math.round(parseFloat(purchaseClosing) * 100) : undefined,
           budgetTotalCents: budgetTotal ? Math.round(parseFloat(budgetTotal) * 100) : undefined,
           arvCents: arv ? Math.round(parseFloat(arv) * 100) : undefined,
           holdingCostMonthlyCents: holdingMonthly ? Math.round(parseFloat(holdingMonthly) * 100) : undefined,
@@ -109,14 +124,14 @@ export default function RehabsPage() {
       toast({ title: "Rehab created" });
       queryClient.invalidateQueries({ queryKey: ["/api/rehabs"] });
       setShowCreate(false);
-      setName(""); setPropertyId(""); setPurchasePrice(""); setBudgetTotal(""); setArv(""); setHoldingMonthly("");
+      setName(""); setPropertyId(""); setPurchasePrice(""); setPurchaseClosing(""); setBudgetTotal(""); setArv(""); setHoldingMonthly("");
     },
     onError: (err: any) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
   });
 
   return (
     <PageShell label="Active rehabs">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Hammer className="w-6 h-6 text-primary" aria-hidden="true" />
@@ -127,7 +142,7 @@ export default function RehabsPage() {
             holding-cost meter — the morning-dashboard view a flipper actually opens.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           {/* Pre-acquisition entry point: /flip-analyzer computes the MAO from a
               real ARV before you own the house. Discoverable from here because
               the flip module has no room for a new nav entry (five-door rule). */}
@@ -155,7 +170,7 @@ export default function RehabsPage() {
           <CardHeader>
             <CardTitle className="text-base">New rehab project</CardTitle>
             <CardDescription>
-              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; RangeMeridian does not verify them.
+              Tie this rehab to an existing property. Numbers are dollars (no commas). Budget and ARV are your own estimates; RangeMeridian does not verify them. Once you price line items, they become the budget.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -170,6 +185,10 @@ export default function RehabsPage() {
             <div>
               <Label htmlFor="rehab-purchase-price" className="text-xs">Purchase price ($)</Label>
               <Input id="rehab-purchase-price" type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} className="h-9" placeholder="120000" />
+            </div>
+            <div>
+              <Label htmlFor="rehab-purchase-closing" className="text-xs">Purchase closing costs ($)</Label>
+              <Input id="rehab-purchase-closing" type="number" min={0} value={purchaseClosing} onChange={(e) => setPurchaseClosing(e.target.value)} className="h-9" placeholder="Blank if not known yet" />
             </div>
             <div>
               <Label htmlFor="rehab-budget-total" className="text-xs">Budget total, your estimate ($)</Label>
@@ -192,7 +211,9 @@ export default function RehabsPage() {
         </Card>
       )}
 
-      {view === "board" ? (
+      {view === "board" && list.isError ? (
+        <Card><CardContent className="p-0"><QueryErrorFor q={list} what="rehabs" /></CardContent></Card>
+      ) : view === "board" ? (
         <BoardView rehabs={list.data?.rehabs ?? []} loading={list.isLoading} />
       ) : (
       <Card>
@@ -202,6 +223,7 @@ export default function RehabsPage() {
           ) : list.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : list.data && list.data.rehabs.length > 0 ? (
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -217,15 +239,20 @@ export default function RehabsPage() {
               </thead>
               <tbody>
                 {list.data.rehabs.map((r) => {
-                  const variance = (r.spentTotalCents ?? 0) - (r.budgetTotalCents ?? 0);
+                  const variance = overBudgetCents(r);
                   return (
                     <tr key={r.id} className="border-b border-border/40">
                       <td className="px-3 py-2 font-medium">{r.name}</td>
                       <td className="px-3 py-2"><Badge variant={statusTone(r.status)} className="text-xs">{r.status.replace(/_/g, " ")}</Badge></td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.purchasePriceCents)}</td>
-                      <td className="px-3 py-2 text-right">{fmtUsdCents(r.budgetTotalCents)}</td>
+                      <td className="px-3 py-2 text-right" data-testid={`rehab-budget-${r.id}`}>
+                        {fmtUsdCents(r.budget.cents)}
+                        {r.budget.source ? (
+                          <span className="block text-xs text-muted-foreground">{REHAB_BUDGET_SOURCE_LABEL[r.budget.source]}</span>
+                        ) : null}
+                      </td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.spentTotalCents)}</td>
-                      <td className={`px-3 py-2 text-right ${variance > 0 ? "text-acr-warning" : variance < 0 ? "text-acr-pos" : ""}`}>
+                      <td className={`px-3 py-2 text-right ${varianceTone(variance)}`} data-testid={`rehab-variance-${r.id}`}>
                         {fmtUsdCents(variance)}
                       </td>
                       <td className="px-3 py-2 text-right">{fmtUsdCents(r.arvCents)}</td>
@@ -239,6 +266,7 @@ export default function RehabsPage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No active rehabs yet. Create one above to start tracking budget, line items, and contractor draws.
@@ -273,15 +301,19 @@ function BoardView({ rehabs, loading }: { rehabs: RehabRow[]; loading: boolean }
           </div>
           <div className="p-2 space-y-2 min-h-[100px]">
             {b.items.map((r) => {
-              const variance = (r.spentTotalCents ?? 0) - (r.budgetTotalCents ?? 0);
+              const variance = overBudgetCents(r);
               return (
                 <Link key={r.id} href={`/rehabs/${r.id}`}>
                   <div className="border bg-background rounded p-2 text-xs cursor-pointer hover:border-primary transition-colors">
                     <p className="font-medium truncate">{r.name}</p>
                     <div className="flex items-center justify-between mt-1 text-muted-foreground">
-                      <span>{fmtUsdCents(r.budgetTotalCents)} budget (your estimate)</span>
-                      <span className={variance > 0 ? "text-acr-warning" : variance < 0 ? "text-acr-pos" : ""}>
-                        {variance !== 0 ? fmtUsdCents(variance) : ""}
+                      <span>
+                        {r.budget.source
+                          ? `${fmtUsdCents(r.budget.cents)} budget (your estimate, ${REHAB_BUDGET_SOURCE_LABEL[r.budget.source]})`
+                          : "No budget yet"}
+                      </span>
+                      <span className={varianceTone(variance)}>
+                        {variance ? fmtUsdCents(variance) : ""}
                       </span>
                     </div>
                   </div>

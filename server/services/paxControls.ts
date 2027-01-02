@@ -38,6 +38,7 @@ import { db } from "../db";
 import { organizations } from "@shared/schema";
 import { logger } from "../utils/logger";
 import { getPaxPauseState } from "./paxPause";
+import { scheduledWorkHold, type ScheduledWorkHold } from "./orgOperating";
 import {
   OFFERED_STANCES,
   PAX_CONTROLS_DEFAULTS,
@@ -51,6 +52,8 @@ import {
   defaultPaxLimits,
   defaultPaxRails,
   normalizeSiteHost,
+  normalizeSitePage,
+  siteKey,
   type PaxControls,
   type PaxLimits,
   type PaxMemberOverride,
@@ -75,6 +78,14 @@ export interface PaxControlsState extends PaxControls {
   checkFailed: boolean;
   /** The org's IANA zone — what pause times are printed in server-side. */
   timezone: string;
+  /**
+   * Set while the ACCOUNT is read-only (subscription paused, or a payment far
+   * enough past due). Separate from `paused`, which is the customer's own
+   * Pause button: borrower servicing stops for that one and never for this one
+   * (founder ruling), so the two must not be folded together. The engines that
+   * send the customer's own outreach read both.
+   */
+  accountHold?: ScheduledWorkHold;
 }
 
 /** The stricter of the two offered stances — where every failure lands. */
@@ -168,7 +179,7 @@ const storedMemberOverrideSchema = z
 const storedMembersSchema = z.record(z.string().min(1), storedMemberOverrideSchema);
 /**
  * PX-7. `mySites` is OPTIONAL in the stored row — every row written before
- * PX-7 has none and reads as []. Each entry is strict { host, label }, and a
+ * PX-7 has none and reads as []. Each entry is strict { host, label, page? }, and a
  * stored host must ALREADY be a normalised bare host: a scheme, a path,
  * credentials or an unnormalised value is a parse failure (→ the whole column
  * fails closed), never something quietly rewritten into a host that then gets
@@ -178,6 +189,7 @@ const storedMySiteEntry = z
   .object({
     host: z.string().refine((h) => normalizeSiteHost(h) === h, { message: "not a bare normalised host" }),
     label: z.string().min(1).max(PAX_SITE_LABEL_MAX),
+    page: z.string().refine((p) => normalizeSitePage(p) === p, { message: "not a normalised page" }).optional(),
   })
   .strict();
 const storedMySitesSchema = z.array(storedMySiteEntry).max(PAX_MY_SITES_MAX);
@@ -243,9 +255,9 @@ function resolveStoredMySites(stored: z.infer<typeof storedMySitesSchema> | unde
   const seen = new Set<string>();
   const out: PaxSiteEntry[] = [];
   for (const s of stored ?? []) {
-    if (seen.has(s.host)) continue;
-    seen.add(s.host);
-    out.push({ host: s.host, label: s.label });
+    if (seen.has(siteKey(s))) continue;
+    seen.add(siteKey(s));
+    out.push({ host: s.host, label: s.label, ...(s.page ? { page: s.page } : {}) });
   }
   return out;
 }
@@ -279,10 +291,18 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
   let controls: PaxControls;
   let checkFailed = pause.checkFailed;
   let timezone = FALLBACK_TIMEZONE;
+  let accountHold: ScheduledWorkHold | null = null;
 
   try {
     const [row] = await db
-      .select({ paxControls: organizations.paxControls, timezone: organizations.timezone })
+      .select({
+        paxControls: organizations.paxControls,
+        timezone: organizations.timezone,
+        subscriptionStatus: organizations.subscriptionStatus,
+        subscriptionPaused: organizations.subscriptionPaused,
+        subscriptionPauseEndsAt: organizations.subscriptionPauseEndsAt,
+        dunningStage: organizations.dunningStage,
+      })
       .from(organizations)
       .where(eq(organizations.id, orgId))
       .limit(1);
@@ -293,6 +313,7 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
       checkFailed = true;
     } else {
       if (row.timezone) timezone = row.timezone;
+      accountHold = scheduledWorkHold(row);
       if (row.paxControls == null) {
         controls = { ...PAX_CONTROLS_DEFAULTS, rails: defaultPaxRails(), limits: defaultPaxLimits(), members: {}, mySites: [] };
       } else {
@@ -349,6 +370,7 @@ export async function getPaxControls(orgId: number): Promise<PaxControlsState> {
     pausedBy,
     checkFailed,
     timezone,
+    ...(accountHold ? { accountHold } : {}),
   };
 }
 

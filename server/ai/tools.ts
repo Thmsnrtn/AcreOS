@@ -72,9 +72,12 @@ import { emitLeadCreated, emitLeadUpdated } from "../services/leadEvents";
 import { emitDealCreated, emitDealStageChanged } from "../services/dealEvents";
 import { emitPropertyCreated, emitPropertyStatusChanged } from "../services/propertyEvents";
 import { clock } from "../utils/clock";
+import { finishedARepeat } from "../utils/taskRecurrence";
 
 import { meteredChatCompletion, type AiCallOrigin } from "../services/aiSpendGuard";
 import { removeCountySuffix } from "@shared/parcel/countySuffix";
+import { customerCopyToHtml, isHtmlCopy } from "@shared/outreach/plainTextHtml";
+import { htmlToPlainText } from "../services/mailbox/threadSummary";
 // Tool parameter schemas (OpenAI function calling format)
 export const toolDefinitions = {
   // System Context Tools
@@ -3511,6 +3514,7 @@ export async function executeTool(
         if (args.dueDate) taskUpdates.dueDate = new Date(args.dueDate);
 
         const task = await storage.updateTask(args.task_id, taskUpdates, org.id);
+        if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(org.id, task);
         invalidateContextCache(org.id);
         return { success: true, data: { message: "Task updated successfully", task } };
       }
@@ -3522,6 +3526,7 @@ export async function executeTool(
           return toolRefusal({ what: "No task with that number is in this account", why: "It may have been completed and cleared, or the number came from another list", unlock: "Open Today to see your open tasks and pick the one you mean" });
         }
         const task = await storage.updateTask(args.task_id, { status: "completed" }, org.id);
+        if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(org.id, task);
         invalidateContextCache(org.id);
         return { success: true, data: { message: "Task marked as completed", task } };
       }
@@ -3765,6 +3770,7 @@ export async function executeTool(
           }
         }
         if (!result.success) {
+          if (result.refusal) return result.refusal;
           logger.warn("[generate_offer] offer engine failed", { metadata: { err: result.error } });
           return toolFailure("No offer was worked out");
         }
@@ -3787,6 +3793,7 @@ export async function executeTool(
         };
 
         const result = await generateOfferLetter({
+          organizationId: org.id,
           property: propertyData,
           offerAmount: args.offer_amount,
           buyerName: args.buyer_name,
@@ -3883,8 +3890,9 @@ export async function executeTool(
           return toolRefusal({ what: "The email was not sent", why: "This account has no email sending identity connected yet", unlock: "Connect your own email account in Settings, then send again" });
         }
 
-        const htmlContent = args.message;
-        const textContent = htmlContent.replace(/<[^>]*>/g, '').trim();
+        // The message is words or HTML (the tool says so); words keep their line breaks.
+        const htmlContent = customerCopyToHtml(args.message);
+        const textContent = isHtmlCopy(args.message) ? htmlToPlainText(args.message) : args.message.trim();
 
         // ── Guarded send — reached ONLY after a human tap ─────────────────────
         // send_email is in APPROVAL_REQUIRED_TOOLS, so the kernel gate at the

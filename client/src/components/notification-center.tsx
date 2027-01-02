@@ -12,6 +12,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { QueryErrorState } from "@/components/query-error-state";
 import { 
   Bell, 
   CheckCircle2, 
@@ -74,7 +75,7 @@ export function NotificationCenter() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { user } = useAuth();
 
-  const { data: allNotifications } = useQuery<Notification[]>({
+  const { data: allNotifications, isLoadingError, error, refetch } = useQuery<Notification[]>({
     queryKey: ["/api/notifications"],
   });
 
@@ -146,9 +147,9 @@ export function NotificationCenter() {
 
     if (!notification.entityType || !notification.entityId) return null;
 
-    // S-05 (P1-4b): a borrower-message notification lands on the note itself,
-    // where the lender inbox panel renders the thread.
-    if (notification.entityType === "note") return `/notes/${notification.entityId}`;
+    // A notice's record number is always one of the lender's own loans (a bought
+    // note has no number), and those open on the Finance page.
+    if (notification.entityType === "note") return `/finance?note=${notification.entityId}`;
 
     const links: Record<string, string> = {
       lead: `/leads`,
@@ -271,6 +272,14 @@ export function NotificationCenter() {
                 return <li key={notification.id}>{content}</li>;
               })}
             </ul>
+          ) : isLoadingError ? (
+            <QueryErrorState
+              compact
+              error={error}
+              onRetry={() => void refetch()}
+              title="Couldn't load your notifications"
+              testId="error-state-notifications"
+            />
           ) : (
             <div className="flex flex-col items-center justify-center py-12 text-center px-4">
               <Bell className="w-10 h-10 text-muted-foreground mb-3" aria-hidden="true" />

@@ -147,7 +147,6 @@ export const organizations = pgTable("organizations", {
     // $1/paying member/month goes to the food bank mapped to it. Absent =
     // counted as "no county on file", never guessed.
     givingArea?: { state: string; county: string };
-    timezone?: string;
     currency?: string;
     defaultInterestRate?: number;
     defaultTermMonths?: number;
@@ -262,9 +261,10 @@ export const organizations = pgTable("organizations", {
   trialStartedAt: timestamp("trial_started_at"), // When trial began
   trialEndsAt: timestamp("trial_ends_at"), // When trial expires (7 days from start)
   trialUsed: boolean("trial_used").default(false), // True once trial has been used (prevents repeat trials)
-  // Trial tokens for sampling premium actions (free tier users)
-  trialTokens: integer("trial_tokens").default(5), // Free tokens to try premium actions
-  trialTokensGrantedAt: timestamp("trial_tokens_granted_at").defaultNow(), // When tokens were last granted
+  // Trial tokens are retired (founder decision 2026-12-30): no screen could spend
+  // one. Nothing reads or writes these two columns; they stay until a drop is approved.
+  trialTokens: integer("trial_tokens").default(5),
+  trialTokensGrantedAt: timestamp("trial_tokens_granted_at").defaultNow(),
   // Pax proactive notification settings
   proactiveNotificationLevel: varchar("proactive_notification_level", { length: 50 }).default("balanced"), // minimal, balanced, proactive, off
   // Pax autonomy level — controls how much Pax can act without per-action approval
@@ -946,7 +946,6 @@ export const deals = pgTable("deals", {
       floodZone?: string;
       floodRisk?: "low" | "medium" | "high";
       wetlandsPresent?: boolean;
-      wetlandsPercentage?: number;
       earthquakeRisk?: "low" | "medium" | "high";
       wildfireRisk?: "low" | "medium" | "high";
       overallRiskScore?: number;
@@ -958,22 +957,13 @@ export const deals = pgTable("deals", {
       epaFacilitiesNearby?: number;
       epaRiskLevel?: "low" | "medium" | "high";
     };
-    infrastructure?: {
-      nearestHospitalMiles?: number;
-      nearestFireStationMiles?: number;
-      nearestSchoolMiles?: number;
-      accessScore?: number;
-    };
     demographics?: {
       population?: number;
       medianIncome?: number;
       medianHomeValue?: number;
     };
     scores?: {
-      investmentScore?: number;
-      developmentScore?: number;
       riskScore?: number;
-      overallScore?: number;
     };
     errors?: Record<string, string>;
   }>(),
@@ -3143,8 +3133,8 @@ export const dueDiligenceDossiers = pgTable("due_diligence_dossiers", {
     environmental?: { clean: boolean; unverified?: boolean; concerns?: string[]; wetlands?: boolean; floodZone?: string };
     zoning?: { current: string; unverified?: boolean; allowedUses?: string[]; restrictions?: string[]; overlays?: string[] };
     access?: { type: string; legal: boolean; unverified?: boolean; easements?: string[]; roadMaintenance?: string };
-    comps?: { medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
-    owner?: { name: string | null; type: string; contactInfo?: string; motivationSignals?: string[] };
+    comps?: { unverified?: boolean; medianPrice?: number; pricePerAcre?: number; salesCount?: number; trend?: string };
+    owner?: { name: string | null; type: string; motivationSignals?: string[] };
   }>(),
   
   // Scores and recommendations

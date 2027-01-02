@@ -92,6 +92,7 @@ const H = vi.hoisted(() => {
           },
           orderBy: () => chain(),
           limit: () => chain(),
+          for: () => chain(),
           then: (onF: any, onR: any) =>
             Promise.resolve(matching(tables[tableName(table)] ?? [], ctx.where).map((r) => ({ ...r }))).then(onF, onR),
         });
@@ -139,7 +140,8 @@ vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: a
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../../server/db", () => ({ db: H.dbMock }));
+// 2027-01-01: a signature is checked and saved in one transaction on the held document.
+vi.mock("../../server/db", () => ({ db: H.dbMock, withTransaction: (fn: (tx: unknown) => unknown) => fn(H.dbMock) }));
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
 vi.mock("../../server/services/signingTokens", () => ({
   verifySigningToken: (_docId: number, _signerId: string, token: string) => token === "valid",
@@ -262,6 +264,9 @@ async function counterpartySigns(signer = BUYER) {
 }
 
 async function operatorSignsOwn() {
+  // Only a listed signer can sign in the app (2027-01-01).
+  const [doc] = H.tables.generated_documents;
+  doc.signers = [...doc.signers, { id: "s-0", name: "Olive Operator", email: H.OPERATOR_EMAIL, role: "seller", order: 0 }];
   const res = await request(app).post("/api/signatures").send({
     documentId: DOC_ID,
     signerName: "Olive Operator",

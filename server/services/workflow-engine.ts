@@ -19,11 +19,16 @@ import {
 } from "@shared/workflow-live-triggers";
 import { getPaxControls, paxControlsRefusalMessage, type PaxControlsState } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
+import { SCHEDULED_WORK_HOLD_MESSAGE, type ScheduledWorkHold } from "./orgOperating";
+import { SERVICING_WORKFLOW_EVENTS } from "@shared/workflows/servicingEvents";
 import type { PaxStance } from "@shared/pax-controls";
-import { isGapStepStatus } from "@shared/workflows/runGaps";
+import { isGapStepStatus, WORKFLOW_TURNED_OFF } from "@shared/workflows/runGaps";
+import { fillTemplate, templateValues } from "@shared/workflows/workflowFields";
+import { unwritableRecordFields } from "./workflowRecordFields";
 import { clock } from "../utils/clock";
 import { orgToday } from "../utils/orgToday";
 import { omitAbsentReceiptFacts } from "./receiptText";
+import { keepRunAlive, runLeaseUntil, WorkflowRunTakenOverError } from "./workflowRunLease";
 
 // Re-export the live-trigger source of truth for server-side consumers and
 // tests. The list itself lives in shared/ so the client (builder + gallery
@@ -128,11 +133,24 @@ const ACTING_WORKFLOW_ACTIONS: ReadonlySet<string> = new Set([
   "send_notification",
 ]);
 
+/** Thrown before a step when the workflow was turned off or deleted. Ends the run; it is not a failure. */
+class WorkflowStoppedError extends Error {}
+
 /** How soon a paused run is re-checked when the pause expiry is not known. */
 const PAUSED_RESUME_FALLBACK_MS = 15 * 60 * 1000;
 
 /** `resumeState.reason` for a run parked by the org's Pax pause. */
 const RESUME_REASON_PAUSED = "paused" as const;
+
+/** The same, for a run parked because the account is read-only. */
+const RESUME_REASON_ACCOUNT_HELD = "account_held" as const;
+
+/** How long a run from before runs had a lease is left to finish by itself. */
+const UNLEASED_GRACE_MS = 60 * 60 * 1000;
+
+/** A step as the customer reads it in "Step 2 (send email) …". */
+const STEP_WORDS: Readonly<Record<string, string>> = { run_agent_skill: "Pax skill" };
+const stepWords = (type: string) => STEP_WORDS[type] ?? type.replace(/_/g, " ");
 
 // ---------------------------------------------------------------------------
 // Agent-skill id reconciliation (Wave B).
@@ -1275,7 +1293,7 @@ export const LAND_INVESTING_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     // SUM of this lease's payments this calendar year, nextDueDate — the next open
     // charge or null, propertyAddress, tenantName, tenantEmail, orgName). The
     // notification previously carried a `{{lateFeeApplied ? … : …}}` TERNARY, which
-    // interpolateTemplate cannot evaluate (its regex only matches bare
+    // the engine cannot evaluate (fillTemplate only matches bare
     // {{identifier}}), so it rendered the literal ternary string in operator copy.
     // Removed. lateFeeApplied is still sent in the payload as a real boolean for
     // workflow CONDITIONS to match on; it is simply no longer interpolated as text.
@@ -2163,27 +2181,56 @@ class WorkflowEngine {
       status: "pending" as const,
     }));
 
-    let run = await storage.createWorkflowRun({
+    const context: WorkflowExecutionContext = {
+      organizationId: workflow.organizationId,
+      triggerData,
+      variables: { ...triggerData.data },
+      // A scheduled task or a test run may run a workflow that is off. Being
+      // off is then not a reason to stop it.
+      startedWhileOff: !workflow.isActive,
+      worker: crypto.randomUUID(),
+    };
+
+    const run = await storage.createWorkflowRun({
       workflowId: workflow.id,
       status: "running",
       triggerData,
       executionLog,
       startedAt: clock.now(),
+      ...this.placeAt(0, workflow.actions, context),
     });
-
-    const context: WorkflowExecutionContext = {
-      organizationId: workflow.organizationId,
-      triggerData,
-      variables: { ...triggerData.data },
-    };
 
     return this.runActionsFrom(run, workflow, context, executionLog, 0);
   }
 
+  /** A run's place while it runs: the next step to start, what the steps so far gave, and who has the run. */
+  private placeAt(nextActionIndex: number, actions: WorkflowAction[], context: WorkflowExecutionContext) {
+    return {
+      resumeAt: runLeaseUntil(),
+      resumeState: {
+        delayActionIndex: -1,
+        nextActionIndex,
+        variables: { ...context.variables },
+        actions,
+        startedWhileOff: context.startedWhileOff,
+        delayMinutes: 0,
+        worker: context.worker,
+      } satisfies WorkflowRunResumeState,
+    };
+  }
+
+  /** Write to a run this worker has. Throws once another worker has taken it over. */
+  private async saveRun(runId: number, updates: Parameters<typeof storage.updateWorkflowRun>[1], worker: string | undefined): Promise<WorkflowRun> {
+    const saved = await storage.updateWorkflowRun(runId, updates, worker);
+    if (!saved) throw new WorkflowRunTakenOverError(`Run ${runId} is no longer this worker's`);
+    return saved;
+  }
+
   /**
-   * Resume a run that parked on a durable `delay`. Called by the
-   * workflow_delay_resume job (server/jobs/workflowDelayResume.ts) for every
-   * run whose `resumeAt` has passed. The run picks up at the exact action it
+   * Resume a run that parked on a durable `delay`, or that a restart cut off
+   * between two steps. Called by the workflow_delay_resume job
+   * (server/jobs/workflowDelayResume.ts) for every parked run whose `resumeAt`
+   * has passed, and for every run a restart cut off. It picks up at the exact action it
    * stopped before, with the interpolation variables it had accumulated —
    * possibly in a completely different process than the one that parked it.
    */
@@ -2195,13 +2242,13 @@ class WorkflowEngine {
       logger.error(
         `[WorkflowEngine] Cannot resume run ${run.id}: no resumeState persisted`,
       );
-      return storage.updateWorkflowRun(run.id, {
+      return this.saveRun(run.id, {
         status: "failed",
         completedAt: clock.now(),
         error:
           "Workflow could not be resumed after its wait: the saved resume point is missing. No further steps were run.",
         resumeAt: null,
-      });
+      }, undefined);
     }
 
     const workflowRow = await storage.getWorkflowById(run.workflowId);
@@ -2209,12 +2256,19 @@ class WorkflowEngine {
       logger.error(
         `[WorkflowEngine] Cannot resume run ${run.id}: workflow ${run.workflowId} no longer exists`,
       );
-      return storage.updateWorkflowRun(run.id, {
+      return this.saveRun(run.id, {
         status: "failed",
         completedAt: clock.now(),
         error: `Workflow ${run.workflowId} was deleted while this run was waiting. No further steps were run.`,
         resumeAt: null,
-      });
+      }, resumeState.worker);
+    }
+
+    // Switching off ends waiting runs at once (toggleWorkflow, updateWorkflow).
+    // This catches a run that was already being picked up at that moment, and
+    // one left waiting on a workflow turned off before that rule existed.
+    if (!workflowRow.isActive && !resumeState.startedWhileOff) {
+      return this.stopRun(run.id, Array.isArray(run.executionLog) ? run.executionLog : [], resumeState.worker);
     }
 
     const executionLog: WorkflowExecutionLogEntry[] = Array.isArray(run.executionLog)
@@ -2228,7 +2282,8 @@ class WorkflowEngine {
     // The delay step itself is only now genuinely over. A run parked by the
     // Pax pause has no delay step (delayActionIndex -1): its next action is
     // simply the one it was about to run.
-    const pausedPark = (resumeState as { reason?: unknown }).reason === RESUME_REASON_PAUSED;
+    const parkedFor = (resumeState as { reason?: unknown }).reason;
+    const pausedPark = parkedFor === RESUME_REASON_PAUSED || parkedFor === RESUME_REASON_ACCOUNT_HELD;
     const delayEntry = resumeState.delayActionIndex >= 0 ? executionLog[resumeState.delayActionIndex] : undefined;
     if (delayEntry && !pausedPark) {
       delayEntry.status = "completed";
@@ -2245,17 +2300,19 @@ class WorkflowEngine {
       organizationId: workflowRow.organizationId,
       triggerData: (run.triggerData ?? { event: workflowRow.trigger.event }) as WorkflowExecutionContext["triggerData"],
       variables: { ...(resumeState.variables ?? {}) },
+      startedWhileOff: resumeState.startedWhileOff === true,
+      worker: resumeState.worker,
     };
 
     logger.info(
       pausedPark
-        ? `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after the org's Pax pause (re-checking)`
+        ? `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after the org's pause (re-checking)`
         : `[WorkflowEngine] Resuming run ${run.id} at action index ${resumeState.nextActionIndex} after a ${resumeState.delayMinutes}m wait`,
     );
 
     return this.runActionsFrom(
       run,
-      workflowRow,
+      { ...workflowRow, actions: this.stepsForResume(workflowRow, resumeState, executionLog) },
       context,
       executionLog,
       resumeState.nextActionIndex,
@@ -2263,10 +2320,58 @@ class WorkflowEngine {
   }
 
   /**
-   * The action loop, shared by a fresh execution and a post-delay resume.
-   * `startIndex` is the first action to execute; everything before it either
-   * already ran (fresh run: nothing) or is replayed from the persisted log.
+   * The steps a waiting run finishes with: the ones it started with, whatever
+   * has been edited since, so an edit can neither repeat nor skip a step.
+   *
+   * A run parked before 2026-12-31 did not keep its steps, only the log of
+   * them. Each logged step is matched to the workflow by its id, never by its
+   * position. One that has since been removed is recorded as skipped.
    */
+  private stepsForResume(
+    workflow: Workflow,
+    resumeState: WorkflowRunResumeState,
+    executionLog: WorkflowExecutionLogEntry[],
+  ): WorkflowAction[] {
+    if (resumeState.actions?.length === executionLog.length) return resumeState.actions;
+    return executionLog.map((entry, i) => {
+      const samePlace = workflow.actions[i]?.id === entry.actionId ? workflow.actions[i] : undefined;
+      const step = samePlace ?? workflow.actions.find((a) => a.id === entry.actionId);
+      if (step) return step;
+      if (i >= resumeState.nextActionIndex) {
+        entry.status = "skipped";
+        entry.result = { reason: "This step was removed from the workflow while the run was waiting." };
+      }
+      return { id: entry.actionId, type: entry.actionType, config: {} };
+    });
+  }
+
+  /** End a run whose workflow was turned off. Nothing after this point runs. */
+  private async stopRun(runId: number, executionLog: WorkflowExecutionLogEntry[], worker: string | undefined): Promise<WorkflowRun> {
+    logger.info(`[WorkflowEngine] Run ${runId} stopped: its workflow was turned off`);
+    return this.saveRun(runId, {
+      status: "stopped",
+      executionLog: executionLog.map((e) =>
+        ["pending", "running", "waiting"].includes(e.status) ? { ...e, status: "skipped" as const } : e,
+      ),
+      completedAt: clock.now(),
+      error: WORKFLOW_TURNED_OFF,
+      resumeAt: null,
+      resumeState: null,
+    }, worker);
+  }
+
+  /**
+   * Read the switch right before a step acts, so nothing goes out after the
+   * customer turned the workflow off. A deleted workflow reads as off.
+   */
+  private async assertWorkflowStillOn(context: WorkflowExecutionContext): Promise<void> {
+    if (context.workflowId === undefined) return;
+    const current = await storage.getWorkflow(context.organizationId, context.workflowId);
+    if (current?.isActive) context.startedWhileOff = false;
+    else if (!current || !context.startedWhileOff) throw new WorkflowStoppedError(WORKFLOW_TURNED_OFF);
+  }
+
+  /** Run the steps from `startIndex`, showing for as long as it takes that this worker has the run. */
   private async runActionsFrom(
     run: WorkflowRun,
     workflow: Workflow,
@@ -2274,6 +2379,32 @@ class WorkflowEngine {
     executionLog: WorkflowExecutionLogEntry[],
     startIndex: number,
   ): Promise<WorkflowRun> {
+    const { worker } = context;
+    const stopBeating = keepRunAlive(run.id, async () => !!(await storage.updateWorkflowRun(run.id, { resumeAt: runLeaseUntil() }, worker)));
+    try {
+      return await this.runSteps(run, workflow, context, executionLog, startIndex);
+    } catch (error) {
+      if (!(error instanceof WorkflowRunTakenOverError)) throw error;
+      logger.warn(`[WorkflowEngine] Run ${run.id} was taken over by another worker; this one stops here`);
+      return run;
+    } finally {
+      stopBeating();
+    }
+  }
+
+  /**
+   * The action loop, shared by a fresh execution and a post-delay resume.
+   * `startIndex` is the first action to execute; everything before it either
+   * already ran (fresh run: nothing) or is replayed from the persisted log.
+   */
+  private async runSteps(
+    run: WorkflowRun,
+    workflow: Workflow,
+    context: WorkflowExecutionContext,
+    executionLog: WorkflowExecutionLogEntry[],
+    startIndex: number,
+  ): Promise<WorkflowRun> {
+    const { worker } = context;
     try {
       // ── Pax controls: the one reader (AUTONOMY_SPEC.md §4.4) ──────────
       // Every way into the action loop — a live trigger (triggerWorkflows →
@@ -2289,18 +2420,26 @@ class WorkflowEngine {
       if (startIndex < workflow.actions.length) {
         const controls = await getPaxControls(context.organizationId);
         if (controls.paused) {
-          return this.parkRunPaused(run, executionLog, context, startIndex, controls);
+          return await this.parkRunPaused(run, workflow.actions, executionLog, context, startIndex, controls);
+        }
+        // A read-only account's outreach waits the same way. What a loan or
+        // rent payment started is servicing and goes on (founder ruling).
+        if (controls.accountHold && !SERVICING_WORKFLOW_EVENTS.includes(context.triggerData.event)) {
+          return await this.parkRunHeld(run, workflow.actions, executionLog, context, startIndex, controls.accountHold);
         }
         context.stance = controls.checkFailed ? null : controls.stance;
       }
       context.runId = run.id;
+      context.workflowId = workflow.id;
 
       for (let i = startIndex; i < workflow.actions.length; i++) {
         const action = workflow.actions[i];
+        // Removed from the workflow while an older run waited (stepsForResume).
+        if (executionLog[i].status === "skipped") continue;
         executionLog[i].status = "running";
         executionLog[i].startedAt = clock.now().toISOString();
 
-        run = await storage.updateWorkflowRun(run.id, { executionLog });
+        run = await this.saveRun(run.id, { executionLog, ...this.placeAt(i, workflow.actions, context) }, worker);
 
         // ── Durable delay (Wave B) ────────────────────────────────────────
         // A long wait is NOT slept through: the run parks with a persisted
@@ -2308,13 +2447,15 @@ class WorkflowEngine {
         // `delay` capped at 60s in-process and evaporated on restart, so a
         // "wait 2 days" step was simply a lie.
         if (action.type === "delay") {
-          const parked = await this.parkOrSleep(run, action, context, executionLog, i);
+          await this.assertWorkflowStillOn(context);
+          const parked = await this.parkOrSleep(run, workflow.actions, context, executionLog, i);
           if (parked) return parked;
-          run = await storage.updateWorkflowRun(run.id, { executionLog });
+          run = await this.saveRun(run.id, { executionLog, ...this.placeAt(i + 1, workflow.actions, context) }, worker);
           continue;
         }
 
         try {
+          await this.assertWorkflowStillOn(context);
           const result = await this.executeAction(action, context);
           if (isNonExecutingActionResult(result)) {
             // Either no rail could run ("unavailable") or a rail refused on
@@ -2338,6 +2479,7 @@ class WorkflowEngine {
             }
           }
         } catch (actionError: any) {
+          if (actionError instanceof WorkflowStoppedError) throw actionError;
           executionLog[i].status = "failed";
           executionLog[i].completedAt = clock.now().toISOString();
           executionLog[i].error = actionError.message;
@@ -2346,17 +2488,19 @@ class WorkflowEngine {
             executionLog[j].status = "skipped";
           }
 
-          run = await storage.updateWorkflowRun(run.id, {
+          run = await this.saveRun(run.id, {
             status: "failed",
             executionLog,
             completedAt: clock.now(),
-            error: `Action ${action.id} failed: ${actionError.message}`,
-          });
+            error: `Step ${i + 1} failed: ${actionError.message}`,
+            resumeAt: null,
+            resumeState: null,
+          }, worker);
 
           return run;
         }
 
-        run = await storage.updateWorkflowRun(run.id, { executionLog });
+        run = await this.saveRun(run.id, { executionLog, ...this.placeAt(i + 1, workflow.actions, context) }, worker);
       }
 
       // A run with a step that did not execute (unavailable / blocked) did
@@ -2364,10 +2508,12 @@ class WorkflowEngine {
       // The rule is shared (isGapStepStatus) so the analytics tally and the
       // Workflows card read a gap exactly as the engine writes one.
       const gaps = executionLog.filter((e) => isGapStepStatus((e as { status: string }).status));
-      run = await storage.updateWorkflowRun(run.id, {
+      run = await this.saveRun(run.id, {
         status: gaps.length > 0 ? "completed_with_gaps" : "completed",
         executionLog,
         completedAt: clock.now(),
+        resumeAt: null,
+        resumeState: null,
         ...(gaps.length > 0
           ? {
               error: `${gaps.length} step${gaps.length === 1 ? "" : "s"} did not run: ${gaps
@@ -2375,14 +2521,18 @@ class WorkflowEngine {
                 .join(", ")}`,
             }
           : {}),
-      });
+      }, worker);
     } catch (error: any) {
-      run = await storage.updateWorkflowRun(run.id, {
+      // A run another worker has taken over refuses these writes too.
+      if (error instanceof WorkflowStoppedError) return this.stopRun(run.id, executionLog, worker);
+      run = await this.saveRun(run.id, {
         status: "failed",
         executionLog,
         completedAt: clock.now(),
         error: error.message,
-      });
+        resumeAt: null,
+        resumeState: null,
+      }, worker);
     }
 
     return run;
@@ -2398,6 +2548,7 @@ class WorkflowEngine {
    */
   private async parkRunPaused(
     run: WorkflowRun,
+    actions: WorkflowAction[],
     executionLog: WorkflowExecutionLogEntry[],
     context: WorkflowExecutionContext,
     nextActionIndex: number,
@@ -2424,17 +2575,19 @@ class WorkflowEngine {
       delayActionIndex: -1,
       nextActionIndex,
       variables: { ...context.variables },
+      actions,
+      startedWhileOff: context.startedWhileOff,
       delayMinutes: 0,
       reason: RESUME_REASON_PAUSED,
       pausedUntil: controls.pausedUntil?.toISOString() ?? null,
     } as WorkflowRunResumeState;
 
-    const parked = await storage.updateWorkflowRun(run.id, {
+    const parked = await this.saveRun(run.id, {
       status: "waiting",
       executionLog,
       resumeAt,
       resumeState,
-    });
+    }, context.worker);
 
     logger.info(
       `[WorkflowEngine] Run ${run.id} parked — Pax is paused for org ${context.organizationId}; resumes at ${resumeAt.toISOString()}`,
@@ -2451,6 +2604,40 @@ class WorkflowEngine {
   }
 
   /**
+   * Park a run because the account is read-only. It keeps its place exactly as
+   * a Pax pause does. `resumeAt` is only a floor: the sweep's query leaves a
+   * read-only account's runs out, so the run is picked up on the first sweep
+   * after the account is back.
+   */
+  private async parkRunHeld(
+    run: WorkflowRun,
+    actions: WorkflowAction[],
+    executionLog: WorkflowExecutionLogEntry[],
+    context: WorkflowExecutionContext,
+    nextActionIndex: number,
+    hold: ScheduledWorkHold,
+  ): Promise<WorkflowRun> {
+    const entry = executionLog[nextActionIndex] as { status: string; result?: unknown };
+    entry.status = "waiting";
+    entry.result = { accountHeld: hold, reason: SCHEDULED_WORK_HOLD_MESSAGE[hold] };
+    logger.info(`[WorkflowEngine] Run ${run.id} held: account ${context.organizationId} is read-only (${hold})`);
+    return this.saveRun(run.id, {
+      status: "waiting",
+      executionLog,
+      resumeAt: new Date(clock.nowMs() + PAUSED_RESUME_FALLBACK_MS),
+      resumeState: {
+        delayActionIndex: -1,
+        nextActionIndex,
+        variables: { ...context.variables },
+        actions,
+        startedWhileOff: context.startedWhileOff,
+        delayMinutes: 0,
+        reason: RESUME_REASON_ACCOUNT_HELD,
+      } as WorkflowRunResumeState,
+    }, context.worker);
+  }
+
+  /**
    * Handle one `delay` action. Short waits sleep inline (and the step
    * completes normally). Anything longer than INLINE_DELAY_MAX_MS parks the
    * run: status "waiting", `resumeAt` = the real wake time, `resumeState` =
@@ -2459,11 +2646,12 @@ class WorkflowEngine {
    */
   private async parkOrSleep(
     run: WorkflowRun,
-    action: WorkflowAction,
+    actions: WorkflowAction[],
     context: WorkflowExecutionContext,
     executionLog: WorkflowExecutionLogEntry[],
     index: number,
   ): Promise<WorkflowRun | null> {
+    const action = actions[index];
     const rawMinutes = Number((action.config as { delayMinutes?: unknown })?.delayMinutes ?? 1);
     const delayMinutes = Number.isFinite(rawMinutes) && rawMinutes > 0 ? rawMinutes : 1;
     const delayMs = delayMinutes * 60 * 1000;
@@ -2488,7 +2676,7 @@ class WorkflowEngine {
       resumeAt: resumeAt.toISOString(),
     };
 
-    const parked = await storage.updateWorkflowRun(run.id, {
+    const parked = await this.saveRun(run.id, {
       status: "waiting",
       executionLog,
       resumeAt,
@@ -2496,9 +2684,11 @@ class WorkflowEngine {
         delayActionIndex: index,
         nextActionIndex: index + 1,
         variables: { ...context.variables },
+        actions,
+        startedWhileOff: context.startedWhileOff,
         delayMinutes,
       },
-    });
+    }, context.worker);
 
     logger.info(
       `[WorkflowEngine] Run ${run.id} parked on a ${delayMinutes}m delay; resumes at ${resumeAt.toISOString()}`,
@@ -2507,42 +2697,82 @@ class WorkflowEngine {
   }
 
   /**
-   * Sweep parked runs whose wake time has passed and continue them. Driven by
-   * the workflow_delay_resume job under a job lock; the per-run claim is still
-   * conditional (waiting → running) so a double-sweep can never re-run steps.
+   * Sweep parked runs whose wake time has passed and continue them, and runs
+   * a restart cut off. Driven by the workflow_delay_resume job under a job
+   * lock; the per-run claim is still conditional so a double-sweep can never
+   * re-run steps.
    */
   async resumeDueWorkflowRuns(
     limit = 25,
     now: Date = clock.now(),
   ): Promise<{ due: number; resumed: number; failed: number }> {
     const due = await storage.getDueWaitingWorkflowRuns(now, limit);
-    let resumed = 0;
-    let failed = 0;
-
+    const tally = { due: due.length, resumed: 0, failed: 0 };
     for (const parked of due) {
       const claimed = await storage.claimWaitingWorkflowRun(parked.id);
       if (!claimed) continue; // another process took it
-      try {
-        await this.resumeWorkflowRun(claimed);
-        resumed++;
-      } catch (error) {
-        failed++;
-        logger.error(
-          `[WorkflowEngine] Failed to resume workflow run ${parked.id}`,
-          error,
-        );
-        await storage
-          .updateWorkflowRun(parked.id, {
-            status: "failed",
-            completedAt: clock.now(),
-            error: `Resume after wait failed: ${error instanceof Error ? error.message : String(error)}`,
-            resumeAt: null,
-          })
-          .catch(() => undefined);
-      }
+      await this.carryOn(claimed, tally);
     }
 
-    return { due: due.length, resumed, failed };
+    await storage.leaseUnleasedWorkflowRuns(new Date(now.getTime() + UNLEASED_GRACE_MS));
+    for (let taken = 0; taken < limit; taken++) {
+      const cutOff = await storage.claimLapsedWorkflowRun(now);
+      if (!cutOff) break;
+      tally.due++;
+      const lost = this.whereItWasCutOff(cutOff);
+      if (!lost) {
+        await this.carryOn(cutOff, tally);
+        continue;
+      }
+      logger.warn(`[WorkflowEngine] Run ${cutOff.id} was cut off by a restart and cannot go on`);
+      tally.failed++;
+      await storage.updateWorkflowRun(cutOff.id, { status: "failed", completedAt: clock.now(), ...lost, resumeAt: null, resumeState: null });
+    }
+
+    return tally;
+  }
+
+  private async carryOn(run: WorkflowRun, tally: { resumed: number; failed: number }): Promise<void> {
+    try {
+      await this.resumeWorkflowRun(run);
+      tally.resumed++;
+    } catch (error) {
+      tally.failed++;
+      logger.error(
+        `[WorkflowEngine] Failed to resume workflow run ${run.id}`,
+        error,
+      );
+      await storage
+        .updateWorkflowRun(run.id, {
+          status: "failed",
+          completedAt: clock.now(),
+          error: `Resume after wait failed: ${error instanceof Error ? error.message : String(error)}`,
+          resumeAt: null,
+        }, run.resumeState?.worker)
+        .catch(() => undefined);
+    }
+  }
+
+  /**
+   * Null when a cut-off run can go on: no step had started, or the one that had
+   * was a wait. Anything else may already have sent or changed something, and
+   * is never done twice: the run ends here, and says at which step.
+   */
+  private whereItWasCutOff(run: WorkflowRun): { error: string; executionLog: WorkflowExecutionLogEntry[] } | null {
+    const log = run.executionLog ?? [];
+    const at = log.findIndex((e) => e.status === "running" && e.actionType !== "delay");
+    if (at < 0 && run.resumeState) return null;
+    const error =
+      at >= 0
+        ? `Step ${at + 1} (${stepWords(log[at].actionType)}) was cut off by a restart, so we can't say if it was done. Check before you do it yourself. It was not tried again, and no step after it ran.`
+        : "This run was cut off by a restart. The steps that were left did not run.";
+    return {
+      error,
+      executionLog: log.map((e, i) => {
+        if (i === at) return { ...e, status: "failed" as const, completedAt: clock.now().toISOString(), error };
+        return ["pending", "running", "waiting"].includes(e.status) ? { ...e, status: "skipped" as const } : e;
+      }),
+    };
   }
 
   async executeAction(
@@ -2669,6 +2899,7 @@ class WorkflowEngine {
 
         const branchActions = conditionMet ? ifTrue : (ifFalse || []);
         for (const branchAction of branchActions) {
+          await this.assertWorkflowStillOn(context);
           await this.executeAction(branchAction, context);
         }
         break;
@@ -2710,17 +2941,14 @@ class WorkflowEngine {
     | ActionBlockedResult
   > {
     const config = action.config;
-    const to = this.interpolateTemplate(config.to || "", context.variables).trim();
-    const subject = this.interpolateTemplate(omitAbsentReceiptFacts(config.subject || "", context.variables), context.variables);
-    const body = this.interpolateTemplate(omitAbsentReceiptFacts(config.body || "", context.variables), context.variables);
-
     // An unresolved placeholder (`{{borrowerEmail}}` with no such variable) is
-    // a real configuration failure, not a compliance outcome — fail loudly
-    // rather than mailing a literal template string into the void.
-    if (!to || to.includes("{{")) {
-      throw new Error(
-        `send_email has no usable recipient (resolved to "${to || "empty"}"). Check the workflow's "to" field and the trigger payload.`,
-      );
+    // a real configuration failure, not a compliance outcome — renderText fails
+    // the step rather than mailing a literal template string.
+    const to = this.renderText(config.to, context, 'The email\'s "To" box').trim();
+    const subject = this.renderText(omitAbsentReceiptFacts(config.subject || "", context.variables), context, "The email subject");
+    const body = this.renderText(omitAbsentReceiptFacts(config.body || "", context.variables), context, "The email body");
+    if (!to) {
+      throw new Error("No email was sent: there is no email address to send it to.");
     }
 
     // Consent gate: when the workflow is acting on a LEAD, the lead's own
@@ -2829,8 +3057,8 @@ class WorkflowEngine {
     context: WorkflowExecutionContext
   ): Promise<{ taskId: number }> {
     const config = action.config;
-    const title = this.interpolateTemplate(config.title || "", context.variables);
-    const description = this.interpolateTemplate(config.description || "", context.variables);
+    const title = this.renderText(config.title, context, "The task title");
+    const description = this.renderText(config.description, context, "The task description");
 
     // A due date is a calendar day, counted from today where the customer is.
     const dueDate = config.dueInDays
@@ -2876,9 +3104,18 @@ class WorkflowEngine {
 
     const updates: Record<string, any> = {};
     for (const [key, value] of Object.entries(config.updates || {})) {
-      updates[key] = typeof value === "string"
-        ? this.interpolateTemplate(value, context.variables)
-        : value;
+      updates[key] = typeof value === "string" ? this.renderText(value, context, `The new value for "${key}"`) : value;
+    }
+
+    // The database layer drops a field it does not know without a word, so a
+    // mistyped name used to report "updated" and change nothing.
+    if (Object.keys(updates).length === 0) {
+      throw new Error("Nothing was updated: this step does not name a field to change.");
+    }
+    const refused = unwritableRecordFields(entityType, updates);
+    if (refused.length > 0) {
+      const names = refused.map((f) => `"${f}"`).join(", ");
+      throw new Error(`Nothing was updated: ${names} is not a field a workflow can change on a ${entityType}. Check the spelling in this step.`);
     }
 
     // A status a workflow writes is held to the same state machine as every
@@ -2908,19 +3145,21 @@ class WorkflowEngine {
       }
     }
 
+    let saved: { id: number } | undefined;
     switch (entityType) {
       case "lead":
-        await storage.updateLead(entityId, updates, context.organizationId);
+        saved = await storage.updateLead(entityId, updates, context.organizationId);
         break;
       case "property":
-        await storage.updateProperty(entityId, updates, context.organizationId);
+        saved = await storage.updateProperty(entityId, updates, context.organizationId);
         break;
       case "deal":
-        await storage.updateDeal(entityId, updates, undefined, context.organizationId);
+        saved = await storage.updateDeal(entityId, updates, undefined, context.organizationId);
         break;
       default:
         throw new Error(`Unknown entity type: ${entityType}`);
     }
+    if (!saved) throw new Error(`Nothing was updated: this ${entityType} no longer exists.`);
 
     logger.info(`[WorkflowEngine] Updated ${entityType} ${entityId}`);
     return { updated: true };
@@ -3022,10 +3261,10 @@ class WorkflowEngine {
         params[key] = value;
         continue;
       }
-      const interpolated = this.interpolateTemplate(value, context.variables);
+      const { text: interpolated, missing } = fillTemplate(value, templateValues(context.triggerData, context.variables));
       // An unresolved placeholder must not be passed through as the literal
       // "{{propertyId}}" — drop it and let the defaults / schema decide.
-      if (interpolated.includes("{{")) continue;
+      if (missing.length > 0) continue;
       const asNumber = Number(interpolated);
       params[key] =
         interpolated !== "" && Number.isFinite(asNumber) ? asNumber : interpolated;
@@ -3054,12 +3293,13 @@ class WorkflowEngine {
     context: WorkflowExecutionContext
   ): Promise<{ notificationSent: boolean; notifiedMembers: number } | ActionUnavailableResult> {
     const config = action.config;
-    const message = this.interpolateTemplate(omitAbsentReceiptFacts(config.message || "", context.variables), context.variables);
+    const message = this.renderText(omitAbsentReceiptFacts(config.message || "", context.variables), context, "The notification message");
+    const title = this.renderText(config.title, context, "The notification title").trim();
 
     const { notifyActiveMembersInApp } = await import("./orgMemberNotices");
     const sent = await notifyActiveMembersInApp(context.organizationId, "system.workflow_notice", { kind: "record", ...context.triggerData }, {
       type: config.notificationType || "info",
-      title: "Workflow Notification",
+      title: title || "Workflow Notification",
       message,
       entityType: context.triggerData.entityType,
       entityId: context.triggerData.entityId,
@@ -3109,25 +3349,20 @@ class WorkflowEngine {
     return { delayed: true, delayMinutes, actualWaitMs, durable: false };
   }
 
-  private interpolateTemplate(template: string, variables: Record<string, any>): string {
-    return template.replace(/\{\{(\w+(?:\.\w+)*)\}\}/g, (match, path) => {
-      const parts = path.split(".");
-      let value: any = variables;
-      for (const part of parts) {
-        value = value?.[part];
-      }
-      // An UNRESOLVED variable (undefined) keeps its literal {{placeholder}} —
-      // the honesty ratchet relies on this so a workflow can never silently
-      // render a variable it was never given. An emitter that DELIBERATELY sends
-      // a real-but-absent field as `null` (refuse-not-fabricate — the fact is
-      // genuinely unknown) must render as blank, never the literal string
-      // "null", which would leak into customer-facing task/email/notification
-      // copy (see accessibility.spec.ts / SIMULATION-SPEC: output is never
-      // "null").
-      if (value === undefined) return match;
-      if (value === null) return "";
-      return String(value);
-    });
+  /**
+   * The words a step will use. A name nothing supplies fails the step and is
+   * named in the reason: braces are never sent, posted or saved, and nothing
+   * is silently dropped. An emitter that DELIBERATELY sends a real-but-absent
+   * fact as `null` (refuse-not-fabricate) prints as blank, never "null".
+   */
+  private renderText(template: string | undefined, context: WorkflowExecutionContext, where: string): string {
+    const { text, missing } = fillTemplate(template || "", templateValues(context.triggerData, context.variables));
+    if (missing.length > 0) {
+      throw new Error(
+        `${where} uses ${missing.join(", ")}, which this workflow has nothing to fill in with. This step did nothing. Edit the workflow and correct it.`,
+      );
+    }
+    return text;
   }
 
   async testWorkflow(
@@ -3155,8 +3390,14 @@ type WorkflowExecutionContext = {
   variables: Record<string, any>;
   /** The org's stance when the run (re)started; null when it could not be read. Receipts only. */
   stance?: PaxStance | null;
-  /** The workflow_runs row this loop is executing. Receipts only. */
+  /** The workflow_runs row this loop is executing. */
   runId?: number;
+  /** The workflow whose switch is read before each step. */
+  workflowId?: number;
+  /** The run was started on purpose while the workflow was off. */
+  startedWhileOff?: boolean;
+  /** Who has the run (workflowRunLease.ts): every write to it is made under this name. */
+  worker?: string;
 };
 
 export const workflowEngine = new WorkflowEngine();

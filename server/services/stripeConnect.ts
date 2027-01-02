@@ -35,6 +35,7 @@ import {
 } from "./customerMoneyRouting";
 import { clock } from "../utils/clock";
 import { StripeNotConfiguredError } from "./billing/billingRefusals";
+import type { PaymentLinksWithdrawn } from "./borrower/notePaymentLink";
 
 function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
@@ -86,9 +87,10 @@ export class CustomerMoneyRefusedError extends Error {
  * DERIVES the handled set from this file's actual `case` labels and fails if
  * the two ever diverge again.
  *
- * Ordinary payment-failure/rescue events (`invoice.*`) stay in the list even
- * though they concern AcreOS's own subscription billing: `handleWebhookEvent`
- * dispatches them to dunning, so they are handled here in fact.
+ * No `invoice.*` events: everything here happened on a lender's OWN Stripe
+ * account, so an invoice is between them and their customer. Our own plan
+ * bills arrive at the platform endpoint (`server/webhookHandlers.ts`), and
+ * nothing on a lender's account may change what they owe us.
  */
 export const STRIPE_CONNECT_WEBHOOK_EVENTS = [
   "account.updated",
@@ -100,8 +102,6 @@ export const STRIPE_CONNECT_WEBHOOK_EVENTS = [
   "charge.dispute.closed",
   "payment_intent.succeeded",
   "payment_intent.payment_failed",
-  "invoice.payment_failed",
-  "invoice.paid",
 ] as const;
 
 export interface StripeConnectStatus {
@@ -328,15 +328,20 @@ export class StripeConnectService {
     }
   }
 
-  /** Stops new charges and autopay on the account. The account is remembered, so money already on its way is still recorded. */
-  async disconnectAccount(organizationId: number): Promise<void> {
+  /**
+   * Stops new charges and autopay on the account, and turns off the payment
+   * links borrowers were sent. The account is remembered, so money already on
+   * its way is still recorded.
+   */
+  async disconnectAccount(organizationId: number): Promise<PaymentLinksWithdrawn> {
     const connected = await storage.getOrganizationIntegration(organizationId, "stripe_connect");
     await storage.deleteOrganizationIntegration(organizationId, "stripe_connect");
     const accountId = connected?.credentials?.stripeConnectAccountId;
-    if (accountId) {
-      const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
-      await tellLenderAutopayStopped(organizationId, accountId);
-    }
+    if (!accountId) return { paymentLinksStillOn: 0, paymentLinksChecked: true };
+    const { tellLenderAutopayStopped } = await import("./lenderStripeNotices");
+    await tellLenderAutopayStopped(organizationId, accountId);
+    const { withdrawPaymentLinksOn } = await import("./borrower/notePaymentLink");
+    return withdrawPaymentLinksOn(organizationId, accountId);
   }
 
   async createSetupIntent(
@@ -500,52 +505,6 @@ export class StripeConnectService {
       case "payment_intent.payment_failed": {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
         await this.handleFailedPayment(paymentIntent);
-        break;
-      }
-
-      // ── Subscription billing failures → dunning flow ───────────────────
-      case "invoice.payment_failed": {
-        const invoice = event.data.object as Stripe.Invoice;
-        const customerId = typeof invoice.customer === "string" ? invoice.customer : (invoice.customer as any)?.id;
-        // See invoiceSubscriptionId: the old top-level field does not exist in
-        // the pinned API version, so this was always undefined.
-        const { invoiceSubscriptionId } = await import("../stripeClient");
-        const subscriptionId = invoiceSubscriptionId(invoice);
-        if (customerId) {
-          try {
-            // Find org by Stripe customer ID
-            const org = await storage.getOrganizationByStripeCustomerId(customerId);
-            if (org) {
-              const { dunningService } = await import("./dunning");
-              await dunningService.handlePaymentFailed(
-                org.id,
-                invoice.id,
-                subscriptionId ?? "",
-                invoice.amount_due ?? 0,
-                invoice.attempt_count ?? 1
-              );
-            }
-          } catch (err) {
-            logger.error(`[StripeWebhook] Dunning error for invoice ${invoice.id}`, err);
-          }
-        }
-        break;
-      }
-
-      case "invoice.paid": {
-        const invoice = event.data.object as Stripe.Invoice;
-        const customerId = typeof invoice.customer === "string" ? invoice.customer : (invoice.customer as any)?.id;
-        if (customerId) {
-          try {
-            const org = await storage.getOrganizationByStripeCustomerId(customerId);
-            if (org) {
-              const { dunningService } = await import("./dunning");
-              await dunningService.handlePaymentRecovered(org.id);
-            }
-          } catch (err) {
-            logger.error(`[StripeWebhook] Dunning recovery error`, err);
-          }
-        }
         break;
       }
 

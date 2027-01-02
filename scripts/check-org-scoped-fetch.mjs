@@ -173,7 +173,6 @@ const BASELINE_OFFENDERS = new Set([
   "server/storage/platformOpsRepo.ts::getBorrowerSession",
   "server/storage/commsRepo.ts::getCampaignByTrackingCode",
   "server/storage/commsRepo.ts::getCampaignResponsesCount",
-  "server/storage/agentWorkflowsRepo.ts::getDueScheduledTasks",
   "server/storage/supportOpsRepo.ts::getEscalatedCases",
   "server/storage/growthConfigRepo.ts::getFieldScoutPhotosByVisit",
   "server/storage/growthConfigRepo.ts::getFieldScoutVisit",
@@ -182,7 +181,7 @@ const BASELINE_OFFENDERS = new Set([
   "server/storage/gisRepo.ts::getParcelSnapshot",
   // (getPaxScheduledTasksDue entry removed 2026-12-02: the method was
   // deleted with the Pax scheduled-task store — K8-2 / FQ-3 PR 2. The
-  // canonical due sweep is getDueScheduledTasks, allowlisted above.)
+  // canonical due sweep, getDueScheduledTasks, joins its organization.)
   "server/storage/agentWorkflowsRepo.ts::getScheduledTask",
   "server/storage/mailRepo.ts::incrementMailingOrderPieces",
   // markNotificationRead removed 2026-08-06 (audit F-23-4): it now takes an
@@ -1976,7 +1975,6 @@ const RULE3_BASELINE = new Set([
   "server/services/paymentApplication/index.ts::applyPayment::suspenseBalances",
   "server/services/periodicStatements/index.ts::generateOneAcquiredStatement::periodicStatements",
   "server/services/periodicStatements/index.ts::generateOneStatement::periodicStatements",
-  "server/services/portfolioOptimizer.ts::analyzeDiversification::properties",
   "server/services/portfolioSentinel.ts::checkCompetitorActivity::marketMetrics",
   "server/services/portfolioSentinel.ts::checkMarketChanges::marketMetrics",
   // PKG-1 DSAR gate (2026-11-09) — founder-plane by design, NOT a tenant read.

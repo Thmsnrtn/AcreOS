@@ -65,6 +65,18 @@ function toHundredths(raw: string): number | null {
   return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
 }
 
+/**
+ * "0.125" → 12.5 — a dollar rate to cents, keeping the part of a cent. Moved by
+ * its digits, not multiplied, so what is sent is exactly what was typed. Up to
+ * six decimals; anything else is null.
+ */
+function rateToCents(raw: string): number | null {
+  const m = /^(\d*)(?:\.(\d{1,6}))?$/.exec(raw.trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  const frac = (m[2] ?? "").padEnd(2, "0");
+  return Number(`${m[1]}${frac.slice(0, 2)}.${frac.slice(2)}`);
+}
+
 /** The server's own words for a refusal; the generic message only when it said nothing. */
 function serverWords(e: unknown): string {
   if (e instanceof ApiError && typeof e.body?.message === "string" && e.body.message) return e.body.message;
@@ -89,40 +101,55 @@ export function UtilityBillbackDialog({
   const [shares, setShares] = useState<Record<string, string>>({});
 
   const billCents = toHundredths(bill);
-  const rateCents = toHundredths(rate);
+  const rateCents = rateToCents(rate);
   const shareBps = pads.map((p) => toHundredths(shares[p.id] ?? ""));
   const allShares = shareBps.every((b) => b != null);
   const shareTotal = shareBps.reduce<number>((s, b) => s + (b ?? 0), 0);
 
-  const ready =
-    utility !== "" &&
-    periodStart !== "" &&
-    periodEnd !== "" &&
-    periodEnd >= periodStart &&
-    (method === "submeter" ? rateCents != null : billCents != null) &&
-    (method !== "fixed_share" || allShares);
+  /** The first thing still missing or unreadable, or null when the split can be worked out. */
+  const notReady = (): string | null => {
+    if (utility === "") return "Choose the utility.";
+    if (periodStart === "" || periodEnd === "") return "Enter the period's start and end dates.";
+    if (periodEnd < periodStart) return "The period ends before it starts.";
+    if (method === "submeter") {
+      if (rate.trim() === "") return "Enter your rate per meter unit.";
+      return rateCents == null ? "Enter the rate in dollars with six decimals or fewer, like 0.125." : null;
+    }
+    if (bill.trim() === "") return "Enter the master bill.";
+    if (billCents == null) return "Enter the master bill as dollars and cents, like 1480.75.";
+    if (method === "fixed_share" && !allShares) {
+      const missing = pads.filter((_, i) => shareBps[i] == null).map((p) => p.label);
+      return `Enter a share for ${missing[0]}${missing.length > 1 ? ` and ${missing.length - 1} more` : ""}, with two decimals or fewer.`;
+    }
+    return null;
+  };
+  const why = notReady();
 
+  const common = { utilityKind: utility, periodStart, periodEnd };
+  /** What the form asks for right now. */
+  const asked = JSON.stringify(
+    method === "submeter"
+      ? { ...common, method: "submeter", ratePerUnitCents: rateCents }
+      : method === "fixed_share"
+        ? {
+            ...common,
+            method: "fixed_share",
+            masterBillCents: billCents,
+            fixedShareBpsByUnitId: Object.fromEntries(pads.map((p, i) => [p.id, shareBps[i]])),
+          }
+        : { ...common, method: "rubs", basis: "equal", masterBillCents: billCents },
+  );
   const generate = useMutation({
-    mutationFn: async (): Promise<GenerateResult> => {
-      const common = { utilityKind: utility, periodStart, periodEnd };
-      const body =
-        method === "submeter"
-          ? { ...common, method: "submeter", ratePerUnitCents: rateCents }
-          : method === "fixed_share"
-            ? {
-                ...common,
-                method: "fixed_share",
-                masterBillCents: billCents,
-                fixedShareBpsByUnitId: Object.fromEntries(pads.map((p, i) => [p.id, shareBps[i]])),
-              }
-            : { ...common, method: "rubs", basis: "equal", masterBillCents: billCents };
-      return (await apiRequest("POST", `/api/properties/${propertyId}/utility-billback/generate`, body)).json();
-    },
+    mutationFn: async (request: string): Promise<GenerateResult> =>
+      (await apiRequest("POST", `/api/properties/${propertyId}/utility-billback/generate`, JSON.parse(request))).json(),
     // Generating freezes a statement per billed pad: the property's saved bills are stale now.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [`/api/properties/${propertyId}/utility-bills`] }),
   });
 
-  const result = generate.data;
+  // An answer belongs to what was asked. Once the form says something else, the
+  // split and its statements are off the screen, so they can't be printed for it.
+  const outOfDate = generate.variables !== undefined && generate.variables !== asked;
+  const result = outOfDate ? undefined : generate.data;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -180,7 +207,10 @@ export function UtilityBillbackDialog({
               {method === "submeter" ? (
                 <div>
                   <Label htmlFor="billback-rate" className="text-xs">Your rate per meter unit ($)</Label>
-                  <Input id="billback-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 mt-1" placeholder="e.g. 0.05" />
+                  <Input id="billback-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 mt-1" placeholder="e.g. 0.125" aria-describedby="billback-rate-help" />
+                  <p id="billback-rate-help" className="mt-1 text-micro text-muted-foreground">
+                    Up to six decimals. Each pad's amount is rounded to the cent once.
+                  </p>
                 </div>
               ) : (
                 <div>
@@ -214,13 +244,22 @@ export function UtilityBillbackDialog({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-micro text-muted-foreground">A statement is saved for each billed pad. Nothing is posted.</p>
-              <Button size="sm" disabled={!ready || generate.isPending} onClick={() => generate.mutate()} data-testid="billback-generate">
+              <p id="billback-why" role="status" className="text-micro text-muted-foreground" data-testid="billback-why">
+                {why ?? "A statement is saved for each billed pad. Nothing is posted."}
+              </p>
+              <Button size="sm" disabled={why !== null || generate.isPending} onClick={() => generate.mutate(asked)} aria-describedby="billback-why" data-testid="billback-generate">
                 Work out the split
               </Button>
             </div>
 
-            {generate.isError && (
+            {outOfDate && generate.data && (
+              <p role="status" className="text-xs text-acr-warning" data-testid="billback-out-of-date">
+                You changed something after working out the split, so it was taken off the screen. Work it out again to
+                see and print it. The statements saved before stay saved until you do.
+              </p>
+            )}
+
+            {generate.isError && !outOfDate && (
               <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="billback-refusal">
                 <p className="font-medium">This split can't be produced</p>
                 <p className="mt-1">{serverWords(generate.error)}</p>

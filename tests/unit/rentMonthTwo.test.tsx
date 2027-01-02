@@ -40,7 +40,7 @@ const PAST_NAME = "12 Oak St, Austin · unit 3B · Sam Ortiz and Lee Chan";
 const LEFT_NAME = "9 Elm Ave, Austin · whole property · Dana Reyes";
 const none = { returned: null, statement: null, kept: [] };
 const base = {
-  propertyId: 42, unitLabel: "3B", startDate: "2025-11-01", monthlyRentCents: 140_000, rentDueDayOfMonth: 1,
+  propertyId: 42, unitLabel: "3B", startDate: "2025-11-01", monthlyRentCents: 140_000, currentRentCents: 140_000, rentDueDayOfMonth: 1,
   securityDepositCents: 150_000, isSection8: false, state: "TX", versionNumber: 1, pastEnd: null,
 };
 const pastEnd = { endDate: "2026-10-31", rentPostedThrough: "2026-10-01" };
@@ -255,6 +255,26 @@ describe("the deposit clock", () => {
     expect(row).toContain("$1,200.50 returned to the tenant on 2026-11-15");
     expect(row).toContain("$199.50 kept: Carpet cleaning");
     expect(row).toContain("$100.00 of the deposit is not recorded as returned or kept");
+  });
+
+  // 2026-12-28: this page counted from the lease's end date alone, so an
+  // earlier walk-through left it showing a later deadline than the stored one.
+  it("counts from the date the server names, and says which record it came from", async () => {
+    await mount("rent-roll");
+    expect(byId(`deposit-deadline-${LEFT}`)?.textContent).toBe("2026-11-30");
+    expect(byId(`deposit-clock-${LEFT}`)?.textContent).toContain("Move-out is the lease's recorded end date.");
+    leases = leases.map((l) => (l.id === LEFT ? { ...l, moveOut: { moveOutDate: "2026-10-20", basis: "move_out_inspection" } } : l));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["/api/leases"] }); });
+    await flush();
+    expect(byId(`deposit-deadline-${LEFT}`)?.textContent).toBe("2026-11-19");
+    expect(byId(`deposit-clock-${LEFT}`)?.textContent).toContain("Move-out is the day of your move-out inspection.");
+  });
+
+  it("every lease that has started offers its inspections, and a draft does not", async () => {
+    leases = [...leases, { ...leases[0], id: "draft-1", status: "draft", pastEnd: null }];
+    await mount("leases");
+    for (const id of [PAST, LEFT, ZERO]) expect(byId(`inspections-${id}`), id).not.toBeNull();
+    expect(byId("inspections-draft-1")).toBeNull();
   });
 
   it("a record can be corrected or cleared, and a refusal is shown in the form", async () => {

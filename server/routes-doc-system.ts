@@ -3,12 +3,12 @@ import { appOrigin } from "./utils/appOrigin";
 import { SIGNER_CONSENT_TEXT } from "@shared/esign/signerConsent";
 import { storage } from "./storage";
 import { checkOperatorStatusChange } from "./services/documents/operatorStatusChange";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import { z } from "zod";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { usageMeteringService, creditService } from "./services/credits";
-import { contractAssignments, deals, properties, leads, organizations } from "@shared/schema";
+import { contractAssignments, deals, generatedDocuments, properties, leads, organizations, teamMembers } from "@shared/schema";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { format as formatDate } from "date-fns";
 import { logger } from "./utils/logger";
@@ -20,7 +20,7 @@ import {
   unverifiedDisclosureMessage,
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
-import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
+import { loadSigningProgress, ownSignatureRefusal, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import {
@@ -40,6 +40,8 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
+import { blanksRefusal, fieldsIn, fillTemplate, missingFieldsMessage, type MissingField } from "./services/documents/fillTemplate";
+import { centsFromDecimal, formatCents } from "@shared/finance/cents";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -86,12 +88,24 @@ function signingLink(base: string, docId: number, signer: RosterSigner, token: s
  * reopen the bypass.
  */
 export function isAssignmentTemplate(template: { type?: string | null; name?: string | null; content?: string | null }): boolean {
-  const type = (template.type ?? "").toLowerCase();
-  if (/assign/.test(type)) return true;
-  const name = (template.name ?? "").toLowerCase();
-  if (/\bassignment\b/.test(name) && /contract|agreement/.test(name)) return true;
+  if (isNamedAnAssignment(template)) return true;
   const content = template.content ?? "";
   return /\bassignor\b/i.test(content) || /assignment\s+of\s+(?:the\s+)?(?:real\s+estate\s+|purchase\s+)?(?:contract|agreement)/i.test(content);
+}
+
+function isNamedAnAssignment(template: { type?: string | null; name?: string | null }): boolean {
+  if (/assign/.test((template.type ?? "").toLowerCase())) return true;
+  const name = (template.name ?? "").toLowerCase();
+  return /\bassignment\b/.test(name) && /contract|agreement/.test(name);
+}
+
+/**
+ * Whether the document passes a purchase contract on, so the original seller and
+ * price belong on it. Narrower than the gate above on purpose: an ordinary sale
+ * contract with an "assignment of this agreement" clause must not name either.
+ */
+function passesOnThePurchase(template: { type?: string | null; name?: string | null; content?: string | null }): boolean {
+  return isNamedAnAssignment(template) || fieldsIn(template.content ?? "").some((f) => f.toLowerCase() in ASSIGNMENT_PARTY_HINTS);
 }
 
 /**
@@ -110,72 +124,95 @@ function withAcreosDocumentLegend(
 }
 
 /**
- * The two parties an assignment cannot be drafted without. Migration 0284
- * relabelled the seeded template's parties to {{assignor_name}} /
- * {{assignee_name}}, but nothing resolved either, so every generated
- * assignment printed the raw braces where the parties' names belong.
- *
- * Same rule as the canonical contract assembler
- * (server/services/contracts/contractAssembly.ts): the Assignor is the
- * original BUYER — the org's legal entity name, never its display name —
- * and the Assignee is the assignment record's end buyer. A party that is
- * unknown is NAMED and the document is refused; it is never left as
- * `{{assignor_name}}` on a contract.
+ * The two parties an assignment cannot be drafted without. The Assignor is the
+ * original BUYER, the org's legal entity name and never its display name; the
+ * Assignee is the assignment record's end buyer (same rule as the canonical
+ * assembler, server/services/contracts/contractAssembly.ts). They are needed
+ * whatever the template's own list says about them.
  */
-export const ASSIGNMENT_PARTY_FIELDS = [
-  { field: "assignor_name", label: "Assignor's legal entity name", fixAt: "Settings → Organization → legal entity name" },
-  { field: "assignee_name", label: "End buyer (assignee) name", fixAt: "Deal → Assignment → End buyer" },
-] as const;
+const ASSIGNMENT_PARTY_HINTS = {
+  assignor_name: { label: "Assignor's legal entity name", fixAt: "Settings → Organization → legal entity name" },
+  assignee_name: { label: "End buyer (assignee) name", fixAt: "Deal → Assignment → End buyer" },
+} as const;
 
-export function missingAssignmentParties(
-  template: { content?: string | null },
-  vars: Record<string, unknown>,
-): Array<{ field: string; label: string; fixAt: string }> {
-  const content = template.content ?? "";
-  return ASSIGNMENT_PARTY_FIELDS.filter(({ field }) => {
-    if (!new RegExp(`\\{\\{\\s*${field}\\s*\\}\\}`, "i").test(content)) return false;
-    const v = vars[field];
-    return typeof v !== "string" || v.trim() === "";
-  }).map((f) => ({ ...f }));
+type WhatIsKnown = { values: Record<string, string>; hints: Record<string, { label?: string; fixAt: string }> };
+
+/** A template as its document, or the fields it still needs. Both writers (single and package) use this. */
+function documentFrom(
+  template: { content: string; variables?: unknown; isSystemTemplate?: boolean | null },
+  known: WhatIsKnown,
+  typed: unknown,
+): { ok: true; content: string; variables: Record<string, string> } | { ok: false; missing: MissingField[] } {
+  // What the person typed wins; a box left empty is not an answer.
+  const answers = new Map(Object.entries(known.values));
+  for (const [name, value] of Object.entries(typed && typeof typed === "object" ? typed : {})) {
+    if ((typeof value === "string" || typeof value === "number") && String(value).trim() !== "") answers.set(name, String(value));
+  }
+  const variables = Object.fromEntries(answers);
+  const declared = (Array.isArray(template.variables) ? template.variables : []).map((v) =>
+    v?.name in ASSIGNMENT_PARTY_HINTS ? { ...v, required: true } : v,
+  );
+  const filled = fillTemplate({ content: template.content, variables: declared }, variables, { ...known.hints, ...ASSIGNMENT_PARTY_HINTS });
+  if (!filled.ok) return filled;
+  return { ok: true, content: withAcreosDocumentLegend(template, filled.content), variables };
 }
 
 type AssignmentGateOutcome =
   | { ok: true }
   | { ok: false; status: 409 | 503; body: { error: string; message: string; statusCode: number } & Record<string, unknown> };
 
+/** What a template may call the state its property is in. */
+const PROPERTY_STATE_FIELDS = new Set(["state", "property_state", "property.state"]);
+
 /**
- * Run the wholesaler state-rule check for an assignment template. An
+ * Every state an assignment is about: the one on the property's record and any
+ * that was typed. A typed one is checked as well as the record's, never instead
+ * of it. Nothing to go on is one unnamed state, which the rules warn about.
+ */
+function statesOf(known: WhatIsKnown, typed: unknown): (string | undefined)[] {
+  const named = Object.entries(typed && typeof typed === "object" ? typed : {}).filter(([name]) => PROPERTY_STATE_FIELDS.has(name.trim().toLowerCase()));
+  const states = [known.values.state, ...named.map(([, value]) => value)].map((v) => String(v ?? "").trim().toUpperCase()).filter(Boolean);
+  return states.length > 0 ? [...new Set(states)] : [undefined];
+}
+
+/**
+ * Run the wholesaler state-rule check for an assignment template, over every
+ * state it is about: one that blocks blocks it, whatever the others say. An
  * acknowledged warn is RECORDED (audit_log) before generation proceeds, and
  * refused when it cannot be recorded (wholesale package, Leg 3).
  */
 async function assignmentComplianceGate(
-  state: string | undefined,
+  states: readonly (string | undefined)[],
   ackComplianceWarning: boolean,
   ack: Omit<ComplianceAckContext, "state">,
 ): Promise<AssignmentGateOutcome> {
   const { checkAssignmentCompliance } = await import("./routes-wholesaler-rules");
-  const result = await checkAssignmentCompliance(state);
-  if (result.blocked) {
+  const checked: { state: string | undefined; result: Awaited<ReturnType<typeof checkAssignmentCompliance>> }[] = [];
+  for (const state of states) checked.push({ state, result: await checkAssignmentCompliance(state) });
+  const blocked = checked.find((c) => c.result.blocked)?.result;
+  if (blocked) {
     return {
       ok: false,
       status: 409,
       body: {
         error: "wholesaler_compliance_blocked",
-        message: result.summary,
-        recommendation: result.recommendation,
-        citation: result.citation,
-        attorneyReviewed: result.attorneyReviewed,
+        message: blocked.summary,
+        recommendation: blocked.recommendation,
+        citation: blocked.citation,
+        attorneyReviewed: blocked.attorneyReviewed,
         statusCode: 409,
       },
     };
   }
-  if (result.warn && !ackComplianceWarning) {
+  const warned = checked.filter((c) => c.result.warn);
+  if (warned.length > 0 && !ackComplianceWarning) {
+    const { result } = warned[0];
     return {
       ok: false,
       status: 409,
       body: {
         error: "wholesaler_compliance_warn",
-        message: result.summary,
+        message: warned.map((w) => w.result.summary).join(" "),
         recommendation: result.recommendation,
         citation: result.citation,
         attorneyReviewed: result.attorneyReviewed,
@@ -184,7 +221,7 @@ async function assignmentComplianceGate(
       },
     };
   }
-  if (result.warn) {
+  for (const { state, result } of warned) {
     try {
       await recordComplianceAck({ ...ack, state }, result);
     } catch (err) {
@@ -245,6 +282,18 @@ async function mayPutInPackage(req: AuthenticatedRequest, named: { dealId?: unkn
   return true;
 }
 
+/** Versions with the name of the teammate who saved each, never the id they sign in with. */
+async function withSavers<T extends { createdBy: string | null }>(orgId: number, versions: T[]): Promise<T[]> {
+  const ids = [...new Set(versions.map((v) => v.createdBy).filter((id): id is string => !!id))];
+  if (ids.length === 0) return versions;
+  const people = await db
+    .select({ userId: teamMembers.userId, name: teamMembers.displayName, email: teamMembers.email })
+    .from(teamMembers)
+    .where(and(eq(teamMembers.organizationId, orgId), inArray(teamMembers.userId, ids)));
+  const names = new Map(people.map((p) => [p.userId, p.name || p.email]));
+  return versions.map((v) => ({ ...v, createdBy: names.get(v.createdBy ?? "") ?? null }));
+}
+
 /** For what is kept beside a document. Never true, and nothing is read, for someone who sees every lead. */
 const isHiddenDocument = async (req: AuthenticatedRequest, id: number): Promise<boolean> =>
   !!(await leadViewerForRequest(req)).scope && !(await documentFor(req, id));
@@ -256,30 +305,70 @@ async function signaturesFor<T extends { documentId: number | null }>(req: Authe
   return shown;
 }
 
+/** An amount as it is printed on a document: `$8,500`, or `$8,500.50` when there are cents. */
+const printedAmount = (amount: string | number): string => formatCents(centsFromDecimal(amount)).replace(/\.00$/, "");
+
+/** A person's details under one role: `seller_name`, `seller_email`, ... */
+function partyFields(role: string, lead: typeof leads.$inferSelect): Record<string, string> {
+  return {
+    [`${role}_name`]: [lead.firstName, lead.lastName].filter(Boolean).join(" "),
+    [`${role}_first_name`]: lead.firstName ?? "",
+    [`${role}_last_name`]: lead.lastName ?? "",
+    [`${role}_email`]: lead.email ?? "",
+    [`${role}_phone`]: lead.phone ?? "",
+    [`${role}_address`]: [lead.address, lead.city, lead.state, lead.zip].filter(Boolean).join(", "),
+  };
+}
+
+/** A property already in the customer's hands: whether a paper about it buys or sells is not ours to guess. */
+const HELD_PROPERTY_STATUSES = new Set(["owned", "listed", "sold"]);
+
 /**
- * Resolve standard context variables from deal/property context.
- * Maps DB fields to the {{variable_name}} namespace used in templates.
+ * What the deal, the property and the company say, under the {{variable_name}}
+ * names templates use.
+ *
+ * Which side of the trade the customer is on decides who is named and which
+ * price is printed. On a SALE the customer's company is the seller and the price
+ * is the deal's; the property's own purchase price and seller are what the
+ * customer paid and whom they bought from, and neither belongs on a buyer's
+ * paper. An assignment is the exception: it is about the purchase contract, so
+ * it names that seller and that price whichever deal it is made from.
  */
 async function resolveContextVariables(
   orgId: number,
   dealId: number | null | undefined,
   propertyId: number | null | undefined,
   viewer: LeadViewer,
-): Promise<Record<string, string>> {
+  forAssignment: boolean,
+): Promise<WhatIsKnown> {
   const ctx: Record<string, string> = {};
+  const hints: WhatIsKnown["hints"] = {};
 
-  // Assignor = the original buyer = this org's LEGAL entity name. The display
-  // name is not a legal party name (contractAssembly.ts uses the same field);
-  // unset stays unset so the assignment refusal can name it.
-  try {
-    const [org] = await db
-      .select({ legalEntityName: organizations.legalEntityName })
-      .from(organizations)
-      .where(eq(organizations.id, orgId))
-      .limit(1);
-    const legal = org?.legalEntityName?.trim();
-    if (legal) ctx['assignor_name'] = legal;
-  } catch { /* org lookup failure leaves the assignor unresolved — refused downstream */ }
+  // The company, as a party: its LEGAL entity name. The display name is not a
+  // legal party name (contractAssembly.ts uses the same field); unset stays
+  // unset, so the refusal can say where to fill it in.
+  const [org] = await db
+    .select({ name: organizations.name, legalEntityName: organizations.legalEntityName, settings: organizations.settings })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  const legalName = org?.legalEntityName?.trim() ?? "";
+  const company = {
+    name: org?.name ?? "",
+    email: org?.settings?.companyEmail ?? "",
+    phone: org?.settings?.companyPhone ?? "",
+    address: org?.settings?.companyAddress ?? "",
+  };
+  for (const [k, v] of Object.entries(company)) ctx[`company_${k}`] = v;
+  if (legalName) ctx['assignor_name'] = legalName;
+  /** The company under a role on the paper. */
+  const companyAs = (role: "seller" | "buyer") => {
+    ctx[`${role}_name`] = legalName;
+    ctx[`${role}_email`] = company.email;
+    ctx[`${role}_phone`] = company.phone;
+    ctx[`${role}_address`] = company.address;
+    hints[`${role}_name`] = { label: `${role === "seller" ? "Seller" : "Buyer"}'s legal name (your company)`, fixAt: "Settings → Organization → legal entity name" };
+  };
 
   // Resolve property context
   let propId = propertyId;
@@ -293,78 +382,97 @@ async function resolveContextVariables(
     }
   }
 
-  if (propId) {
-    const [prop] = await db.select().from(properties).where(and(eq(properties.id, propId), eq(properties.organizationId, orgId))).limit(1);
-    if (prop) {
-      ctx['property_address'] = [prop.address, prop.city, prop.state, prop.zip].filter(Boolean).join(', ') || '';
-      ctx['property_county'] = prop.county ?? '';
-      ctx['property_state'] = prop.state ?? '';
-      ctx['property_acres'] = prop.sizeAcres != null ? String(prop.sizeAcres) : '';
-      ctx['county'] = prop.county ?? '';
-      ctx['state'] = prop.state ?? '';
-      ctx['acres'] = prop.sizeAcres != null ? String(prop.sizeAcres) : '';
-      ctx['apn'] = prop.apn ?? '';
-      // Seeded templates (assignment, deed) use {{parcel_number}}; only the
-      // package path set it.
-      if (prop.apn) ctx['parcel_number'] = prop.apn;
-      ctx['zoning'] = prop.zoning ?? '';
+  const [prop] = propId
+    ? await db.select().from(properties).where(and(eq(properties.id, propId), eq(properties.organizationId, orgId))).limit(1)
+    : [];
+  const side: "buying" | "selling" | "unsaid" =
+    forAssignment ? "buying"
+    : deal ? (deal.type === "disposition" ? "selling" : "buying")
+    : prop && HELD_PROPERTY_STATUSES.has(prop.status) ? "unsaid"
+    : "buying";
 
-      if (prop.purchasePrice) ctx['purchase_price'] = `$${Number(prop.purchasePrice).toLocaleString()}`;
-      if (prop.listPrice) ctx['list_price'] = `$${Number(prop.listPrice).toLocaleString()}`;
-      if (prop.marketValue) ctx['market_value'] = `$${Number(prop.marketValue).toLocaleString()}`;
+  if (prop) {
+    ctx['property_address'] = [prop.address, prop.city, prop.state, prop.zip].filter(Boolean).join(', ') || '';
+    ctx['property_county'] = prop.county ?? '';
+    ctx['property_state'] = prop.state ?? '';
+    ctx['property_city'] = prop.city ?? '';
+    ctx['property_zip'] = prop.zip ?? '';
+    ctx['property_acres'] = prop.sizeAcres != null ? String(prop.sizeAcres) : '';
+    ctx['acreage'] = ctx['property_acres'];
+    ctx['county'] = prop.county ?? '';
+    ctx['state'] = prop.state ?? '';
+    ctx['acres'] = ctx['property_acres'];
+    ctx['apn'] = prop.apn ?? '';
+    ctx['parcel_number'] = prop.apn ?? '';
+    ctx['legal_description'] = prop.legalDescription ?? '';
+    ctx['zoning'] = prop.zoning ?? '';
+    hints['legal_description'] = { label: "Legal description", fixAt: `Property #${prop.id} → Legal description` };
+    if (side === "buying") hints['seller_name'] = { label: "Seller's full legal name", fixAt: `Property #${prop.id} → Seller contact` };
 
-      // Seller
-      if (prop.sellerId) {
-        // TENANT SCOPE (2026-09-04): keyed on prop.sellerId ALONE. The id is
-        // a foreign key on a property row, and PUT /api/properties/:id spreads
-        // req.body into the update, so a customer could point their OWN
-        // property's sellerId at ANOTHER organization's lead and then render a
-        // document — lifting that lead's name, email and phone into the
-        // output. Two steps, both available to any signed-in customer. The
-        // org predicate makes the second step return nothing.
-        const [seller] = await db
-          .select()
-          .from(leads)
-          .where(and(eq(leads.id, prop.sellerId), eq(leads.organizationId, prop.organizationId)))
-          .limit(1);
-        if (seller) {
-          ctx['seller_name'] = [seller.firstName, seller.lastName].filter(Boolean).join(' ');
-          ctx['seller_first_name'] = seller.firstName ?? '';
-          ctx['seller_last_name'] = seller.lastName ?? '';
-          ctx['seller_email'] = seller.email ?? '';
-          ctx['seller_phone'] = seller.phone ?? '';
-        }
-      }
+    if (prop.purchasePrice && side === "buying") ctx['purchase_price'] = printedAmount(prop.purchasePrice);
+    if (prop.listPrice) ctx['list_price'] = printedAmount(prop.listPrice);
+    if (prop.marketValue) ctx['market_value'] = printedAmount(prop.marketValue);
+    if (prop.assessedValue) ctx['assessed_value'] = printedAmount(prop.assessedValue);
 
-      // Buyer
-      if (prop.buyerId) {
-        // Same shape, same fix as the seller read above.
-        const [buyer] = await db
-          .select()
-          .from(leads)
-          .where(and(eq(leads.id, prop.buyerId), eq(leads.organizationId, prop.organizationId)))
-          .limit(1);
-        if (buyer) {
-          ctx['buyer_name'] = [buyer.firstName, buyer.lastName].filter(Boolean).join(' ');
-          ctx['buyer_first_name'] = buyer.firstName ?? '';
-          ctx['buyer_last_name'] = buyer.lastName ?? '';
-          ctx['buyer_email'] = buyer.email ?? '';
-          ctx['buyer_phone'] = buyer.phone ?? '';
-        }
+    // TENANT SCOPE (2026-09-04): keyed on prop.sellerId ALONE. The id is
+    // a foreign key on a property row, and PUT /api/properties/:id spreads
+    // req.body into the update, so a customer could point their OWN
+    // property's sellerId at ANOTHER organization's lead and then render a
+    // document — lifting that lead's name, email and phone into the
+    // output. Two steps, both available to any signed-in customer. The
+    // org predicate makes the second step return nothing.
+    if (prop.sellerId && side === "buying") {
+      const [seller] = await db
+        .select()
+        .from(leads)
+        .where(and(eq(leads.id, prop.sellerId), eq(leads.organizationId, prop.organizationId)))
+        .limit(1);
+      if (seller) Object.assign(ctx, partyFields("seller", seller), partyFields("contact", seller));
+    }
+    // The person the property is being sold to. On a purchase the buyer is the company.
+    if (prop.buyerId && (forAssignment || side !== "buying")) {
+      // Same shape, same fix as the seller read above.
+      const [buyer] = await db
+        .select()
+        .from(leads)
+        .where(and(eq(leads.id, prop.buyerId), eq(leads.organizationId, prop.organizationId)))
+        .limit(1);
+      if (buyer) {
+        Object.assign(ctx, partyFields("buyer", buyer));
+        if (side === "selling") Object.assign(ctx, partyFields("contact", buyer));
       }
     }
   }
 
   // Deal-level fields
   if (deal) {
-    if (deal.offerAmount) ctx['offer_amount'] = `$${Number(deal.offerAmount).toLocaleString()}`;
-    if (deal.acceptedAmount) ctx['accepted_amount'] = `$${Number(deal.acceptedAmount).toLocaleString()}`;
-    if (deal.acceptedAmount || deal.offerAmount) {
-      ctx['purchase_price'] = ctx['purchase_price'] || `$${Number(deal.acceptedAmount || deal.offerAmount).toLocaleString()}`;
+    if (side === "selling") companyAs("seller");
+    else if (!forAssignment) companyAs("buyer");
+
+    if (deal.offerAmount) ctx['offer_amount'] = printedAmount(deal.offerAmount);
+    if (deal.acceptedAmount) ctx['accepted_amount'] = printedAmount(deal.acceptedAmount);
+    // The deal's own price, before anything kept on the property. An assignment
+    // made from a sale deal is still about what the purchase contract says.
+    const dealPrice = ctx['accepted_amount'] || ctx['offer_amount'];
+    if (dealPrice && !(forAssignment && deal.type === "disposition")) ctx['purchase_price'] = dealPrice;
+    if (!(forAssignment && deal.type === "disposition")) {
+      hints['purchase_price'] = { label: side === "selling" ? "Sale price" : "Purchase price", fixAt: `Deal #${deal.id} → Accepted amount` };
+    } else if (prop) {
+      hints['purchase_price'] = { label: "Original purchase price", fixAt: `Property #${prop.id} → Purchase price` };
     }
     if (deal.closingDate) ctx['closing_date'] = formatDate(new Date(deal.closingDate), 'MMMM d, yyyy');
+    hints['closing_date'] = { label: "Closing date", fixAt: `Deal #${deal.id} → Closing date` };
     ctx['deal_type'] = deal.type ?? '';
     ctx['deal_status'] = deal.status ?? '';
+    // deals has no name column; this is what the deal is.
+    ctx['deal_name'] = `${deal.type ?? "Deal"} #${deal.id}`;
+    const what = prop?.address || (prop?.apn ? `parcel ${prop.apn}` : "");
+    ctx['deal_title'] = what ? `${deal.type === "disposition" ? "Sale" : "Purchase"} of ${what}` : ctx['deal_name'];
+
+    if (forAssignment) {
+      hints['assignment_fee'] = { label: "Assignment fee", fixAt: "Deal → Assignment → Fee" };
+      hints['original_contract_date'] = { label: "Original contract date", fixAt: "Deal → Assignment → Original contract date" };
+    }
 
     // W6.1 — Assignment Contract auto-fill. The system template's
     // assignment_fee / original_contract_date merge vars were never
@@ -386,13 +494,13 @@ async function resolveContextVariables(
         .limit(1);
       // An end buyer who is someone else's lead is left out, so the assignment is refused for want of its assignee.
       if (assignment && (await mayOpenRecord(orgId, viewer, { dealId: deal.id, assignmentId: assignment.id }))) {
-        ctx['assignment_fee'] = `$${(assignment.assignmentFeeCents / 100).toLocaleString()}`;
+        ctx['assignment_fee'] = printedAmount(assignment.assignmentFeeCents / 100);
         if (assignment.originalContractDate) {
           ctx['original_contract_date'] = formatDate(new Date(assignment.originalContractDate), 'MMMM d, yyyy');
         }
         const endBuyer = assignment.endBuyerName?.trim();
         if (endBuyer) ctx['assignee_name'] = endBuyer;
-        if (!ctx['buyer_name'] && endBuyer) {
+        if (!ctx['buyer_name'] && endBuyer && (forAssignment || side === "selling")) {
           ctx['buyer_name'] = endBuyer;
         }
       }
@@ -403,7 +511,7 @@ async function resolveContextVariables(
   ctx['today'] = formatDate(clock.now(), 'MMMM d, yyyy');
   ctx['today_short'] = formatDate(clock.now(), 'MM/dd/yyyy');
 
-  return ctx;
+  return { values: ctx, hints };
 }
 
 export function registerDocSystemRoutes(app: Express): void {
@@ -541,7 +649,7 @@ export function registerDocSystemRoutes(app: Express): void {
         ...(content && { content }),
         ...(variables && { variables }),
         ...(isActive !== undefined && { isActive }),
-      });
+      }, req.user?.id);
 
       res.json(updated);
     } catch (error) {
@@ -584,7 +692,7 @@ export function registerDocSystemRoutes(app: Express): void {
         ...(content && { content }),
         ...(variables && { variables }),
         ...(isActive !== undefined && { isActive }),
-      });
+      }, req.user?.id);
 
       res.json(updated);
     } catch (error) {
@@ -745,8 +853,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Invalid template ID");
       }
 
-      const versions = await storage.getDocumentVersions(org.id, id, "template");
-      res.json(versions);
+      res.json(await withSavers(org.id, await storage.getDocumentVersions(org.id, id, "template")));
     } catch (error) {
       logger.error("Get template versions error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -805,7 +912,7 @@ export function registerDocSystemRoutes(app: Express): void {
       }
 
       const versions = (await isHiddenDocument(req, id)) ? [] : await storage.getDocumentVersions(org.id, id, "generated");
-      res.json(versions);
+      res.json(await withSavers(org.id, versions));
     } catch (error) {
       logger.error("Get document versions error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -889,7 +996,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Version not found");
       }
 
-      const result = await storage.restoreDocumentVersion(org.id, versionId);
+      const result = await storage.restoreDocumentVersion(org.id, versionId, req.user?.id);
 
       if (!result.success) {
         return Errors.badRequest(res, result.message);
@@ -946,8 +1053,8 @@ export function registerDocSystemRoutes(app: Express): void {
       const dealId = req.query.dealId ? parseInt(req.query.dealId as string) : null;
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : null;
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: dealId || null, propertyId: propertyId || null }))) return Errors.notFound(res, dealId ? "Deal" : "Property");
-      const ctx = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req));
-      res.json(ctx);
+      const { values } = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req), false);
+      res.json(values);
     } catch (error) {
       logger.error("Resolve context error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1012,11 +1119,8 @@ export function registerDocSystemRoutes(app: Express): void {
 
       // Auto-resolve context from deal/property, merge with caller-supplied variables
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { dealId: dealId || null, propertyId: propertyId || null }))) return Errors.notFound(res, dealId ? "Deal" : "Property");
-      const resolvedCtx = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req));
-      const mergedVars: Record<string, string> = {
-        ...resolvedCtx,
-        ...(variables && typeof variables === 'object' ? variables : {}),
-      };
+      const known = await resolveContextVariables(org.id, dealId, propertyId, await leadViewerForRequest(req), passesOnThePurchase(template));
+      const made = documentFrom(template, known, variables);
 
       // ── W-1: Wholesaler state-rule compliance gate ─────────────────────
       // Trey's deal-killer: "If RangeMeridian lets me generate and send an
@@ -1026,7 +1130,7 @@ export function registerDocSystemRoutes(app: Express): void {
       // but assignment may still be permissible.
       if (isAssignmentTemplate(template)) {
         const gate = await assignmentComplianceGate(
-          mergedVars.state || mergedVars.property_state,
+          statesOf(known, variables),
           !!ackComplianceWarning,
           {
             organizationId: org.id,
@@ -1040,22 +1144,8 @@ export function registerDocSystemRoutes(app: Express): void {
           const { error, message, statusCode: _statusCode, ...fields } = gate.body;
           return sendErrorWithFields(res, gate.status, error, message, fields);
         }
-        const missing = missingAssignmentParties(template, mergedVars);
-        if (missing.length > 0) {
-          return Errors.unprocessable(
-            res,
-            `Cannot draft this assignment without: ${missing.map((m) => m.label).join(", ")}.`,
-            { missing },
-          );
-        }
       }
-
-      let generatedContent = template.content;
-      for (const [key, value] of Object.entries(mergedVars)) {
-        const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
-        generatedContent = generatedContent.replace(regex, String(value));
-      }
-      generatedContent = withAcreosDocumentLegend(template, generatedContent);
+      if (!made.ok) return Errors.unprocessable(res, missingFieldsMessage(made.missing), { missing: made.missing });
 
       const document = await storage.createGeneratedDocument({
         organizationId: org.id,
@@ -1064,8 +1154,8 @@ export function registerDocSystemRoutes(app: Express): void {
         propertyId: propertyId || null,
         name: name || `${template.name} - ${clock.now().toLocaleDateString()}`,
         type: template.type,
-        content: generatedContent,
-        variables: mergedVars,
+        content: made.content,
+        variables: made.variables,
         status: "draft",
         generatedBy: user?.id,
       });
@@ -1092,6 +1182,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.notFound(res, "Document");
       }
 
+      const user = req.user;
       const { name, content, status, signers } = req.body;
 
       // §6.2 / §7.6: a seller follow-up draft is created, never edited. A
@@ -1144,6 +1235,7 @@ export function registerDocSystemRoutes(app: Express): void {
           ...(signers && { signers }),
         },
         org.id,
+        user?.id,
       );
 
       res.json(updated);
@@ -1182,10 +1274,6 @@ export function registerDocSystemRoutes(app: Express): void {
         if (targetDoc.type === SELLER_FOLLOW_UP_DRAFT_TYPE) {
           return Errors.unprocessable(res, "A follow-up draft is not a signable document.");
         }
-        // A signature moves the document on, which would put a withdrawn one back out.
-        if (targetDoc.status === "cancelled" || targetDoc.status === "archived") {
-          return Errors.conflict(res, `This document is ${targetDoc.status}, so it can't be signed.`);
-        }
       }
 
       // ── An operator may sign for themselves, never for a counterparty ─────
@@ -1221,47 +1309,77 @@ export function registerDocSystemRoutes(app: Express): void {
       // any subsequent mutation of the content will not match the stored hash.
       // The public signing route records the same hash through the same
       // function (services/esign/contentIntegrity.ts).
-      let documentContentHash: string | null = null;
-      if (documentId) {
-        const targetDoc = await storage.getGeneratedDocument(org.id, documentId);
-        documentContentHash = hashDocumentContent(targetDoc?.content);
-      }
-
-      const signature = await storage.createSignature({
-        organizationId: org.id,
-        documentId: documentId || null,
-        signerName,
-        signerEmail: signerEmail || null,
-        signerRole: signerRole || "signer",
-        signatureData,
-        signatureType: signatureType || "drawn",
-        ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
-        userAgent: req.headers['user-agent'] || null,
-        consentGiven: consentGiven !== false,
-        consentText: consentText || SIGNER_CONSENT_TEXT,
-        documentContentHash,
-      });
-      
-      // Advance document status from the SIGNATURES, never by rewriting the
-      // roster. See services/esign/signingProgress.ts: the roster rewrite this
-      // block used to perform tripped `acreos_block_signed_doc_mutation_trigger`
-      // for every signer after the first, so no multi-signer document could be
-      // completed. `statusPatchFor` carries status fields only.
-      if (documentId) {
-        const document = await storage.getGeneratedDocument(org.id, documentId);
-        if (document) {
-          const roster = (document.signers || []) as RosterSigner[];
-          const progress = await loadSigningProgress(org.id, documentId, roster);
-          await storage.updateGeneratedDocument(documentId, statusPatchFor(progress), org.id);
-          // A linked contract assignment follows its document to `signed`
-          // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
-          if (progress.allSigned) {
-            await mirrorAssignmentsForDocument(org.id, documentId, "completed");
-          }
+      //
+      // The document is held until the signature and its new status are saved:
+      // a withdrawal at the same moment waits, or is seen here and refuses.
+      const saved = await withTransaction(async (tx) => {
+        const [held] = documentId
+          ? await tx.select().from(generatedDocuments)
+              .where(and(eq(generatedDocuments.id, Number(documentId)), eq(generatedDocuments.organizationId, org.id)))
+              .limit(1).for("update")
+          : [];
+        if (documentId && !held) return void Errors.notFound(res, "Document");
+        // A signature moves the document on, which would put a withdrawn one back out.
+        if (held?.status === "cancelled" || held?.status === "archived") {
+          return void Errors.conflict(res, `This document is ${held.status}, so it can't be signed.`);
         }
-      }
-      
-      res.json({ success: true, signature });
+        // One that somebody had signed keeps its status when it is withdrawn.
+        // Its expiry is what says so.
+        if (held?.expiresAt && held.expiresAt <= clock.now()) {
+          return void Errors.conflict(res, "This document was withdrawn, or its time to sign ran out, so it can't be signed.");
+        }
+        const roster = (held?.signers || []) as RosterSigner[];
+        if (held) {
+          // Read from the signatures: a signer can be listed by name with no
+          // email, and then the roster has nothing to compare with the account.
+          const mine = (await storage.getSignatures(org.id, held.id, tx)).some((x) => x.signerEmail?.trim().toLowerCase() === sessionEmail);
+          const before = await loadSigningProgress(org.id, held.id, roster, tx);
+          if (mine || before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
+            return void Errors.conflict(res, "You have already signed this document.");
+          }
+          // The day it was completed is the day the last of them signed.
+          if (before.allSigned) return void Errors.conflict(res, "Everyone has already signed this document.");
+          const refusal = ownSignatureRefusal(before, {
+            email: sessionEmail,
+            signerName: String(signerName),
+            ownNames: [[sessionUser?.firstName, sessionUser?.lastName].filter(Boolean).join(" "), org.name, org.legalEntityName],
+          });
+          if (refusal?.code === "someone_else") return void Errors.forbidden(res, refusal.message);
+          if (refusal) return void Errors.conflict(res, refusal.message);
+        }
+
+        const signature = await storage.createSignature({
+          organizationId: org.id,
+          documentId: documentId || null,
+          signerName,
+          signerEmail: signerEmail || null,
+          signerRole: signerRole || "signer",
+          signatureData,
+          signatureType: signatureType || "drawn",
+          ipAddress: req.ip || (req.headers['x-forwarded-for'] as string) || null,
+          userAgent: req.headers['user-agent'] || null,
+          consentGiven: consentGiven !== false,
+          consentText: consentText || SIGNER_CONSENT_TEXT,
+          documentContentHash: hashDocumentContent(held?.content),
+        }, tx);
+
+        // Advance document status from the SIGNATURES, never by rewriting the
+        // roster. See services/esign/signingProgress.ts: the roster rewrite this
+        // block used to perform tripped `acreos_block_signed_doc_mutation_trigger`
+        // for every signer after the first, so no multi-signer document could be
+        // completed. `statusPatchFor` carries status fields only.
+        if (!held) return { signature, allSigned: false };
+        const progress = await loadSigningProgress(org.id, held.id, roster, tx);
+        await storage.updateGeneratedDocument(held.id, statusPatchFor(progress), org.id, undefined, undefined, tx);
+        return { signature, allSigned: progress.allSigned };
+      });
+      if (!saved) return; // refused above, with nothing saved
+
+      // A linked contract assignment follows its document to `signed`
+      // (wholesale walk 2026-12-03, step 8 — the rail never wrote back).
+      if (saved.allSigned) await mirrorAssignmentsForDocument(org.id, Number(documentId), "completed");
+
+      res.json({ success: true, signature: saved.signature });
     } catch (error) {
       logger.error("Create signature error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1545,6 +1663,10 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.badRequest(res, "Document has already been sent or signed");
       }
 
+      // Documents made before blanks were refused can still hold one.
+      const blanks = blanksRefusal(document.content);
+      if (blanks) return Errors.unprocessable(res, blanks);
+
       // -----------------------------------------------------------------
       // Pre-dispatch state disclosure gate. Returns HTTP 422 with a
       // `DISCLOSURE_MISSING` payload the client UI uses to prompt the
@@ -1696,6 +1818,10 @@ export function registerDocSystemRoutes(app: Express): void {
       if (document.status !== "draft") {
         return Errors.badRequest(res, "Document has already been sent or signed");
       }
+
+      // Documents made before blanks were refused can still hold one.
+      const blanks = blanksRefusal(document.content);
+      if (blanks) return Errors.unprocessable(res, blanks);
 
       // Legacy path: no client caller remains (documents.tsx routes through
       // RequestSignaturesDialog → /request-signature), and it mints no links.
@@ -1955,67 +2081,41 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.notFound(res, "Document package");
       }
 
-      const { variables } = req.body;
-      // Same context resolution as POST /api/generated-documents — this path
-      // resolved none of it, so any {{seller_name}} / {{assignor_name}}
-      // printed raw. Caller variables still win over resolved context.
-      const resolvedCtx = await resolveContextVariables(org.id, pkg.dealId, pkg.propertyId, await leadViewerForRequest(req));
+      // What was typed for each template, by its id: two documents may use one
+      // field name for different things, so an answer goes only where it was asked.
+      const answers = new Map<string, unknown>(Object.entries(req.body?.answers ?? {}));
+      const viewer = await leadViewerForRequest(req);
       const currentDocs = pkg.documents || [];
       const generatedDocs: any[] = [];
       
-      for (const docItem of currentDocs) {
-        if (docItem.documentId) {
+      for (const { documentId, templateId, order, name } of currentDocs) {
+        // What stopped this one last time is asked again, not carried over.
+        const docItem = { ...(documentId ? { documentId } : {}), templateId, order, ...(name ? { name } : {}) };
+        if (documentId) {
           generatedDocs.push({ ...docItem, status: "generated" });
           continue;
         }
         
-        const template = await storage.getDocumentTemplate(org.id, docItem.templateId);
-        if (!template) {
-          generatedDocs.push({ ...docItem, status: "error" });
-          continue;
-        }
-        
+        const template = await storage.getDocumentTemplate(org.id, templateId);
         // Security: Ensure template belongs to this org or is a system template
-        if (template.organizationId !== null && template.organizationId !== org.id) {
-          generatedDocs.push({ ...docItem, status: "error" });
+        if (!template || (template.organizationId !== null && template.organizationId !== org.id)) {
+          generatedDocs.push({ ...docItem, status: "error", reason: "Its template no longer exists." });
           continue;
         }
-        
-        let content = template.content;
-        const mergedVars: Record<string, unknown> = { ...resolvedCtx, ...(variables && typeof variables === "object" ? variables : {}) };
-        
-        if (pkg.dealId) {
-          const deal = await storage.getDeal(org.id, pkg.dealId);
-          if (deal) {
-            Object.assign(mergedVars, {
-              // deals has no `name` column; compose a stable label from type+id.
-              deal_name: `${deal.type ?? "Deal"} #${deal.id}`,
-              offer_amount: deal.offerAmount,
-              accepted_amount: deal.acceptedAmount,
-            });
-          }
-        }
-        
-        if (pkg.propertyId) {
-          const property = await storage.getProperty(org.id, pkg.propertyId);
-          if (property) {
-            Object.assign(mergedVars, {
-              property_address: property.address,
-              property_city: property.city,
-              property_state: property.state,
-              property_zip: property.zip,
-              parcel_number: property.apn,
-              acreage: property.sizeAcres,
-            });
-          }
-        }
+
+        // Same answers as POST /api/generated-documents: this path kept its own
+        // raw copies of the deal and property over them, so an amount printed as
+        // 15000.00 and the address lost its city, state and ZIP.
+        const known = await resolveContextVariables(org.id, pkg.dealId, pkg.propertyId, viewer, passesOnThePurchase(template));
+        const typed = answers.get(String(templateId));
+        const made = documentFrom(template, known, typed);
 
         // W-1 wholesaler gate — this bulk path generated assignment documents
         // with no state-rule check at all. Same canonical predicate as POST
         // /api/generated-documents; a refused item is reported, not generated.
         if (isAssignmentTemplate(template)) {
           const gate = await assignmentComplianceGate(
-            (mergedVars as Record<string, string | undefined>).state || (mergedVars as Record<string, string | undefined>).property_state,
+            statesOf(known, typed),
             !!req.body?.ackComplianceWarning,
             {
               organizationId: org.id,
@@ -2026,35 +2126,24 @@ export function registerDocSystemRoutes(app: Express): void {
             },
           );
           if (!gate.ok) {
-            generatedDocs.push({ ...docItem, status: "blocked", compliance: gate.body });
-            continue;
-          }
-          const missing = missingAssignmentParties(template, mergedVars);
-          if (missing.length > 0) {
-            generatedDocs.push({ ...docItem, status: "blocked", missing });
+            generatedDocs.push({ ...docItem, status: "blocked", reason: gate.body.message, compliance: gate.body });
             continue;
           }
         }
-
-        for (const [key, value] of Object.entries(mergedVars)) {
-          const regex = new RegExp(`{{\\s*${key}\\s*}}`, 'gi');
-          content = content.replace(regex, String(value || ''));
+        if (!made.ok) {
+          generatedDocs.push({ ...docItem, status: "blocked", reason: missingFieldsMessage(made.missing), missing: made.missing });
+          continue;
         }
-        
-        content = withAcreosDocumentLegend(template, content);
 
         const generatedDoc = await storage.createGeneratedDocument({
           organizationId: org.id,
           templateId: template.id,
           dealId: pkg.dealId || undefined,
           propertyId: pkg.propertyId || undefined,
-          name: docItem.name || template.name,
+          name: name || template.name,
           type: template.type,
-          content,
-          // Stored as the template engine wrote them: strings, numbers kept.
-          variables: Object.fromEntries(
-            Object.entries(mergedVars).map(([k, v]) => [k, typeof v === "number" ? v : String(v ?? "")]),
-          ),
+          content: made.content,
+          variables: made.variables,
           status: "draft",
           generatedBy: user?.id,
         });
@@ -2065,15 +2154,18 @@ export function registerDocSystemRoutes(app: Express): void {
           status: "generated",
         });
       }
-      
+
+      // Complete means every document in it exists. One already sent or signed stays so.
+      const made = generatedDocs.filter((d) => d.status === "generated").length;
+      const whole = made === generatedDocs.length;
       const updated = await storage.updateDocumentPackage(id, {
         documents: generatedDocs,
-        status: "complete",
+        status: pkg.status === "draft" || pkg.status === "complete" ? (whole ? "complete" : "draft") : pkg.status,
       }, org.id);
       
       res.json({
         success: true,
-        message: `Generated ${generatedDocs.filter(d => d.status === 'generated').length} documents`,
+        message: whole ? `Generated ${made} documents` : `Generated ${made} of ${generatedDocs.length} documents`,
         package: updated,
       });
     } catch (error) {

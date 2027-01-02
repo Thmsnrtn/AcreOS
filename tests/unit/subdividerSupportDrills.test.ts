@@ -62,6 +62,7 @@ vi.mock("../../server/db", async (importOriginal) => {
       innerJoin: () => chain,
       leftJoin: () => chain,
       where: () => chain,
+      for: () => chain,
       orderBy: () => chain,
       limit: () => chain,
       then: (res: any, rej: any) => {
@@ -164,7 +165,10 @@ const fixedRules = (extra: Record<string, unknown> = {}) => ({
   id: "rules-1", organizationId: ORG_ID, parentParcelId: PARENT_ID, name: "SD drill rules",
   basePriceSource: "fixed_per_acre", fixedPerAcreCents: 4_000_000, rules: [], lockedGrid: null, lockedAt: null, ...extra,
 });
-const child = (id: number, n: number, acres: string) => ({ id, childLotNumber: `SD-${n}`, sizeAcres: acres, zoning: "R1", dd: null });
+const parcelRow = (over: object = {}) => ({ id: PARENT_ID, organizationId: ORG_ID, purchasePrice: "100000.00", sizeAcres: "3", ...over });
+const lotRows = (acres: string | null) => LOTS.map((id, i) => ({ id, apn: `SD-${i}`, childLotNumber: String(i + 1), sizeAcres: acres, status: "owned", purchasePrice: null }));
+// 2026-12-31: only a lot marked owned or listed takes a price, so the lots say what they are.
+const child = (id: number, n: number, acres: string) => ({ id, childLotNumber: `SD-${n}`, sizeAcres: acres, zoning: "R1", status: "owned", listPrice: null, dd: null });
 
 beforeEach(() => {
   S.rows = {};
@@ -182,13 +186,13 @@ describe("SD drill 1 — money moment: a lot's cost of goods is its allocated ba
   it("$100,000.00 over three equal lots allocates 3,333,333¢ + 3,333,333¢ + 3,333,334¢: the last lot absorbs the rounding, the sum is the parent basis exactly", async () => {
     S.queues = {
       properties: [
-        [{ id: PARENT_ID, organizationId: ORG_ID, purchasePrice: "100000.00" }],
-        LOTS.map((id) => ({ id, sizeAcres: "1" })),
+        // The parcel's row is locked, then read; the answer reads it all again.
+        [parcelRow()], [parcelRow()], lotRows("1"), [parcelRow()], lotRows("1"),
       ],
     };
     const out = await call(ALLOCATE, { id: String(PARENT_ID) }, { method: "acreage" });
     expect(out.status).toBe(201);
-    expect(S.writes).toEqual(["delete:lot_basis_allocations", "insert:lot_basis_allocations"]);
+    expect(S.writes).toEqual([...LOTS.map(() => "delete:lot_basis_allocations"), "insert:lot_basis_allocations"]);
     const rows = S.inserts[0].values as Array<{ childParcelId: number; allocatedBasisCents: number; method: string }>;
     expect(rows.map((r) => r.childParcelId)).toEqual(LOTS);
     expect(rows.map((r) => r.allocatedBasisCents)).toEqual([3_333_333, 3_333_333, 3_333_334]);
@@ -199,9 +203,10 @@ describe("SD drill 1 — money moment: a lot's cost of goods is its allocated ba
   it("selling lot 1 for $185,000 books COGS = its $100,000 allocation (gain $85,000), marks the lot sold and withdraws its listings", async () => {
     // The route reads the lot before it books the sale: a deleted lot is not sold.
     S.rows = {
-      lot_basis_allocations: [{ id: "alloc-1", childParcelId: LOTS[0], organizationId: ORG_ID, allocatedBasisCents: 10_000_000 }],
-      properties: [{ id: LOTS[0] }],
+      lot_basis_allocations: [{ id: "alloc-1", childParcelId: LOTS[0], organizationId: ORG_ID, method: "acreage", numerator: "1", sharePct: "1", allocatedBasisCents: 10_000_000, realizedAt: null, realizedCogsCents: null, createdAt: new Date() }],
     };
+    // The lot, the parcel, its lots; then no lot is newly being sold (the fixture's empty queue).
+    S.queues = { properties: [[{ id: LOTS[0], parentParcelId: PARENT_ID }], [parcelRow({ sizeAcres: "1" })], lotRows("1").slice(0, 1), []] };
     const out = await call(REALIZE, { childId: String(LOTS[0]) }, { salePriceCents: 18_500_000, closingDate: "2026-12-18" });
     expect(out.status).toBe(200);
     expect(S.updates[0]).toMatchObject({ table: "lot_basis_allocations", set: { realizedSalePriceCents: 18_500_000, realizedCogsCents: 10_000_000 } });
@@ -318,6 +323,7 @@ describe("SD drill 3 — 'Pax told me X': the support pricing read keeps the ope
 describe("SD drill 4 — data-wrong: no basis, no cost; no purchase price or no acreage, no split; another account's parcel is a 404", () => {
   it("realizing a sale on a lot with no basis allocation is a 404 that says to allocate first, and nothing is written", async () => {
     S.rows = { lot_basis_allocations: [] };
+    S.queues = { properties: [[{ id: LOTS[0], parentParcelId: PARENT_ID }], [parcelRow()], lotRows("1")] };
     const out = await call(REALIZE, { childId: String(LOTS[0]) }, { salePriceCents: 18_500_000 });
     expect(out.status).toBe(404);
     expect(JSON.stringify(out.body)).toContain("run /basis-allocation first");
@@ -326,7 +332,7 @@ describe("SD drill 4 — data-wrong: no basis, no cost; no purchase price or no 
   });
 
   it("a parent with no purchase price is refused by name; it never allocates a zero or guessed basis", async () => {
-    S.queues = { properties: [[{ id: PARENT_ID, organizationId: ORG_ID, purchasePrice: null }]] };
+    S.queues = { properties: [[parcelRow()], [parcelRow({ purchasePrice: null })], lotRows("1")] };
     const out = await call(ALLOCATE, { id: String(PARENT_ID) }, { method: "acreage" });
     expect(out.status).toBe(400);
     expect(JSON.stringify(out.body)).toContain("Parent parcel has no purchase_price; cannot allocate basis.");
@@ -336,8 +342,7 @@ describe("SD drill 4 — data-wrong: no basis, no cost; no purchase price or no 
   it("lots with no acreage are refused rather than divided by zero", async () => {
     S.queues = {
       properties: [
-        [{ id: PARENT_ID, organizationId: ORG_ID, purchasePrice: "100000.00" }],
-        LOTS.map((id) => ({ id, sizeAcres: null })),
+        [parcelRow()], [parcelRow()], lotRows(null),
       ],
     };
     const out = await call(ALLOCATE, { id: String(PARENT_ID) }, { method: "acreage" });
@@ -347,10 +352,11 @@ describe("SD drill 4 — data-wrong: no basis, no cost; no purchase price or no 
   });
 
   it("another account's parent parcel is a 404, and no child lot is read and nothing is written", async () => {
-    S.queues = { properties: [[]] };
+    S.queues = { properties: [[], []] };
     const out = await call(ALLOCATE, { id: String(PARENT_ID) }, { method: "acreage" });
     expect(out.status).toBe(404);
-    expect(S.tables).toEqual(["properties"]);
+    // The parcel is locked, then read, and neither finds it (2026-12-30).
+    expect(S.tables).toEqual(["properties", "properties"]);
     expect(S.writes).toEqual([]);
   });
 });

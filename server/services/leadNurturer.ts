@@ -14,6 +14,7 @@ import { getPaxControls, type PaxControlsState } from "./paxControls";
 import { recordPaxEffect } from "./paxReceipts";
 import type { PaxStance } from "@shared/pax-controls";
 import { clock } from "../utils/clock";
+import { tellTeamOfBigLeads, type ScoredLead } from "./leads/bigLeadAlert";
 
 export type ScoreFactors = {
   responseRecency?: number;
@@ -394,10 +395,12 @@ Respond in JSON format:
       // cursor this had only ever rose, so every lead was scored once for life.
       const leadsNeedingScoring = await storage.getLeadsNeedingScoring(organizationId, scoringLimit);
 
+      const justScored: ScoredLead[] = [];
       for (const lead of leadsNeedingScoring) {
         try {
           const scoredLead = await this.scoreLead(lead, attribution);
           result.scored++;
+          justScored.push({ lead, before: lead.score ?? null, after: scoredLead.score ?? 0 });
 
           // Only when none is set: leads are rescored daily, and pushing the
           // date each time would mean it never arrives.
@@ -425,6 +428,8 @@ Respond in JSON format:
           result.errors.push(`Failed to score lead ${lead.id}: ${err}`);
         }
       }
+
+      void tellTeamOfBigLeads(organizationId, justScored);
 
       if (generateFollowUps) {
         const leadsDueForFollowUp = await storage.getLeadsDueForFollowUp(organizationId);

@@ -79,6 +79,14 @@ function isoDaysAgo(days: number): string {
  */
 const TAPE_SCOPE = { isConsumerPurpose: false, collateralIsDwelling: false } as const;
 
+/**
+ * The day note A is paid through. Counted back from today: a fixed date
+ * (2026-11-01) passed the payoff leg's 60-day limit on 2027-01-01 and failed a
+ * walk in which nothing was wrong. Read once, so the whole walk uses one day.
+ */
+const A_PAID_THROUGH_DAYS = 45;
+const A_PAID_THROUGH = isoDaysAgo(A_PAID_THROUGH_DAYS);
+
 /** The tape. Header spellings are seller-tape spellings; the importer suggests the mapping. */
 function buildTape(tag: string): { csv: string; badRowNumber: number } {
   const header =
@@ -87,7 +95,7 @@ function buildTape(tag: string): { csv: string; badRowNumber: number } {
   const nextDue100 = isoDaysAgo(100);
   const rows = [
     // A — performing, next due in the future (current).
-    `${tag}-A,SYNTHETIC Borrower A,"$120,000.00","$84,250.00",8.5%,360,922.70,1,2015-03-01,2045-03-01,2026-09-15,"$61,500.00",Performing,2026-11-01,${isoDaysAgo(-8)},,NC,Wake,1 Synthetic Ln,Yes,Yes,Yes,Yes,Yes,`,
+    `${tag}-A,SYNTHETIC Borrower A,"$120,000.00","$84,250.00",8.5%,360,922.70,1,2015-03-01,2045-03-01,2026-09-15,"$61,500.00",Performing,${A_PAID_THROUGH},${isoDaysAgo(-8)},,NC,Wake,1 Synthetic Ln,Yes,Yes,Yes,Yes,Yes,`,
     // B — 45 days past due (ladder: 30–59).
     `${tag}-B,SYNTHETIC Borrower B,"60,000","59,100.00",9,240,539.84,5,2024-01-05,2044-01-05,2026-09-15,"40,000",late,,${nextDue45},,NC,Wake,3 Synthetic Rd,yes,yes,yes,,,`,
     // C — 100 days past due (ladder: 90+).
@@ -665,7 +673,7 @@ export const notesWalk: WalkSpec = defineWalkSpec({
       kind: "api",
       how: "GET /api/notes/:A/payoff (the calculator) then POST /api/notes/:A/payoff/quotes (compute and record), then GET …/payoff/quotes.",
       mustObserve:
-        "The calculator answers recorded:false with principal 8,425,000 cents, and accrues interest only from the tape's own paid-through date (2026-11-01) — the tape states everything before it as paid, so accrual cannot start at the 2015 origination. The quote endpoint answers 201 recorded:true with the same figure; the quote is listed. Nothing is paid, nothing is sent. This leg runs LAST so that a wrong payoff figure fails the walk without hiding the legs before it.",
+        "The calculator answers recorded:false with principal 8,425,000 cents, and accrues interest only from the tape's own paid-through date (45 days ago) — the tape states everything before it as paid, so accrual cannot start at the 2015 origination. The quote endpoint answers 201 recorded:true with the same figure; the quote is listed. Nothing is paid, nothing is sent. This leg runs LAST so that a wrong payoff figure fails the walk without hiding the legs before it.",
       async run(ctx) {
         const a = ctx.get<string>("noteA");
         const calc = await ctx.api("GET", `/api/notes/${a}/payoff`);
@@ -676,8 +684,9 @@ export const notesWalk: WalkSpec = defineWalkSpec({
         const days = body(calc).daysAccrued;
         const interest = body(calc).accruedInterestCents;
         ctx.check(
-          accrualStart >= "2026-11-01" && typeof days === "number" && days <= 60,
-          `payoff interest must accrue from the tape's paid-through date 2026-11-01 (at most 60 days by now), got accrualStart=${JSON.stringify(accrualStart)} daysAccrued=${JSON.stringify(days)} accruedInterestCents=${JSON.stringify(interest)} totalPayoffCents=${JSON.stringify(body(calc).totalPayoffCents)} on principal 8425000`,
+          // One day more when midnight passes during the walk.
+          accrualStart.slice(0, 10) === A_PAID_THROUGH && (days === A_PAID_THROUGH_DAYS || days === A_PAID_THROUGH_DAYS + 1),
+          `payoff interest must accrue from the tape's paid-through date ${A_PAID_THROUGH}, ${A_PAID_THROUGH_DAYS} days ago, got accrualStart=${JSON.stringify(accrualStart)} daysAccrued=${JSON.stringify(days)} accruedInterestCents=${JSON.stringify(interest)} totalPayoffCents=${JSON.stringify(body(calc).totalPayoffCents)} on principal 8425000`,
         );
         const rec = await ctx.api("POST", `/api/notes/${a}/payoff/quotes`, { payoffFeeCents: 5_000, channel: "operator_api", notes: "walk fixture" });
         ctx.check(rec.status === 201 && body(rec).recorded === true, `recording a quote must return 201 recorded:true, got ${fail(rec)}`);

@@ -21,6 +21,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { apiRequest } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
+import { useStateRuleQuestion } from "@/components/state-rule-question";
 import { okOrThrow } from "@/lib/fetch-honesty";
 
 interface Platform {
@@ -67,6 +69,7 @@ const wasPosted = (r: SyndicationResult) => r.success && !r.requiresManualAction
 export default function SyndicationPage() {
   useDocumentTitle("Listing syndication");
   const { toast } = useToast();
+  const stateRule = useStateRuleQuestion();
   const searchId = useId();
   const [selectedPropertyId, setSelectedPropertyId] = useState<number | null>(null);
   // Nothing pre-selected: this used to pre-select LandWatch, which has no
@@ -110,9 +113,10 @@ export default function SyndicationPage() {
   // The route takes a LISTING id (DEFECT-0182): this page sent the selected
   // property's id, so it syndicated whichever listing happened to share that
   // number — or 404'd.
-  const { data: listingsData } = useQuery<Array<{ id: number; propertyId: number; status: string }>>({
+  const listingsQuery = useQuery<Array<{ id: number; propertyId: number; status: string }>>({
     queryKey: ["/api/listings"],
   });
+  const listingsData = listingsQuery.data;
 
   async function syndicateProperty() {
     if (!selectedPropertyId || selectedPlatforms.length === 0) return;
@@ -135,9 +139,9 @@ export default function SyndicationPage() {
       // and the toast read "Syndicated to 0/3 platforms" — a FAILURE dressed
       // as a partial success, on an action that publishes a listing to third
       // parties. apiRequest throws, so the catch below tells the truth.
-      const res = await apiRequest("POST", `/api/listings/${listing.id}/syndicate`, {
-        platforms: selectedPlatforms,
-      });
+      const res = await stateRule.sendAsking((ackComplianceWarning) =>
+        apiRequest("POST", `/api/listings/${listing.id}/syndicate`, { platforms: selectedPlatforms, ackComplianceWarning }));
+      if (!res) return; // They read the state's rule and stopped.
       const data = await res.json();
       setResults(data.results || []);
       const all: SyndicationResult[] = data.results || [];
@@ -150,10 +154,10 @@ export default function SyndicationPage() {
             ? "Ready-to-paste text is below. Other channels post only on your own account, which RangeMeridian can't connect yet."
             : "These channels post only on your own account with them, which RangeMeridian can't connect yet.",
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Couldn't prepare the listing",
-        description: `${err.message}. Selection unchanged. Some platforms may have partial state — check each directly to confirm.`,
+        description: `${refusalMessage(err)} Your selection is unchanged.`,
         variant: "destructive",
       });
     } finally {
@@ -170,6 +174,7 @@ export default function SyndicationPage() {
 
   return (
     <PageShell label="Listing syndication">
+      {stateRule.question}
       <div className="mb-6">
         <h1 className="text-2xl font-bold">Listing syndication</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
@@ -288,6 +293,11 @@ export default function SyndicationPage() {
                     ))}
                   </ul>
                 </fieldset>
+              )}
+              {listingsQuery.isLoadingError && (
+                <div className="mt-4" data-testid="error-state-syndication-listings">
+                  <QueryErrorFor q={listingsQuery} what="your listings" />
+                </div>
               )}
               <Button
                 className="w-full mt-4"

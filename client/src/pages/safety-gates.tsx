@@ -12,7 +12,7 @@ import {
   CheckCircle2, XCircle, AlertCircle, ShieldCheck,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QueryErrorState } from "@/components/query-error-state";
+import { QueryErrorFor, QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { usd } from "@/lib/format";
 
@@ -212,14 +212,13 @@ export default function SafetyGatesPage() {
   const activeDeals = Array.isArray(deals) ? deals.filter(d => !["closed", "cancelled"].includes(d.status)) : [];
   const selectedDeal = Array.isArray(deals) ? deals.find(d => String(d.id) === selectedDealId) : undefined;
 
-  const { data: property = null, isLoading: propLoading } = useQuery<Property | null>({
+  // The app's own request code: a refused read throws. An error body read as a
+  // property said "APN is blank" and passed "not already closed".
+  const propertyQuery = useQuery<Property>({
     queryKey: ["/api/properties", selectedDeal?.propertyId],
-    queryFn: () =>
-      selectedDeal
-        ? fetch(`/api/properties/${selectedDeal.propertyId}`).then(r => r.json())
-        : Promise.resolve(null),
-    enabled: !!selectedDeal,
+    enabled: !!selectedDeal?.propertyId,
   });
+  const { data: property = null, isLoading: propLoading } = propertyQuery;
 
   const results = selectedDeal ? GATES.map(g => g.check(selectedDeal, property)) : [];
   const passed = results.filter(r => r.status === "pass").length;
@@ -294,6 +293,7 @@ export default function SafetyGatesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {propertyQuery.isLoadingError && <QueryErrorFor q={propertyQuery} what="the property" />}
               <ul className="space-y-3" aria-label={`Pre-offer safety gates for Deal #${selectedDeal.id}`}>
                 {GATES.map((gate, i) => (
                   <GateRow key={gate.id} gate={gate} result={results[i] ?? { status: "missing" }} />

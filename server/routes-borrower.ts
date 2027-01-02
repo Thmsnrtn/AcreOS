@@ -26,6 +26,7 @@ import { dayInZone, resolveOrgTimeZone } from "./services/form1098Batch";
 import { borrowerCopy1098ForNote } from "./services/form1098Issue";
 import { quoteServicedNotePayoff } from "./services/notes/servicedNotePayoff";
 import { readNotePayments } from "./storage/wholeBookReads";
+import { formatCents } from "@shared/finance/cents";
 import { buildPayoffLetter } from "./services/settlementRail/documents";
 import { Errors, sendError } from "./utils/errors";
 
@@ -69,6 +70,7 @@ import {
 import {
   AUTHORIZATION_TEXT_VERSION,
   buildAuthorizationText,
+  debitOverAuthorizationCents,
   scheduledDebitAmountCents,
 } from "./services/achAutopay";
 import {
@@ -204,6 +206,22 @@ export async function resolveAchAvailability(organizationId: number): Promise<Ac
   return { available: true };
 }
 
+interface OverAuthorization {
+  dueCents: number;
+  authorizedCents: number;
+}
+
+/** The lender raised the payment or its escrow past the borrower's authorization: autopay won't debit it. */
+async function paymentOverAuthorization(
+  note: Parameters<typeof debitOverAuthorizationCents>[0] & { id: number; organizationId: number },
+  mandate: Pick<AchMandateSummary, "armed" | "maxAmountCents">,
+): Promise<OverAuthorization | null> {
+  if (!mandate.armed || mandate.maxAmountCents === null) return null;
+  const ledger = await readNotePayments(note.organizationId, note.id);
+  const dueCents = debitOverAuthorizationCents(note, ledger, mandate.maxAmountCents);
+  return dueCents === null ? null : { dueCents, authorizedCents: mandate.maxAmountCents };
+}
+
 /**
  * The single sentence the borrower sees about autopay. Truthful in every state:
  * it never claims collection will happen unless a debit could actually be
@@ -214,12 +232,18 @@ export function autopayStatusMessage(input: {
   mandateStatus: AchMandateSummary["status"];
   armed: boolean;
   accountDisconnected?: boolean;
+  /** The payment that is due has grown past what the borrower authorized per debit. */
+  overAuthorization?: OverAuthorization | null;
   availability: AchAvailability;
 }): string {
   if (input.accountDisconnected) {
     return input.availability.available
       ? "Autopay has stopped because your lender changed the account they collect payments into. No further payment will be taken from your bank automatically. To use autopay again, authorize your bank account again. Until then, please make each payment yourself."
       : "Autopay has stopped because your lender's payment account is no longer connected. No further payment will be taken from your bank automatically. Your lender has to set it up again before you can use autopay. Until then, please arrange each payment with your lender.";
+  }
+  if (input.armed && input.overAuthorization) {
+    const { dueCents, authorizedCents } = input.overAuthorization;
+    return `Autopay can't take your payment. It is now ${formatCents(dueCents)}, and you authorized up to ${formatCents(authorizedCents)} per payment. Please make this payment yourself. To use autopay for the new amount, turn autopay off, then turn it on and authorize your bank account again.`;
   }
   if (input.autopayEnabled && input.armed) {
     return "Autopay is on — we'll debit your authorized bank account on each due date.";
@@ -1099,6 +1123,8 @@ export function registerBorrowerRoutes(app: Express): void {
         ? { available: true }
         : await resolveAchAvailability(note.organizationId);
 
+      const overAuthorization = await paymentOverAuthorization(note, mandate);
+
       const org = await storage.getOrganization(note.organizationId);
       const terms = buildAutopayAuthorizationTerms(note, org?.name || "your lender");
 
@@ -1153,7 +1179,10 @@ export function registerBorrowerRoutes(app: Express): void {
               }
             : null,
         scheduledDebitCents: terms.scheduledDebitCents,
+        /** True when autopay is authorized but won't take this payment: it is more than the borrower agreed to. */
+        overAuthorization: overAuthorization !== null,
         statusMessage: autopayStatusMessage({
+          overAuthorization,
           autopayEnabled: note.autoPayEnabled === true,
           mandateStatus: mandate.status,
           armed: mandate.armed,
@@ -1455,6 +1484,7 @@ export function registerBorrowerRoutes(app: Express): void {
         mandate: after,
         revokedMandates,
         statusMessage: autopayStatusMessage({
+          overAuthorization: await paymentOverAuthorization(note, after),
           autopayEnabled: wantEnabled,
           mandateStatus: after.status,
           armed: after.armed,

@@ -250,6 +250,13 @@ export async function storeOutboundEmail(params: {
   bodyHtml?: string;
   messageId?: string;
 }): Promise<void> {
+  // A reply sent again after a lost answer carries the first one's id: it is on the thread already.
+  if (params.messageId) {
+    const [stored] = await db.select({ id: leadEmails.id }).from(leadEmails)
+      .where(and(eq(leadEmails.organizationId, params.organizationId), eq(leadEmails.leadId, params.leadId), eq(leadEmails.messageId, params.messageId)))
+      .limit(1);
+    if (stored) return;
+  }
   await db.insert(leadEmails).values({
     ...params,
     direction: "outbound",

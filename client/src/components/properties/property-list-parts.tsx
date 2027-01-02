@@ -5,14 +5,12 @@
  * vocabulary registry; which land-only tools appear comes from propertyListFit.
  */
 import type { ReactNode } from "react";
-import { DollarSign, Flame, Loader2, Map as MapIcon, Ruler, TrendingUp } from "lucide-react";
+import { DollarSign, Loader2, Map as MapIcon, Ruler, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GisFilters, type GisFilterState } from "@/components/gis-filters";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { plural, usd } from "@/lib/format";
 import { propertyListNoun, propertyListTools } from "@/lib/propertyListFit";
-import { readScores } from "@shared/property/hazardRisk";
 
 export function PropertyListHeading({ count, HeadingTag }: { count: number | null; HeadingTag: "h1" | "h2" }) {
   const eyebrow = useTerm("properties.eyebrow");
@@ -61,8 +59,6 @@ export function PropertyListFilterTools(props: {
   gisActiveCount: number;
   onShare: () => string;
   onGisReset: () => void;
-  distressFilter: string;
-  onDistressChange: (v: string) => void;
 }): ReactNode {
   const tools = propertyListTools(usePersona());
   return (
@@ -76,20 +72,6 @@ export function PropertyListFilterTools(props: {
           onReset={props.onGisReset}
         />
       )}
-      {tools.distress && (
-        <Select value={props.distressFilter} onValueChange={props.onDistressChange}>
-          <SelectTrigger className="h-8 w-[160px]" aria-label="Filter by distress score" data-testid="select-distress-filter">
-            <SelectValue placeholder="Distress Score" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="any">Distress: Any</SelectItem>
-            <SelectItem value="high">High (70+)</SelectItem>
-            <SelectItem value="medium">Medium (40–69)</SelectItem>
-            <SelectItem value="low">Low (&lt;40)</SelectItem>
-            <SelectItem value="none">No Score</SelectItem>
-          </SelectContent>
-        </Select>
-      )}
     </>
   );
 }
@@ -101,7 +83,6 @@ export interface PropertyCardFactsProps {
     marketValue?: string | null;
     purchasePrice?: string | null;
     createdAt?: string | Date | null;
-    enrichmentData?: unknown;
   };
   /** Sum of the property's ACTIVE leases' monthly rent, in cents; absent when no lease. */
   monthlyRentCents?: number | null;
@@ -110,17 +91,11 @@ export interface PropertyCardFactsProps {
   daysInPortfolio?: number | null;
 }
 
-function distressScore(property: PropertyCardFactsProps["property"]): number | null {
-  const scores = readScores(property.enrichmentData as Parameters<typeof readScores>[0]);
-  return scores.overallScore ?? scores.investmentScore ?? null;
-}
-
 export function PropertyCardFacts({ property, monthlyRentCents, rentUnreadable = false, daysInPortfolio }: PropertyCardFactsProps) {
   const tools = propertyListTools(usePersona());
   const market = Number(property.marketValue);
   const acres = Number(property.sizeAcres);
   const paid = Number(property.purchasePrice);
-  const score = tools.distress ? distressScore(property) : null;
   return (
     <>
       <div className="grid grid-cols-2 gap-3 text-xs">
@@ -158,19 +133,6 @@ export function PropertyCardFacts({ property, monthlyRentCents, rentUnreadable =
           </div>
         )}
       </div>
-      {score != null && (
-        <div className="mt-2">
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${
-              score >= 70 ? "bg-acr-neg-soft text-acr-neg-soft-ink border-acr-neg/30" : score >= 40 ? "bg-acr-warn-soft text-acr-warn-soft-ink border-acr-warn/30" : "bg-acr-pos-soft text-acr-pos-soft-ink border-acr-pos-soft"
-            }`}
-            data-testid={`badge-distress-${property.id}`}
-          >
-            <Flame className="w-3 h-3" aria-hidden="true" />
-            Distress {score >= 70 ? "High" : score >= 40 ? "Medium" : "Low"} {score}
-          </span>
-        </div>
-      )}
     </>
   );
 }

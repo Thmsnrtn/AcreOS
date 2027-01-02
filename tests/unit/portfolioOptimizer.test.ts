@@ -1,346 +1,133 @@
 /**
- * T124 — Portfolio Optimizer Unit Tests
+ * The portfolio optimizer's own arithmetic (T124, rewritten 2026-12-30).
  *
- * Tests:
- * - Portfolio metrics calculation (weighted averages, Sharpe ratio)
- * - Monte Carlo statistics (percentile, VaR, expected shortfall)
- * - Diversification analysis (concentration, by-state/type)
- * - Recommendation generation logic
+ * This file used to test copies of the formulas, fed growth as a fraction
+ * (0.08) while production used a percent (5). It stayed green while the page
+ * grew every portfolio 500% a year. The real class runs here; only the
+ * database is faked. optimizerHonestFigures.realdb.test.tsx takes a real owned
+ * property through to the screen.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { describe, it, expect } from "vitest";
+const h = vi.hoisted(() => ({ saved: [] as Record<string, any>[], runs: [] as unknown[] }));
+vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock("../../server/utils/orgToday", () => ({ orgTodayIso: async () => "2026-12-30" }));
+vi.mock("../../server/db", () => ({
+  db: {
+    insert: () => ({ values: (v: Record<string, any>) => { h.saved.push(v); return { returning: async () => [{ id: 9 }] }; } }),
+    query: { portfolioSimulations: { findMany: async () => h.runs } },
+  },
+}));
 
-// ── Mirrored types ────────────────────────────────────────────────────────────
+import { portfolioOptimizer } from "../../server/services/portfolioOptimizer";
 
-interface PropertyHolding {
-  propertyId: string;
-  address: string;
-  acres: number;
-  acquisitionPrice: number;
-  currentValue: number;
-  annualAppreciation: number;
-  cashFlow: number;
-  marketRisk: number;
-  liquidityScore: number;
-  state?: string;
-  county?: string;
-  propertyType?: string;
-}
+type PropertyHolding = Awaited<ReturnType<typeof portfolioOptimizer.getPortfolioHoldings>>[number];
 
-// ── Pure helpers mirroring PortfolioOptimizer methods ─────────────────────────
+let nextId = 1;
+const holding = (over: Partial<PropertyHolding> = {}): PropertyHolding => ({
+  propertyId: String(nextId++), address: "", county: "Navajo", state: "AZ", zoning: "AG-1",
+  acres: 10, currentValue: 50_000, valueSource: "market_value", ...over,
+});
+const unknown = { currentValue: null, valueSource: null } as const;
 
-function calcPortfolioMetrics(holdings: PropertyHolding[]) {
-  if (holdings.length === 0) {
-    return {
-      totalValue: 0,
-      totalCashFlow: 0,
-      totalProperties: 0,
-      totalAcres: 0,
-      avgAppreciation: 0,
-      sharpeRatio: 0,
-      concentrationRisk: 100,
-      diversificationScore: 0,
-    };
-  }
+beforeEach(() => { h.saved = []; h.runs = []; vi.restoreAllMocks(); });
 
-  const totalValue = holdings.reduce((s, h) => s + h.currentValue, 0);
-  const totalCashFlow = holdings.reduce((s, h) => s + h.cashFlow, 0);
-  const totalAcres = holdings.reduce((s, h) => s + h.acres, 0);
-
-  const avgAppreciation =
-    holdings.reduce((s, h) => s + h.annualAppreciation * h.currentValue, 0) / totalValue;
-
-  // Simplified Sharpe: return / (average risk normalised)
-  const avgRisk =
-    holdings.reduce((s, h) => s + (h.marketRisk / 100) * h.currentValue, 0) / totalValue;
-  const sharpeRatio =
-    avgRisk > 0 ? parseFloat((avgAppreciation / (avgRisk * 0.15)).toFixed(2)) : 0;
-
-  // Concentration risk: max single-property percentage
-  const maxWeight = Math.max(...holdings.map(h => h.currentValue / totalValue));
-  const concentrationRisk = Math.round(maxWeight * 100);
-
-  const diversificationScore = Math.round(Math.max(0, 100 - concentrationRisk));
-
-  return {
-    totalValue,
-    totalCashFlow,
-    totalProperties: holdings.length,
-    totalAcres,
-    avgAppreciation,
-    sharpeRatio,
-    concentrationRisk,
-    diversificationScore,
-  };
-}
-
-function calcDiversificationByState(holdings: PropertyHolding[]) {
-  const totalValue = holdings.reduce((s, h) => s + h.currentValue, 0);
-  const byState: Record<string, number> = {};
-
-  for (const h of holdings) {
-    const state = h.state ?? "Unknown";
-    byState[state] = (byState[state] ?? 0) + h.currentValue;
-  }
-
-  return Object.entries(byState).map(([state, value]) => ({
-    state,
-    value,
-    percentage: parseFloat(((value / totalValue) * 100).toFixed(1)),
-  }));
-}
-
-function percentile(sortedValues: number[], p: number): number {
-  const idx = Math.floor(sortedValues.length * p);
-  return sortedValues[Math.max(0, Math.min(idx, sortedValues.length - 1))];
-}
-
-function calcValueAtRisk95(initialValue: number, finalValues: number[]): number {
-  const sorted = [...finalValues].sort((a, b) => a - b);
-  return initialValue - percentile(sorted, 0.05);
-}
-
-function calcProbabilityOfLoss(initialValue: number, finalValues: number[]): number {
-  const losses = finalValues.filter(v => v < initialValue).length;
-  return parseFloat(((losses / finalValues.length) * 100).toFixed(2));
-}
-
-function calcExpectedShortfall(initialValue: number, finalValues: number[]): number {
-  const sorted = [...finalValues].sort((a, b) => a - b);
-  const tail = sorted.slice(0, Math.floor(sorted.length * 0.05));
-  if (tail.length === 0) return 0;
-  const avgTailLoss = tail.reduce((s, v) => s + (initialValue - v), 0) / tail.length;
-  return Math.max(0, avgTailLoss);
-}
-
-function calcMaxDrawdown(simulations: number[][]): number {
-  let maxDD = 0;
-  for (const sim of simulations) {
-    let peak = sim[0];
-    for (const value of sim) {
-      if (value > peak) peak = value;
-      const dd = ((peak - value) / peak) * 100;
-      if (dd > maxDD) maxDD = dd;
-    }
-  }
-  return maxDD;
-}
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
-describe("Portfolio Metrics Calculation", () => {
-  const sampleHoldings: PropertyHolding[] = [
-    {
-      propertyId: "1",
-      address: "123 Main",
-      acres: 50,
-      acquisitionPrice: 100_000,
-      currentValue: 120_000,
-      annualAppreciation: 0.08,
-      cashFlow: 5_000,
-      marketRisk: 30,
-      liquidityScore: 70,
-      state: "TX",
-    },
-    {
-      propertyId: "2",
-      address: "456 Oak",
-      acres: 100,
-      acquisitionPrice: 200_000,
-      currentValue: 250_000,
-      annualAppreciation: 0.06,
-      cashFlow: -2_000,
-      marketRisk: 50,
-      liquidityScore: 60,
-      state: "FL",
-    },
-  ];
-
-  it("calculates total portfolio value correctly", () => {
-    const metrics = calcPortfolioMetrics(sampleHoldings);
-    expect(metrics.totalValue).toBe(370_000);
+describe("the simulation", () => {
+  it("with no swing, grows by exactly the stated percent each year", async () => {
+    // Box-Muller with u2 = 0.25 gives a swing of zero.
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    const r = await portfolioOptimizer.runMonteCarloSimulation(7, [holding()], 5, 100);
+    expect(r.timeline.map((t) => Math.round(t.values.p50))).toEqual([50_000, 52_500, 55_125, 57_881, 60_775, 63_814]);
+    expect(r.scenarios.base.roi).toBeCloseTo(27.63, 1);
   });
 
-  it("calculates total cash flow (including negatives)", () => {
-    const metrics = calcPortfolioMetrics(sampleHoldings);
-    expect(metrics.totalCashFlow).toBe(3_000);
+  it("over real random runs the middle stays near 5% a year and the swing near 7.5", async () => {
+    const r = await portfolioOptimizer.runMonteCarloSimulation(7, [holding()], 1, 10_000);
+    expect(r.scenarios.base.roi).toBeGreaterThan(4);
+    expect(r.scenarios.base.roi).toBeLessThan(6);
+    // One in ten either side of a normal spread is 1.28 swings: about 9.6 points.
+    expect(r.scenarios.optimistic.roi - r.scenarios.base.roi).toBeGreaterThan(8.6);
+    expect(r.scenarios.optimistic.roi - r.scenarios.base.roi).toBeLessThan(10.6);
+    expect(r.scenarios.base.roi - r.scenarios.pessimistic.roi).toBeGreaterThan(8.6);
+    expect(r.scenarios.base.roi - r.scenarios.pessimistic.roi).toBeLessThan(10.6);
   });
 
-  it("sums total acres", () => {
-    const metrics = calcPortfolioMetrics(sampleHoldings);
-    expect(metrics.totalAcres).toBe(150);
+  it("starts from the properties with a value and leaves the others out", async () => {
+    const r = await portfolioOptimizer.runMonteCarloSimulation(7, [holding(), holding(unknown), holding({ currentValue: 30_000 })], 3, 100);
+    expect(r.timeline[0].values.p50).toBe(80_000);
   });
 
-  it("counts properties correctly", () => {
-    const metrics = calcPortfolioMetrics(sampleHoldings);
-    expect(metrics.totalProperties).toBe(2);
+  it("saves the assumptions it used, and none of the figures it no longer states", async () => {
+    await portfolioOptimizer.runMonteCarloSimulation(7, [holding()], 5, 100);
+    expect(h.saved).toHaveLength(1);
+    expect(h.saved[0].assumptions).toEqual({ appreciationRate: { min: 5, max: 5, likely: 5 }, marketVolatility: 7.5 });
+    expect(Object.keys(h.saved[0].results).sort()).toEqual(["portfolioValue", "scenarios", "timeline", "totalReturn"]);
   });
 
-  it("returns all zeros for empty holdings", () => {
-    const metrics = calcPortfolioMetrics([]);
-    expect(metrics.totalValue).toBe(0);
-    expect(metrics.totalCashFlow).toBe(0);
-    expect(metrics.totalProperties).toBe(0);
-  });
-
-  it("weighted avg appreciation is between individual values", () => {
-    const metrics = calcPortfolioMetrics(sampleHoldings);
-    expect(metrics.avgAppreciation).toBeGreaterThan(0.06);
-    expect(metrics.avgAppreciation).toBeLessThan(0.08);
-  });
-
-  it("concentration risk is 100 for single property", () => {
-    const single = [sampleHoldings[0]];
-    const metrics = calcPortfolioMetrics(single);
-    expect(metrics.concentrationRisk).toBe(100);
-    expect(metrics.diversificationScore).toBe(0);
-  });
-
-  it("concentration risk is lower for equally-distributed portfolio", () => {
-    const equal: PropertyHolding[] = [
-      { ...sampleHoldings[0], currentValue: 100_000 },
-      { ...sampleHoldings[1], currentValue: 100_000 },
-    ];
-    const metrics = calcPortfolioMetrics(equal);
-    expect(metrics.concentrationRisk).toBe(50);
-    expect(metrics.diversificationScore).toBe(50);
+  it("shows no saved run that did not record its growth rate", async () => {
+    const old = [{ id: 1, assumptions: { marketVolatility: 0.075 } }, { id: 2, assumptions: null }];
+    const now = { id: 3, assumptions: { appreciationRate: { min: 5, max: 5, likely: 5 }, marketVolatility: 7.5 } };
+    h.runs = [now, ...old];
+    expect(await portfolioOptimizer.getSimulations(7)).toEqual({ simulations: [now], hasOldRuns: true });
+    h.runs = old;
+    expect(await portfolioOptimizer.getSimulations(7)).toEqual({ simulations: [], hasOldRuns: true });
+    h.runs = [now];
+    expect(await portfolioOptimizer.getSimulations(7)).toEqual({ simulations: [now], hasOldRuns: false });
   });
 });
 
-describe("Diversification by State", () => {
-  it("correctly groups holdings by state", () => {
-    const holdings: PropertyHolding[] = [
-      {
-        propertyId: "1",
-        address: "TX prop",
-        acres: 50,
-        acquisitionPrice: 100_000,
-        currentValue: 100_000,
-        annualAppreciation: 0.07,
-        cashFlow: 0,
-        marketRisk: 30,
-        liquidityScore: 70,
-        state: "TX",
-      },
-      {
-        propertyId: "2",
-        address: "TX prop 2",
-        acres: 50,
-        acquisitionPrice: 100_000,
-        currentValue: 100_000,
-        annualAppreciation: 0.07,
-        cashFlow: 0,
-        marketRisk: 30,
-        liquidityScore: 70,
-        state: "TX",
-      },
-      {
-        propertyId: "3",
-        address: "FL prop",
-        acres: 50,
-        acquisitionPrice: 100_000,
-        currentValue: 100_000,
-        annualAppreciation: 0.07,
-        cashFlow: 0,
-        marketRisk: 30,
-        liquidityScore: 70,
-        state: "FL",
-      },
-    ];
-
-    const byState = calcDiversificationByState(holdings);
-    const tx = byState.find(b => b.state === "TX");
-    const fl = byState.find(b => b.state === "FL");
-
-    expect(tx?.percentage).toBeCloseTo(66.7, 0);
-    expect(fl?.percentage).toBeCloseTo(33.3, 0);
+describe("the totals", () => {
+  it("adds up what is recorded and counts what is not", () => {
+    expect(portfolioOptimizer.calculatePortfolioMetrics([
+      holding({ currentValue: 120_000, acres: 50 }),
+      holding({ currentValue: 30_000, valueSource: "purchase_price", acres: null }),
+      holding({ ...unknown, acres: 100 }),
+    ])).toEqual({
+      totalValue: 150_000, totalProperties: 3, propertiesWithoutValue: 1, propertiesAtPurchasePrice: 1,
+      totalAcres: 150, propertiesWithoutAcres: 1,
+    });
   });
 
-  it("handles Unknown state", () => {
-    const holding: PropertyHolding = {
-      propertyId: "1",
-      address: "No state",
-      acres: 50,
-      acquisitionPrice: 100_000,
-      currentValue: 100_000,
-      annualAppreciation: 0.07,
-      cashFlow: 0,
-      marketRisk: 30,
-      liquidityScore: 70,
-    };
-    const result = calcDiversificationByState([holding]);
-    expect(result[0].state).toBe("Unknown");
-    expect(result[0].percentage).toBe(100);
+  it("a total nobody can know is null, not $0", () => {
+    expect(portfolioOptimizer.calculatePortfolioMetrics([holding(unknown)]).totalValue).toBeNull();
   });
 });
 
-describe("Monte Carlo Statistics", () => {
-  const initialValue = 1_000_000;
+describe("how the value is spread", () => {
+  const spread = (holdings: PropertyHolding[]) => portfolioOptimizer.analyzeDiversification(holdings)!;
 
-  it("calculates VaR95 correctly", () => {
-    // If p5 of final values = $900k, VaR = $100k
-    const finalValues = Array.from({ length: 100 }, (_, i) => 800_000 + i * 5_000);
-    const var95 = calcValueAtRisk95(initialValue, finalValues);
-    expect(var95).toBeGreaterThan(0);
+  it("shares add up by state, on value and not on count", () => {
+    const d = spread([holding({ currentValue: 100_000, state: "TX" }), holding({ currentValue: 100_000, state: "TX" }), holding({ currentValue: 600_000, state: "FL" })]);
+    expect(d.byState.map((s) => [s.state, s.percentage])).toEqual([["FL", 75], ["TX", 25]]);
+    expect(d.topRisks).toContain("75% of the value is in FL");
   });
 
-  it("calculates 0 probability of loss when all simulations profit", () => {
-    const allProfit = Array(1000).fill(1_200_000);
-    expect(calcProbabilityOfLoss(initialValue, allProfit)).toBe(0);
+  it("one property scores 0, and spreading out scores higher", () => {
+    expect(spread([holding()]).concentrationScore).toBeCloseTo(0, 5);
+    const four = ["AZ", "NM", "TX", "FL"].map((state, i) => holding({ state, zoning: ["Ag", "Res", "Commercial", "Timber"][i], acres: [1, 10, 30, 70][i] }));
+    expect(spread(four).concentrationScore).toBeCloseTo(75, 5);
   });
 
-  it("calculates 100% probability of loss when all simulations lose", () => {
-    const allLoss = Array(1000).fill(800_000);
-    expect(calcProbabilityOfLoss(initialValue, allLoss)).toBe(100);
+  it("nothing with a value has no spread to report", () => {
+    expect(portfolioOptimizer.analyzeDiversification([holding(unknown)])).toBeNull();
+    expect(portfolioOptimizer.analyzeDiversification([])).toBeNull();
   });
 
-  it("calculates probability of loss proportionally", () => {
-    const mixed = [
-      ...Array(500).fill(1_200_000), // wins
-      ...Array(500).fill(800_000), // losses
-    ];
-    expect(calcProbabilityOfLoss(initialValue, mixed)).toBeCloseTo(50, 0);
+  it("a type or size nobody recorded is said, not scored and not called a concentration", () => {
+    const d = spread([holding({ zoning: null, acres: null }), holding({ zoning: " ", acres: null, state: "NM" })]);
+    expect(d.byPropertyType).toEqual([{ type: "Not recorded", value: 100_000, percentage: 100 }]);
+    expect(d.byAcreSize).toEqual([{ range: "Not recorded", value: 100_000, percentage: 100 }]);
+    expect(d.notScored).toEqual(["type", "size"]);
+    // State and county are split in half; an unscored dimension would drag this down.
+    expect(d.concentrationScore).toBeCloseTo(50, 5);
+    expect(d.topRisks.join(" ")).not.toContain("Not recorded");
   });
 
-  it("calculates expected shortfall as average of tail losses", () => {
-    // 100 values: 5 losses (bottom 5%) of varying depths
-    const values = [
-      500_000, 600_000, 700_000, 750_000, 800_000, // 5 losses
-      ...Array(95).fill(1_200_000), // 95 gains
-    ];
-    const es = calcExpectedShortfall(initialValue, values);
-    expect(es).toBeGreaterThan(0);
-    // Average of losses: (500, 600, 700, 750, 800) losses from 1M
-    // = (500k, 400k, 300k, 250k, 200k) → avg ≈ 330k
-    expect(es).toBeCloseTo(330_000, -4);
-  });
-
-  it("max drawdown is 0 for always-increasing portfolio", () => {
-    const increasing = [[1_000_000, 1_100_000, 1_200_000, 1_300_000]];
-    expect(calcMaxDrawdown(increasing)).toBe(0);
-  });
-
-  it("detects max drawdown in volatile portfolio", () => {
-    const volatile = [[1_000_000, 1_200_000, 800_000, 900_000]];
-    const dd = calcMaxDrawdown(volatile);
-    // Peak = 1.2M, bottom = 0.8M, drawdown = (0.4/1.2)*100 ≈ 33.3%
-    expect(dd).toBeCloseTo(33.33, 0);
-  });
-});
-
-describe("Percentile Calculation", () => {
-  it("returns the minimum for p=0", () => {
-    const sorted = [10, 20, 30, 40, 50];
-    expect(percentile(sorted, 0)).toBe(10);
-  });
-
-  it("returns the median for p=0.5", () => {
-    const sorted = [10, 20, 30, 40, 50];
-    expect(percentile(sorted, 0.5)).toBe(30);
-  });
-
-  it("handles single-element array", () => {
-    expect(percentile([42], 0.5)).toBe(42);
-    expect(percentile([42], 0)).toBe(42);
+  it.each([
+    ["Forest Conservation", "Timberland"], ["Agricultural", "Agricultural"], ["AG-1", "Agricultural"],
+    ["Residential", "Residential"], ["RES", "Residential"], ["Commercial", "Commercial"], ["Industrial", "Industrial"],
+    ["Village Reserve", "Village Reserve"], ["R1-6", "R1-6"],
+  ])("zoning %s reads as %s", (zoning, type) => {
+    expect(spread([holding({ zoning })]).byPropertyType[0].type).toBe(type);
   });
 });

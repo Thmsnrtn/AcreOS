@@ -18,7 +18,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PropertyCombobox } from "@/components/property-combobox";
+import { TicketContractor, type TicketContractorInfo } from "@/components/maintenance/ticket-contractor";
 import { TicketInvoiceDialog } from "@/components/maintenance/ticket-invoice-dialog";
+import { jobPlace, type RepairJob } from "@/lib/contractor-message";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -26,12 +28,11 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { getErrorMessage, getErrorTitle } from "@/lib/error-utils";
+import { TableScroll } from "@/components/ui/table";
 
-interface Ticket {
+interface Ticket extends RepairJob {
   id: string;
   propertyId: number;
-  title: string;
-  description: string | null;
   category: string | null;
   severity: string;
   status: string;
@@ -39,17 +40,13 @@ interface Ticket {
   dispatchedAt: string | null;
   completedAt: string | null;
   assignedContractorId: string | null;
+  assignedContractor?: TicketContractorInfo | null;
   invoiceCents: number | null;
 }
 
-interface Contractor {
-  id: string;
-  name: string;
-  businessName: string | null;
-  trades: string[] | null;
-}
-
 const STATUSES = ["open", "triaging", "dispatched", "in_progress", "awaiting_parts", "completed", "cancelled"] as const;
+/** "dispatched" is the saved word. All it records is that somebody was given the job. */
+const statusLabel = (s: string) => (s === "dispatched" ? "assigned" : s.replace(/_/g, " "));
 const SEVERITIES = ["emergency", "urgent", "standard", "cosmetic"] as const;
 
 function csrf(): Record<string, string> {
@@ -94,7 +91,7 @@ export default function MaintenancePage() {
     },
   });
 
-  const contractorsQuery = useQuery<{ contractors: Contractor[] }>({
+  const contractorsQuery = useQuery<{ contractors: TicketContractorInfo[] }>({
     queryKey: ["/api/contractors"],
     queryFn: async () => {
       const res = await fetch("/api/contractors", { credentials: "include" });
@@ -128,44 +125,25 @@ export default function MaintenancePage() {
     },
   });
 
-  const dispatch = useMutation({
-    mutationFn: async (vars: { ticketId: string; contractorId: string }) => {
-      const res = await fetch(`/api/maintenance-tickets/${vars.ticketId}/dispatch`, {
-        method: "POST", credentials: "include", headers: csrf(),
-        body: JSON.stringify({ contractorId: vars.contractorId }),
-      });
-      if (!res.ok) throw new Error(`Failed (${res.status})`);
-      return res.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Dispatched" });
-      queryClient.invalidateQueries({ queryKey: ["/api/maintenance-tickets"] });
-    },
-    onError: (error) => {
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
-      toast({ title, description, variant: "destructive" });
-    },
-  });
-
   return (
     <PageShell label="Maintenance">
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-wrap lg:flex-nowrap items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Wrench className="w-6 h-6 text-primary" aria-hidden="true" />
             Maintenance
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            Tenant request → triage → dispatch → vendor → invoice. Vendors come from your contractor bench.
+            Log what needs fixing, record which of your contractors has the job, then add the invoice.
+            RangeMeridian doesn't contact contractors for you.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="h-9 w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
-              {STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace(/_/g, " ")}</SelectItem>)}
+              {STATUSES.map((s) => <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>)}
             </SelectContent>
           </Select>
           <Button onClick={() => setShowCreate((v) => !v)}>
@@ -206,6 +184,13 @@ export default function MaintenancePage() {
           ) : tickets.isLoading ? (
             <Skeleton className="h-32 m-4" />
           ) : tickets.data && tickets.data.tickets.length > 0 ? (
+            <>
+            {contractorsQuery.isLoadingError && (
+              <div className="p-3" data-testid="error-state-maintenance-contractors">
+                <QueryErrorFor q={contractorsQuery} what="your contractors" />
+              </div>
+            )}
+            <TableScroll>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-muted-foreground border-b border-border bg-muted/30">
@@ -213,6 +198,7 @@ export default function MaintenancePage() {
                   <th className="px-3 py-2 text-left font-medium">Property</th>
                   <th className="px-3 py-2 text-left font-medium">Severity</th>
                   <th className="px-3 py-2 text-left font-medium">Status</th>
+                  <th className="px-3 py-2 text-left font-medium">Who has the job</th>
                   <th className="px-3 py-2 text-right font-medium">Age</th>
                   <th className="px-3 py-2 text-right font-medium">Invoice</th>
                   <th className="px-3 py-2"></th>
@@ -225,24 +211,16 @@ export default function MaintenancePage() {
                   return (
                     <tr key={t.id} className="border-b border-border/40">
                       <td className="px-3 py-2 font-medium">{t.title}</td>
-                      <td className="px-3 py-2 font-mono text-xs">#{t.propertyId}</td>
+                      <td className="px-3 py-2 text-xs">{jobPlace(t) ?? "No address recorded"}</td>
                       <td className="px-3 py-2"><Badge variant={severityTone(t.severity)} className="text-xs">{t.severity}</Badge></td>
-                      <td className="px-3 py-2"><Badge variant="outline" className="text-xs">{t.status.replace(/_/g, " ")}</Badge></td>
+                      <td className="px-3 py-2"><Badge variant="outline" className="text-xs">{statusLabel(t.status)}</Badge></td>
+                      <td className="px-3 py-2"><TicketContractor ticket={t} contractors={contractorsQuery.data?.contractors} /></td>
                       <td className={`px-3 py-2 text-right ${stale ? "text-acr-warning font-semibold" : ""}`}>
                         {age}d {stale && <AlertTriangle className="w-3 h-3 inline" aria-hidden="true" />}
                       </td>
                       <td className="px-3 py-2 text-right text-muted-foreground">{fmtUsd(t.invoiceCents)}</td>
                       <td className="px-3 py-2 text-right">
-                        {t.status === "open" || t.status === "triaging" ? (
-                          <Select onValueChange={(cId) => dispatch.mutate({ ticketId: t.id, contractorId: cId })}>
-                            <SelectTrigger className="h-7 w-[120px] text-xs"><SelectValue placeholder="Dispatch…" /></SelectTrigger>
-                            <SelectContent>
-                              {contractorsQuery.data?.contractors.map((c) => (
-                                <SelectItem key={c.id} value={c.id}>{c.businessName ?? c.name}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : t.status === "completed" ? (
+                        {t.status === "open" || t.status === "triaging" ? null : t.status === "completed" ? (
                           <>
                             <Badge variant="secondary" className="text-xs"><CheckCircle2 className="w-3 h-3 mr-1" /> done</Badge>
                             {t.invoiceCents === null && (
@@ -262,6 +240,8 @@ export default function MaintenancePage() {
                 })}
               </tbody>
             </table>
+            </TableScroll>
+            </>
           ) : (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No maintenance tickets yet.

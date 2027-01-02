@@ -49,6 +49,7 @@ PROSE_ONLY_BASELINE 3 -> 2).
   the page computes from lease.endDate and ignores startDepositClock's
   persisted deadline (inspection-date basis) — reconcile the page onto the
   persisted clock (comment records the divergence, 2026-09-01).
+  DONE 2026-12-28: both count from `moveOutFrom` (depositClock.ts).
 - **[founder-attention] BUILT-NOT-WIRED cluster** now honestly recorded in the
   register: wiring any of them (late-fee assessment, fair-housing scan,
   eviction-notice/retaliation math, DB-driven redemption rules) changes

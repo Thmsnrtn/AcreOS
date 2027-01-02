@@ -41,8 +41,10 @@ import {
   rentalUnits,
   tenants,
 } from "@shared/schema";
+import { isCalendarDate } from "@shared/dates/calendar";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
 import { orgTodayIso } from "../utils/orgToday";
+import { currentLeaseRents } from "../services/rental/leaseRent";
 
 export type BuyHoldToolOutcome =
   | { ok: true; data: Record<string, unknown> }
@@ -88,7 +90,8 @@ async function loadLease(orgId: number, leaseId: unknown) {
   return row ?? null;
 }
 
-function shapeLease(row: typeof rentalLeases.$inferSelect) {
+/** `currentRentCents` is this month's rent, scheduled increases included (leaseRent.ts). */
+function shapeLease(row: typeof rentalLeases.$inferSelect, currentRentCents: number | null) {
   return {
     id: row.id,
     propertyId: row.propertyId,
@@ -97,7 +100,8 @@ function shapeLease(row: typeof rentalLeases.$inferSelect) {
     status: row.status,
     startDate: row.startDate,
     endDate: row.endDate ?? null,
-    monthlyRentCents: row.monthlyRentCents,
+    monthlyRentCents: currentRentCents,
+    startingMonthlyRentCents: row.monthlyRentCents,
     rentDueDayOfMonth: row.rentDueDayOfMonth,
     securityDepositCents: row.securityDepositCents,
     state: row.state,
@@ -144,6 +148,7 @@ export async function paxGetRentRoll(orgId: number): Promise<BuyHoldToolOutcome>
     }
   }
 
+  const rents = await currentLeaseRents(orgId, leases, today);
   const rentable = units.filter((u) => u.status === "active");
   const lines = units.slice(0, LIST_CAP).map((u) => {
     const lease = (u.id ? leaseByUnit.get(u.id) : undefined) ?? null;
@@ -157,7 +162,7 @@ export async function paxGetRentRoll(orgId: number): Promise<BuyHoldToolOutcome>
       marketRentCents: u.marketRentCents ?? null,
       occupied: lease !== null,
       leaseId: lease?.id ?? null,
-      monthlyRentCents: lease?.monthlyRentCents ?? null,
+      monthlyRentCents: lease ? (rents.get(lease.id) ?? null) : null,
       openBalanceCents: lease ? (balanceByLease.get(lease.id) ?? 0) : 0,
       overdueCents: lease ? (overdueByLease.get(lease.id) ?? 0) : 0,
     };
@@ -201,6 +206,8 @@ export async function paxGetRentalLeases(
     .orderBy(desc(rentalLeases.startDate))
     .limit(LIST_CAP + 1);
   const shown = rows.slice(0, LIST_CAP);
+  const today = await orgTodayIso(orgId);
+  const rents = await currentLeaseRents(orgId, shown, today);
   return {
     ok: true,
     data: {
@@ -208,8 +215,8 @@ export async function paxGetRentalLeases(
         `this answer lists THIS account's leases only (${shown.length} shown${status ? `, status ${status}` : ", every status"}). ` +
           "Tenant names are not on this list — ask for the tenants list, which is permission-scoped to tenant records.",
       ),
-      asOf: await orgTodayIso(orgId),
-      leases: shown.map(shapeLease),
+      asOf: today,
+      leases: shown.map((l) => shapeLease(l, rents.get(l.id) ?? null)),
       capped: rows.length > LIST_CAP,
     },
   };
@@ -290,7 +297,7 @@ export async function paxGetLeaseLedger(orgId: number, leaseId: unknown): Promis
           "It shows what is recorded, not money that may have moved outside RangeMeridian and was never recorded.",
       ),
       asOf: today,
-      lease: shapeLease(lease),
+      lease: shapeLease(lease, (await currentLeaseRents(orgId, [lease], today)).get(lease.id) ?? null),
       totals: {
         chargedCents: charges.reduce((s, c) => s + c.amountCents + c.lateFeeCents, 0),
         paidCents: charges.reduce((s, c) => s + c.paidCents, 0),
@@ -591,7 +598,7 @@ export async function paxRecordRentPayment(
   const amountCents = typeof args.amount_cents === "number" ? args.amount_cents : Number(args.amount_cents);
   const receivedAt = typeof args.received_at === "string" ? args.received_at : "";
   const today = await orgTodayIso(orgId);
-  if (!Number.isInteger(amountCents) || amountCents <= 0 || !DATE.test(receivedAt)) {
+  if (!Number.isInteger(amountCents) || amountCents <= 0 || !DATE.test(receivedAt) || !isCalendarDate(receivedAt)) {
     return {
       ok: false,
       refusal: {
@@ -738,6 +745,8 @@ export async function paxGenerateScheduledRentCharges(
     typeof args.through_date === "string" && DATE.test(args.through_date)
       ? args.through_date
       : await orgTodayIso(orgId);
+  const { leasesOnSoldProperty } = await import("../services/rental/leaseDirectory");
+  const onSold = [...(await leasesOnSoldProperty(orgId, await orgTodayIso(orgId)))].filter(([id]) => !leaseId || id === leaseId);
   const { generateScheduledCharges } = await import("../services/rental/rentChargeGenerator");
   const result = await generateScheduledCharges({
     organizationId: orgId,
@@ -756,6 +765,9 @@ export async function paxGenerateScheduledRentCharges(
         "not posted this way; the landlord can post those under Rent due on the Rent roll." +
         (result.creditAppliedCents > 0
           ? " Money the tenant had already paid ahead was applied to the open charges."
+          : "") +
+        (onSold.length > 0
+          ? ` ${onSold.length} running ${onSold.length === 1 ? "lease is" : "leases are"} on a property marked sold: no rent is posted for a month that starts after the sale, or at all while no sold date is recorded. The landlord should add any missing sold date and end the lease on the Leases page.`
           : ""),
       throughDate,
       leaseId: leaseId ?? null,

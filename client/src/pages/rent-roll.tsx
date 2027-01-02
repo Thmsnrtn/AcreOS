@@ -107,6 +107,7 @@ import {
   type DepositReturnRulesData,
 } from "@/lib/deposit-return-rules";
 import { todayForInput } from "@/lib/calendar-date";
+import { parseDollarsInput } from "@/lib/dollars-input";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -149,7 +150,8 @@ interface Lease {
   status: string;
   startDate: string;
   endDate: string | null;
-  monthlyRentCents: number;
+  /** The rent now, scheduled increases included. */
+  currentRentCents: number;
   rentDueDayOfMonth: number;
   securityDepositCents: number;
   isSection8: boolean;
@@ -158,10 +160,12 @@ interface Lease {
   label?: string;
   /** Set while the lease is active past its end date. */
   pastEnd?: LeasePastEnd | null;
-  /** Set while the lease is still charging on a property marked sold. */
+  /** Set while the lease is still running on a property marked sold. */
   soldProperty?: LeaseOnSoldProperty | null;
   /** Security plus pet deposit, and what was done with it. */
   deposit?: { totalCents: number; securityCents?: number; record: DepositReturnRecord; securityMissing?: boolean; fromInspection?: boolean };
+  /** The day the deposit clock runs from, and which record it came from. */
+  moveOut?: { moveOutDate: string | null; basis: string };
 }
 
 /** A lease the operator chose to end or renew from this page. */
@@ -196,8 +200,10 @@ interface LedgerCharge extends CorrectedChargeFacts {
     isVoidReversal?: boolean;
     /** Either half of a payment whose money went back to the tenant (a refund or a lost dispute). */
     moneyWentBack?: boolean;
+    /** The part of the payment on this charge today. Null on a row from before payments could be split. */
+    appliedToThisChargeCents?: number | null;
     /** The line on this charge; `releasedCents` came back off it (a void or a fee waiver). */
-    allocation?: { releasedCents?: number } | null;
+    allocation?: { id?: string; releasedCents?: number } | null;
   }>;
 }
 
@@ -212,7 +218,10 @@ interface LedgerResponse {
     receivedAt: string;
     payorType: string;
     notes: string | null;
+    stripePaymentIntentId?: string | null;
   }>;
+  /** Whose the balance is, on a lease a housing authority pays part of. Null on any other lease. */
+  tenantShare?: { tenantCents: number; housingAuthorityCents: number; unassignedCents: number } | null;
   totals: {
     totalDueCents: number;
     totalPaidCents: number;
@@ -398,7 +407,7 @@ export default function RentRollPage() {
     if (proposals.isLoading) return <Skeleton className="h-4 w-14 inline-block" announce={false} />;
     const p = proposalByCharge.get(chargeId);
     if (!p) return "—";
-    return p.status === "proposed" ? centsExact(p.proposedFeeCents) : p.status.replace(/_/g, " ");
+    return p.status === "proposed" ? centsExact(p.proposedFeeCents) : feeStatusWords(p.status);
   };
 
   return (
@@ -1081,7 +1090,7 @@ function LeaseLedgerSection({
                 <SelectItem value="none">No lease selected</SelectItem>
                 {leases.map((l) => (
                   <SelectItem key={l.id} value={l.id}>
-                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.monthlyRentCents)}/mo ·{" "}
+                    {l.label ?? LEASE_NAME_MISSING} · {centsExact(l.currentRentCents)}/mo ·{" "}
                     {l.status.replace(/_/g, " ")} · from {l.startDate}
                   </SelectItem>
                 ))}
@@ -1151,7 +1160,8 @@ function LeaseLedgerSection({
             testId="ledger-query-error"
           />
         ) : ledger.data ? (
-          <LedgerBody ledger={ledger.data} />
+          // One form per lease: an amount typed for one must not be recorded on the next.
+          <LedgerBody key={ledger.data.lease.id} ledger={ledger.data} />
         ) : null}
       </CardContent>
     </Card>
@@ -1167,6 +1177,12 @@ function LeaseLedgerSection({
 function useCanCorrectLedger(): boolean {
   const { data: me, isError: roleUnknown } = useUserPermissions();
   return roleUnknown || me?.role === "owner" || me?.role === "admin";
+}
+
+/** "of a $2,400.00 payment", when only part of the payment is on this line. */
+function ofPayment(partCents: number | null | undefined, wholeCents: number): string {
+  if (partCents == null || Math.abs(partCents) >= Math.abs(wholeCents)) return "";
+  return `of a ${centsExact(Math.abs(wholeCents))} payment `;
 }
 
 function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
@@ -1285,14 +1301,15 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
             {charges.flatMap((c) =>
               c.payments.map((p) => (
                 <motion.li
-                  key={p.id}
+                  key={p.allocation?.id ?? p.id}
                   variants={staggerItem}
-                  className="text-xs flex items-start justify-between gap-3 border-b border-border/40 pb-1.5"
+                  className="text-xs flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-1.5"
                   data-testid={`payment-line-${p.id}`}
                 >
                   <span className={p.voided ? "text-muted-foreground line-through" : "text-muted-foreground"}>
                     {String(p.receivedAt).slice(0, 10)} ·{" "}
-                    <span className="text-foreground font-mono">{centsExact(p.amountCents)}</span>{" "}
+                    <span className="text-foreground font-mono">{centsExact(p.appliedToThisChargeCents ?? p.amountCents)}</span>{" "}
+                    {ofPayment(p.appliedToThisChargeCents, p.amountCents)}
                     {p.isVoidReversal ? (p.moneyWentBack ? "went back, taken off" : "void, reversed from") : "applied to"} {String(c.chargedForMonth).slice(0, 7)}
                     {p.payorType === "hap" ? " (housing authority)" : ""}
                     {p.isPartial ? " · partial" : ""}
@@ -1324,12 +1341,18 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
               <motion.li
                 key={p.id}
                 variants={staggerItem}
-                className="text-xs text-acr-warning border-b border-border/40 pb-1.5"
+                className="text-xs text-acr-warning flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-1.5"
                 data-testid={`payment-unapplied-${p.id}`}
               >
-                {String(p.receivedAt).slice(0, 10)} ·{" "}
-                <span className="font-mono">{centsExact(p.unappliedCents || p.amountCents)}</span> received with no open
-                charge to apply it to — held as an unapplied credit.
+                <span>
+                  {String(p.receivedAt).slice(0, 10)} ·{" "}
+                  <span className="font-mono">{centsExact(p.unappliedCents || p.amountCents)}</span>{" "}
+                  {ofPayment(p.unappliedCents || null, p.amountCents)}
+                  received with no open charge to apply it to — held as an unapplied credit.
+                </span>
+                {canVoid && !voidOffered.has(p.id) && voidOffered.add(p.id) ? (
+                  <VoidPaymentButton paymentId={p.id} amountCents={p.amountCents} receivedAt={String(p.receivedAt).slice(0, 10)} byCard={!!p.stripePaymentIntentId} />
+                ) : null}
               </motion.li>
             ))}
           </motion.ul>
@@ -1341,10 +1364,14 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
       <RecordPaymentForm
         leaseId={ledger.lease.id}
         openCharges={openCharges}
-        monthlyRentCents={ledger.lease.monthlyRentCents}
+        monthlyRentCents={ledger.lease.currentRentCents}
       />
 
-      <CollectRentSection leaseId={ledger.lease.id} balanceCents={openCharges.reduce((sum, c) => sum + c.balanceCents, 0)} />
+      <CollectRentSection
+        leaseId={ledger.lease.id}
+        balanceCents={openCharges.reduce((sum, c) => sum + c.balanceCents, 0)}
+        share={ledger.tenantShare ?? null}
+      />
     </div>
   );
 }
@@ -1421,10 +1448,32 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false 
   );
 }
 
+/** A proposal's status as a person reads it. */
+function feeStatusWords(status: LateFeeProposal["status"]): string {
+  if (status === "tenant_share_paid") return "none, the tenant's share is paid";
+  if (status === "tenant_share_unknown") return "none, the tenant's share isn't recorded";
+  return status.replace(/_/g, " ");
+}
+
+/** Who the balance belongs to, on a lease a housing authority pays part of. */
+function whoOwes(balanceCents: number, share: NonNullable<LedgerResponse["tenantShare"]>): string {
+  const authority =
+    share.housingAuthorityCents <= 0
+      ? share.unassignedCents > 0 ? "" : " None of it is the housing authority's."
+      : share.housingAuthorityCents >= balanceCents
+        ? " All of it is the housing authority's, and the tenant's own share is paid."
+        : ` ${centsExact(share.housingAuthorityCents)} of it is the housing authority's.`;
+  const tenant = share.tenantCents > 0 ? ` ${centsExact(share.tenantCents)} is the tenant's own share.` : "";
+  const unknown = share.unassignedCents > 0 ? ` For ${centsExact(share.unassignedCents)}, whose share it is isn't recorded.` : "";
+  return `${centsExact(balanceCents)} is owed.${authority}${tenant}${unknown} Payments count as the tenant's unless they were recorded as from the housing authority.`;
+}
+
 /**
  * P3-3 — collect rent by card through the landlord's OWN Stripe account.
  *
- * Creates a hosted Checkout for the lease's full outstanding balance
+ * Creates a hosted Checkout for the lease's full outstanding balance, or, when
+ * a housing authority pays part of the rent, for the tenant's own share of it
+ * unless the landlord enters another amount
  * (POST /api/leases/:id/rent-checkout) and shows its URL for the operator to
  * share with the tenant on their own identity — RangeMeridian does not send it.
  * The charge lands on the landlord's connected account, never RangeMeridian's; an
@@ -1432,15 +1481,23 @@ function VoidPaymentButton({ paymentId, amountCents, receivedAt, byCard = false 
  * When the tenant pays, the payment posts to this ledger by the same
  * allocation rule as a recorded payment (webhook or verify — one rule).
  */
-function CollectRentSection({ leaseId, balanceCents }: { leaseId: string; balanceCents: number }) {
+function CollectRentSection({ leaseId, balanceCents, share }: { leaseId: string; balanceCents: number; share: LedgerResponse["tenantShare"] }) {
   const { toast } = useToast();
   // The balance is part of the link: once it changes, the server has turned
   // the link off or the next one replaces it, so it is no longer shown.
   const owed = `${leaseId}|${balanceCents}`;
+  // What was typed over the suggested amount, for this balance only. Left
+  // alone, no amount is sent and the server works out the tenant's share.
+  const [typed, setTyped] = useState<{ owed: string; text: string } | null>(null);
+  const edited = typed?.owed === owed ? typed.text : null;
+  const asksAmount = !!share && balanceCents > 0;
+  const text = edited ?? (share && share.tenantCents > 0 ? (share.tenantCents / 100).toFixed(2) : "");
+  const amount = parseDollarsInput(text);
+  const askCents = amount.kind === "amount" && amount.cents > 0 ? amount.cents : null;
 
   const collect = useMutation({
     mutationFn: async (_owed: string) => {
-      return apiPost<{ url: string; amountCents: number; reused: boolean }>(`/api/leases/${leaseId}/rent-checkout`, {});
+      return apiPost<{ url: string; amountCents: number; reused: boolean }>(`/api/leases/${leaseId}/rent-checkout`, asksAmount && edited !== null && askCents !== null ? { amountCents: askCents } : {});
     },
     onSuccess: (res) => {
       toast({ title: res.reused ? "This link is still open" : "Link created" });
@@ -1461,6 +1518,32 @@ function CollectRentSection({ leaseId, balanceCents }: { leaseId: string; balanc
 
   return (
     <>
+      {asksAmount && share && (
+        <div className="space-y-1.5">
+          <Label htmlFor="rent-link-amount">Amount to ask the tenant for</Label>
+          <Input
+            id="rent-link-amount"
+            inputMode="decimal"
+            className="max-w-[12rem]"
+            value={text}
+            onChange={(e) => setTyped({ owed, text: e.target.value })}
+            aria-describedby="rent-link-share"
+            data-testid="input-rent-link-amount"
+          />
+          <p id="rent-link-share" className="text-xs text-muted-foreground" data-testid="text-rent-link-share">
+            {whoOwes(balanceCents, share)}
+          </p>
+          {askCents === null ? (
+            <p className="text-xs text-acr-warning" role="status" data-testid="text-rent-link-amount-needed">
+              {text.trim() === "" ? "Enter an amount to make a link." : "Enter the amount as dollars and cents, like 300 or 300.50."}
+            </p>
+          ) : askCents > share.tenantCents ? (
+            <p className="text-xs text-acr-warning" role="status" data-testid="text-rent-link-over-share">
+              That is {centsExact(askCents - share.tenantCents)} more than the tenant's recorded share.
+            </p>
+          ) : null}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
           Rent by card via your Stripe. RangeMeridian never holds rent. Recording a payment turns the link off.
@@ -1469,7 +1552,7 @@ function CollectRentSection({ leaseId, balanceCents }: { leaseId: string; balanc
           size="sm"
           variant="outline"
           onClick={() => collect.mutate(owed)}
-          disabled={collect.isPending || balanceCents <= 0}
+          disabled={collect.isPending || balanceCents <= 0 || (asksAmount && askCents === null)}
           data-testid="button-collect-rent"
         >
           {collect.isPending ? "Creating" : "Get link"}
@@ -1825,16 +1908,11 @@ function RecordPaymentForm({
 /**
  * The deposit clock, for leases that have ended.
  *
- * CORRECTED 2026-09-01: `security_deposits.statutoryDeadline` DOES have
- * writers now — startDepositClock (server/services/rental/depositClock.ts)
- * persists it from POST /api/inspections/:id/reconcile-deposit and
- * POST /api/leases/:id/security-deposit/clock, using the inspection date as
- * the move-out trigger. This page still computes its own deadline from the
- * registry (`@shared/regulatory/depositReturnRules`) with the lease's own
- * end date as the trigger, and does NOT read the persisted clock — so the
- * two can disagree when an inspection date differs from the lease end date.
- * Reconciling the page onto the persisted clock is queued
- * (docs/autonomous/TRUTH_SWEEP_QUEUE.md). Two things are deliberate:
+ * The day the clock runs from is the server's (`moveOutFrom` in
+ * server/services/rental/depositClock.ts): the earlier of the move-out
+ * inspection and the lease's end date. This page used to count from the end
+ * date alone, so it could show a later deadline than the one stored. Two things
+ * are deliberate:
  *
  *   - A jurisdiction with no encoded deadline renders the registry's
  *     unknown-reason sentence verbatim. There is no 30-day fallback.
@@ -1936,7 +2014,8 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
   const canCorrect = useCanCorrectLedger();
   const { totalCents, securityCents = 0, record, fromInspection = false } = depositOf(lease);
   const answered = depositIsAnswered(record);
-  const moveOutDate = lease.endDate ? String(lease.endDate).slice(0, 10) : null;
+  const moveOutDate = lease.moveOut?.moveOutDate ?? (lease.endDate ? String(lease.endDate).slice(0, 10) : null);
+  const dayFromInspection = lease.moveOut?.basis === "move_out_inspection";
 
   // Both statutory branches. We do not know whether this operator is
   // withholding anything (no deposit-disposition read exists yet), so where
@@ -2022,8 +2101,11 @@ function DepositClockRow({ lease, rules }: { lease: Lease; rules: DepositReturnR
             <span className="text-foreground font-medium">Basis: </span>
             move-out {moveOutDate} + {binding.deadlineDays}{" "}
             {binding.businessDays ? "business" : "calendar"} days
-            {binding.citation ? ` (${binding.citation})` : ""}. Move-out is the lease's
-            recorded end date — if you handed over possession on a different day, that date governs.
+            {binding.citation ? ` (${binding.citation})` : ""}.{" "}
+            {dayFromInspection
+              ? "Move-out is the day of your move-out inspection."
+              : "Move-out is the lease's recorded end date."}{" "}
+            If the tenant handed over the keys on an earlier day, that day governs.
             <strong className="text-acr-warning"> Preliminary, not attorney-reviewed.</strong>
           </p>
           {branchesDiffer && (
@@ -2210,7 +2292,7 @@ function LateFeeProposalDialog({
                 </span>
               </div>
               <div className="text-xs text-muted-foreground">
-                Status: {proposal.status.replace(/_/g, " ")} · {proposal.state} ·{" "}
+                Status: {feeStatusWords(proposal.status)} · {proposal.state} ·{" "}
                 {proposal.graceDays === null
                   ? "grace period not encoded"
                   : `${proposal.graceDays}-day grace`}

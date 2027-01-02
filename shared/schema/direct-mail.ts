@@ -76,8 +76,13 @@ export const insertMailSenderIdentitySchema = createInsertSchema(mailSenderIdent
   verifiedAt: true,
   lobAddressId: true,
   verificationDetails: true,
+  // Only the address check sets it: a new address starts as the column default, "draft".
+  status: true,
 });
 export type InsertMailSenderIdentity = z.infer<typeof insertMailSenderIdentitySchema>;
+/** What a customer may change on a saved return address. */
+export const editMailSenderIdentitySchema = insertMailSenderIdentitySchema.omit({ organizationId: true }).partial();
+export type EditMailSenderIdentity = z.infer<typeof editMailSenderIdentitySchema>;
 export type MailSenderIdentity = typeof mailSenderIdentities.$inferSelect;
 
 // ============================================
@@ -221,7 +226,7 @@ export const campaignVariants = pgTable("campaign_variants", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertCampaignVariantSchema = createInsertSchema(campaignVariants).omit({ id: true, createdAt: true });
+const insertCampaignVariantSchema = createInsertSchema(campaignVariants).omit({ id: true, createdAt: true });
 export type CampaignVariant = typeof campaignVariants.$inferSelect;
 export type InsertCampaignVariant = z.infer<typeof insertCampaignVariantSchema>;
 

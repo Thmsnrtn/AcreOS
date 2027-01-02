@@ -60,7 +60,8 @@ import {
 import type { RentalUnitKind } from "@shared/schema";
 import { computeNoticeWindow } from "@shared/regulatory/leaseNoticeRules";
 import { computeDepositDeadline } from "@shared/regulatory/depositReturnRules";
-import { evaluateLeaseActivation, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
+import { phoneLast10 } from "@shared/phone/sameNumber";
+import { evaluateLeaseActivation, LEASE_ACTIVATABLE_FROM_STATUSES, LEASE_ACTIVATION_TARGET } from "@shared/rental/leaseActivation";
 import {
   ENDABLE_LEASE_STATUSES,
   LEASE_END_OUTCOMES,
@@ -90,13 +91,14 @@ import { clock } from "./utils/clock";
 import { addDaysIso } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { patchSchemaOf } from "./utils/updatePayload";
-import { startDepositClock } from "./services/rental/depositClock";
+import { currentLeaseRents } from "./services/rental/leaseRent";
+import { leaseMoveOuts, startDepositClock } from "./services/rental/depositClock";
 import { notVoidedPayment } from "./services/rental/paymentPosting";
-import { leaseDeposits, leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
+import { leaseDeposits, leaseLabels, leaseTenantNames, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { settleEndedLeaseAlerts } from "./services/leaseExpiryDetector";
 import { orgToday, zoneToday, zoneTodayIso } from "./utils/orgToday";
 import { yearIn } from "@shared/dates/periods";
-import { scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
+import { propertySales, scheduleInput, trackedFromMonths } from "./services/rental/rentChargeGenerator";
 import { auditFromRequest, AuditActions } from "./utils/auditLog";
 import { eraseTenant, DsarErasureRefusedError } from "./services/gdprService";
 import {
@@ -105,6 +107,7 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { rentSnapshot } from "./services/rental/rentSnapshot";
 import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
 import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
@@ -144,7 +147,9 @@ const tenantBase = z.object({
 // first and last name. This keeps person tenants exactly as strict as before
 // (isEntity defaults false → first/last required) while letting a company be
 // entered under its own name instead of a fabricated placeholder.
-const tenantSchema = tenantBase.superRefine((data, ctx) => {
+type TenantNameFields = { isEntity?: boolean | null; companyName?: string | null; firstName?: string | null; lastName?: string | null };
+
+function requireTenantName(data: TenantNameFields, ctx: z.RefinementCtx): void {
   if (data.isEntity) {
     if (!data.companyName || data.companyName.trim() === "") {
       ctx.addIssue({
@@ -169,7 +174,11 @@ const tenantSchema = tenantBase.superRefine((data, ctx) => {
       });
     }
   }
-});
+}
+
+const tenantSchema = tenantBase.superRefine(requireTenantName);
+/** The same rule over the row an edit would leave behind. */
+const tenantNameSchema = z.custom<TenantNameFields>().superRefine(requireTenantName);
 
 /**
  * The PATCH form of one of the create schemas here: only the keys the caller
@@ -183,8 +192,8 @@ function patchOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
   return patchSchemaOf(schema) as unknown as z.ZodType<Partial<z.infer<z.ZodObject<S>>>>;
 }
 
-// UPDATE: only the keys the request carries (see patchOf). Cross-field
-// name/company requirements are enforced on CREATE.
+// UPDATE: only the keys the request carries (see patchOf). The name rule is
+// checked against the stored row with those keys applied (tenantNameSchema).
 const tenantUpdateSchema = patchOf(tenantBase);
 
 const leaseSchema = z.object({
@@ -289,8 +298,9 @@ function leadPaintBlocked(res: Response, detail: Record<string, unknown>) {
  */
 async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSelect) {
   try {
-    const [tracked, posted, [prop]] = await Promise.all([
+    const [tracked, sales, posted, [prop]] = await Promise.all([
       trackedFromMonths(orgId, [lease]),
+      propertySales(orgId, [lease.propertyId]),
       db.select({ month: rentCharges.chargedForMonth }).from(rentCharges)
         .where(and(eq(rentCharges.organizationId, orgId), eq(rentCharges.leaseId, lease.id))),
       db.select({ yearBuilt: properties.yearBuilt, requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure })
@@ -299,7 +309,7 @@ async function leaseNotices(orgId: number, lease: typeof rentalLeases.$inferSele
     ]);
     return {
       earlierStartNotice: earlierStartNotice({
-        lease: scheduleInput(lease),
+        lease: scheduleInput(lease, sales.get(lease.propertyId) ?? null),
         existingMonths: posted.map((p) => p.month),
         trackedFromMonth: tracked.get(lease.id)!,
         running: lease.status !== "draft",
@@ -616,7 +626,15 @@ const unitCreateSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
-const unitUpdateSchema = patchOf(unitCreateSchema);
+// An edit can also take a measured fact back out: null clears it. (A bare
+// `z.coerce.number()` reads null as 0, which would be a made-up fact.)
+const unitFacts = unitCreateSchema.shape;
+const unitUpdateSchema = patchOf(unitCreateSchema.extend({
+  bedrooms: unitFacts.bedrooms.nullable(),
+  bathrooms: unitFacts.bathrooms.nullable(),
+  squareFeet: unitFacts.squareFeet.nullable(),
+  marketRentCents: unitFacts.marketRentCents.nullable(),
+}));
 
 /**
  * Bulk create. The label list is NOT sent by the client as an array — it sends
@@ -654,6 +672,12 @@ const unitBulkCreateSchema = z.object({
 // ----------------------------------------------------------------------------
 // Routes
 // ----------------------------------------------------------------------------
+
+/** The rent now on rows a hand-written query read: active leases, by id. */
+function activeLeaseRents(orgId: number, rows: ReadonlyArray<Record<string, unknown>>, today: string) {
+  const leases = rows.map((r) => ({ id: String(r.id), monthlyRentCents: Number(r.monthly_rent_cents) || 0, status: "active", endDate: null }));
+  return currentLeaseRents(orgId, leases, today);
+}
 
 export function registerRentalRoutes(app: Express): void {
   // ===== Tenants =====
@@ -815,12 +839,39 @@ export function registerRentalRoutes(app: Express): void {
         }
       }
 
+      const mine = and(eq(tenants.id, routeParam(req.params.id)), eq(tenants.organizationId, orgId));
+      const [stored] = await db
+        .select({ isEntity: tenants.isEntity, companyName: tenants.companyName, firstName: tenants.firstName, lastName: tenants.lastName })
+        .from(tenants).where(mine);
+      if (!stored) return Errors.notFound(res, "Tenant");
+
       const updates: Record<string, unknown> = { updatedAt: clock.now() };
       for (const k of Object.keys(parsed.data) as Array<keyof typeof parsed.data>) {
         if (parsed.data[k] !== undefined) updates[k] = parsed.data[k];
       }
+      // A cleared email or phone is none, as it is on create.
+      if (updates.email === "") updates.email = null;
+      if (updates.phone === "") updates.phone = null;
+      const named = tenantNameSchema.safeParse({ ...stored, ...updates });
+      if (!named.success) return Errors.validationFailed(res, named.error.issues);
+      // The day consent was given: stamped when the tick goes on, kept while it
+      // stays on, gone when it comes off. Decided by the row itself, so an edit
+      // of something else can't move it.
+      // It was given for one number: a new number starts without it, unless the
+      // same edit says they agreed to texts there too.
+      const sameNumber = parsed.data.phone === undefined
+        ? sql`TRUE`
+        : sql`right(regexp_replace(coalesce(${tenants.phone}, ''), '[^0-9]', '', 'g'), 10) = ${phoneLast10(parsed.data.phone)}`;
+      if (parsed.data.smsConsent === true) {
+        updates.smsConsentAt = sql`CASE WHEN ${tenants.smsConsent} AND ${sameNumber} THEN ${tenants.smsConsentAt} ELSE ${clock.now()} END`;
+      } else if (parsed.data.smsConsent === false) {
+        updates.smsConsentAt = null;
+      } else if (parsed.data.phone !== undefined) {
+        updates.smsConsent = sql`(${tenants.smsConsent} AND ${sameNumber})`;
+        updates.smsConsentAt = sql`CASE WHEN ${sameNumber} THEN ${tenants.smsConsentAt} END`;
+      }
       const [updated] = await db.update(tenants).set(updates)
-        .where(and(eq(tenants.id, routeParam(req.params.id)), eq(tenants.organizationId, orgId)))
+        .where(mine)
         .returning();
       if (!updated) return Errors.notFound(res, "Tenant");
       return res.json({ tenant: updated });
@@ -1086,19 +1137,26 @@ export function registerRentalRoutes(app: Express): void {
       const rows = await db.select().from(rentalLeases).where(and(...conditions)).orderBy(desc(rentalLeases.startDate));
       const ids = rows.map((l) => l.id);
       const day = orgToday(orgId).then((today) => today.toISOString().slice(0, 10));
-      const [labels, pastEnd, sold, deposits] = await Promise.all([
+      const [labels, people, pastEnd, sold, deposits, moveOuts, rents] = await Promise.all([
         leaseLabels(orgId, ids),
+        leaseTenantNames(orgId, ids),
         day.then((today) => leasesPastEnd(orgId, today)),
         day.then((today) => leasesOnSoldProperty(orgId, today)),
         leaseDeposits(orgId, rows),
+        leaseMoveOuts(orgId, rows),
+        day.then((today) => currentLeaseRents(orgId, rows, today)),
       ]);
       return res.json({
         leases: rows.map((l) => ({
           ...l,
+          // `monthlyRentCents` is the rent the lease started at; this is the rent now.
+          currentRentCents: rents.get(l.id),
           label: labels.get(l.id),
+          tenants: people.get(l.id) ?? [],
           pastEnd: pastEnd.get(l.id) ?? null,
           soldProperty: sold.get(l.id) ?? null,
           deposit: deposits.get(l.id),
+          moveOut: moveOuts.get(l.id),
         })),
       });
     } catch (err) {
@@ -1353,53 +1411,67 @@ export function registerRentalRoutes(app: Express): void {
       }).safeParse(req.body ?? {});
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
-      const [existing] = await db.select().from(rentalLeases)
-        .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)));
-      if (!existing) return Errors.notFound(res, "Lease");
+      const result = await db.transaction(async (tx) => {
+        // Locked before the tenants are counted, as taking a tenant off locks it:
+        // both at once let a lease start with nobody on it.
+        const [existing] = await tx.select().from(rentalLeases)
+          .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!existing) return { kind: "not_found" as const };
 
-      const links = await db.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
-        .where(and(eq(leaseTenants.leaseId, existing.id), eq(leaseTenants.organizationId, orgId)));
-      const decision = evaluateLeaseActivation({ status: existing.status, tenantCount: links.length });
-      if (!decision.ok) {
+        const links = await tx.select({ tenantId: leaseTenants.tenantId }).from(leaseTenants)
+          .where(and(eq(leaseTenants.leaseId, existing.id), eq(leaseTenants.organizationId, orgId)));
+        const decision = evaluateLeaseActivation({ status: existing.status, tenantCount: links.length });
+        if (!decision.ok) return { kind: "refused" as const, decision, existing };
+
+        // Lead-paint gate — same test PATCH applies to a move into `active`.
+        const attached =
+          existing.leadPaintDisclosureAttachedAt !== null ||
+          parsed.data.leadPaintDisclosureConfirmed === true;
+        if (!attached) {
+          const [prop] = await tx.select({
+            id: properties.id,
+            yearBuilt: properties.yearBuilt,
+            requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure,
+          }).from(properties)
+            .where(and(eq(properties.id, existing.propertyId), eq(properties.organizationId, orgId)));
+          if (prop && propertyNeedsLeadPaintDisclosure(prop)) {
+            return { kind: "lead_paint" as const, prop, leaseId: existing.id };
+          }
+        }
+
+        const [updated] = await tx.update(rentalLeases).set({
+          status: LEASE_ACTIVATION_TARGET,
+          updatedAt: clock.now(),
+          ...(parsed.data.leadPaintDisclosureConfirmed === true
+            ? { leadPaintDisclosureAttachedAt: clock.now() }
+            : {}),
+        })
+          .where(and(eq(rentalLeases.id, existing.id), eq(rentalLeases.organizationId, orgId)))
+          .returning();
+        if (!updated) return { kind: "not_found" as const };
+        // The Tenants page says applicants "convert to active when a lease
+        // starts", and nothing did it. A denied or eviction status is left alone.
+        await tx.update(tenants).set({ status: "active", updatedAt: clock.now() })
+          .where(and(
+            eq(tenants.organizationId, orgId),
+            inArray(tenants.status, ["applicant", "approved"]),
+            inArray(tenants.id, links.map((l) => l.tenantId)),
+          ));
+        return { kind: "activated" as const, updated, fromStatus: decision.fromStatus };
+      });
+
+      if (result.kind === "not_found") return Errors.notFound(res, "Lease");
+      if (result.kind === "refused") {
+        const { decision, existing } = result;
         return Errors.unprocessable(res, decision.reason, { code: decision.code, leaseId: existing.id, status: existing.status });
       }
-
-      // Lead-paint gate — same test PATCH applies to a move into `active`.
-      const attached =
-        existing.leadPaintDisclosureAttachedAt !== null ||
-        parsed.data.leadPaintDisclosureConfirmed === true;
-      if (!attached) {
-        const [prop] = await db.select({
-          id: properties.id,
-          yearBuilt: properties.yearBuilt,
-          requiresLeadPaintDisclosure: properties.requiresLeadPaintDisclosure,
-        }).from(properties)
-          .where(and(eq(properties.id, existing.propertyId), eq(properties.organizationId, orgId)));
-        if (prop && propertyNeedsLeadPaintDisclosure(prop)) {
-          return leadPaintBlocked(res, { propertyId: prop.id, yearBuilt: prop.yearBuilt, leaseId: existing.id });
-        }
+      if (result.kind === "lead_paint") {
+        return leadPaintBlocked(res, { propertyId: result.prop.id, yearBuilt: result.prop.yearBuilt, leaseId: result.leaseId });
       }
-
-      const [updated] = await db.update(rentalLeases).set({
-        status: LEASE_ACTIVATION_TARGET,
-        updatedAt: clock.now(),
-        ...(parsed.data.leadPaintDisclosureConfirmed === true
-          ? { leadPaintDisclosureAttachedAt: clock.now() }
-          : {}),
-      })
-        .where(and(eq(rentalLeases.id, existing.id), eq(rentalLeases.organizationId, orgId)))
-        .returning();
-      if (!updated) return Errors.notFound(res, "Lease");
-      // The Tenants page says applicants "convert to active when a lease
-      // starts", and nothing did it. A denied or eviction status is left alone.
-      await db.update(tenants).set({ status: "active", updatedAt: clock.now() })
-        .where(and(
-          eq(tenants.organizationId, orgId),
-          inArray(tenants.status, ["applicant", "approved"]),
-          inArray(tenants.id, links.map((l) => l.tenantId)),
-        ));
+      const { updated } = result;
       logger.info("[BH-2] lease activated", {
-        orgId, userId, leaseId: updated.id, fromStatus: decision.fromStatus,
+        orgId, userId, leaseId: updated.id, fromStatus: result.fromStatus,
         leadPaintDisclosureConfirmed: parsed.data.leadPaintDisclosureConfirmed === true,
       });
       return res.json({ lease: updated, ...(await leaseNotices(orgId, updated)) });
@@ -1574,6 +1646,14 @@ export function registerRentalRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
       const parsed = attachTenantSchema.safeParse(req.body);
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const [[lease], [tenant]] = await Promise.all([
+        db.select({ id: rentalLeases.id }).from(rentalLeases)
+          .where(and(eq(rentalLeases.id, routeParam(req.params.id)), eq(rentalLeases.organizationId, orgId))),
+        db.select({ id: tenants.id }).from(tenants)
+          .where(and(eq(tenants.id, parsed.data.tenantId), eq(tenants.organizationId, orgId))),
+      ]);
+      if (!lease) return Errors.notFound(res, "Lease");
+      if (!tenant) return Errors.notFound(res, "Tenant");
 
       const [link] = await db.insert(leaseTenants).values({
         organizationId: orgId,
@@ -1591,12 +1671,26 @@ export function registerRentalRoutes(app: Express): void {
   app.delete("/api/leases/:id/tenants/:tenantId", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
-      const [deleted] = await db.delete(leaseTenants).where(and(
-        eq(leaseTenants.leaseId, routeParam(req.params.id)),
-        eq(leaseTenants.tenantId, routeParam(req.params.tenantId)),
-        eq(leaseTenants.organizationId, orgId),
-      )).returning();
-      if (!deleted) return Errors.notFound(res, "Lease tenant link");
+      const leaseId = routeParam(req.params.id);
+      // The lease row is locked, so it can't go active between the look and the removal.
+      const outcome = await db.transaction(async (tx) => {
+        const [lease] = await tx.select({ status: rentalLeases.status }).from(rentalLeases)
+          .where(and(eq(rentalLeases.id, leaseId), eq(rentalLeases.organizationId, orgId)))
+          .for("update");
+        if (!lease) return "no lease";
+        if (!(LEASE_ACTIVATABLE_FROM_STATUSES as readonly string[]).includes(lease.status)) return "started";
+        const removed = await tx.delete(leaseTenants).where(and(
+          eq(leaseTenants.leaseId, leaseId),
+          eq(leaseTenants.tenantId, routeParam(req.params.tenantId)),
+          eq(leaseTenants.organizationId, orgId),
+        )).returning({ id: leaseTenants.id });
+        return removed.length > 0 ? "removed" : "not on it";
+      });
+      if (outcome === "no lease") return Errors.notFound(res, "Lease");
+      if (outcome === "not on it") return Errors.notFound(res, "Tenant on this lease");
+      if (outcome === "started") {
+        return Errors.conflict(res, "This lease has already started, so its tenants stay on record. End the lease or renew it with the right tenant instead.");
+      }
       return res.json({ deleted: true });
     } catch (err) {
       return Errors.internal(res, err);
@@ -1633,42 +1727,10 @@ export function registerRentalRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
 
       const today = zoneTodayIso(req.organization?.timezone);
-      const monthStartStr = `${today.slice(0, 7)}-01`;
       const in30DaysStr = addDaysIso(today, 30);
 
-      // Active leases count.
-      const leasesActive = await db.execute(sql`
-        SELECT COUNT(*) AS c FROM rental_leases
-        WHERE organization_id = ${orgId} AND status = 'active'
-      `);
-      const activeLeases = Number((leasesActive.rows?.[0]?.c) ?? 0);
-
-      if (activeLeases === 0) return res.json({ hasData: false });
-
-      // MTD rent collected.
-      const collectedRow = await db.execute(sql`
-        SELECT COALESCE(SUM(amount_cents), 0) AS total FROM rent_payments
-        WHERE organization_id = ${orgId}
-          AND received_at >= ${monthStartStr}::date
-      `);
-      const mtdCollected = Number((collectedRow.rows?.[0]?.total) ?? 0);
-
-      // MTD billed.
-      const billedRow = await db.execute(sql`
-        SELECT COALESCE(SUM(amount_cents), 0) AS total FROM rent_charges
-        WHERE organization_id = ${orgId}
-          AND charged_for_month = ${monthStartStr}::date
-      `);
-      const mtdBilled = Number((billedRow.rows?.[0]?.total) ?? 0);
-
-      // Late count.
-      const lateRow = await db.execute(sql`
-        SELECT COUNT(*) AS c FROM rent_charges
-        WHERE organization_id = ${orgId}
-          AND balance_cents > 0
-          AND due_date < ${today}::date
-      `);
-      const lateCount = Number((lateRow.rows?.[0]?.c) ?? 0);
+      const rent = await rentSnapshot(orgId, today);
+      if (!rent) return res.json({ hasData: false });
 
       // Maintenance open.
       const maintOpenRow = await db.execute(sql`
@@ -1691,13 +1753,8 @@ export function registerRentalRoutes(app: Express): void {
 
       return res.json({
         hasData: true,
-        activeLeases,
-        rent: {
-          mtdCollectedCents: mtdCollected,
-          mtdBilledCents: mtdBilled,
-          mtdCollectedPct: mtdBilled > 0 ? Math.round((mtdCollected / mtdBilled) * 100) : 0,
-          lateCount,
-        },
+        activeLeases: rent.activeLeases,
+        rent,
         maintenanceOpenCount: maintOpen,
         expiringNext30Count: expiringCount,
       });
@@ -1977,6 +2034,7 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY end_date ASC
       `);
 
+      const rents = await activeLeaseRents(orgId, rows.rows ?? [], todayStr);
       const leases = (rows.rows ?? []).map((r: any) => {
         const endIso: string | null = r.end_date ? String(r.end_date).slice(0, 10) : null;
         const window = computeNoticeWindow(endIso, r.state ?? null, today);
@@ -1987,6 +2045,7 @@ export function registerRentalRoutes(app: Express): void {
           state: r.state ?? null,
           endDate: endIso,
           monthlyRentCents: Number(r.monthly_rent_cents) || 0,
+          currentRentCents: rents.get(r.id),
           daysToExpiry: Number(r.days_to_expiry) || 0,
           noticeDays: window.noticeDays,
           noticeWindowOpensAt: window.noticeWindowOpensAt,
@@ -2043,12 +2102,14 @@ export function registerRentalRoutes(app: Express): void {
         ORDER BY next_recert_date ASC
       `);
 
+      const rents = await activeLeaseRents(orgId, rows.rows ?? [], today);
       const leases = (rows.rows ?? []).map((r: any) => ({
         id: r.id,
         propertyId: Number(r.property_id),
         unitLabel: r.unit_label ?? null,
         hapPortionCents: Number(r.hap_portion_cents) || 0,
         monthlyRentCents: Number(r.monthly_rent_cents) || 0,
+        currentRentCents: rents.get(r.id),
         nextRecertDate: r.next_recert_date ? String(r.next_recert_date).slice(0, 10) : null,
         daysUntilRecert: Number(r.days_until_recert) || 0,
       }));
@@ -2252,7 +2313,7 @@ export function registerRentalRoutes(app: Express): void {
       if (parsed.data.kind !== undefined) updates.kind = parsed.data.kind;
       if (parsed.data.status !== undefined) updates.status = parsed.data.status;
       if (parsed.data.bedrooms !== undefined) updates.bedrooms = parsed.data.bedrooms;
-      if (parsed.data.bathrooms !== undefined) updates.bathrooms = String(parsed.data.bathrooms);
+      if (parsed.data.bathrooms !== undefined) updates.bathrooms = parsed.data.bathrooms === null ? null : String(parsed.data.bathrooms);
       if (parsed.data.squareFeet !== undefined) updates.squareFeet = parsed.data.squareFeet;
       if (parsed.data.marketRentCents !== undefined) updates.marketRentCents = parsed.data.marketRentCents;
       if (parsed.data.notes !== undefined) updates.notes = parsed.data.notes;

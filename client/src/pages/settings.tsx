@@ -19,7 +19,6 @@ import {
   useRemoveOrgCoOwner,
   getRoleLabel,
   getRoleBadgeStyle,
-  type Role,
   type StripeProduct
 } from "@/hooks/use-organization";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,6 +54,8 @@ import { ProviderSettings } from "@/components/provider-settings";
 import { AICostDashboard } from "@/components/ai-cost-dashboard";
 import { SettingsQuickFind } from "@/components/settings/SettingsQuickFind";
 import { TeamInviteCard } from "@/components/settings/TeamInviteCard";
+import { CompanyContactCard } from "@/components/settings/CompanyContactCard";
+import { TimeZoneCard } from "@/components/settings/TimeZoneCard";
 import { lazy, Suspense } from "react";
 
 // Lazy-loaded to keep it out of the entry chunk (bundle budget: index ≤ 628 KB).
@@ -64,6 +65,8 @@ const BrandingEditor = lazy(() =>
 import { TeamActivityCard } from "@/components/settings/TeamActivityCard";
 import { LeadRoutingCard } from "@/components/settings/LeadRoutingCard";
 import { MembershipGivingPanel } from "@/components/settings/MembershipGivingPanel";
+import { TeamRoleSelect } from "@/components/settings/team-role-select";
+import { TEAM_ROLES } from "@shared/teamRoles";
 
 // Monolith split (T3 census W1-2) — per-tab sections live in their own
 // modules under pages/settings/, mirroring the existing 8 routed subpages.
@@ -893,7 +896,7 @@ export default function Settings() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="min-h-11 pointer-fine:sm:min-h-9"
+                      className="min-h-11 shrink-0 pointer-fine:sm:min-h-9"
                       onClick={async () => {
                         try {
                           const res = await fetch("/api/onboarding/reset", {
@@ -953,6 +956,8 @@ export default function Settings() {
 
             <TabsContent value="organization" className="space-y-8 mt-6" data-testid="tab-content-organization">
               <TeamInviteCard />
+              <CompanyContactCard />
+              <TimeZoneCard />
               <Suspense fallback={<Skeleton className="h-48 w-full" announceText="Loading branding settings" />}>
                 <BrandingEditor />
               </Suspense>
@@ -1037,9 +1042,11 @@ export default function Settings() {
                                   <span className="text-sm text-muted-foreground">Invite again to restore</span>
                                 ) : member.role !== "owner" || userPermissions.role === "owner" ? (
                                   <div className="flex items-center gap-2">
-                                  <Select
+                                  {/* Only the owner can grant `owner` or `admin`; the server refuses anyone else. */}
+                                  <TeamRoleSelect
                                     value={member.role}
-                                    onValueChange={(newRole: Role) => {
+                                    roles={userPermissions.role === "owner" ? TEAM_ROLES.map((r) => r.value) : ["member", "va", "viewer"]}
+                                    onChange={(newRole) => {
                                       updateRoleMutation.mutate(
                                         { memberId: member.id, role: newRole },
                                         {
@@ -1060,32 +1067,10 @@ export default function Settings() {
                                       );
                                     }}
                                     disabled={updateRoleMutation.isPending}
-                                  >
-                                    <SelectTrigger
-                                      className="w-44 sm:w-56"
-                                      aria-label={`Role for team member`}
-                                      data-testid={`select-role-${member.id}`}
-                                    >
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {userPermissions.role === "owner" && (
-                                        <SelectItem value="owner">Owner — full access and billing</SelectItem>
-                                      )}
-                                      {/*
-                                        Liana §1: only owner can grant `admin`.
-                                        Admins see member↔va↔viewer in the
-                                        dropdown but the server still rejects
-                                        admin→admin escalation.
-                                      */}
-                                      {userPermissions.role === "owner" && (
-                                        <SelectItem value="admin">Admin — manage team and data</SelectItem>
-                                      )}
-                                      <SelectItem value="member">Member — create and edit records</SelectItem>
-                                      <SelectItem value="va">VA — assigned-leads-only by default</SelectItem>
-                                      <SelectItem value="viewer">Viewer — read-only access</SelectItem>
-                                    </SelectContent>
-                                  </Select>
+                                    className="w-44 sm:w-56"
+                                    aria-label={`Role for ${member.displayName || member.email || "team member"}`}
+                                    data-testid={`select-role-${member.id}`}
+                                  />
                                   {member.role !== "owner" &&
                                     member.userId !== userPermissions.userId &&
                                     (member.role !== "admin" || userPermissions.role === "owner") && (

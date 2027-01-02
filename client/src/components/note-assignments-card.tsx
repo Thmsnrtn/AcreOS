@@ -29,6 +29,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { QueryErrorState } from "@/components/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { formatDate } from "@/lib/format";
@@ -84,7 +85,7 @@ function downloadPdf(pdfBase64: string, filename: string) {
 export function NoteAssignmentsCard({ noteId, noteNumber }: { noteId: string; noteNumber: string }) {
   const [open, setOpen] = useState(false);
 
-  const { data, isLoading } = useQuery<{ assignments: Assignment[] }>({
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery<{ assignments: Assignment[] }>({
     queryKey: ["/api/notes", noteId, "assignments"],
     queryFn: async () => {
       const res = await fetch(`/api/notes/${noteId}/assignments`, { credentials: "include" });
@@ -112,6 +113,14 @@ export function NoteAssignmentsCard({ noteId, noteNumber }: { noteId: string; no
 
         {isLoading ? (
           <Skeleton className="h-16" />
+        ) : isLoadingError ? (
+          <QueryErrorState
+            compact
+            error={error}
+            onRetry={() => void refetch()}
+            title="Couldn't load this note's assignments"
+            testId="error-state-note-assignments"
+          />
         ) : assignments.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No assignments issued. When you sell this note, generate the Allonge +

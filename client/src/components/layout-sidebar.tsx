@@ -124,6 +124,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
+import { useSignOut } from "@/components/sign-out";
 import { useAuth } from "@/hooks/use-auth";
 import { usePersona, useTerm } from "@/hooks/use-persona";
 import { getTerm, type VocabularyKey } from "@/lib/personaVocabulary-runtime";
@@ -925,7 +926,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 export function Sidebar() {
   const [location] = useLocation();
   const search = useSearch();
-  const { logout, isFounder } = useAuth();
+  const { isFounder, logout } = useAuth();
+  const { signOut, signOutDialog } = useSignOut(logout);
   const [isOpen, setIsOpen] = useState(false);
   const { isCollapsed, setIsCollapsed } = useSidebarCollapsed();
   const { isRouteEnabled, isLoading: flagsLoading } = useFeatureFlags();
@@ -1118,12 +1120,15 @@ export function Sidebar() {
   // Every hook above has now run unconditionally. Branch here.
   if (renderFounderSidebar) {
     return (
-      <NewFounderSidebar
-        location={location}
-        isCollapsed={isCollapsed}
-        setIsCollapsed={setIsCollapsed}
-        onLogout={() => logout()}
-      />
+      <>
+        <NewFounderSidebar
+          location={location}
+          isCollapsed={isCollapsed}
+          setIsCollapsed={setIsCollapsed}
+          onLogout={signOut}
+        />
+        {signOutDialog}
+      </>
     );
   }
 
@@ -1551,7 +1556,7 @@ export function Sidebar() {
               <ThemeSettings />
             </div>
             <button aria-label="Sign out"
-              onClick={() => logout()}
+              onClick={signOut}
               data-testid="button-logout"
               className="flex items-center justify-center w-full p-2 rounded-card text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:text-destructive active:bg-destructive/15 transition-colors min-h-[44px]"
             >
@@ -1577,7 +1582,7 @@ export function Sidebar() {
               <ThemeSettings />
             </div>
             <button
-              onClick={() => logout()}
+              onClick={signOut}
               data-testid="button-logout"
               className="flex items-center gap-2 px-3 py-2 w-full rounded-card text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:text-destructive active:bg-destructive/15 transition-colors min-h-[44px]"
             >
@@ -1598,284 +1603,13 @@ export function Sidebar() {
     </div>
   );
 
-  // ─── Mobile nav content ────────────────────────────────────────────
-  const MobileNavContent = ({ onNavClick }: { onNavClick?: () => void }) => (
-    <div className="flex flex-col h-full vibrancy-sidebar">
-      <div className="p-0 md:p-0 border-b border-sidebar-border">
-        <DevBanner />
-        <div className="p-4 md:p-6">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <RailBrand />
-          </div>
-          <div className="flex items-center gap-1">
-            <PaxNotificationBadge />
-            <ProviderStatusBadges />
-            <NotificationCenter />
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-2 mt-1">
-          <p className="text-xs text-muted-foreground">{brandSubtitle}</p>
-          {isFounder && (
-            <Badge
-              variant="outline"
-              className="bg-acr-warn/10 text-acr-warn border-acr-warn/30 text-xs"
-            >
-              <Crown className="w-3 h-3 mr-1" />
-              Founder
-            </Badge>
-          )}
-        </div>
-        </div>
-      </div>
-
-      {/* Mobile search / command palette trigger — full-tap-target row.
-          Dispatches the same custom event the desktop trigger uses. */}
-      <div className="px-3 py-2 border-b border-sidebar-border">
-        <button
-          type="button"
-          onClick={() => {
-            onNavClick?.();
-            window.dispatchEvent(new CustomEvent("acreos:open-command-palette"));
-          }}
-          className="flex items-center gap-2 w-full px-3 py-2 rounded-card border border-sidebar-border bg-sidebar-accent/40 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground active:bg-sidebar-accent active:text-sidebar-foreground transition-colors min-h-[44px] text-sm"
-          aria-label="Search or jump to anywhere"
-          data-tour="cmd-palette-trigger"
-          data-testid="button-search-trigger-mobile"
-        >
-          <Search className="w-4 h-4 shrink-0" />
-          <span className="flex-1 text-left truncate">Search or jump to…</span>
-        </button>
-      </div>
-
-      <nav aria-label="Mobile navigation" className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-        {isFounder && (
-          <Link
-            href="/founder"
-            onClick={onNavClick}
-            className={cn(
-              "flex items-center gap-3 px-3 py-2.5 rounded-card transition-colors duration-150 group mb-2 min-h-[44px]",
-              location === "/founder"
-                ? "bg-acr-warn text-white shadow-md"
-                : "bg-acr-warn/10 text-acr-warn hover:bg-acr-warn/20 active:bg-acr-warn/25"
-            )}
-            data-testid="link-founder-dashboard"
-            data-tour-nav="founder-business"
-          >
-            <Crown
-              className={cn(
-                "w-5 h-5",
-                location === "/founder" ? "text-white" : "text-acr-warn"
-              )}
-            />
-            <span className="font-medium text-sm">Founder home</span>
-          </Link>
-        )}
-
-        {visibleModules.map((module) => {
-          const active = isModuleActive(module);
-          const expanded = expandedModules.has(module.id);
-          const hasChildren = (module.children?.length ?? 0) > 0;
-          const showBadge = module.showUnreadBadge && inboxUnreadCount > 0;
-          const showPaxBadge = module.showPaxAskBadge && paxAskCount > 0;
-
-          return (
-            <div key={module.id}>
-              <div
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-card transition-colors duration-150 group cursor-pointer min-h-[44px]",
-                  active && !hasChildren
-                    ? "nav-item-active"
-                    : active
-                    ? "nav-item-active"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground active:bg-sidebar-accent active:text-sidebar-foreground"
-                )}
-                onClick={() => {
-                  if (hasChildren) toggleModule(module.id);
-                }}
-                data-tour-nav={module.id}
-              >
-                {!hasChildren ? (
-                  <Link
-                    href={module.href}
-                    onClick={onNavClick}
-                    className="flex items-center gap-3 flex-1 min-w-0"
-                    data-testid={`link-nav-${module.href.replace("/", "") || "dashboard"}`}
-                  >
-                    <module.icon
-                      className={cn(
-                        "w-5 h-5 shrink-0",
-                        active ? "text-acr-ink" : "text-muted-foreground"
-                      )}
-                    />
-                    <span className="font-medium text-sm flex-1 truncate">
-                      {module.label}
-                    </span>
-                    {showBadge && (
-                      <Badge variant="secondary" className="text-xs shrink-0">
-                        {inboxUnreadCount > 99 ? "99+" : inboxUnreadCount}
-                      </Badge>
-                    )}
-                    {showPaxBadge && (
-                      <Badge
-                        variant="secondary"
-                        className="text-xs shrink-0 bg-acr-warn-soft text-acr-warn-soft-ink border-transparent tabular-nums"
-                        aria-label={`${paxAskCount} waiting for your tap`}
-                        data-testid="badge-pax-needs-you"
-                      >
-                        {paxAskCount > 99 ? "99+" : paxAskCount}
-                      </Badge>
-                    )}
-                  </Link>
-                ) : (
-                  <>
-                    <module.icon
-                      className={cn(
-                        "w-5 h-5 shrink-0",
-                        active ? "text-acr-ink" : "text-muted-foreground"
-                      )}
-                    />
-                    <Link
-                      href={module.href}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onNavClick?.();
-                      }}
-                      className="font-medium text-sm flex-1 truncate"
-                      data-testid={`link-nav-${module.href.replace("/", "") || "dashboard"}`}
-                    >
-                      {module.label}
-                    </Link>
-                    {showBadge && (
-                      <Badge variant="secondary" className="text-xs shrink-0">
-                        {inboxUnreadCount > 99 ? "99+" : inboxUnreadCount}
-                      </Badge>
-                    )}
-                    {expanded ? (
-                      <ChevronUp className="w-4 h-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
-                    )}
-                  </>
-                )}
-              </div>
-
-              {hasChildren && expanded && (
-                <div className="ml-4 pl-3 border-l border-sidebar-border/60 mt-0.5 mb-1 space-y-0.5">
-                  {(module.children ?? []).map((child) => {
-                    const childActive = isRouteActive(child.href);
-                    return (
-                      <Link
-                        key={child.href}
-                        href={child.href}
-                        onClick={onNavClick}
-                        className={cn(
-                          "flex items-center gap-3 px-3 py-2 rounded-md transition-colors duration-150 min-h-[44px]",
-                          childActive
-                            ? "nav-item-active"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground active:bg-sidebar-accent active:text-sidebar-foreground"
-                        )}
-                        data-testid={`link-nav-${child.href.replace("/", "")}`}
-                      >
-                        <child.icon
-                          className={cn(
-                            "w-4 h-4 shrink-0",
-                            childActive
-                              ? "text-acr-ink"
-                              : "text-muted-foreground"
-                          )}
-                        />
-                        <span className="font-medium text-sm">{child.label}</span>
-                      </Link>
-                    );
-                  })}
-
-                  {(module.overflow?.length ?? 0) > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => toggleOverflow(module.id)}
-                        className="flex items-center gap-3 px-3 py-2 rounded-md transition-colors duration-150 min-h-[44px] text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground active:bg-sidebar-accent active:text-sidebar-foreground w-full"
-                        aria-expanded={expandedOverflow.has(module.id)}
-                      >
-                        {expandedOverflow.has(module.id) ? (
-                          <ChevronUp className="w-4 h-4 shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 shrink-0" />
-                        )}
-                        <span className="font-medium text-sm">
-                          {expandedOverflow.has(module.id) ? "Less" : "More"}
-                        </span>
-                        <span className="text-xs text-muted-foreground ml-auto tabular-nums">
-                          {module.overflow!.length}
-                        </span>
-                      </button>
-                      {expandedOverflow.has(module.id) && module.overflow!.map((child) => {
-                        const childActive = isRouteActive(child.href);
-                        return (
-                          <Link
-                            key={child.href}
-                            href={child.href}
-                            onClick={onNavClick}
-                            className={cn(
-                              "flex items-center gap-3 px-3 py-2 rounded-md transition-colors duration-150 min-h-[44px]",
-                              childActive
-                                ? "nav-item-active"
-                                : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground active:bg-sidebar-accent active:text-sidebar-foreground"
-                            )}
-                            data-testid={`link-nav-${child.href.replace("/", "")}`}
-                          >
-                            <child.icon
-                              className={cn(
-                                "w-4 h-4 shrink-0",
-                                childActive ? "text-acr-ink" : "text-muted-foreground"
-                              )}
-                            />
-                            <span className="font-medium text-sm flex-1 truncate">{child.label}</span>
-                            {child.legacy && (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] uppercase tracking-wide shrink-0 border-acr-warn/40 text-acr-warn"
-                                aria-label="Legacy surface"
-                              >
-                                Legacy
-                              </Badge>
-                            )}
-                          </Link>
-                        );
-                      })}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
-
-      <div className="p-4 border-t border-sidebar-border safe-area-bottom space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs text-muted-foreground">Appearance</span>
-          <ThemeSettings />
-        </div>
-        <button
-          onClick={() => logout()}
-          data-testid="button-logout"
-          className="flex items-center gap-3 px-3 py-2.5 w-full rounded-card text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:text-destructive active:bg-destructive/15 transition-colors min-h-[44px]"
-        >
-          <LogOut className="w-5 h-5" />
-          <span className="font-medium text-sm">Sign Out</span>
-        </button>
-      </div>
-    </div>
-  );
-
   return (
     <>
       {/* Mobile trigger removed 2026-05-11: bottom-nav "More" already
           opens the full nav (MobileCommandDrawer), and the top-left
           hamburger was double-clutter — and was opening to nothing
-          on some routes. Customers reach every page via bottom-nav. */}
+          on some routes. Customers reach every page via bottom-nav.
+          Sign Out went with it until 2026-12-31; it is in "More" now. */}
 
       {/* Desktop Sidebar */}
       <aside
@@ -1887,6 +1621,7 @@ export function Sidebar() {
       >
         <DesktopNavContent />
       </aside>
+      {signOutDialog}
     </>
   );
 }

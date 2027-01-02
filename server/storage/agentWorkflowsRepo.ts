@@ -5,7 +5,8 @@
 // into DatabaseStorage.prototype at construction time; `this` refers to the
 // full DatabaseStorage instance.
 
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { unscopedForPlatformOps } from "../utils/orgScopedDb";
@@ -13,6 +14,7 @@ import {
   agentMemory,
   agentTasks,
   agentFeedback,
+  organizations,
   workflows,
   workflowRuns,
   scheduledTasks,
@@ -35,6 +37,35 @@ import {
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
+import { scheduledWorkMayRunFilter } from "../services/orgOperating";
+import { SERVICING_WORKFLOW_EVENTS } from "@shared/workflows/servicingEvents";
+import { WORKFLOW_TURNED_OFF } from "@shared/workflows/runGaps";
+import { runLeaseUntil } from "../services/workflowRunLease";
+
+/** The saved place of a run, now in the hands of a new worker. */
+const underNewWorker = () => sql`${workflowRuns.resumeState} || jsonb_build_object('worker', ${randomUUID()}::text)`;
+
+/**
+ * Turning a workflow off ends the runs that are waiting, there and then: a
+ * lead parked on "wait 3 days, then email" is not emailed, and turning the
+ * workflow back on does not bring the run back. Same transaction as the
+ * switch, so the two cannot disagree.
+ */
+async function endWaitingRuns(tx: Pick<typeof db, "update">, workflowId: number): Promise<void> {
+  await tx.update(workflowRuns)
+    .set({
+      status: "stopped",
+      completedAt: clock.now(),
+      error: WORKFLOW_TURNED_OFF,
+      resumeAt: null,
+      resumeState: null,
+      executionLog: sql`(
+        SELECT jsonb_agg(CASE WHEN e.step->>'status' IN ('pending', 'running', 'waiting')
+                              THEN e.step || '{"status":"skipped"}'::jsonb ELSE e.step END ORDER BY e.n)
+        FROM jsonb_array_elements(${workflowRuns.executionLog}) WITH ORDINALITY AS e(step, n))`,
+    })
+    .where(and(eq(workflowRuns.workflowId, workflowId), eq(workflowRuns.status, "waiting")));
+}
 
 /**
  * The Pax scheduled-prompt shape (K8-2 / FQ-3): the retired
@@ -265,11 +296,14 @@ export const agentWorkflowsRepo = {
   async updateWorkflow(this: DatabaseStorage, id: number, updates: Partial<InsertWorkflow>, organizationId?: number): Promise<Workflow> {
     const conditions = [eq(workflows.id, id)];
     if (organizationId) conditions.push(eq(workflows.organizationId, organizationId));
-    const [updated] = await db.update(workflows)
-      .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
-      .where(and(...conditions))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [updated] = await tx.update(workflows)
+        .set({ ...omitProtectedFields(updates), updatedAt: clock.now() })
+        .where(and(...conditions))
+        .returning();
+      if (updates.isActive !== undefined && updated && !updated.isActive) await endWaitingRuns(tx, updated.id);
+      return updated;
+    });
   },
 
   async deleteWorkflow(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
@@ -279,11 +313,14 @@ export const agentWorkflowsRepo = {
   },
 
   async toggleWorkflow(this: DatabaseStorage, orgId: number, id: number, isActive: boolean): Promise<Workflow> {
-    const [updated] = await db.update(workflows)
-      .set({ isActive, updatedAt: clock.now() })
-      .where(and(eq(workflows.id, id), eq(workflows.organizationId, orgId)))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [updated] = await tx.update(workflows)
+        .set({ isActive, updatedAt: clock.now() })
+        .where(and(eq(workflows.id, id), eq(workflows.organizationId, orgId)))
+        .returning();
+      if (updated && !updated.isActive) await endWaitingRuns(tx, updated.id);
+      return updated;
+    });
   },
 
   // Workflow Runs
@@ -312,10 +349,16 @@ export const agentWorkflowsRepo = {
     return created;
   },
 
-  async updateWorkflowRun(this: DatabaseStorage, id: number, updates: Partial<InsertWorkflowRun>): Promise<WorkflowRun> {
+  /** With `worker`: only while that worker still has the run. Undefined when it does not. */
+  async updateWorkflowRun(this: DatabaseStorage, id: number, updates: Partial<InsertWorkflowRun>, worker?: string): Promise<WorkflowRun | undefined> {
     const [updated] = await db.update(workflowRuns)
       .set(assertWritablePatch(updates, "workflow_runs.updateWorkflowRun") as any)
-      .where(eq(workflowRuns.id, id))
+      .where(worker === undefined
+        ? eq(workflowRuns.id, id)
+        : and(
+            eq(workflowRuns.id, id),
+            sql`${workflowRuns.resumeState}->>'worker' = ${worker}`,
+          ))
       .returning();
     return updated;
   },
@@ -325,29 +368,73 @@ export const agentWorkflowsRepo = {
   // The workflow_delay_resume job sweeps for due parked runs and continues
   // them. See server/services/workflow-engine.ts (executeDelay / resumeRun).
 
-  /** Parked runs whose wake time has passed, oldest wake first. */
+  /**
+   * Parked runs whose wake time has passed, oldest wake first. A read-only
+   * account's runs stay parked and out of this list until it may act again, so
+   * they neither run nor take up the batch. Runs a loan or rent payment started
+   * are servicing and go on.
+   */
   async getDueWaitingWorkflowRuns(this: DatabaseStorage, now: Date, limit: number = 25): Promise<WorkflowRun[]> {
-    return await db.select().from(workflowRuns)
+    return await db.select(getTableColumns(workflowRuns)).from(workflowRuns)
+      .innerJoin(workflows, eq(workflowRuns.workflowId, workflows.id))
+      .innerJoin(organizations, eq(workflows.organizationId, organizations.id))
       .where(and(
         eq(workflowRuns.status, "waiting"),
         lte(workflowRuns.resumeAt, now),
+        or(
+          scheduledWorkMayRunFilter(),
+          inArray(sql`${workflowRuns.triggerData}->>'event'`, [...SERVICING_WORKFLOW_EVENTS]),
+        ),
       ))
       .orderBy(workflowRuns.resumeAt)
       .limit(limit);
   },
 
   /**
-   * Atomically take ownership of a parked run: flips "waiting" → "running" and
-   * clears the wake fields, but ONLY if the row is still parked. Returns
-   * undefined when another process got there first, so a double-sweep can
-   * never execute the same remaining steps twice.
+   * Atomically take ownership of a parked run: "waiting" → "running" under a
+   * new worker, but ONLY if the row is still parked. Returns undefined when
+   * another process got there first, so a double-sweep can never execute the
+   * same remaining steps twice.
    */
   async claimWaitingWorkflowRun(this: DatabaseStorage, id: number): Promise<WorkflowRun | undefined> {
     const [claimed] = await db.update(workflowRuns)
-      .set({ status: "running", resumeAt: null })
+      .set({ status: "running", resumeAt: runLeaseUntil(), resumeState: underNewWorker() })
       .where(and(eq(workflowRuns.id, id), eq(workflowRuns.status, "waiting")))
       .returning();
     return claimed;
+  },
+
+  /**
+   * Take over one run whose worker has shown no sign of life since its lease
+   * ran out, oldest first. Undefined when there is none, or when another
+   * process took that one at the same moment. A run no worker ever
+   * put its name on comes back with no saved place: how far it got is unknown.
+   */
+  async claimLapsedWorkflowRun(this: DatabaseStorage, now: Date): Promise<WorkflowRun | undefined> {
+    const lapsed = and(eq(workflowRuns.status, "running"), lte(workflowRuns.resumeAt, now));
+    const [claimed] = await db.update(workflowRuns)
+      .set({
+        resumeAt: runLeaseUntil(),
+        resumeState: sql`CASE WHEN ${workflowRuns.resumeState}->>'worker' IS NOT NULL THEN ${underNewWorker()} END`,
+      })
+      .where(and(
+        lapsed,
+        eq(workflowRuns.id, db.select({ id: workflowRuns.id }).from(workflowRuns)
+          .where(lapsed).orderBy(workflowRuns.resumeAt).limit(1)),
+      ))
+      .returning();
+    return claimed;
+  },
+
+  /**
+   * Runs started before 2027-01-01 carry no lease. Each gets one, long enough
+   * for a process that may still be working on it to finish; after that it has
+   * lapsed like any other.
+   */
+  async leaseUnleasedWorkflowRuns(this: DatabaseStorage, until: Date): Promise<void> {
+    await db.update(workflowRuns)
+      .set({ resumeAt: until })
+      .where(and(eq(workflowRuns.status, "running"), isNull(workflowRuns.resumeAt)));
   },
 
   // Scheduled Tasks CRUD
@@ -369,9 +456,12 @@ export const agentWorkflowsRepo = {
     return task;
   },
 
+  /** Tasks due now. A read-only account's tasks stay due, untouched, until it may act again. */
   async getDueScheduledTasks(this: DatabaseStorage, now: Date): Promise<ScheduledTask[]> {
-    return await db.select().from(scheduledTasks)
+    return await db.select(getTableColumns(scheduledTasks)).from(scheduledTasks)
+      .innerJoin(organizations, eq(scheduledTasks.organizationId, organizations.id))
       .where(and(
+        scheduledWorkMayRunFilter(),
         eq(scheduledTasks.status, "active"),
         lte(scheduledTasks.nextRunAt, now)
       ))
