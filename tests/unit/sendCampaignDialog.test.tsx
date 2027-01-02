@@ -275,8 +275,9 @@ describe("email campaign", () => {
     expect(S.emails).toHaveLength(12);
     // Two short requests, not one that outlives the 30-second limit.
     expect(requests.map((r) => r.leadIds.length)).toEqual([10, 2]);
-    // Each request adds what it sent to the campaign's own total.
-    expect(S.counted).toEqual([10, 2]);
+    // Rewritten 2027-01-01 (was one sum per request, lost when a restart cut
+    // the request off): each email is added to the campaign's total as it goes.
+    expect(S.counted).toEqual(Array(12).fill(1));
     expect(text("text-send-sent")).toBe("12 emails sent.");
     expect(text("text-send-charged")).toBe("$0.12 of credits charged.");
   });

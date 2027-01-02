@@ -117,7 +117,17 @@ const harness = vi.hoisted(() => {
     const stmt: Stmt = { kind, table, sql: s, params, conds, matchedIds: [] };
     calls.push(stmt);
 
-    if (kind === "raw") return rawRows;
+    if (kind === "raw") {
+      // 2027-01-01: claiming a mailing also writes down who holds it, and every later
+      // write asks for that hold. Found by id alone, so that an org-stamped row that is
+      // not this org's is refused by the org condition and nothing else.
+      if (lower.startsWith("update mail_shipments s set status = 'sending'")) {
+        for (const r of tables.get("mail_shipments") ?? []) {
+          if (r.status === "queued" && rawRows.some((c) => c.id === r.id)) Object.assign(r, { status: "sending", sending_since: new Date(params[0]).toISOString() });
+        }
+      }
+      return rawRows;
+    }
     if (kind === "insert") return [];
 
     const rows = tables.get(table!) ?? [];
@@ -416,7 +426,7 @@ describe("flushOne cannot send or write back across a tenant boundary", () => {
     expect(piece.provider_piece_id).toBeNull();
 
     const shipment = harness.rows("mail_shipments")[0];
-    expect(shipment.status, "org A's shipment was marked sent by an org-B flush").toBe("queued");
+    expect(shipment.status, "org A's shipment was marked sent by an org-B flush").toBe("sending"); // as the claim left it
     expect(shipment.sent_at).toBeNull();
   });
 

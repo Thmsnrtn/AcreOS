@@ -31,7 +31,8 @@ import { leadHasStoppedMail } from "./leadContactability";
 /**
  * Pieces that never reached a mailbox, so they are not a recent mailing.
  * An UNCONFIRMED piece (the provider's answer was lost) is deliberately not
- * here: it may have been printed, and a second letter cannot be recalled.
+ * here: it may have been printed, and a second letter cannot be recalled. Nor
+ * is one still waiting in a campaign mailing that is going out now.
  */
 const NOT_MAILED_PIECE_STATUSES = ["failed", TEST_MAIL_PIECE_STATUS, "suppressed"];
 

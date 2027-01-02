@@ -17096,6 +17096,11 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   `ALTER TABLE "unsubscribe_tokens" ADD COLUMN IF NOT EXISTS "notification_event" text`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "customer_letters_org_month_uk" ON "customer_letters" ("organization_id", "month_key")`,
   `DROP INDEX IF EXISTS "customer_letters_org_month_idx"`,
+  // 0340 — a mailing caught by a restart carries on where it stopped. Mirrors
+  // migrations/0340_mail_survives_a_restart.sql.
+  `ALTER TABLE "mail_shipments" ADD COLUMN IF NOT EXISTS "sending_since" timestamptz`,
+  `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "handed_over_at" timestamptz`,
+  `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "unbilled" boolean NOT NULL DEFAULT false`,
   // 0341 — a device's phone alerts are kept per company: unique on the device and
   // the company together. The wider rule is added before the old one goes.
   // Mirrors migrations/0341_push_device_per_company.sql.

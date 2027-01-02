@@ -69,7 +69,7 @@ vi.mock("../../server/db", async () => {
 });
 
 import { eraseDsarSubject, DsarErasureRefusedError } from "../../server/services/gdprService";
-import { DSAR_DOMAINS, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
+import { DSAR_DOMAINS, DSAR_UNDECIDED_NAMED_TO_USER, DSAR_UNDECIDED_TABLES, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
 import type { DsarSubject } from "../../server/services/privacy/dsarActionGate";
 
 const USER_ID = "user-uuid-equiv-1";
@@ -92,10 +92,16 @@ function declaredActedOn(kind: DsarSubjectKind): Record<string, "anonymize" | "d
   return out;
 }
 
+/**
+ * 2027-01-01: also what an anonymized domain keeps (a membership's role and
+ * dates) and, for an account holder, the undecided tables they would recognise.
+ */
 function declaredRetained(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
-  return exportDomains(kind)
-    .filter((d) => d.erasure.action === "retain")
+  const decided = exportDomains(kind)
+    .filter((d) => d.erasure.action === "retain" || d.erasure.reason)
     .map((d) => ({ domain: d.domain, reason: d.erasure.reason ?? "" }));
+  const undecided = kind === "user" ? DSAR_UNDECIDED_NAMED_TO_USER.map(({ domain, reason }) => ({ domain, reason })) : [];
+  return [...decided, ...undecided];
 }
 
 /** What erasure DID: each mutated table mapped back to the domain declaring it. */
@@ -144,6 +150,11 @@ describe("PKG-1 — eraseDsarSubject ≡ DSAR_DOMAINS", () => {
 
     expect(observedActedOn("user")).toEqual(declaredActedOn("user"));
     expect(sortByDomain(result.retained)).toEqual(sortByDomain(declaredRetained("user")));
+    expect(result.retained.map((r) => r.domain)).toEqual(expect.arrayContaining(["team_memberships", "sign_in_locations", "feedback"]));
+    // Still undecided: when one is decided, its line here goes with it.
+    for (const t of DSAR_UNDECIDED_NAMED_TO_USER.flatMap((u) => u.tables)) expect(DSAR_UNDECIDED_TABLES).toContain(t);
+    // The account row is the marker an erasure reads to know it finished, so it is written last.
+    expect(dbState.mutations.at(-1)).toEqual({ op: "update", table: "users" });
     // S-3 is surfaced, never silently skipped.
     expect(result.operatorFollowUps.join(" ")).toMatch(/Clerk/);
     // C-5: assigned leads/tasks are not the subject's — never touched.

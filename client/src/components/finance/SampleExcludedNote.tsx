@@ -12,6 +12,7 @@ export interface SampleExcludedCounts {
   notes: number;
   deals: number;
   properties: number;
+  leases?: number;
 }
 
 export function SampleExcludedNote({
@@ -27,9 +28,11 @@ export function SampleExcludedNote({
   const notes = sample.notes ?? 0;
   const deals = sample.deals ?? 0;
   const properties = sample.properties ?? 0;
+  const leases = sample.leases ?? 0;
   const parts = [
     notes > 0 ? `${notes} sample note${notes === 1 ? "" : "s"}` : null,
     deals > 0 ? `${deals} sample deal${deals === 1 ? "" : "s"}` : null,
+    leases > 0 ? `${leases} sample lease${leases === 1 ? "" : "s"}` : null,
     properties > 0 ? `${properties} sample propert${properties === 1 ? "y" : "ies"}` : null,
   ].filter(Boolean);
   if (parts.length === 0) return null;

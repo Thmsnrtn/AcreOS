@@ -787,6 +787,9 @@ export function registerCommunicationRoutes(app: Express): void {
       if (!to || !subject || (!html && !text)) {
         return Errors.badRequest(res, "Missing required fields: to, subject, and html or text");
       }
+      // One per reply the person wrote: pressing Send again after a lost answer carries the same one.
+      const sendKey = req.get("Idempotency-Key");
+      if (sendKey !== undefined && !/^[\w-]{8,100}$/.test(sendKey)) return Errors.badRequest(res, "Idempotency-Key must be 8 to 100 letters, numbers, dashes or underscores");
       // Someone limited to their assigned leads may not write to another lead by typing the address.
       if (!(await mayOpenRecord(org.id, await leadViewerForRequest(req), { to }))) return Errors.notFound(res, "Lead");
 
@@ -816,6 +819,7 @@ export function registerCommunicationRoutes(app: Express): void {
         // Deal mail: a user-composed email to an external recipient — org
         // identity required; the 4xx below tells them to connect their email.
         purpose: 'counterparty',
+        idempotencyKey: sendKey && `inbox_reply:${sendKey}`,
       });
 
       if (result.success) {
@@ -837,7 +841,8 @@ export function registerCommunicationRoutes(app: Express): void {
             logger.error("[send-email] sent, but not stored on the lead's thread", err instanceof Error ? err : undefined, { metadata: { organizationId: org.id, leadId } });
           }
         }
-        try {
+        // One email, one line in the history, however many times Send was pressed.
+        if (!result.replayed) try {
           const user = req.user;
           await storage.createAuditLogEntry({
             organizationId: org.id,
@@ -853,6 +858,8 @@ export function registerCommunicationRoutes(app: Express): void {
         } catch (e) { /* non-fatal */ }
 
         res.json({ success: true, messageId: result.messageId });
+      } else if (result.mayHaveBeenSent) {
+        Errors.conflict(res, "This reply may already have gone out, so it wasn't sent again.", { reason: "may_have_been_sent" });
       } else {
         // The reason is the sender's to act on (usually: connect your email).
         Errors.unprocessable(res, result.error || "The email could not be sent.");

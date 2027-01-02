@@ -179,10 +179,8 @@ router.get("/insights", async (req, res) => {
       })
       .sort((a, b) => b.daysSinceContact - a.daysSinceContact);
 
-    // ── 3. Expiring offers: deals with offerDate within the last 72 hours (offer_sent status) ──
-    // Note: The schema does not have an offerExpiresAt column.
-    // We interpret "expiring offers" as deals currently in offer_sent or negotiating status
-    // where the offer was placed within the past 72 hours (recent, active offer window).
+    // ── 3. Offers sent in the last 72 hours with no answer recorded. The deal
+    // holds no expiry date, so none is given. ──
     const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
 
     const recentOffers = await db
@@ -197,6 +195,7 @@ router.get("/insights", async (req, res) => {
       .where(
         and(
           eq(deals.organizationId, org.id),
+          eq(deals.status, "offer_sent"),
           gte(deals.offerDate, seventyTwoHoursAgo)
         )
       )
@@ -204,7 +203,7 @@ router.get("/insights", async (req, res) => {
     // An offer is on a property, and a property is someone's lead.
     const recentDeals = await aboutVisibleTo(org.id, viewer, recentOffers, (d) => ({ kind: "record", entityType: "deal", entityId: d.id }));
 
-    // Fetch property addresses for the expiring-offer deals
+    // Fetch property addresses for those offers
     const propertyIds = [...new Set(recentDeals.map((d) => d.propertyId).filter(Boolean))];
 
     let propertyMap: Record<number, string> = {};
@@ -220,12 +219,10 @@ router.get("/insights", async (req, res) => {
       }
     }
 
-    const expiringOffers = recentDeals.map((d) => ({
+    const unansweredOffers = recentDeals.map((d) => ({
       id: d.id,
       title: propertyMap[d.propertyId] ?? `Deal #${d.id}`,
-      offerExpiresAt: d.offerDate
-        ? new Date(new Date(d.offerDate).getTime() + 72 * 60 * 60 * 1000).toISOString()
-        : null,
+      offerSentAt: d.offerDate ? new Date(d.offerDate).toISOString() : null,
       leadName: propertyMap[d.propertyId] ?? `Deal #${d.id}`,
     }));
 
@@ -279,7 +276,7 @@ router.get("/insights", async (req, res) => {
     res.json({
       observations,
       staleLeads,
-      expiringOffers,
+      unansweredOffers,
       motivatedCallers: motivatedLeads,
       generatedAt: now.toISOString(),
     });

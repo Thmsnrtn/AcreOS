@@ -21,6 +21,7 @@ import { CampaignVariantsPanel } from "@/components/campaign-variants-panel";
 import { SendCampaignDialog } from "@/components/send-campaign-dialog";
 import { useUserPermissions } from "@/hooks/use-organization";
 import { SendMailCampaignDialog } from "@/components/send-mail-campaign-dialog";
+import { CampaignMailings } from "@/components/campaign-mailings";
 import { CampaignCopyHint, EditCampaignDialog } from "@/components/edit-campaign-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -883,6 +884,8 @@ function CampaignDetailDrawer({ campaign, onClose }: { campaign: Campaign; onClo
               </div>
             </CardContent>
           </Card>
+
+          {isDirectMail && <CampaignMailings campaignId={campaign.id} />}
 
           {isDirectMail && mailAttribution && (
             <Card className="glass-panel border-acr-accent dark:border-acr-accent">

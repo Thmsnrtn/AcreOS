@@ -33,7 +33,9 @@ type DsarDomainDecision =
       subjectKind: DsarSubjectKind;
       tables: readonly string[]; // SQL table names
       scope: string; // one-line description of the WHERE clause
-      erasure: { action: DsarErasureAction; reason?: string }; // reason required when action === "retain"
+      // reason: what an erasure keeps and why. Required when action === "retain";
+      // on "anonymize", only where part of the record stays and is worth naming.
+      erasure: { action: DsarErasureAction; reason?: string };
     }
   | {
       domain: string;
@@ -67,9 +69,10 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     subjectKind: "user",
     tables: ["team_members"],
     scope: "userId = userId",
+    // anonymizeUser step 6a: the row carries its own copy of the name and email.
     erasure: {
-      action: "retain",
-      reason: "org access record; identifies no one once the account row is anonymized",
+      action: "anonymize",
+      reason: "org access record: the role and dates stay; the name and email on it are cleared",
     },
   },
   {
@@ -324,6 +327,24 @@ export const DSAR_DOMAINS: readonly DsarDomainDecision[] = [
     basis: "third_party_data",
     reason:
       "a co-tenant's lease row and the payments a co-tenant made are that person's data, not the requester's (founder ruling 2026-12-21: the export covers the requesting tenant's own data only)",
+  },
+];
+
+/**
+ * Undecided tables that hold something a person would recognise as theirs, so
+ * the answer to their erasure names them as kept. When one of its tables is
+ * decided, its entry goes: dsarErasureRegistryEquivalence.test.ts fails until it does.
+ */
+export const DSAR_UNDECIDED_NAMED_TO_USER: ReadonlyArray<{ domain: string; tables: readonly string[]; reason: string }> = [
+  {
+    domain: "sign_in_locations",
+    tables: ["user_sign_in_locations"],
+    reason: "the country, browser and part of the network address of past sign-ins; whether erasure clears them is not decided yet",
+  },
+  {
+    domain: "feedback",
+    tables: ["feedback_submissions", "user_feedback"],
+    reason: "feedback sent from the account, with the email address it was sent from; whether erasure clears it is not decided yet",
   },
 ];
 

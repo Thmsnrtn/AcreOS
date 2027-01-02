@@ -210,8 +210,13 @@ describe("source shape — the chokepoints are really gated", () => {
 
   it("mailFlusher checks the stop-loss BEFORE claiming shipments (skipped stays queued)", () => {
     expect(flusherSrc).toContain("getOutreachStopLossStatus");
-    const gateIdx = flusherSrc.indexOf("getOutreachStopLossStatus");
-    const claimIdx = flusherSrc.indexOf("UPDATE mail_shipments SET status = 'sending'");
+    // 2027-01-01: the claim is its own function (one mailing at a time), so the
+    // order is read where it is called, and there is only that one call.
+    const body = flusherSrc.slice(flusherSrc.indexOf("export async function flushDueMailShipments("));
+    const gateIdx = body.indexOf("if (stopLoss.paused)");
+    const claimIdx = body.indexOf("await claimNextShipment(");
+    expect(flusherSrc.match(/claimNextShipment\(/g)).toHaveLength(2);
+    expect(flusherSrc.match(/UPDATE mail_shipments s SET status = 'sending'/g)).toHaveLength(1);
     expect(gateIdx).toBeGreaterThan(-1);
     expect(claimIdx).toBeGreaterThan(-1);
     expect(gateIdx).toBeLessThan(claimIdx);

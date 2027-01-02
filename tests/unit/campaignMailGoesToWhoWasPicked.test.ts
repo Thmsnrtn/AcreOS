@@ -24,7 +24,6 @@ const S = vi.hoisted(() => ({
   postcards: [] as Array<{ front: string; back: string }>,
   charged: [] as number[],
   refunded: [] as number[],
-  sendsRecorded: [] as number[],
   specs: [] as Array<{ kind: string; file?: string }>,
   rejectAll: null as string | null,
   noAnswer: false,
@@ -91,8 +90,17 @@ vi.mock("../../server/services/directMail", () => {
   };
 });
 const pieceStatuses: unknown[] = [];
+// Where each piece has got is saved by campaignMailProgress, pinned against a
+// real database by campaignMailSurvivesARestart.realdb.test.ts (2027-01-01).
+vi.mock("../../server/services/campaignMailProgress", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  startMailPieces: async (_o: number, _id: number, who: Array<{ leadId: number }>) => new Map(who.map((w) => [w.leadId, w.leadId])),
+  takeMailPiece: async () => true,
+  settleMailPiece: async (_o: number, _order: unknown, _piece: number, outcome: { status: unknown }) => (pieceStatuses.push(outcome.status), true),
+  finishMailOrder: async () => true,
+}));
 vi.mock("../../server/storage", () => {
-  const db = { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ insert: () => ({ values: async () => undefined }) }) };
+  const db = {};
   return {
     storage: {
       getCampaign: async () => S.campaign,
@@ -100,9 +108,6 @@ vi.mock("../../server/storage", () => {
       getLead: async (_o: number, id: number) => S.leads.get(id),
       createMailingOrder: async (o: object) => ({ id: 1, ...o }),
       updateMailingOrder: async () => ({}),
-      createMailingOrderPiece: async (row: { status: unknown }) => (pieceStatuses.push(row.status), { id: 1 }),
-      updateMailingOrderPiece: async () => ({}),
-      recordCampaignSends: async (_o: number, _c: number, n: number) => (S.sendsRecorded.push(n), {}),
     },
     db,
   };
@@ -140,7 +145,7 @@ beforeEach(() => {
     campaign: { id: 3, name: "Fall letters", type: "direct_mail", subject: "About your land", content: "Hello {{firstName}} {{lastName}},\n\nYour {{county}} County land.\nCall me." },
     leads: new Map([11, 12, 13].map((id) => [id, lead(id)])),
     held: { recentlyMailed: [], doNotContact: [] }, lane: "house", purchased: 1_000_000, longLetter: null,
-    letters: [], postcards: [], charged: [], refunded: [], sendsRecorded: [], specs: [], rejectAll: null, noAnswer: false, testEnv: false,
+    letters: [], postcards: [], charged: [], refunded: [], specs: [], rejectAll: null, noAnswer: false, testEnv: false,
     emails: [], emailResult: { success: true },
   });
   pieceStatuses.length = 0;
@@ -264,7 +269,7 @@ describe("the result says what happened", () => {
     const r = await send({ leadIds: [11] }, { organization: { id: 5, settings: { mailMode: "test" } } });
     expect(r.body).toMatchObject({ success: true, isTestMode: true });
     expect(pieceStatuses).toEqual([TEST_MAIL_PIECE_STATUS]);
-    expect(S.sendsRecorded).toEqual([0]);
+    // A piece saved as a test is never counted on the campaign (campaignMailSurvivesARestart.realdb).
   });
 });
 

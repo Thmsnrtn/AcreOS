@@ -4,7 +4,7 @@
 // refactor. Methods are merged into DatabaseStorage.prototype at construction
 // time; `this` refers to the full DatabaseStorage instance.
 
-import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
 import { db } from "../db";
 import { forOrg } from "../utils/orgScopedDb";
@@ -24,7 +24,7 @@ import {
   type MailingOrder,
   type InsertMailingOrder,
   type MailingOrderPiece,
-  type InsertMailingOrderPiece,
+  TEST_MAIL_PIECE_STATUS,
 } from "@shared/schema";
 import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
@@ -316,7 +316,8 @@ export const mailRepo = {
   },
 
   // Mailing Orders
-  async getMailingOrders(this: DatabaseStorage, orgId: number, filters?: { campaignId?: number; status?: string }): Promise<MailingOrder[]> {
+  /** `testPieces`: how many of an order's pieces were a test, which prints nothing. */
+  async getMailingOrders(this: DatabaseStorage, orgId: number, filters?: { campaignId?: number; status?: string }): Promise<Array<MailingOrder & { testPieces: number }>> {
     const conditions = [eq(mailingOrders.organizationId, orgId)];
     
     if (filters?.campaignId !== undefined) {
@@ -326,7 +327,8 @@ export const mailRepo = {
       conditions.push(eq(mailingOrders.status, filters.status));
     }
     
-    return await db.select()
+    const testPieces = sql<number>`(SELECT count(*)::int FROM mailing_order_pieces p WHERE p.mailing_order_id = mailing_orders.id AND p.status = ${TEST_MAIL_PIECE_STATUS})`;
+    return await db.select({ ...getTableColumns(mailingOrders), testPieces })
       .from(mailingOrders)
       .where(and(...conditions))
       .orderBy(desc(mailingOrders.createdAt));
@@ -386,21 +388,6 @@ export const mailRepo = {
         inArray(mailingOrderPieces.mailingOrderId, orgOrder),
       ))
       .orderBy(desc(mailingOrderPieces.createdAt));
-  },
-
-  async createMailingOrderPiece(this: DatabaseStorage, data: InsertMailingOrderPiece): Promise<MailingOrderPiece> {
-    const [piece] = await db.insert(mailingOrderPieces)
-      .values(data)
-      .returning();
-    return piece;
-  },
-
-  async updateMailingOrderPiece(this: DatabaseStorage, id: number, data: Partial<MailingOrderPiece>): Promise<MailingOrderPiece> {
-    const [updated] = await db.update(mailingOrderPieces)
-      .set({ ...omitProtectedFields(data), updatedAt: clock.now() })
-      .where(eq(mailingOrderPieces.id, id))
-      .returning();
-    return updated;
   },
 };
 

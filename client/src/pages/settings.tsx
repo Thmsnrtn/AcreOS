@@ -1014,7 +1014,7 @@ export default function Settings() {
                                 </div>
                                 <div>
                                   <p className="font-medium" data-testid={`text-member-name-${member.id}`}>
-                                    {member.displayName || member.email || member.userId}
+                                    {member.displayName || member.email || "Team member"}
                                   </p>
                                   {member.email && member.displayName && (
                                     <p className="text-xs text-muted-foreground">{member.email}</p>
@@ -1056,7 +1056,7 @@ export default function Settings() {
                                           onSuccess: () => {
                                             toast({
                                               title: "Role updated",
-                                              description: `${member.displayName || member.userId}'s role has been changed to ${getRoleLabel(newRole)}.`,
+                                              description: `${member.displayName || member.email || "Team member"}'s role has been changed to ${getRoleLabel(newRole)}.`,
                                             });
                                           },
                                           onError: (error) => {
@@ -1213,7 +1213,7 @@ export default function Settings() {
                                 <TableCell>
                                   <div>
                                     <p className="font-medium">
-                                      {member?.displayName || member?.email || co.userId}
+                                      {member?.displayName || member?.email || "Team member"}
                                     </p>
                                     {member?.email && member.displayName && (
                                       <p className="text-xs text-muted-foreground">
@@ -1238,7 +1238,7 @@ export default function Settings() {
                                             toast({
                                               title: "Co-owner removed",
                                               description: `${
-                                                member?.displayName || co.userId
+                                                member?.displayName || member?.email || "Team member"
                                               } is no longer a co-owner.`,
                                             });
                                           },
@@ -1254,7 +1254,7 @@ export default function Settings() {
                                     }
                                     disabled={removeCoOwnerMutation.isPending}
                                     aria-label={`Remove ${
-                                      member?.displayName || co.userId
+                                      member?.displayName || member?.email || "Team member"
                                     } as co-owner`}
                                     data-testid={`button-remove-co-owner-${co.id}`}
                                   >
@@ -1315,7 +1315,7 @@ export default function Settings() {
                                 )
                                 .map((m) => (
                                   <SelectItem key={m.id} value={m.userId}>
-                                    {m.displayName || m.email || m.userId}
+                                    {m.displayName || m.email || "Team member"}
                                   </SelectItem>
                                 ))}
                             </SelectContent>
