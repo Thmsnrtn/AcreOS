@@ -4,7 +4,7 @@ import { refusalMessage } from "@/lib/error-utils";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useEffect, useId, useState } from "react";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -93,6 +93,15 @@ function tabFromSearch(search: string): FilterTab | null {
   return due === "today" || due === "week" ? due : null;
 }
 
+/** The task a link asks for (`/tasks?task=12`), or null. */
+function taskIdFromSearch(search: string): number | null {
+  const raw = new URLSearchParams(search).get("task") ?? "";
+  return /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
+}
+
+/** A row of the list, which also says whether the record it is about was deleted. */
+type TaskRow = Task & { recordDeleted?: boolean };
+
 const emptyTabHeadline: Record<FilterTab, string> = {
   all: "Nothing on your list yet",
   my: "Nothing is assigned to you",
@@ -107,6 +116,7 @@ export default function TasksPage() {
   useDocumentTitle("Tasks");
   const { toast } = useToast();
   const search = useSearch();
+  const [, setLocation] = useLocation();
   const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -128,14 +138,14 @@ export default function TasksPage() {
   if (activeTab === "week") queryParams.set("due_date", "week");
   const queryString = queryParams.toString();
 
-  const listQuery = useQuery<Task[]>({
+  const listQuery = useQuery<TaskRow[]>({
     queryKey: ["/api/tasks", queryString],
     // The default fetcher joins a key with "/", which asked for
     // "/api/tasks/overdue=true": every tab and filter but "All" was a 404.
     queryFn: async () => (await apiRequest("GET", queryString ? `/api/tasks?${queryString}` : "/api/tasks")).json(),
     enabled: activeTab !== "my",
   });
-  const myQuery = useQuery<Task[]>({ queryKey: ["/api/tasks/my"], enabled: activeTab === "my" });
+  const myQuery = useQuery<TaskRow[]>({ queryKey: ["/api/tasks/my"], enabled: activeTab === "my" });
   const { data, isLoading, isError, error, refetch, isRefetching } = activeTab === "my" ? myQuery : listQuery;
   // "My tasks" has no filters on the server, so the two on the page apply here.
   const tasks = activeTab === "my"
@@ -216,7 +226,7 @@ export default function TasksPage() {
     },
     {
       onSuccess: () => {
-        setIsEditOpen(false);
+        closeEdit();
         setSelectedTask(null);
       },
     },
@@ -280,6 +290,34 @@ export default function TasksPage() {
       recurrenceRule: task.recurrenceRule as "daily" | "weekly" | "monthly" | "yearly" | null,
     });
     setIsEditOpen(true);
+  };
+
+  // A link to one task opens it. Read by itself: it may be on another tab, or
+  // changed since the list was loaded.
+  const askedTaskId = taskIdFromSearch(search);
+  useEffect(() => {
+    if (askedTaskId === null) return;
+    let left = false;
+    apiRequest("GET", `/api/tasks/${askedTaskId}`)
+      .then((res) => res.json())
+      .then((task: Task) => {
+        if (!left) openEditDialog(task);
+      })
+      .catch((error: unknown) => {
+        if (!left) toast({ title: "Couldn't open that task", description: refusalMessage(error), variant: "destructive" });
+      });
+    return () => {
+      left = true;
+    };
+    // openEditDialog and toast are new each time the page draws; only the link asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedTaskId]);
+
+  // Closed is closed: the address stops asking for the task, so going back to
+  // the page does not open it again (as useCreateDialog does for ?action=new).
+  const closeEdit = () => {
+    setIsEditOpen(false);
+    if (askedTaskId !== null) setLocation("/tasks", { replace: true });
   };
 
   // Called, not rendered as a component: a component made inside the page is a new
@@ -736,6 +774,7 @@ export default function TasksPage() {
                                 <dt className="sr-only">Linked to</dt>
                                 <dd>
                                   {task.entityType} <span className="tabular-nums">#{task.entityId}</span>
+                                  {task.recordDeleted && <span data-testid={`text-task-record-deleted-${task.id}`}> (deleted)</span>}
                                 </dd>
                               </div>
                             )}
@@ -776,7 +815,7 @@ export default function TasksPage() {
             </CardContent>
           </Card>
 
-      <ResponsiveModal open={isEditOpen} onOpenChange={setIsEditOpen}>
+      <ResponsiveModal open={isEditOpen} onOpenChange={(open) => (open ? setIsEditOpen(true) : closeEdit())}>
         <ResponsiveModalContent key={selectedTask?.id} className="max-w-lg">
           <ResponsiveModalHeader>
             <ResponsiveModalTitle>Edit task</ResponsiveModalTitle>

@@ -20,6 +20,7 @@ import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { tasksVisibleTo } from "./services/recordsForViewer";
+import { withDeletedRecords } from "./services/deletedTaskRecords";
 import { taskFor } from "./routes-crm-extras";
 
 export function registerAnalyticsRoutes(app: Express): void {
@@ -230,7 +231,7 @@ export function registerAnalyticsRoutes(app: Express): void {
       const userId = user?.id || user.id;
       
       const tasks = await storage.getMyTasks(org.id, userId);
-      res.json(tasks);
+      res.json(await withDeletedRecords(org.id, tasks));
     } catch (error) {
       logger.error("Get my tasks error", error);
       Errors.internal(res, error);

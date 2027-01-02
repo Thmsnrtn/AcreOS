@@ -9,14 +9,17 @@
  *   - Inline Call / Text chips (tel: / sms:)
  *
  * A top filter row scopes the list to all / hot / new / responded,
- * and a search box matches name + phone + address client-side. The
+ * and a search box matches name + phone + address client-side. Export,
+ * bulk changes and the stage and person filters are on the full page,
+ * one tap away (`?desktop=1`, as on a single lead). The
  * page calls into the same `useLeads()` flat-list hook the desktop
  * uses, so caches stay shared.
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
+  ExternalLink,
   Search,
   Phone,
   MessageSquare,
@@ -308,15 +311,23 @@ export function MobileLeadList() {
     <div className="space-y-3" data-testid="mobile-lead-list">
       <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
         <h1 className="acr-cc-greeting text-2xl" data-testid="text-page-title">Leads</h1>
-        <Button
-          variant="outline"
-          className="min-h-11 shrink-0"
-          onClick={() => setImportOpen(true)}
-          data-testid="mobile-lead-import"
-        >
-          <Upload className="h-4 w-4 mr-2" aria-hidden="true" />
-          Import CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            className="min-h-11 shrink-0"
+            onClick={() => setImportOpen(true)}
+            data-testid="mobile-lead-import"
+          >
+            <Upload className="h-4 w-4 mr-2" aria-hidden="true" />
+            Import CSV
+          </Button>
+          <Button asChild variant="ghost" className="min-h-11 shrink-0 px-3">
+            <Link href="/leads?desktop=1" data-testid="mobile-lead-full-view">
+              <ExternalLink className="h-4 w-4 mr-2" aria-hidden="true" />
+              Full view
+            </Link>
+          </Button>
+        </div>
       </div>
       <DoorSections door="Deals" sections={DEALS_SECTIONS} />
       <CsvImportSheet open={importOpen} onOpenChange={setImportOpen} onImported={() => void refetch()} />

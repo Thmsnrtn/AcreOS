@@ -9,7 +9,8 @@
  * Endpoints:
  *   GET    /api/earnest-money               — list, optional ?dealId / ?status
  *   POST   /api/earnest-money               — record a new EMD hold
- *   PATCH  /api/earnest-money/:id           — update status / notes / extend
+ *   PATCH  /api/earnest-money/:id           — update status / notes / the
+ *                                             refundable-until date
  *   POST   /api/earnest-money/:id/release   — released_to_seller (closing)
  *   POST   /api/earnest-money/:id/refund    — refunded_to_buyer (within period)
  *   POST   /api/earnest-money/:id/forfeit   — forfeited (lost)
@@ -49,7 +50,7 @@ import { logger } from "./utils/logger";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
 import { clientIpOrNull } from "./utils/clientIp";
 import { clock } from "./utils/clock";
-import { addDaysIso } from "@shared/dates/calendar";
+import { addDaysIso, daysUntilDay, isCalendarDate } from "@shared/dates/calendar";
 import { zoneTodayIso } from "./utils/orgToday";
 import { routeParam } from "./utils/routeParams";
 
@@ -100,14 +101,23 @@ function emdActorContext(req: AuthenticatedRequest): {
   };
 }
 
+/** A day, YYYY-MM-DD, that is on the calendar. */
+const calendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date")
+  .refine((d) => isCalendarDate(d), "That date does not exist");
+
 const createSchema = z.object({
   dealId: z.number().int().positive().nullable().optional(),
   propertyId: z.number().int().positive().nullable().optional(),
   amountCents: z.number().int().nonnegative(),
   titleCompany: z.string().max(240).optional(),
   referenceNumber: z.string().max(120).optional(),
-  depositedAt: z.string().min(1),
-  inspectionPeriodDays: z.number().int().min(0).max(365).default(7),
+  // A record of when the money went in. No deadline is counted from it.
+  depositedAt: calendarDay,
+  // The last day the contract gives, as the person entered it.
+  refundableUntilAt: calendarDay,
+  inspectionPeriodDays: z.number().int().min(0).max(365).optional(),
   notes: z.string().max(4_000).optional(),
 });
 
@@ -115,13 +125,15 @@ const patchSchema = z.object({
   amountCents: z.number().int().nonnegative().optional(),
   titleCompany: z.string().max(240).optional(),
   referenceNumber: z.string().max(120).optional(),
-  // For contract-amendment-driven inspection extensions: bump the
-  // refundable-until date forward.
-  inspectionPeriodDays: z.number().int().min(0).max(365).optional(),
-  refundableUntilAt: z.string().optional(),
+  // The date itself, for an extension or a correction. A number of days is
+  // refused: counted from the deposit day it would give the wrong date.
+  refundableUntilAt: calendarDay.optional(),
   status: z.enum(EARNEST_MONEY_STATUSES).optional(),
   notes: z.string().max(4_000).optional(),
-});
+}).strict();
+
+/** While the deposit is still out, its refundable-until date can move. */
+const DATE_CAN_MOVE: readonly EarnestMoneyStatus[] = ["pending", "held"];
 
 export function registerEarnestMoneyRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
@@ -224,8 +236,6 @@ export function registerEarnestMoneyRoutes(app: Express): void {
           if (!ok) return Errors.notFound(res, "Property");
         }
 
-        const refundableUntilAt = addDaysIso(data.depositedAt, data.inspectionPeriodDays ?? 7);
-
         // Hold + its initial event commit or roll back together (0086):
         // from_state is NULL for the creation event and to_state is the
         // hold's initial status ("held" — recording means at title).
@@ -241,8 +251,10 @@ export function registerEarnestMoneyRoutes(app: Express): void {
               titleCompany: data.titleCompany ?? null,
               referenceNumber: data.referenceNumber ?? null,
               depositedAt: data.depositedAt,
-              inspectionPeriodDays: data.inspectionPeriodDays ?? 7,
-              refundableUntilAt,
+              // The contract's days when given, else the days this deposit
+              // has. Kept as a record: the date is what counts.
+              inspectionPeriodDays: data.inspectionPeriodDays ?? Math.max(0, daysUntilDay(data.refundableUntilAt, data.depositedAt) ?? 0),
+              refundableUntilAt: data.refundableUntilAt,
               status: "held", // assume the act of recording = at title in escrow
               statusChangedAt: clock.now(),
               notes: data.notes ?? null,
@@ -282,28 +294,18 @@ export function registerEarnestMoneyRoutes(app: Express): void {
         // Load the hold first (org-scoped): the event writer needs the
         // previous status, and a missing hold is a 404 before any write.
         const [existing] = await db
-          .select({
-            depositedAt: earnestMoneyHolds.depositedAt,
-            status: earnestMoneyHolds.status,
-          })
+          .select({ status: earnestMoneyHolds.status })
           .from(earnestMoneyHolds)
           .where(and(eq(earnestMoneyHolds.id, routeParam(req.params.id)), eq(earnestMoneyHolds.organizationId, orgId)))
           .limit(1);
         if (!existing) return Errors.notFound(res, "EMD hold");
 
-        // Recompute refundableUntilAt when inspectionPeriodDays changes
-        // and refundableUntilAt isn't explicitly supplied.
-        let derivedRefundableUntil: string | undefined = parsed.data.refundableUntilAt;
-        if (parsed.data.inspectionPeriodDays !== undefined && !derivedRefundableUntil) {
-          derivedRefundableUntil = addDaysIso(
-            existing.depositedAt as unknown as string,
-            parsed.data.inspectionPeriodDays,
-          );
+        if (parsed.data.refundableUntilAt !== undefined && !DATE_CAN_MOVE.includes(parsed.data.status ?? existing.status)) {
+          return Errors.conflict(res, "This deposit is no longer held, so its refundable-until date can't change. Reload to see where it stands.");
         }
 
         const update: Partial<typeof earnestMoneyHolds.$inferInsert> = {
           ...parsed.data,
-          refundableUntilAt: derivedRefundableUntil,
           updatedAt: clock.now(),
         };
         if (parsed.data.status) update.statusChangedAt = clock.now();
@@ -317,7 +319,12 @@ export function registerEarnestMoneyRoutes(app: Express): void {
           const [updated] = await tx
             .update(earnestMoneyHolds)
             .set(update)
-            .where(and(eq(earnestMoneyHolds.id, routeParam(req.params.id)), eq(earnestMoneyHolds.organizationId, orgId)))
+            // Still in the state read above: released meanwhile, it stays as released.
+            .where(and(
+              eq(earnestMoneyHolds.id, routeParam(req.params.id)),
+              eq(earnestMoneyHolds.organizationId, orgId),
+              eq(earnestMoneyHolds.status, existing.status),
+            ))
             .returning();
           if (!updated) return undefined;
           if (isTransition) {
@@ -333,7 +340,7 @@ export function registerEarnestMoneyRoutes(app: Express): void {
           }
           return updated;
         });
-        if (!row) return Errors.notFound(res, "EMD hold");
+        if (!row) return Errors.conflict(res, "This deposit changed while you were editing it. Reload and try again.");
         return res.json({ hold: row });
       } catch (err) {
         logger.error("emd.patch failed", err instanceof Error ? err : undefined);

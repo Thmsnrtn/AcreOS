@@ -109,11 +109,11 @@ export const earnestMoneyHolds = pgTable(
     titleCompany: text("title_company"),
     referenceNumber: text("reference_number"),  // wire/check ref from title
 
-    // The two timestamps that drive the state machine.
+    // When the money went in: a record, no deadline is counted from it.
     depositedAt: date("deposited_at").notNull(),
     inspectionPeriodDays: integer("inspection_period_days").notNull().default(7),
-    // refundableUntilAt = depositedAt + inspectionPeriodDays. Stored
-    // explicitly so contract-amendment extensions / shortenings persist.
+    // The last day the contract gives, as the person entered it. Rows made
+    // before 2027-01-02 hold depositedAt + inspectionPeriodDays until changed.
     refundableUntilAt: date("refundable_until_at").notNull(),
 
     status: text("status").$type<EarnestMoneyStatus>().notNull().default("pending"),
