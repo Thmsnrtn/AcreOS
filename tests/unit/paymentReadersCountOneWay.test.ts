@@ -194,7 +194,6 @@ const ROW_REGISTER: Record<string, { reads: number; why: string }> = {
   "server/routes-finance.ts :: GET /api/payments": { reads: 2, why: "the list itself, every row with its status; the client applies the rule before adding up" },
   "server/services/achAutopay.ts :: readNoteLedger": { reads: 1, why: "handed to openInstallmentCredit and paidTowardInstallmentCents, which apply the rule" },
   "server/services/borrower/portalView.ts :: borrowerAmountDueNow": { reads: 1, why: "the borrower's list, every row with its status; portalAmountDue applies the rule to the same rows" },
-  "server/services/periodicStatements/index.ts :: computeStatementFields": { reads: 1, why: "handed to openInstallmentCredit, which applies the rule" },
 };
 
 const population = (() => {

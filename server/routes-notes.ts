@@ -774,7 +774,7 @@ interface SchedulePosting {
  * `startPaidThrough` is what the note's own import stated. Nothing else sets a
  * paid-through before the first payment, so a note without one began with none.
  */
-async function readNoteScheduleLedger(
+export async function readNoteScheduleLedger(
   tx: Pick<typeof db, "select">,
   orgId: number,
   note: { id: string; createdAt: Date; paymentAmountCents: number },

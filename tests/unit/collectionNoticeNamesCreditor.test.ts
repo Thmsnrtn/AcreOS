@@ -21,6 +21,7 @@ const SRC = fs.readFileSync(path.join(ROOT, "server/services/borrowerNotices.ts"
 
 const BUILDERS = [...stripComments(SRC).matchAll(/export function (build\w+)\s*\(/g)].map((m) => m[1]);
 const STAGES = ["upcoming", "due", "late", "final_warning", "demand_letter"] as const;
+const AMOUNT: notices.BorrowerNoticeAmount = { paymentsCents: 25_000, lateFeesCents: 0, several: false, partPaid: false };
 const UNNAMED = [undefined, null, "", "   "];
 
 type Builder = (stage: (typeof STAGES)[number], input: notices.BorrowerNoticeInput) => unknown;
@@ -47,7 +48,7 @@ describe("an unnamed lender refuses the notice", () => {
         for (const lenderName of UNNAMED) {
           let thrown: unknown = null;
           try {
-            builder(name)(stage, { daysLate: 40, amountDue: 250, lenderName, borrowerName: "Pat" });
+            builder(name)(stage, { daysLate: 40, amountDue: AMOUNT, lenderName, borrowerName: "Pat" });
           } catch (e) {
             thrown = e;
           }
@@ -68,7 +69,7 @@ describe("a named lender signs the notice", () => {
   for (const name of BUILDERS) {
     for (const stage of STAGES) {
       it(`${name}(${stage}) carries the lender's name and no generic sender`, () => {
-        const out = builder(name)(stage, { daysLate: 40, amountDue: 250, lenderName: "  Acme Land LLC ", borrowerName: "Pat" });
+        const out = builder(name)(stage, { daysLate: 40, amountDue: AMOUNT, lenderName: "  Acme Land LLC ", borrowerName: "Pat" });
         const text = textOf(out);
         expect(text).toContain("Acme Land LLC");
         expect(text).not.toMatch(/note servicer/i);

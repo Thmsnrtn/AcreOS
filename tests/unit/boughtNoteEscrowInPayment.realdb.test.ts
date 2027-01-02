@@ -282,7 +282,8 @@ describe.runIf(realDbAvailable)("the escrow in a bought note's payment — real 
       const [plain, withEscrow, late] = await Promise.all(ids.map(async (loanId) =>
         (await db.select().from(periodicStatements).where(and(eq(periodicStatements.organizationId, orgId), eq(periodicStatements.loanId, loanId))))[0]));
       // $300.00 left and $1.50 of interest.
-      expect(plain).toMatchObject({ amountDueCents: 30_150, payoffCents: 30_150, paymentApplicationExplanation: { principalCents: 30_000, interestCents: 150, escrowCents: 0 } });
+      // The payoff is the quote's for November 30 (2027-01-02): 60 days of interest since the last month paid.
+      expect(plain).toMatchObject({ amountDueCents: 30_150, payoffCents: 30_296, paymentApplicationExplanation: { principalCents: 30_000, interestCents: 150, escrowCents: 0 } });
       expect(withEscrow).toMatchObject({ amountDueCents: 30_150 + ESCROW, paymentApplicationExplanation: { principalCents: 30_000, interestCents: 150, escrowCents: ESCROW } });
       // $1,000.00 left: one payment of $812.50, then the $192.50 that remains and its interest.
       expect(late.amountDueCents).toBe(MONTH);

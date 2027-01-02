@@ -12,6 +12,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import type { Property } from "@shared/schema";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -24,13 +25,18 @@ export function propertyLabel(p: Pick<Property, "county" | "state" | "sizeAcres"
   return `${where} · APN ${p.apn}${p.sizeAcres ? ` (${p.sizeAcres} ac)` : ""}`;
 }
 
+/** Outside the truncated label, so a long address can't push it out of view. */
+const SoldBadge = () => (
+  <Badge variant="secondary" className="ml-2 shrink-0">
+    Sold
+  </Badge>
+);
+
 interface PropertyComboboxProps {
   value: number | null | undefined;
   onChange: (id: number, property: Property) => void;
   /** For an optional link: offers "No property" and calls this. */
   onClear?: () => void;
-  /** Drop one status from the choices — e.g. "sold" for a new seller-finance note. */
-  excludeStatus?: string;
   placeholder?: string;
   disabled?: boolean;
   id?: string;
@@ -46,7 +52,6 @@ export function PropertyCombobox({
   value,
   onChange,
   onClear,
-  excludeStatus,
   placeholder = "Select property",
   disabled,
   id,
@@ -61,7 +66,7 @@ export function PropertyCombobox({
     return () => clearTimeout(t);
   }, [input]);
 
-  const search = usePropertySearch(term, { excludeStatus, enabled: open });
+  const search = usePropertySearch(term, { enabled: open });
   const selected = useProperty(value ?? null);
   const results = (search.data?.data ?? []) as Property[];
   const total = search.data?.total ?? 0;
@@ -99,6 +104,7 @@ export function PropertyCombobox({
           className={cn("w-full justify-between font-normal", !value && "text-muted-foreground", className)}
         >
           <span className="truncate">{triggerText}</span>
+          {value && selected.data?.status === "sold" && <SoldBadge />}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -122,7 +128,7 @@ export function PropertyCombobox({
             ) : (
               <>
                 <CommandEmpty>
-                  {term.trim() ? "No matching properties." : excludeStatus ? `No properties that aren't ${excludeStatus}.` : "No properties yet."}
+                  {term.trim() ? "No matching properties." : "No properties yet."}
                 </CommandEmpty>
                 <CommandGroup>
                   {onClear && (
@@ -148,6 +154,7 @@ export function PropertyCombobox({
                     >
                       <Check className={cn("mr-2 h-4 w-4", value === p.id ? "opacity-100" : "opacity-0")} aria-hidden="true" />
                       <span className="truncate">{propertyLabel(p)}</span>
+                      {p.status === "sold" && <SoldBadge />}
                     </CommandItem>
                   ))}
                 </CommandGroup>
