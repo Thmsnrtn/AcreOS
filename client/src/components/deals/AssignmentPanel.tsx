@@ -38,6 +38,7 @@ import { useState } from "react";
 import { refusalMessage } from "@/lib/error-utils";
 import { Link } from "wouter";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ChangedTerms, useSendAsWritten } from "@/components/documents/changed-terms";
 import { QueryErrorState } from "@/components/query-error-state";
 import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -316,7 +317,6 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
       queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/assignments`] });
       queryClient.invalidateQueries({ queryKey: ["/api/finance/portfolio-summary"] });
       if (row.generatedDocumentId) {
-        queryClient.invalidateQueries({ queryKey: [`/api/generated-documents/${row.generatedDocumentId}`] });
         queryClient.invalidateQueries({ queryKey: ["/api/generated-documents"] });
       }
       const outcome =
@@ -373,7 +373,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
       // The chain sets generatedDocumentId + status "doc_generated" on the
       // assignment row server-side, so re-read the row rather than patching.
       queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/assignments`] });
-      queryClient.invalidateQueries({ queryKey: [`/api/generated-documents/${data.document.id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/generated-documents"] });
       setComplianceIssue(null);
       setReviewOpen(false);
       setConfirmedHash(null);
@@ -400,7 +400,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
   });
 
   const requestSignature = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (sendAsWritten: boolean) => {
       if (!active?.generatedDocumentId) throw new Error("Generate the contract first.");
       if (!buyerEmail.trim()) throw new Error("Enter the end buyer's email for their signing link.");
       const res = await apiRequest(
@@ -411,6 +411,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
             { name: org?.name ?? "Assignor", email: "", role: "assignor" },
             { name: active.endBuyerName ?? "End buyer", email: buyerEmail.trim(), role: "assignee" },
           ],
+          ...(sendAsWritten ? { sendAsWritten } : {}),
         },
         { idempotent: true },
       );
@@ -419,10 +420,11 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
     onSuccess: async (data) => {
       setSigningLinks(data.signingLinks ?? []);
       if (active) await patchAssignment.mutateAsync({ id: active.id, status: "sent_for_signature" });
-      queryClient.invalidateQueries({ queryKey: [`/api/generated-documents/${active?.generatedDocumentId}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/generated-documents"] });
       toast({ title: "Signing links issued", description: "Copy each link into your own email or text." });
     },
     onError: (err: Error) => {
+      if (stale.asks(err)) return;
       const detail =
         err instanceof ApiError && err.body?.details
           ? (err.body.details as { friendlyName?: string }).friendlyName ?? err.message
@@ -430,6 +432,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
       toast({ title: "Couldn't send for signature", description: detail, variant: "destructive" });
     },
   });
+  const stale = useSendAsWritten(() => requestSignature.mutate(true));
 
   // The links of a document already out: the same ones, for whoever has not signed.
   // allow-no-invalidation: reads the links again; nothing on the server changes
@@ -446,8 +449,8 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
   });
 
   // The generated document's live status — drives "mark signed".
-  const { data: doc } = useQuery<{ id: number; status: string }>({
-    queryKey: [`/api/generated-documents/${active?.generatedDocumentId}`],
+  const { data: doc } = useQuery<{ id: number; status: string; changedTerms?: string[] }>({
+    queryKey: ["/api/generated-documents", active?.generatedDocumentId],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/generated-documents/${active?.generatedDocumentId}`);
       return res.json();
@@ -464,6 +467,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
 
   return (
     <Card data-testid="assignment-panel">
+      {stale.dialog}
       <ConfirmDialog
         open={cancelOpen}
         onOpenChange={setCancelOpen}
@@ -567,6 +571,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
             </div>
 
             {stateRule && <AssignmentStateRuleBanner stateRule={stateRule} />}
+            {doc && <ChangedTerms document={doc} />}
 
             {active.status === "draft" && (
               <div className="space-y-1">
@@ -592,7 +597,7 @@ export function AssignmentPanel({ dealId, dealStatus, propertyStatus }: {
                 className="space-y-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  requestSignature.mutate();
+                  requestSignature.mutate(false);
                 }}
               >
                 <div className="space-y-1">

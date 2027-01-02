@@ -283,8 +283,9 @@ export function useUpdateLead() {
     },
     listKeys: [[api.leads.list.path]],
     // Audit F-11-1 (completeness pass): a status/score change moves the lead
-    // in the Today door's priority feed — invalidate /api/today too.
-    extraInvalidateKeys: [["/api/today"]],
+    // in the Today door's priority feed — invalidate /api/today too. A corrected
+    // name can leave a contract with the old one.
+    extraInvalidateKeys: [["/api/today"], ["/api/generated-documents"], ["/api/documents/overview"]],
     detailKey: ({ id }) => [api.leads.get.path, id],
     getId: ({ id }) => id,
     successToast: { title: "Success", description: "Lead updated successfully." },

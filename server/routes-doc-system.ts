@@ -37,11 +37,14 @@ import {
   type ParsedSigner,
 } from "./services/esign/signerRequest";
 import { clock } from "./utils/clock";
+import { refusedOr } from "./utils/refusedOr";
 import { routeParam } from "./utils/routeParams";
 import { recordComplianceAck, type ComplianceAckContext } from "./services/wholesale/offerCompliance";
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
-import { blanksRefusal, fieldsIn, fillTemplate, missingFieldsMessage, type MissingField } from "./services/documents/fillTemplate";
-import { centsFromDecimal, formatCents } from "@shared/finance/cents";
+import { blanksRefusal, fillTemplate, missingFieldsMessage, type MissingField } from "./services/documents/fillTemplate";
+import {
+  ASSIGNMENT_PARTY_HINTS, DraftNotSentError, dealPrice, dealsFromSeller, isNamedAnAssignment, partyFields, passesOnThePurchase, printedAmount, sendDraft, withChangedTerms,
+} from "./services/documents/changedTerms";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
@@ -93,21 +96,6 @@ export function isAssignmentTemplate(template: { type?: string | null; name?: st
   return /\bassignor\b/i.test(content) || /assignment\s+of\s+(?:the\s+)?(?:real\s+estate\s+|purchase\s+)?(?:contract|agreement)/i.test(content);
 }
 
-function isNamedAnAssignment(template: { type?: string | null; name?: string | null }): boolean {
-  if (/assign/.test((template.type ?? "").toLowerCase())) return true;
-  const name = (template.name ?? "").toLowerCase();
-  return /\bassignment\b/.test(name) && /contract|agreement/.test(name);
-}
-
-/**
- * Whether the document passes a purchase contract on, so the original seller and
- * price belong on it. Narrower than the gate above on purpose: an ordinary sale
- * contract with an "assignment of this agreement" clause must not name either.
- */
-function passesOnThePurchase(template: { type?: string | null; name?: string | null; content?: string | null }): boolean {
-  return isNamedAnAssignment(template) || fieldsIn(template.content ?? "").some((f) => f.toLowerCase() in ASSIGNMENT_PARTY_HINTS);
-}
-
 /**
  * A system template is RangeMeridian-authored text, so the document it yields carries
  * RangeMeridian's standing document legend — the same one the PDF generators and the
@@ -122,18 +110,6 @@ function withAcreosDocumentLegend(
   if (!template.isSystemTemplate || content.includes(DISCLAIMER_DOCUMENT_TEMPLATE)) return content;
   return `${content.trimEnd()}\n\n<hr/><p><em>${DISCLAIMER_DOCUMENT_TEMPLATE}</em></p>`;
 }
-
-/**
- * The two parties an assignment cannot be drafted without. The Assignor is the
- * original BUYER, the org's legal entity name and never its display name; the
- * Assignee is the assignment record's end buyer (same rule as the canonical
- * assembler, server/services/contracts/contractAssembly.ts). They are needed
- * whatever the template's own list says about them.
- */
-const ASSIGNMENT_PARTY_HINTS = {
-  assignor_name: { label: "Assignor's legal entity name", fixAt: "Settings → Organization → legal entity name" },
-  assignee_name: { label: "End buyer (assignee) name", fixAt: "Deal → Assignment → End buyer" },
-} as const;
 
 type WhatIsKnown = { values: Record<string, string>; hints: Record<string, { label?: string; fixAt: string }> };
 
@@ -305,21 +281,6 @@ async function signaturesFor<T extends { documentId: number | null }>(req: Authe
   return shown;
 }
 
-/** An amount as it is printed on a document: `$8,500`, or `$8,500.50` when there are cents. */
-const printedAmount = (amount: string | number): string => formatCents(centsFromDecimal(amount)).replace(/\.00$/, "");
-
-/** A person's details under one role: `seller_name`, `seller_email`, ... */
-function partyFields(role: string, lead: typeof leads.$inferSelect): Record<string, string> {
-  return {
-    [`${role}_name`]: [lead.firstName, lead.lastName].filter(Boolean).join(" "),
-    [`${role}_first_name`]: lead.firstName ?? "",
-    [`${role}_last_name`]: lead.lastName ?? "",
-    [`${role}_email`]: lead.email ?? "",
-    [`${role}_phone`]: lead.phone ?? "",
-    [`${role}_address`]: [lead.address, lead.city, lead.state, lead.zip].filter(Boolean).join(", "),
-  };
-}
-
 /** A property already in the customer's hands: whether a paper about it buys or sells is not ours to guess. */
 const HELD_PROPERTY_STATUSES = new Set(["owned", "listed", "sold"]);
 
@@ -451,10 +412,9 @@ async function resolveContextVariables(
 
     if (deal.offerAmount) ctx['offer_amount'] = printedAmount(deal.offerAmount);
     if (deal.acceptedAmount) ctx['accepted_amount'] = printedAmount(deal.acceptedAmount);
-    // The deal's own price, before anything kept on the property. An assignment
-    // made from a sale deal is still about what the purchase contract says.
-    const dealPrice = ctx['accepted_amount'] || ctx['offer_amount'];
-    if (dealPrice && !(forAssignment && deal.type === "disposition")) ctx['purchase_price'] = dealPrice;
+    // The deal's own price, before anything kept on the property.
+    const price = dealPrice(deal, forAssignment);
+    if (price) ctx['purchase_price'] = printedAmount(price);
     if (!(forAssignment && deal.type === "disposition")) {
       hints['purchase_price'] = { label: side === "selling" ? "Sale price" : "Purchase price", fixAt: `Deal #${deal.id} → Accepted amount` };
     } else if (prop) {
@@ -536,7 +496,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const viewer = await leadViewerForRequest(req);
       res.json({
         templates,
-        documents: await linkedVisibleTo(org.id, viewer, documents),
+        documents: await withChangedTerms(org.id, await linkedVisibleTo(org.id, viewer, documents)),
         packages: await linkedVisibleTo(org.id, viewer, packages),
         generatedAt: clock.now().toISOString(),
       });
@@ -1022,7 +982,7 @@ export function registerDocSystemRoutes(app: Express): void {
       const status = req.query.status as string | undefined;
       
       const documents = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status }));
-      res.json(documents);
+      res.json(await withChangedTerms(org.id, documents));
     } catch (error) {
       logger.error("Get documents error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1069,8 +1029,13 @@ export function registerDocSystemRoutes(app: Express): void {
       const propertyId = req.query.propertyId ? parseInt(req.query.propertyId as string) : undefined;
       const status = req.query.status as string | undefined;
       
-      const documents = await linkedVisibleTo(org.id, await leadViewerForRequest(req), await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status }));
-      res.json(documents);
+      // `sellerId`: the documents of every deal this lead is the seller on.
+      const sellerId = req.query.sellerId ? parseInt(req.query.sellerId as string) : undefined;
+      const found = sellerId
+        ? (await Promise.all((await dealsFromSeller(org.id, sellerId)).map((id) => storage.getGeneratedDocuments(org.id, { dealId: id, propertyId, status })))).flat()
+        : await storage.getGeneratedDocuments(org.id, { dealId, propertyId, status });
+      const documents = await linkedVisibleTo(org.id, await leadViewerForRequest(req), found);
+      res.json(await withChangedTerms(org.id, documents));
     } catch (error) {
       logger.error("Get generated documents error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1092,7 +1057,7 @@ export function registerDocSystemRoutes(app: Express): void {
         return Errors.notFound(res, "Document");
       }
 
-      res.json(document);
+      res.json((await withChangedTerms(org.id, [document]))[0]);
     } catch (error) {
       logger.error("Get generated document error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1759,23 +1724,25 @@ export function registerDocSystemRoutes(app: Express): void {
         order: index + 1,
       }));
 
-      const updated = await storage.updateGeneratedDocument(id, {
+      // Per-signer signing links. The token is an HMAC over (docId,
+      // signerId) so each external signer's URL is unique, unforgeable,
+      // and safe to email. Operators paste these into their own email /
+      // SMS send — we don't auto-email from this endpoint. They open nothing
+      // until the draft below is saved as sent to these signers.
+      const { makeSigningToken } = await import("./services/signingTokens");
+      const base = appOrigin(req, org.id);
+      const signingLinks = formattedSigners.map((s) => signingLink(base, id, s, makeSigningToken(id, s.id)));
+
+      const updated = await refusedOr(DraftNotSentError, sendDraft(org.id, document, req.body?.sendAsWritten === true, (tx) => storage.updateGeneratedDocument(id, {
         status: "pending_signature",
         esignProvider: "native",
         esignStatus: "pending",
         signers: formattedSigners,
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      }, org.id);
+      }, org.id, undefined, undefined, tx)));
+      if (updated instanceof DraftNotSentError) return Errors.conflict(res, updated.message, updated.details);
       await mirrorAssignmentsForDocument(org.id, id, "dispatched");
-
-      // Per-signer signing links. The token is an HMAC over (docId,
-      // signerId) so each external signer's URL is unique, unforgeable,
-      // and safe to email. Operators paste these into their own email /
-      // SMS send — we don't auto-email from this endpoint.
-      const { makeSigningToken } = await import("./services/signingTokens");
-      const base = appOrigin(req, org.id);
-      const signingLinks = formattedSigners.map((s) => signingLink(base, id, s, makeSigningToken(id, s.id)));
 
       res.json({
         success: true,
@@ -1835,14 +1802,15 @@ export function registerDocSystemRoutes(app: Express): void {
       }
       const legacyIssuedAt = clock.nowMs();
 
-      const updated = await storage.updateGeneratedDocument(id, {
+      const updated = await refusedOr(DraftNotSentError, sendDraft(org.id, document, req.body?.sendAsWritten === true, (tx) => storage.updateGeneratedDocument(id, {
         status: "pending_signature",
         esignProvider: "native",
         esignStatus: "pending",
         signers: legacySigners.map((s, index) => ({ ...s, id: `signer-${legacyIssuedAt}-${index}`, order: index + 1 })),
         sentAt: clock.now(),
         expiresAt: new Date(clock.nowMs() + 30 * 24 * 60 * 60 * 1000),
-      }, org.id);
+      }, org.id, undefined, undefined, tx)));
+      if (updated instanceof DraftNotSentError) return Errors.conflict(res, updated.message, updated.details);
       await mirrorAssignmentsForDocument(org.id, id, "dispatched");
       
       res.json({

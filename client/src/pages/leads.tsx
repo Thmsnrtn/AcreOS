@@ -69,6 +69,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { ContractsToWithdraw } from "@/components/documents/changed-terms";
 import { SavedViewsSelector } from "@/components/saved-views-selector";
 import { CustomFieldValuesEditor } from "@/components/custom-fields";
 import { SkipTracePanel } from "@/components/skip-trace-panel";
@@ -808,6 +809,8 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
   
   const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  // The lead just corrected: a contract out for signature may have the old name.
+  const [editedLeadId, setEditedLeadId] = useState<number | null>(null);
   const [deletingLead, setDeletingLead] = useState<Lead | null>(null);
   const [offerLetterLead, setOfferLetterLead] = useState<Lead | null>(null);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>("");
@@ -1252,6 +1255,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <PageShell label={leadsLabel} embedded={embedded}>
+          {editedLeadId !== null && <ContractsToWithdraw about={{ sellerId: editedLeadId }} />}
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             {error && (
@@ -2021,7 +2025,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
           {editingLead && (
             <LeadForm
               lead={editingLead}
-              onSuccess={() => setEditingLead(null)}
+              onSuccess={() => { setEditedLeadId(editingLead.id); setEditingLead(null); }}
             />
           )}
         </ResponsiveModalContent>

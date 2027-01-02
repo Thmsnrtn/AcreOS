@@ -23,7 +23,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { ScrollText } from "lucide-react";
 import { ContractReviewDialog } from "@/components/deals/ContractReviewDialog";
 import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
-import type { GeneratedDocument } from "@shared/schema";
+import { ChangedTerms, type ListedDocument } from "@/components/documents/changed-terms";
 
 /** generated_documents.status, in words. Never "sent": RangeMeridian emails no one. */
 const STATUS_LABEL: Record<string, string> = {
@@ -45,9 +45,9 @@ export function DealPurchaseAgreementSection({
 }) {
   const [reviewing, setReviewing] = useState(false);
 
-  const documentsQuery = useQuery<GeneratedDocument[]>({
+  const documentsQuery = useQuery<ListedDocument[]>({
     queryKey: ["/api/generated-documents", { dealId }],
-    queryFn: () => fetchJsonArray<GeneratedDocument>(`/api/generated-documents?dealId=${dealId}`),
+    queryFn: () => fetchJsonArray<ListedDocument>(`/api/generated-documents?dealId=${dealId}`),
   });
   const agreements = (documentsQuery.data ?? []).filter((d) => d.type === "purchase_agreement");
 
@@ -76,17 +76,20 @@ export function DealPurchaseAgreementSection({
             {agreements.map((doc) => (
               <li
                 key={doc.id}
-                className="flex items-center justify-between gap-2 text-sm"
+                className="space-y-1 text-sm"
                 data-testid={`deal-purchase-agreement-${doc.id}`}
               >
-                <span className="min-w-0 truncate">{doc.name}</span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <Badge variant="outline">
-                    {STATUS_LABEL[doc.status] ?? doc.status.replace(/_/g, " ")}
-                    {signingLinksEnded(doc) ? ", signing links ended" : ""}
-                  </Badge>
-                  <WithdrawSigningButton document={doc} />
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{doc.name}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Badge variant="outline">
+                      {STATUS_LABEL[doc.status] ?? doc.status.replace(/_/g, " ")}
+                      {signingLinksEnded(doc) ? ", signing links ended" : ""}
+                    </Badge>
+                    <WithdrawSigningButton document={doc} />
+                  </span>
+                </div>
+                <ChangedTerms document={doc} />
               </li>
             ))}
           </ul>

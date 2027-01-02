@@ -23,7 +23,7 @@ import { deleteDealsWhere } from "./deleteDeals";
 import { assertOwnedReferences, dealReferences } from "./ownedReferences";
 import { contractWasAssignedAway } from "./assignedAway";
 import { settlePropertyOnSale } from "./saleAtClose";
-import { recordParcelChange } from "./parcelAtClose";
+import { changeSinceClose, record, recordParcelChange, sameDate, samePrice, type ParcelFields } from "./parcelAtClose";
 
 /**
  * A deal status write the state machine refuses. Thrown by the repository —
@@ -225,38 +225,58 @@ async function settlePropertyOnAcquisitionClose(organizationId: number, property
 /**
  * A closed acquisition says what the parcel cost and when it was bought, and
  * the property's own purchase price and date stayed blank, so profit had no
- * cost to subtract. Fill each one from the deal ONLY where it is blank: a
- * figure somebody entered is never overwritten. The price is the agreed price,
- * never the offer, and a closing date still ahead is a plan, not a purchase.
- * A contract assigned to a buyer was never a purchase, so it fills neither.
+ * cost to subtract. Fill each one from the deal where it is blank. A figure
+ * somebody entered is never overwritten. The price is the agreed price, never
+ * the offer, and a closing date still ahead is a plan, not a purchase. A
+ * contract assigned to a buyer was never a purchase, so it fills neither.
+ *
+ * `event`, as for a sale (`saleAtClose.ts`):
+ *  - "closed": the deal closed now;
+ *  - "filled": it had closed, and its price or date was given or corrected now.
+ *    The property follows where it still holds what this deal wrote.
+ *
+ * The deal and its record are read under the property's lock, so of two
+ * corrections at once the later one is what the property ends with.
  */
-async function fillBlankPurchaseFromDeal(
-  organizationId: number,
-  deal: { id: number; propertyId: number; acceptedAmount: string | null; closingDate: Date | null },
-): Promise<void> {
-  const price = deal.acceptedAmount && Number(deal.acceptedAmount) > 0 ? deal.acceptedAmount : null;
-  const boughtOn = deal.closingDate && deal.closingDate.getTime() <= clock.now().getTime() ? deal.closingDate : null;
+async function settlePurchaseFromDeal(organizationId: number, dealId: number, propertyId: number, event: "closed" | "filled"): Promise<void> {
   try {
-    if ((price || boughtOn) && (await contractWasAssignedAway(organizationId, deal.id, deal.propertyId))) return;
-    const filled: { purchasePrice?: string; purchaseDate?: string } = {};
-    if (price) {
-      const rows = await db.update(properties).set({ purchasePrice: price, updatedAt: clock.now() })
-        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchasePrice)))
-        .returning({ id: properties.id });
-      if (rows.length > 0) filled.purchasePrice = price;
-    }
-    if (boughtOn) {
-      const rows = await db.update(properties).set({ purchaseDate: boughtOn, updatedAt: clock.now() })
-        .where(and(eq(properties.id, deal.propertyId), eq(properties.organizationId, organizationId), isNull(properties.purchaseDate)))
-        .returning({ id: properties.id });
-      if (rows.length > 0) filled.purchaseDate = boughtOn.toISOString();
-    }
-    if (filled.purchasePrice || filled.purchaseDate) {
-      await recordParcelChange(organizationId, deal.propertyId, { event: "filled", dealId: deal.id, before: {}, after: filled });
-    }
+    if (await contractWasAssignedAway(organizationId, dealId, propertyId)) return;
+    await withTransaction(async (tx) => {
+      const scope = and(eq(properties.id, propertyId), eq(properties.organizationId, organizationId));
+      const [now] = await tx
+        .select({ purchasePrice: properties.purchasePrice, purchaseDate: properties.purchaseDate, soldDate: properties.soldDate })
+        .from(properties).where(scope).for("update");
+      const [deal] = await tx
+        .select({ acceptedAmount: deals.acceptedAmount, closingDate: deals.closingDate })
+        .from(deals)
+        .where(and(eq(deals.id, dealId), eq(deals.organizationId, organizationId), eq(deals.propertyId, propertyId), eq(deals.status, "closed")));
+      if (!now || !deal) return;
+      const mine = event === "filled" ? (await changeSinceClose(organizationId, propertyId, dealId, tx))?.after : undefined;
+      const price = deal.acceptedAmount && Number(deal.acceptedAmount) > 0 ? deal.acceptedAmount : null;
+      const boughtOn = deal.closingDate && deal.closingDate.getTime() <= clock.now().getTime() ? deal.closingDate : null;
+
+      const before: ParcelFields = {};
+      const after: ParcelFields = {};
+      if (price && !samePrice(now.purchasePrice, price) && (now.purchasePrice === null || samePrice(now.purchasePrice, mine?.purchasePrice))) {
+        before.purchasePrice = now.purchasePrice;
+        after.purchasePrice = price;
+      }
+      // Bought after it was sold is a mistake in one of the two: a date already there is kept.
+      const afterSale = !!boughtOn && !!now.soldDate && boughtOn.getTime() > now.soldDate.getTime();
+      if (boughtOn && !sameDate(now.purchaseDate, boughtOn.toISOString()) && (now.purchaseDate === null || (!afterSale && sameDate(now.purchaseDate, mine?.purchaseDate)))) {
+        before.purchaseDate = now.purchaseDate?.toISOString() ?? null;
+        after.purchaseDate = boughtOn.toISOString();
+      }
+      if (Object.keys(after).length === 0) return;
+      await tx.update(properties)
+        // An undefined field is not written.
+        .set({ purchasePrice: after.purchasePrice ?? undefined, purchaseDate: after.purchaseDate ? boughtOn : undefined, updatedAt: clock.now() })
+        .where(scope);
+      await record(tx, organizationId, propertyId, { event: "filled", dealId, before, after });
+    });
   } catch (err) {
     // The deal's own write already succeeded and must stand.
-    logger.warn(`[dealRepo] could not fill the purchase price or date of property ${deal.propertyId} from deal ${deal.id}: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`[dealRepo] could not set the purchase price or date of property ${propertyId} from deal ${dealId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -509,12 +529,12 @@ export const dealRepo = {
       }
     }
 
-    // Closed now, or closed earlier and only now given its price or date.
+    // Closed now, or closed earlier and only now given its price or date, or corrected.
     if (
       updated?.status === "closed" && updated.type === "acquisition" && updated.propertyId &&
       (before?.status !== updated.status || updates.acceptedAmount !== undefined || updates.closingDate !== undefined)
     ) {
-      await fillBlankPurchaseFromDeal(updated.organizationId, updated);
+      await settlePurchaseFromDeal(updated.organizationId, updated.id, updated.propertyId, before?.status !== updated.status ? "closed" : "filled");
     }
     // A sale marks its property sold, the same way and at the same moments.
     if (before && updated?.status === "closed") {
@@ -679,13 +699,7 @@ export const dealRepo = {
         } catch (err) {
           logger.warn(`[storage.bulkUpdateDeals] L-DEF-2 property-owned transition failed for deal ${before.id} (property ${before.propertyId}): ${err instanceof Error ? err.message : String(err)}`);
         }
-        await fillBlankPurchaseFromDeal(orgId, {
-          id: before.id,
-          propertyId: before.propertyId,
-          acceptedAmount: before.acceptedAmount,
-          closingDate: before.closingDate,
-          ...agreedFor(before.id),
-        });
+        await settlePurchaseFromDeal(orgId, before.id, before.propertyId, "closed");
       }
 
       // The agent's commission and the sold property, exactly as a single close
