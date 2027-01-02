@@ -15,26 +15,23 @@
  * through `leadHasOptedOut` (the same predicate the email audience uses).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mailingOrderPieces } from "@shared/schema";
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const S = vi.hoisted(() => ({
-  campaignSends: [] as Array<{ sentAdded: number; status: string }>,
   deducted: [] as number[],
   refunds: [] as Array<{ cents: number; key?: string }>,
-  pieces: [] as Array<{ row: Record<string, unknown>; on: unknown }>,
+  pieces: [] as Array<{ leadId: number; status: string }>,
+  /** Times the send was ended part-way; that is what refunds the pieces that never left. */
+  stopped: 0,
   failLob: new Set<number>(),
   /** Lead ids whose Lob failure is a 5xx — outcome unknown. */
   unknownLob: new Set<number>(),
   genericCredits: 0,
   failCompletion: false,
-  rootDb: null as unknown,
   campaign: {} as Record<string, unknown>,
   txThrows: false,
   lobCalls: 0,
-  /** Status of each piece the route recorded as accepted. */
-  recordedStatuses: [] as unknown[],
   /** What Lob reports for an accepted letter: live, its test env, or a simulation. */
   lobEnv: "live" as "live" | "test" | "simulation",
 }));
@@ -112,26 +109,25 @@ vi.mock("../../server/services/directMail", () => ({
   DIRECT_MAIL_COSTS: { letter_1_page: 150, postcard_4x6: 100, postcard_6x9: 120, postcard_6x11: 130 },
   MailAlreadySentError: class extends Error {},
 }));
+// Where each piece has got is saved by campaignMailProgress, pinned against a
+// real database by campaignMailSurvivesARestart.realdb.test.ts (2027-01-01).
+vi.mock("../../server/services/campaignMailProgress", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  startMailPieces: async (_o: number, _id: number, who: Array<{ leadId: number }>) => new Map(who.map((w) => [w.leadId, w.leadId])),
+  takeMailPiece: async () => true,
+  settleMailPiece: async (_o: number, _order: unknown, leadId: number, outcome: { status: string }) => {
+    if (S.txThrows && outcome.status !== "sent") throw new Error("connection reset");
+    S.pieces.push({ leadId, status: outcome.status });
+    return true;
+  },
+  finishMailOrder: async () => {
+    if (S.failCompletion) throw new Error("connection reset");
+    return true;
+  },
+  stopMailOrder: async () => void S.stopped++,
+}));
 vi.mock("../../server/storage", () => {
-  const executor = (tag: unknown) => ({
-    insert: (t: unknown) => ({
-      values: (row: Record<string, unknown>) => {
-        if (t === mailingOrderPieces) S.pieces.push({ row, on: tag });
-        const p = Promise.resolve([{ id: S.pieces.length, ...row }]);
-        return Object.assign(p, { returning: async () => [{ id: S.pieces.length, ...row }] });
-      },
-    }),
-  });
-  const db: Record<string, unknown> = {
-    transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
-      const tx: Record<string, unknown> = {};
-      tx.insert = executor(tx).insert;
-      if (S.txThrows) throw new Error("connection reset");
-      return fn(tx);
-    },
-  };
-  Object.assign(db, { insert: executor(db).insert });
-  S.rootDb = db;
+  const db = {};
   return {
     storage: {
       getCampaign: async () => S.campaign,
@@ -140,18 +136,8 @@ vi.mock("../../server/storage", () => {
       }),
       getLead: async (_o: number, id: number) => ({ id, firstName: "A", lastName: "B", address: "2 Elm", city: "Llano", state: "TX", zip: "78643" }),
       createMailingOrder: async (o: Record<string, unknown>) => ({ id: 1, ...o }),
-      updateMailingOrder: async (id: number, patch: Record<string, unknown>) => {
-        if (patch.status === "completed" && S.failCompletion) throw new Error("connection reset");
-        return { id, ...patch };
-      },
-      createMailingOrderPiece: async (row: Record<string, unknown>) => {
-        S.pieces.push({ row, on: db });
-        S.recordedStatuses.push(row.status);
-        return { id: S.pieces.length, ...row };
-      },
-      updateMailingOrderPiece: async () => ({}),
+      updateMailingOrder: async (id: number, patch: Record<string, unknown>) => ({ id, ...patch }),
       updateCampaign: async () => ({}),
-      recordCampaignSends: async (_o: number, _id: number, sentAdded: number, status: string) => (S.campaignSends.push({ sentAdded, status }), {}),
     },
     db,
   };
@@ -187,7 +173,7 @@ beforeEach(() => {
   S.deducted = [];
   S.refunds = [];
   S.pieces = [];
-  S.campaignSends = [];
+  S.stopped = 0;
   S.failLob = new Set();
   S.unknownLob = new Set();
   S.genericCredits = 0;
@@ -196,7 +182,6 @@ beforeEach(() => {
   S.txThrows = false;
   S.lobCalls = 0;
   S.lobEnv = "live";
-  S.recordedStatuses = [];
 });
 
 describe("campaign direct mail: a refused piece is refunded with its failure record", () => {
@@ -208,12 +193,9 @@ describe("campaign direct mail: a refused piece is refunded with its failure rec
     expect(S.refunds).toHaveLength(1);
     expect(S.refunds[0].cents).toBe(150);
     expect(S.refunds[0].key).toMatch(/:lead:12:refund$/);
-    const failed = S.pieces.find((p) => p.row.status === "failed");
-    expect(failed).toBeDefined();
-    expect(failed!.on).not.toBe(S.rootDb);
+    // Rewritten 2027-01-01: the piece and the campaign's count are saved together, per piece.
+    expect(S.pieces).toEqual([{ leadId: 11, status: "sent" }, { leadId: 12, status: "failed" }]);
     expect(r.body).toMatchObject({ piecesQueued: 1, piecesFailed: 1, refunded: 1.5 });
-    // The campaign counts the one piece that went out, not the refused one.
-    expect(S.campaignSends).toEqual([{ sentAdded: 1, status: "active" }]);
     expect(S.genericCredits).toBe(0);
   });
 
@@ -226,8 +208,7 @@ describe("campaign direct mail: a refused piece is refunded with its failure rec
     await (await handler())(req(), r);
     expect(S.deducted).toEqual([300]);
     expect(S.refunds).toEqual([]);
-    expect(S.pieces.map((p) => p.row.status)).toContain("unconfirmed");
-    expect(S.pieces.map((p) => p.row.status)).not.toContain("failed");
+    expect(S.pieces.map((p) => p.status)).toEqual(["sent", "unconfirmed"]);
   });
 
   it("a failure closing out the order does not keep the refused piece's charge", async () => {
@@ -250,21 +231,26 @@ describe("campaign direct mail: charged once per recipient, refunded if interrup
     expect(S.lobCalls).toBe(2);
   });
 
-  it("a send that dies part-way refunds every piece not settled", async () => {
+  // Rewritten 2027-01-01 (both): the route added up what to give back from its
+  // own memory, which a restart loses. Ending the order does it now, from what
+  // was saved; the amounts are pinned in campaignMailSurvivesARestart.realdb.
+  it("a send that dies part-way hands over nothing more and is ended", async () => {
     // 11 is accepted; 12 is REJECTED and its failure transaction throws; 13 is never reached.
     S.failLob.add(12);
     S.txThrows = true;
     await (await handler())(req([11, 12, 13]), res()).catch(() => undefined);
     expect(S.deducted).toEqual([450]);
-    expect(S.refunds.map((x) => x.cents)).toEqual([300]);
+    expect(S.lobCalls).toBe(2);
+    expect(S.stopped).toBe(1);
   });
 
-  it("…but the piece in flight keeps its charge when its outcome was unknown", async () => {
+  it("…and the piece in flight is not refunded here when its outcome was unknown", async () => {
     S.unknownLob.add(12);
     S.txThrows = true;
     await (await handler())(req([11, 12, 13]), res()).catch(() => undefined);
     expect(S.deducted).toEqual([450]);
-    expect(S.refunds.map((x) => x.cents)).toEqual([150]); // only 13, never attempted
+    expect(S.refunds).toEqual([]);
+    expect(S.stopped).toBe(1);
   });
 });
 
@@ -332,7 +318,7 @@ describe("campaign direct mail: a test piece is not recorded as mailed", () => {
   ] as const)("a piece Lob ran in its %s environment is recorded %s", async (env, status) => {
     S.lobEnv = env;
     await (await handler())(req([11, 12], "letter_1_page", env), res());
-    expect(S.recordedStatuses).toEqual([status, status]);
+    expect(S.pieces.map((p) => p.status)).toEqual([status, status]);
   });
 });
 

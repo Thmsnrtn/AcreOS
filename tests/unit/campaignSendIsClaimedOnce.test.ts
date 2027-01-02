@@ -20,7 +20,7 @@ const S = vi.hoisted(() => ({
   deductOk: true,
   lobCalls: 0,
   refunds: [] as number[],
-  failSendingUpdate: false,
+  failStart: false,
   /** A charge that took nothing (debitedCents 0) — must not be refunded. */
   zeroCharge: false,
 }));
@@ -88,6 +88,15 @@ vi.mock("../../server/services/directMail", () => ({
   DIRECT_MAIL_COSTS: { letter_1_page: 150, postcard_4x6: 100, postcard_6x9: 120, postcard_6x11: 130 },
   MailAlreadySentError: class extends Error {},
 }));
+// Where each piece has got is saved by campaignMailProgress, pinned against a
+// real database by campaignMailSurvivesARestart.realdb.test.ts (2027-01-01).
+vi.mock("../../server/services/campaignMailProgress", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  startMailPieces: async () => {
+    if (S.failStart) throw new Error("connection reset");
+    return new Map();
+  },
+}));
 vi.mock("../../server/storage", () => ({
   storage: {
     // Content is required now: a campaign without it is refused before the
@@ -108,7 +117,6 @@ vi.mock("../../server/storage", () => ({
       return row;
     },
     updateMailingOrder: async (id: number, patch: Record<string, unknown>) => {
-      if (patch.status === "sending" && S.failSendingUpdate) throw new Error("connection reset");
       S.orderUpdates.push({ id, patch });
       // A cleared key releases the claim (the unique index no longer holds it).
       if (patch.operationKey === null) {
@@ -168,7 +176,7 @@ beforeEach(() => {
   S.deductOk = true;
   S.lobCalls = 0;
   S.refunds = [];
-  S.failSendingUpdate = false;
+  S.failStart = false;
   S.zeroCharge = false;
 });
 
@@ -201,7 +209,7 @@ describe("a campaign send is claimed once, before any credit moves", () => {
     S.deductOk = false;
     await (await handler())(req("send-key-0003"), res());
     S.deductOk = true;
-    S.failSendingUpdate = true; // stop the retry right after its claim + debit
+    S.failStart = true; // stop the retry right after its claim + debit
     const retry = res();
     await (await handler())(req("send-key-0003"), retry).catch(() => undefined);
     expect(retry.statusCode).not.toBe(409);
@@ -210,14 +218,14 @@ describe("a campaign send is claimed once, before any credit moves", () => {
 
   it("a charge that took nothing is not refunded (audit of 9ed61f4; there is no founder bypass on house mail any more)", async () => {
     S.zeroCharge = true;
-    S.failSendingUpdate = true;
+    S.failStart = true;
     await (await handler())(req("send-key-0005"), res()).catch(() => undefined);
     expect(S.deducted).toEqual([300]);
     expect(S.refunds).toEqual([]);
   });
 
   it("a failure after the debit and before any piece refunds the debit and releases the claim", async () => {
-    S.failSendingUpdate = true;
+    S.failStart = true;
     await (await handler())(req("send-key-0004"), res()).catch(() => undefined);
     expect(S.deducted).toEqual([300]);
     expect(S.refunds).toEqual([300]);

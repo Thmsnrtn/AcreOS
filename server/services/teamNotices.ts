@@ -304,14 +304,25 @@ export async function tellTeamMailingFailed(mailing: {
   mailedPieces: number;
   reason: string;
   creditsReturned: CreditsReturned | null;
+  /** A campaign's own mailing that stopped part-way: `shipmentId` is its order, `reason` what the campaign says about it. */
+  campaignId?: number;
 }): Promise<void> {
   try {
     const { dispatchTeamNotice } = await import("./notificationDispatcher");
     await dispatchTeamNotice({
       orgId: mailing.orgId,
       eventId: "campaign.mail_failed",
-      key: String(mailing.shipmentId),
-      items: [
+      key: mailing.campaignId === undefined ? String(mailing.shipmentId) : `campaign-order:${mailing.shipmentId}`,
+      items: mailing.campaignId !== undefined ? [
+        {
+          about: { kind: "org_leads", madeBy: mailing.queuedBy },
+          title: "A campaign mailing stopped part-way",
+          message: `${mailing.label ? `"${mailing.label}": ` : ""}${mailing.reason}`,
+          path: "/campaigns",
+          entityType: "campaign",
+          entityId: mailing.campaignId,
+        },
+      ] : [
         {
           about: { kind: "org_leads", madeBy: mailing.queuedBy },
           title: mailing.mailedPieces > 0 ? "Part of a mailing did not go out" : "A mailing did not go out",
