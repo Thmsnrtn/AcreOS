@@ -302,6 +302,8 @@ export async function tellTeamMailingFailed(mailing: {
   queuedBy: string | null;
   unsentPieces: number;
   mailedPieces: number;
+  /** Of the unsent ones, those whose answer from the provider was lost: nobody knows. */
+  unsurePieces?: number;
   reason: string;
   creditsReturned: CreditsReturned | null;
   /** A campaign's own mailing that stopped part-way: `shipmentId` is its order, `reason` what the campaign says about it. */
@@ -309,6 +311,12 @@ export async function tellTeamMailingFailed(mailing: {
 }): Promise<void> {
   try {
     const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    const unsure = mailing.unsurePieces ?? 0;
+    const counts = [
+      mailing.unsentPieces - unsure > 0 ? `${plural(mailing.unsentPieces - unsure, "piece")} not mailed` : null,
+      unsure > 0 ? `${plural(unsure, "piece")} may or may not have been mailed` : null,
+      mailing.mailedPieces > 0 ? `${mailing.mailedPieces.toLocaleString("en-US")} mailed` : null,
+    ].filter(Boolean);
     await dispatchTeamNotice({
       orgId: mailing.orgId,
       eventId: "campaign.mail_failed",
@@ -325,9 +333,9 @@ export async function tellTeamMailingFailed(mailing: {
       ] : [
         {
           about: { kind: "org_leads", madeBy: mailing.queuedBy },
-          title: mailing.mailedPieces > 0 ? "Part of a mailing did not go out" : "A mailing did not go out",
+          title: unsure > 0 ? "A mailing was interrupted" : mailing.mailedPieces > 0 ? "Part of a mailing did not go out" : "A mailing did not go out",
           message: [
-            `${mailing.label ? `"${mailing.label}": ` : ""}${plural(mailing.unsentPieces, "piece")} not mailed${mailing.mailedPieces > 0 ? `, ${mailing.mailedPieces.toLocaleString("en-US")} mailed` : ""}.`,
+            `${mailing.label ? `"${mailing.label}": ` : ""}${counts.join(", ")}.`,
             plainMailFailure(mailing.reason),
             creditsReturnedWords(mailing.creditsReturned),
           ]

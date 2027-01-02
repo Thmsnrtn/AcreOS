@@ -143,6 +143,8 @@ export async function findSuppressedRefundCandidates(
       WHERE s.debit_event_key IS NOT NULL
         AND s.debited_cents > 0
         AND s.piece_count > 0
+        -- One still being sent gives its own share back when it ends.
+        AND s.status <> 'sending'
         AND ($1::int[] IS NULL OR s.organization_id = ANY($1::int[]))
         AND NOT EXISTS (
               SELECT 1 FROM financial_ledger done

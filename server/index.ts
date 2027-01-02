@@ -665,6 +665,7 @@ app.use("/mcp", mcpLimiter);
       const gracefulShutdown = createGracefulShutdown({
         server: httpServer,
         stopSchedulers: () => {
+          void import("./utils/shutdown").then(({ beginShutdown }) => beginShutdown());
           const intervals = ((globalThis as any).__bgIntervals || []) as NodeJS.Timeout[];
           for (const handle of intervals) clearInterval(handle);
           log(`Cleared ${intervals.length} background intervals`, "shutdown");

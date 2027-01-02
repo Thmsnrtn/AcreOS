@@ -325,7 +325,8 @@
   "0335_document_analysis_summary.sql": "1a99b2531fa0be063eb4a859a6e6da564cb994b6f5a1d1bcb875c6adbaa3cad2",
   "0334_rent_charge_corrections.sql": "98d7770044c16bee50fb29090231e624d2bb2c03f845a5aff8c64ba8baa1ab00",
   "0337_open_payment_links.sql": "a903e81c79763b8e5cdced4c24fb21bf448bacc3037525277777ce4364fd5443",
-  "0339_summary_emails.sql": "d133c4792fe6ab3b604f9348948d6d472b8626e9fbc7dddcee6bc1c18be249cb"
+  "0339_summary_emails.sql": "d133c4792fe6ab3b604f9348948d6d472b8626e9fbc7dddcee6bc1c18be249cb",
+  "0340_mail_survives_a_restart.sql": "81389dae9dee1c795e04d09cac00eeb3c56ec3240beb6ec86f95f06b9ad433ab"
  },
  "grandfatheredFiles": [
   "0020_clerk_migration.sql",

@@ -98,13 +98,13 @@ describeReal("suppressed pieces skipped before DEFECT-0271 are repaid (real DB)"
     debitedCents: number,
     pieces: number,
     suppressed: number,
-    opts: { pieceOrg?: number; otherStatus?: string } = {},
+    opts: { pieceOrg?: number; otherStatus?: string; status?: string } = {},
   ) => {
     const [s] = await db
       .insert(schema.mailShipments)
       .values({
         organizationId,
-        status: "sent",
+        status: opts.status ?? "sent",
         pieceType: "postcard_4x6",
         speed: "standard",
         pieceCount: pieces,
@@ -223,6 +223,12 @@ describeReal("suppressed pieces skipped before DEFECT-0271 are repaid (real DB)"
 
     const d = await dry([org, other]);
     expect(d.candidates).toEqual([]);
+  });
+
+  it("a mailing still being sent is left alone: it gives the share back itself when it ends", async () => {
+    const org = await newOrg("sending");
+    await shipment(org, await debit(org, 1000), 1000, 10, 3, { status: "sending" });
+    expect((await dry([org])).candidates).toEqual([]);
   });
 
   it("a debit in another org bounds nothing: the shipment is listed as unbounded and nothing is written", async () => {

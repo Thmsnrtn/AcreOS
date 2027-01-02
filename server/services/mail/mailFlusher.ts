@@ -18,12 +18,28 @@
  * same order it consumes `shipment.pieces`, and we build that array in the
  * pieces' `id` order. Config/identity failures (the common case) throw BEFORE
  * any piece is sent, so refund-full-on-failure is honest.
+ *
+ * A RESTART half-way loses nothing (2027-01-01). Mailings are claimed one at a
+ * time, each piece is marked just before it is handed over and saved as soon as
+ * it is accepted, and a mailing no worker has touched for STALE_AFTER_MS is
+ * taken over with only the pieces that never left. The one piece whose answer
+ * was lost is never sent again on a guess: a letter's answer is looked up in the
+ * outward-action ledger, and anything still unknown is told to the team.
+ *
+ * ONE WORKER SETTLES A MAILING. `sending_since` is the hold: each run remembers
+ * the value it last wrote and moves it on only while it is still there. A run
+ * whose print call hung until another took the mailing over finds it changed,
+ * and writes no outcome and no refund (audit of 1858, 2027-01-01).
+ *
+ * The outcome is written in an order that can be cut anywhere: the pieces, then
+ * what comes back, then the mailing itself. Until that last write the next run
+ * finds the same pieces and the same refunds, each of which is made only once.
  */
 
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { leads, mailShipments, mailShipmentPieces, marketingSpend, organizations } from "@shared/schema";
-import { MailRouter, PartialMailSendError, type MailShipment, type MailPiece, type MailShipmentSpeed, type MailProviderName } from "./router";
+import { MailRouter, PartialMailSendError, type PieceHandoff, type MailShipment, type MailPiece, type MailShipmentSpeed, type MailProviderName } from "./router";
 import { qrRedirectUrl } from "./qrCodes";
 import { refundPoolDebit } from "../creditPool";
 import { logger } from "../../utils/logger";
@@ -33,6 +49,9 @@ import type { ReturnAddress } from "@shared/outreach/returnAddress";
 import { returnAddressChangedSince } from "./returnAddress";
 import { scheduledWorkMayRunFilter } from "../orgOperating";
 import { clock } from "../../utils/clock";
+import { isShuttingDown } from "../../utils/shutdown";
+import { PRINTING_UNKNOWN } from "@shared/outreach/mailFailure";
+import { assertWritablePatch } from "../../utils/patch";
 
 /** Minimal shipment shape the flusher needs (raw claim row OR a mapped row). */
 export interface FlushShipment {
@@ -49,6 +68,13 @@ export interface FlushShipment {
   provider?: string | null;
   /** How the shipment is paid for (mail_shipments.funding_lane; null = queued before it was recorded). */
   fundingLane?: string | null;
+  /**
+   * Taken over from a worker that stopped while sending it. `unmarked`: from one
+   * that did not yet record pieces as it went, so any of them may be printed.
+   */
+  resumed?: "marked" | "unmarked";
+  /** The `sending_since` this run last wrote. Anything else there, and another run has the mailing. */
+  heldSince?: Date;
   /** The return address it was queued under (null = queued before it was kept). */
   returnAddress?: ReturnAddress | null;
   /** For the notice when it fails: what the customer called it, and who queued it. */
@@ -156,21 +182,6 @@ export function buildRouterShipment(ship: FlushShipment, pieces: FlushPiece[]): 
 }
 
 const router = new MailRouter();
-
-/** Refund the exact enqueue debit for a shipment that did not (fully) send. */
-async function refundShipment(ship: FlushShipment, reason: string, alreadyRefundedCents = 0): Promise<void> {
-  if (!ship.debitEventKey || !ship.debitedCents || ship.debitedCents <= 0) return;
-  await refundPoolDebit({
-    organizationId: ship.organizationId,
-    originalEventId: ship.debitEventKey,
-    amountCents: ship.debitedCents - alreadyRefundedCents,
-    reason,
-  }).catch((err) =>
-    logger.error("[mailFlusher] refund failed", err instanceof Error ? err : undefined, {
-      metadata: { shipmentId: ship.id },
-    }),
-  );
-}
 
 /**
  * D4 (founder decision 2026-07-11): a FREE-tier org's send rides the capped
@@ -306,7 +317,8 @@ async function recordFirstLiveLetter(ship: FlushShipment, provider: string, acce
  * `mail_shipment_pieces.organization_id` are both NOT NULL, so the predicate
  * always applies and an org-mismatched `ship` now writes nothing.
  */
-async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
+async function flushOne(ship: FlushShipment): Promise<Outcome> {
+  const done = ship.resumed ? await settleInterrupted(ship) : { ...NOTHING_DONE };
   const pieces = await db
     .select({
       id: mailShipmentPieces.id,
@@ -331,7 +343,6 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
     .orderBy(asc(mailShipmentPieces.id));
 
   // ── 0. Suppression during the hold. ─────────────────────────────────────
-  let suppressedRefundCents = 0;
   const suppressed = await suppressedPieceIds(ship, pieces as Array<{ id: number; leadId: number | null }>);
   if (suppressed.size > 0) {
     await db
@@ -343,68 +354,47 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
           eq(mailShipmentPieces.organizationId, ship.organizationId),
         ),
       );
-    suppressedRefundCents = debitShareCents(ship, suppressed.size);
-    if (ship.debitEventKey && suppressedRefundCents > 0) {
-      await refundPoolDebit({
-        organizationId: ship.organizationId,
-        // Its own refund key: the refund ledger keeps ONE refund per event, and
-        // a later partial-send refund must not be swallowed by this one.
-        // The debit itself; this refund's own key keeps it apart from a
-        // later failure refund of the same shipment (audit of 1694a0b).
-        originalEventId: ship.debitEventKey,
-        refundKey: `${ship.debitEventKey}:suppressed:refund`,
-        amountCents: suppressedRefundCents,
-        reason: `${suppressed.size} piece(s) not sent — the recipient opted out or was removed during the hold`,
-      }).catch((e) =>
-        logger.error("[mailFlusher] suppression refund failed", e instanceof Error ? e : undefined, {
-          metadata: { shipmentId: ship.id },
-        }),
-      );
-    }
+    done.suppressed += suppressed.size; // their share comes back when the mailing ends
     logger.info(`[mailFlusher] shipment ${ship.id}: ${suppressed.size} piece(s) suppressed during the hold`);
     for (let i = pieces.length - 1; i >= 0; i--) if (suppressed.has(pieces[i].id)) pieces.splice(i, 1);
-    if (pieces.length === 0) {
-      await db
-        .update(mailShipments)
-        .set({ status: "cancelled", cancelledAt: clock.now(), cancellationReason: "every recipient opted out or was removed during the hold" })
-        .where(and(eq(mailShipments.id, ship.id), eq(mailShipments.organizationId, ship.organizationId)));
-      return "sent";
-    }
   }
-
-  if (pieces.length === 0) {
-    // Nothing to send (already flushed / empty) — mark sent, no charge change.
-    await db
-      .update(mailShipments)
-      .set({ status: "sent", sentAt: clock.now() })
-      .where(and(eq(mailShipments.id, ship.id), eq(mailShipments.organizationId, ship.organizationId)));
-    return "sent";
-  }
+  // Nothing left to send: an earlier run got it all done, or everyone opted out.
+  if (pieces.length === 0) return finish(ship, done);
 
   // ── 0b. What must still be true when the hold ends. Asked before anything is
   //    handed over, so nothing was billed and the whole charge goes back. ──
   const cannotGo = ship.copySnapshot?.trim()
     ? await returnAddressChangedSince(ship.organizationId, ship.returnAddress)
     : "This mailing has no message, so nothing was mailed. Write one, then send again.";
-  if (cannotGo) return failUnsentShipment(ship, pieces.length, cannotGo, suppressedRefundCents);
+  if (cannotGo) return endPartWay(ship, pieces, done, { accepted: [], reason: cannotGo, failedPieceNotBilled: true });
 
   // ── 1. The provider call. Only a failure HERE — nothing accepted — is a
   //    whole-shipment failure with a full refund (DEFECT-0105). ──────────
   let route: Awaited<ReturnType<MailRouter["route"]>>;
+  const handoff = handoffFor(ship, pieces);
   try {
-    route = await router.route(buildRouterShipment(ship, pieces as FlushPiece[]));
+    route = await router.route({ ...buildRouterShipment(ship, pieces as FlushPiece[]), handoff });
   } catch (err) {
+    if (handoff.stoppedFor) {
+      // Nothing more was handed over, and nothing is settled: the pieces that
+      // went are saved, and the next run sends the rest.
+      if (err instanceof PartialMailSendError) await recordFirstLiveLetter(ship, err.provider, err.accepted.length);
+      // Nobody is on it any more: whoever runs next may take it over at once.
+      if (handoff.stoppedFor === "shutdown") await keepHold(ship, new Date(0));
+      logger.info(`[mailFlusher] shipment ${ship.id} stopped part-way (${handoff.stoppedFor}); the rest goes on a later run`);
+      return "stopped";
+    }
     if (err instanceof PartialMailSendError) {
       await recordFirstLiveLetter(ship, err.provider, err.accepted.length);
-      return settlePartialShipment(ship, pieces, err);
+      done.unbilled += handoff.unbilled;
+      return endPartWay(ship, pieces, done, { provider: err.provider, accepted: err.accepted, reason: err.causeMessage, failedPieceNotBilled: err.failedPieceNotBilled });
     }
     const reason = err instanceof Error ? err.message : String(err);
     // Nothing was accepted. Every piece after the first was never attempted;
     // the FIRST may have been billed when the provider's answer was not a
     // certain rejection (a timeout, a 5xx) — its share is then kept.
     const { providerDidNotBill } = await import("./mailLane");
-    const withheldCents = providerDidNotBill(err) ? 0 : debitShareCents(ship, 1);
-    return failUnsentShipment(ship, pieces.length, reason, suppressedRefundCents + withheldCents);
+    return endPartWay(ship, pieces, done, { accepted: [], reason, failedPieceNotBilled: providerDidNotBill(err) });
   }
 
   // ── 2. Everything below runs AFTER the provider accepted every piece. A
@@ -427,10 +417,6 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
           ),
         );
     }
-    await db
-      .update(mailShipments)
-      .set({ status: "sent", sentAt: clock.now(), provider: route.chosenProvider })
-      .where(and(eq(mailShipments.id, ship.id), eq(mailShipments.organizationId, ship.organizationId)));
   } catch (err) {
     logger.error(
       "[mailFlusher] provider ACCEPTED the shipment but the write-back failed — NOT refunded; reconcile by provider piece id",
@@ -446,22 +432,12 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
     );
     return "sent";
   }
-  // Pre-paid pieces that cost RangeMeridian nothing (Lob's test environment, a
-  // simulated send, or the org's own key at send) get their share back.
-  const unbilled = Math.min(route.result.unbilledPieceCount ?? 0, sentPieces.length);
-  if (unbilled > 0 && ship.debitEventKey && (ship.debitedCents ?? 0) > 0) {
-    await refundPoolDebit({
-      organizationId: ship.organizationId,
-      originalEventId: ship.debitEventKey,
-      refundKey: `${ship.debitEventKey}:unbilled:refund`,
-      amountCents: debitShareCents(ship, unbilled),
-      reason: `${unbilled} pre-paid piece(s) cost RangeMeridian nothing (test, simulated or own-key send)`,
-    }).catch((e) =>
-      logger.error("[mailFlusher] unbilled-piece refund failed", e instanceof Error ? e : undefined, { metadata: { shipmentId: ship.id } }),
-    );
-  }
   await bookFreeSendAcquisitionCogs(ship);
   await recordFirstLiveLetter(ship, route.chosenProvider, sentPieces.length);
+  done.mailed += pieces.length;
+  done.unbilled += Math.min(route.result.unbilledPieceCount ?? 0, sentPieces.length);
+  const outcome = await finish(ship, done, { provider: route.chosenProvider });
+  if (outcome === "stopped") return outcome;
   logger.info(`[mailFlusher] sent shipment ${ship.id} (${pieces.length} pieces via ${route.chosenProvider})`);
   // CP3 of Jarvis Phase 1 (Verified Act-and-Confirm) — after a REAL send,
   // enqueue an independent READ-ONLY verification of the shipment's own
@@ -477,40 +453,126 @@ async function flushOne(ship: FlushShipment): Promise<"sent" | "failed"> {
         }`,
       ),
     );
-  return "sent";
+  return outcome;
 }
 
 /**
- * Nothing in this mailing went out: mark it and its pieces failed with the
- * reason, give back what was charged less `keptCents` (already given back, or
- * for a piece the provider may have billed), and tell the team.
+ * The provider stopped taking this mailing, or it may not go at all. What it
+ * accepted is printed: written back as `sent`, never sent again and never
+ * refunded (DEFECT-0105). Everything after that is `failed`. Only the piece in
+ * hand can have been billed, and keeps its mark unless it certainly was not.
  */
-async function failUnsentShipment(ship: FlushShipment, unsentPieces: number, reason: string, keptCents: number): Promise<"failed"> {
+async function endPartWay(
+  ship: FlushShipment,
+  pieces: Array<{ id: number }>,
+  done: Done,
+  end: { provider?: string; accepted: PartialMailSendError["accepted"]; reason: string; failedPieceNotBilled: boolean },
+): Promise<Outcome> {
+  const k = Math.min(end.accepted.length, pieces.length);
+  for (let i = 0; i < k; i++) {
+    await db
+      .update(mailShipmentPieces)
+      .set({ status: "sent", providerPieceId: end.accepted[i].providerPieceId })
+      .where(and(eq(mailShipmentPieces.id, pieces[i].id), eq(mailShipmentPieces.organizationId, ship.organizationId)));
+  }
+  if (!(await keepHold(ship))) return "stopped";
+  const inHand = end.failedPieceNotBilled ? null : (pieces[k]?.id ?? null);
+  // One statement: cut off here, all of it is written or none.
   await db
     .update(mailShipmentPieces)
-    .set({ status: "failed" })
+    .set({ status: "failed", handedOverAt: sql`CASE WHEN ${mailShipmentPieces.id} = ${inHand} THEN coalesce(${mailShipmentPieces.handedOverAt}, ${clock.now()}) END` })
     .where(
       and(
         eq(mailShipmentPieces.shipmentId, ship.id),
         eq(mailShipmentPieces.organizationId, ship.organizationId),
+        eq(mailShipmentPieces.status, "pending"),
       ),
     );
-  await db
+  done.mailed += k;
+  done.unsent += pieces.length - k;
+  done.refused += Math.max(0, pieces.length - k - (inHand === null ? 0 : 1));
+  return finish(ship, done, { provider: end.provider, reason: end.reason });
+}
+
+/**
+ * Every piece has its final state: give back what comes back, end the mailing,
+ * and tell the team when not all of it went. In that order, so a run cut off in
+ * between leaves the next one to do the same again.
+ */
+async function finish(ship: FlushShipment, done: Done, how: { provider?: string; reason?: string } = {}): Promise<Outcome> {
+  if (!(await keepHold(ship))) return "stopped";
+  await giveBack(ship, done);
+  const { mailed, unsure, unsent } = done;
+  const total = mailed + unsure + unsent;
+  // Whether the credits came back is read from the ledger, never written here.
+  const cause = unsent > 0 ? (how.reason ?? "The sender stopped while writing down a refusal") : PRINTING_UNKNOWN;
+  const everyoneOptedOut = total === 0 && done.suppressed > 0;
+  const patch = {
+    status: everyoneOptedOut ? "cancelled" : mailed > 0 || total === 0 ? "sent" : "failed",
+    ...(everyoneOptedOut ? { cancelledAt: clock.now() } : mailed > 0 || total === 0 ? { sentAt: clock.now() } : {}),
+    ...(how.provider ? { provider: how.provider } : {}),
+    cancellationReason: everyoneOptedOut
+      ? "every recipient opted out or was removed during the hold"
+      : unsent > 0 && unsent === total
+        ? cause.slice(0, 500)
+        : unsent > 0
+          ? `${mailed} of ${total} piece(s) were mailed; ${unsent} could not be — ${cause}`.slice(0, 500)
+          : unsure > 0
+            ? `${mailed} of ${total} piece(s) were mailed — ${cause}`
+            : null,
+  };
+  const ended = await db
     .update(mailShipments)
-    .set({ status: "failed", cancellationReason: reason.slice(0, 500) })
-    .where(and(eq(mailShipments.id, ship.id), eq(mailShipments.organizationId, ship.organizationId)));
-  await refundShipment(
-    ship,
-    `mail send failed — refunded (never charge-without-send): ${reason.slice(0, 120)}`,
-    keptCents,
-  );
-  logger.warn(`[mailFlusher] shipment ${ship.id} FAILED + refunded: ${reason}`);
-  await tellTeamOfFailure(ship, { unsentPieces, mailedPieces: 0, reason });
-  return "failed";
+    .set(assertWritablePatch(patch, "mail_shipments.finish"))
+    .where(and(eq(mailShipments.organizationId, ship.organizationId), heldBy(ship)))
+    .returning({ id: mailShipments.id });
+  if (ended.length === 0) return "stopped";
+  if (unsent + unsure > 0) {
+    logger.warn(`[mailFlusher] shipment ${ship.id} ended ${patch.status}: ${patch.cancellationReason}`);
+    await tellTeamOfFailure(ship, { unsentPieces: unsent + unsure, unsurePieces: unsure, mailedPieces: mailed, reason: cause });
+  }
+  return patch.status === "failed" ? "failed" : "sent";
+}
+
+/** What a mailing's charge gives back: one refund for each reason, for all of it, and each only once. */
+async function giveBack(ship: FlushShipment, done: Done): Promise<void> {
+  const debited = ship.debitedCents ?? 0;
+  if (!ship.debitEventKey || debited <= 0) return;
+  const originalEventId = ship.debitEventKey;
+  const suppressed = debitShareCents(ship, done.suppressed);
+  const nothingWent = done.mailed + done.unsure === 0;
+  const refunds = [
+    // Each its own key: the refund ledger keeps ONE refund per key, and one
+    // must not swallow another (audit of 1694a0b).
+    { refundKey: `${originalEventId}:suppressed:refund`, amountCents: suppressed, reason: `${done.suppressed} piece(s) not sent — the recipient opted out or was removed during the hold` },
+    // Pre-paid pieces that cost RangeMeridian nothing (Lob's test environment, a
+    // simulated send, or the org's own key at send) get their share back.
+    { refundKey: `${originalEventId}:unbilled:refund`, amountCents: debitShareCents(ship, Math.min(done.unbilled, done.mailed)), reason: `${done.unbilled} pre-paid piece(s) cost RangeMeridian nothing (test, simulated or own-key send)` },
+    {
+      refundKey: `${originalEventId}:refund`,
+      amountCents:
+        done.unsent === 0
+          ? 0
+          : nothingWent
+            ? // All of it, less what came back above and the piece that may have been billed.
+              debited - suppressed - debitShareCents(ship, done.unsent - done.refused)
+            : ship.pieceCount
+              ? // Against the pieces the debit PAID for, not those left after suppression.
+                debitShareCents(ship, done.refused)
+              : Math.floor((debited * done.refused) / (done.mailed + done.unsure + done.unsent)),
+      reason: nothingWent ? "mail send failed — refunded (never charge-without-send)" : `mail partially sent — refunded ${done.refused} piece(s) not billed`,
+    },
+  ];
+  for (const refund of refunds) {
+    if (refund.amountCents <= 0) continue;
+    await refundPoolDebit({ organizationId: ship.organizationId, originalEventId, ...refund }).catch((e) =>
+      logger.error("[mailFlusher] refund failed", e instanceof Error ? e : undefined, { metadata: { shipmentId: ship.id, refundKey: refund.refundKey } }),
+    );
+  }
 }
 
 /** After the outcome and its refund are written. A notice that fails changes nothing about the mailing. */
-async function tellTeamOfFailure(ship: FlushShipment, outcome: { unsentPieces: number; mailedPieces: number; reason: string }): Promise<void> {
+async function tellTeamOfFailure(ship: FlushShipment, outcome: { unsentPieces: number; mailedPieces: number; unsurePieces?: number; reason: string }): Promise<void> {
   try {
     const { creditsReturnedFor } = await import("./mailRefundState");
     const { tellTeamMailingFailed } = await import("../teamNotices");
@@ -528,64 +590,202 @@ async function tellTeamOfFailure(ship: FlushShipment, outcome: { unsentPieces: n
   }
 }
 
+// ── A mailing another worker left part-way ─────────────────────────────────
+
+type Outcome = "sent" | "failed" | "stopped";
+
+/** What has happened to a mailing's pieces, over every run that worked on it. */
+interface Done {
+  mailed: number;
+  /** Handed over, answer lost: may be printed. Neither sent again nor refunded. */
+  unsure: number;
+  suppressed: number;
+  /** Will not be sent. */
+  unsent: number;
+  /** Of the unsent, those the provider certainly did not bill. */
+  refused: number;
+  /** Of the mailed, those pre-paid that cost us nothing. */
+  unbilled: number;
+}
+const NOTHING_DONE: Done = { mailed: 0, unsure: 0, suppressed: 0, unsent: 0, refused: 0, unbilled: 0 };
+
 /**
- * A provider accepted the first k pieces and then failed (DEFECT-0105). The k
- * accepted pieces are printed: they are written back as `sent` with their
- * provider ids and are neither re-sent nor refunded. The rest are `failed`,
- * and ONLY their share of the debit is refunded. The shipment reads `sent`
- * (mail went out) with the partial outcome stated in its reason.
+ * Sort out the piece that was being handed over when the last worker stopped,
+ * then count what it got done. A letter runs under a durable key, so its answer
+ * is on record: accepted, or certainly not sent. Everything else stays unknown.
  */
-async function settlePartialShipment(
-  ship: FlushShipment,
-  pieces: Array<{ id: number }>,
-  err: PartialMailSendError,
-): Promise<"sent"> {
-  const k = Math.min(err.accepted.length, pieces.length);
-  for (let i = 0; i < pieces.length; i++) {
-    const pieceScope = and(eq(mailShipmentPieces.id, pieces[i].id), eq(mailShipmentPieces.organizationId, ship.organizationId));
-    if (i < k) {
-      await db
-        .update(mailShipmentPieces)
-        .set({ status: "sent", providerPieceId: err.accepted[i].providerPieceId })
-        .where(pieceScope);
-    } else {
-      await db.update(mailShipmentPieces).set({ status: "failed" }).where(pieceScope);
+async function settleInterrupted(ship: FlushShipment): Promise<Done> {
+  const { recordedOutcome } = await import("../actions/outwardAction");
+  if (ship.resumed === "unmarked") {
+    await db
+      .update(mailShipmentPieces)
+      .set({ handedOverAt: clock.now() })
+      .where(and(eq(mailShipmentPieces.shipmentId, ship.id), eq(mailShipmentPieces.organizationId, ship.organizationId), inArray(mailShipmentPieces.status, ["pending", "failed"])));
+  }
+  // A Lob letter is on that record before it is handed over, so none means it never was.
+  const noRecordMeansNotSent = ship.provider === "lob" && ship.pieceType.startsWith("letter");
+  const handedOver = await db
+    .select({ id: mailShipmentPieces.id })
+    .from(mailShipmentPieces)
+    .where(and(eq(mailShipmentPieces.shipmentId, ship.id), eq(mailShipmentPieces.organizationId, ship.organizationId), eq(mailShipmentPieces.status, "pending"), sql`${mailShipmentPieces.handedOverAt} IS NOT NULL`));
+  for (const piece of handedOver) {
+    const known = await recordedOutcome(ship.organizationId, "physical_mail.letter", `mail_piece:${piece.id}`);
+    const patch =
+      known?.status === "succeeded"
+        ? { status: "sent", providerPieceId: known.externalId }
+        : known?.status === "failed" || (!known && noRecordMeansNotSent)
+          ? { handedOverAt: null }
+          : { status: "failed" };
+    await db
+      .update(mailShipmentPieces)
+      .set(assertWritablePatch(patch, "mail_shipment_pieces.settleHandedOver"))
+      .where(and(eq(mailShipmentPieces.id, piece.id), eq(mailShipmentPieces.organizationId, ship.organizationId)));
+  }
+  const counts = await db
+    .select({
+      status: mailShipmentPieces.status,
+      n: sql<number>`count(*)::int`,
+      // A failed piece that still has its mark may be printed; one without was refused.
+      marked: sql<number>`(count(*) FILTER (WHERE ${mailShipmentPieces.handedOverAt} IS NOT NULL))::int`,
+      unbilled: sql<number>`(count(*) FILTER (WHERE ${mailShipmentPieces.unbilled}))::int`,
+    })
+    .from(mailShipmentPieces)
+    .where(and(eq(mailShipmentPieces.shipmentId, ship.id), eq(mailShipmentPieces.organizationId, ship.organizationId)))
+    .groupBy(mailShipmentPieces.status);
+  const done = { ...NOTHING_DONE };
+  for (const { status, n, marked, unbilled } of counts) {
+    if (status === "failed") {
+      done.unsure += marked;
+      done.unsent += n - marked;
+      done.refused += n - marked;
+    } else if (status === "suppressed") done.suppressed += n;
+    else if (status !== "pending") {
+      done.mailed += n;
+      done.unbilled += unbilled;
     }
   }
-  const unsent = pieces.length - k;
-  // The piece that failed may have been billed unless the provider certainly
-  // rejected it; only pieces certainly not billed are refunded.
-  const refundable = Math.max(0, unsent - (err.failedPieceNotBilled ? 0 : 1));
-  const reason =
-    // Whether the credits came back is read from the ledger, never written here.
-    `${k} of ${pieces.length} piece(s) were mailed; ${unsent} could not be — ${err.causeMessage}`;
-  await db
-    .update(mailShipments)
-    .set({ status: "sent", sentAt: clock.now(), provider: err.provider, cancellationReason: reason.slice(0, 500) })
-    .where(and(eq(mailShipments.id, ship.id), eq(mailShipments.organizationId, ship.organizationId)));
-  if (ship.debitEventKey && ship.debitedCents && ship.debitedCents > 0 && refundable > 0) {
-    // Against the pieces the debit PAID for, not those left after suppression.
-    const shareCents = ship.pieceCount ? debitShareCents(ship, refundable) : Math.floor((ship.debitedCents * refundable) / pieces.length);
-    await refundPoolDebit({
-      organizationId: ship.organizationId,
-      originalEventId: ship.debitEventKey,
-      amountCents: shareCents,
-      reason: `mail partially sent — refunded ${refundable} of ${pieces.length} piece(s) not billed`,
-    }).catch((e) =>
-      logger.error("[mailFlusher] partial refund failed", e instanceof Error ? e : undefined, {
-        metadata: { shipmentId: ship.id },
-      }),
-    );
+  return done;
+}
+
+/** Untouched for this long, a mailing being sent has no worker on it: one piece takes seconds. */
+const STALE_AFTER_MS = 15 * 60 * 1000;
+
+/** The mailing, while this run still has it. */
+const heldBy = (ship: FlushShipment) =>
+  and(
+    eq(mailShipments.id, ship.id),
+    ship.heldSince ? eq(mailShipments.sendingSince, ship.heldSince) : sql`false`,
+  );
+
+/** Says this run is still on the mailing. False when another has taken it over. */
+async function keepHold(ship: FlushShipment, at: Date = clock.now()): Promise<boolean> {
+  const held = await db.update(mailShipments).set({ sendingSince: at }).where(and(eq(mailShipments.organizationId, ship.organizationId), heldBy(ship))).returning({ id: mailShipments.id });
+  if (held.length === 0) {
+    logger.warn(`[mailFlusher] shipment ${ship.id}: another run has it, so this one writes no outcome and no refund`);
+    return false;
   }
-  logger.warn(`[mailFlusher] shipment ${ship.id} PARTIALLY sent: ${reason}`);
-  await tellTeamOfFailure(ship, { unsentPieces: unsent, mailedPieces: k, reason: err.causeMessage });
-  return "sent";
+  ship.heldSince = at;
+  return true;
+}
+
+class HandoffStoppedError extends Error {}
+
+/** Marks each piece just before it is handed over, and saves it once accepted. */
+function handoffFor(
+  ship: FlushShipment,
+  pieces: Array<{ id: number }>,
+): PieceHandoff & { stoppedFor: "shutdown" | "not ours" | "no record" | null; unbilled: number } {
+  return {
+    stoppedFor: null,
+    unbilled: 0,
+    async before(index) {
+      if (isShuttingDown()) {
+        this.stoppedFor = "shutdown";
+        throw new HandoffStoppedError("The sender is stopping.");
+      }
+      // Without this record a piece could go twice, so no record, no handover.
+      this.stoppedFor = "no record";
+      const ours = (await keepHold(ship))
+        ? await db
+            .update(mailShipmentPieces)
+            .set({ handedOverAt: clock.now() })
+            .where(and(eq(mailShipmentPieces.id, pieces[index].id), eq(mailShipmentPieces.organizationId, ship.organizationId), eq(mailShipmentPieces.status, "pending"), sql`${mailShipmentPieces.handedOverAt} IS NULL`))
+            .returning({ id: mailShipmentPieces.id })
+        : [];
+      if (ours.length === 0) {
+        this.stoppedFor = "not ours";
+        throw new HandoffStoppedError("Another worker has this mailing.");
+      }
+      this.stoppedFor = null;
+    },
+    async accepted(index, providerPieceId, costUsNothing = false) {
+      if (costUsNothing) this.unbilled++;
+      // Written again with the whole mailing below; this is what a restart leaves behind.
+      await db
+        .update(mailShipmentPieces)
+        .set({ status: "sent", providerPieceId, unbilled: costUsNothing })
+        .where(and(eq(mailShipmentPieces.id, pieces[index].id), eq(mailShipmentPieces.organizationId, ship.organizationId)))
+        .catch((err: unknown) =>
+          logger.error("[mailFlusher] accepted piece not saved as it went", err instanceof Error ? err : undefined, {
+            metadata: { pieceId: pieces[index].id, providerPieceId },
+          }),
+        );
+    },
+  };
 }
 
 export interface FlushSummary {
   claimed: number;
   sent: number;
   failed: number;
+}
+
+/**
+ * Claim one due mailing: one whose hold is over, or one a stopped worker left
+ * part-way. One at a time, so a restart leaves the others queued. A mailing
+ * claimed before `sending_since` existed is taken over a day after it was due.
+ */
+async function claimNextShipment(now: Date): Promise<FlushShipment | null> {
+  const at = clock.now();
+  // A read-only account's mailings are not claimed: they stay as they are, paid
+  // for, and go out when the account is back.
+  const claimed = await db.execute(sql`
+    UPDATE mail_shipments s SET status = 'sending', sending_since = ${at}
+    FROM mail_shipments prior
+    WHERE prior.id = s.id AND s.id = (
+      SELECT id FROM mail_shipments
+      WHERE (
+          (status = 'queued' AND leaves_at <= ${now})
+          OR (status = 'sending' AND coalesce(sending_since, leaves_at + interval '1 day') < ${new Date(now.getTime() - STALE_AFTER_MS)})
+        )
+        AND organization_id IN (${db.select({ id: organizations.id }).from(organizations).where(scheduledWorkMayRunFilter())})
+      ORDER BY leaves_at ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING s.id, s.organization_id, s.piece_type, s.speed, s.copy_snapshot, s.debit_event_key, s.debited_cents, s.piece_count,
+      s.provider, s.funding_lane, s.audience_filter, s.label, s.created_by_user_id, prior.status AS was, prior.sending_since AS was_sending_since
+  `);
+  const rows: any[] = Array.isArray(claimed) ? claimed : ((claimed as { rows?: unknown[] })?.rows ?? []);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    heldSince: at,
+    organizationId: r.organization_id,
+    pieceType: r.piece_type,
+    speed: r.speed,
+    copySnapshot: r.copy_snapshot ?? null,
+    debitEventKey: r.debit_event_key ?? null,
+    debitedCents: r.debited_cents ?? null,
+    pieceCount: r.piece_count ?? null,
+    provider: r.provider ?? null,
+    fundingLane: r.funding_lane ?? null,
+    returnAddress: r.audience_filter?.returnAddress ?? null,
+    label: r.label ?? null,
+    createdByUserId: r.created_by_user_id ?? null,
+    resumed: r.was !== "sending" ? undefined : r.was_sending_since ? "marked" : "unmarked",
+  };
 }
 
 /**
@@ -615,53 +815,29 @@ export async function flushDueMailShipments(now: Date = clock.now(), limit = 50)
     return { claimed: 0, sent: 0, failed: 0 };
   }
 
-  // A read-only account's mailings are not claimed: they stay 'queued', paid
-  // for and cancellable, and go out when the account is back.
-  const claimed = await db.execute(sql`
-    UPDATE mail_shipments SET status = 'sending'
-    WHERE id IN (
-      SELECT id FROM mail_shipments
-      WHERE status = 'queued' AND leaves_at <= ${now}
-        AND organization_id IN (${db.select({ id: organizations.id }).from(organizations).where(scheduledWorkMayRunFilter())})
-      ORDER BY leaves_at ASC
-      LIMIT ${limit}
-      FOR UPDATE SKIP LOCKED
-    )
-    RETURNING id, organization_id, piece_type, speed, copy_snapshot, debit_event_key, debited_cents, piece_count, provider, funding_lane, audience_filter, label, created_by_user_id
-  `);
-  const rows: any[] = Array.isArray(claimed) ? claimed : ((claimed as { rows?: unknown[] })?.rows ?? []);
+  let claimed = 0;
   let sent = 0;
   let failed = 0;
-  for (const r of rows) {
-    const ship: FlushShipment = {
-      id: r.id,
-      organizationId: r.organization_id,
-      pieceType: r.piece_type,
-      speed: r.speed,
-      copySnapshot: r.copy_snapshot ?? null,
-      debitEventKey: r.debit_event_key ?? null,
-      debitedCents: r.debited_cents ?? null,
-      pieceCount: r.piece_count ?? null,
-      provider: r.provider ?? null,
-      fundingLane: r.funding_lane ?? null,
-      returnAddress: r.audience_filter?.returnAddress ?? null,
-      label: r.label ?? null,
-      createdByUserId: r.created_by_user_id ?? null,
-    };
+  const seen = new Set<number>();
+  while (claimed < limit && !isShuttingDown()) {
+    const ship = await claimNextShipment(now);
+    // One mailing is worked on once a cycle, whatever state it is left in.
+    if (!ship || seen.has(ship.id)) break;
+    seen.add(ship.id);
+    claimed++;
     try {
       const outcome = await flushOne(ship);
       if (outcome === "sent") sent++;
-      else failed++;
+      else if (outcome === "failed") failed++;
     } catch (err) {
       // A flushOne that throws OUTSIDE the send (e.g. a DB write error) leaves
-      // the shipment 'sending'; surface it. The next cycle won't re-claim it
-      // (status != queued) — a stuck 'sending' is visible + reapable later.
+      // the shipment 'sending'. Once it has gone stale a later cycle takes it over.
       failed++;
       logger.error("[mailFlusher] flushOne threw unexpectedly", err instanceof Error ? err : undefined, {
         metadata: { shipmentId: ship.id },
       });
     }
   }
-  if (rows.length > 0) logger.info(`[mailFlusher] cycle: claimed=${rows.length} sent=${sent} failed=${failed}`);
-  return { claimed: rows.length, sent, failed };
+  if (claimed > 0) logger.info(`[mailFlusher] cycle: claimed=${claimed} sent=${sent} failed=${failed}`);
+  return { claimed, sent, failed };
 }
