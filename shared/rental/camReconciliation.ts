@@ -31,6 +31,8 @@
 //      does an annual base-year stop on a pool that is not twelve months: both
 //      would need the lease's proration clause, which RangeMeridian does not hold — the
 //      same rule the rent-charge generator follows for partial periods.
+//      A lease and its renewal count as one term when nothing the calculation
+//      reads changed between them; camTenancy.ts decides that.
 //   5. One expense recovers once. A lease already reconciled in another pool of
 //      the same property whose period overlaps this one and shares a recoverable
 //      category would be billed twice for the same spend — refused
@@ -406,6 +408,10 @@ export function findCamDoubleRecovery(
   return null;
 }
 
+/** A lease's dates as a person reads them. */
+export const camTermLabel = (l: { startDate: string; endDate: string | null }): string =>
+  l.endDate === null ? `${l.startDate} onwards` : `${l.startDate} to ${l.endDate}`;
+
 /** Human label for how the estimated-billed figure was determined. */
 function billedBasisLabel(basis: CamBilledBasis | null | undefined): string {
   switch (basis) {
@@ -447,6 +453,8 @@ export function renderCamStatementMarkdown(
     periodEnd: string;
     poolKind: string;
     estimatedBilledBasis?: CamBilledBasis | null;
+    /** The leases behind the statement, earliest first, when the tenant renewed during the period. */
+    terms?: ReadonlyArray<{ startDate: string; endDate: string | null }>;
   },
 ): string {
   if (
@@ -463,6 +471,9 @@ export function renderCamStatementMarkdown(
   const lines: string[] = [];
   lines.push(`## CAM reconciliation (${ctx.poolKind}) — ${ctx.periodStart} to ${ctx.periodEnd}`);
   lines.push("");
+  if (ctx.terms && ctx.terms.length > 1) {
+    lines.push(`- Your leases in this period, renewed on the same CAM terms: ${ctx.terms.map(camTermLabel).join("; ")}`);
+  }
   const grossNote =
     result.grossedUpPoolCents !== result.poolActualCents
       ? ` (grossed up to ${formatCents(result.grossedUpPoolCents)})`

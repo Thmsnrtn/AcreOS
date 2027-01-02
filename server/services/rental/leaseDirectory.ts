@@ -168,3 +168,9 @@ export async function leaseDeposits(
   const byLease = new Map(rows.map((r) => [r.leaseId, r]));
   return new Map(leases.map((l) => [l.id, depositView(l, byLease.get(l.id))]));
 }
+
+/** An account's leases on one property, for telling which of them are one tenancy (shared/rental/camTenancy.ts). */
+export async function leasesOnProperty(organizationId: number, propertyId: number, reader: Pick<typeof db, "select"> = db) {
+  return reader.select().from(rentalLeases)
+    .where(and(eq(rentalLeases.organizationId, organizationId), eq(rentalLeases.propertyId, propertyId)));
+}
