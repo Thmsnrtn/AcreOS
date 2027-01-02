@@ -1,3 +1,4 @@
+import { WHERE_DELETED_LEADS_ARE } from "@shared/leads/deletedLeads";
 import type { Express, Response } from "express";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnScope } from "./services/paxTurnContext";
@@ -44,7 +45,7 @@ import {
   assertAssignedLeadWritable,
   refuseBulkLeadWrite,
 } from "./utils/assignedLeadGate";
-import { isAssignableLeadMember } from "./utils/orgScope";
+import { isAssignableLeadMember, NOT_ON_THE_TEAM } from "./utils/orgScope";
 import { createLeadContract } from "@shared/contracts";
 import { enrollNewLead } from "./services/sequenceEnrollment";
 import { fillBlankLeadFields, type ListedLead } from "./services/leads/fillBlanks";
@@ -517,7 +518,7 @@ export function registerLeadRoutes(app: Express): void {
       // Lens 48 — assignedTo must name an active TEAM MEMBER of this org
       // (`leads.assigned_to` stores team_members.id — see isAssignableLeadMember).
       if (!(await isAssignableLeadMember(input.assignedTo, org.id))) {
-        return Errors.badRequest(res, "assignedTo must be the id of an active team member of this organization");
+        return Errors.badRequest(res, NOT_ON_THE_TEAM);
       }
 
       // A caller who NAMED an assignee is making an assignment decision; one
@@ -760,7 +761,7 @@ export function registerLeadRoutes(app: Express): void {
       // Lens 48 — `assignedTo` must name an active TEAM MEMBER of this org
       // (`leads.assigned_to` stores team_members.id — see isAssignableLeadMember).
       if (!(await isAssignableLeadMember(validated.assignedTo, org.id))) {
-        return Errors.badRequest(res, "assignedTo must be the id of an active team member of this organization");
+        return Errors.badRequest(res, NOT_ON_THE_TEAM);
       }
 
       const lead = await storage.updateLead(leadId, validated, org.id);
@@ -954,7 +955,7 @@ export function registerLeadRoutes(app: Express): void {
       res.json({
         deletedCount,
         recoverable: true,
-        message: `${deletedCount} lead(s) moved to trash. They can be restored from there.`,
+        message: `${deletedCount === 1 ? "1 lead" : `${deletedCount} leads`} deleted. ${WHERE_DELETED_LEADS_ARE}`,
       });
     } catch (error) {
       logger.error("Bulk delete leads error", error instanceof Error ? error : undefined);
@@ -989,7 +990,7 @@ export function registerLeadRoutes(app: Express): void {
       // the same two checks as the single-lead PUT.
       if (refuseUnpermittedAssignment(req as AuthenticatedRequest, res, updates, "Bulk lead assignment")) return;
       if (!(await isAssignableLeadMember(updates.assignedTo, org.id))) {
-        return Errors.badRequest(res, "assignedTo must be the id of an active team member of this organization");
+        return Errors.badRequest(res, NOT_ON_THE_TEAM);
       }
 
       // Wave B — snapshot the BEFORE rows once. They serve both the W3.4

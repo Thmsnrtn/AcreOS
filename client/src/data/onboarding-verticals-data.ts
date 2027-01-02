@@ -37,6 +37,16 @@ export interface VerticalOnboardingCopy {
   dataTitle: [string, string];
   /** Data-step subcopy in the vertical's language. */
   dataSub: string;
+  /** The first file this type brings is a list of seller leads: offer the lead importer. */
+  leadImport?: true;
+  /** The type's own first record, when it is not a lead: a button that finishes setup there. */
+  job?: {
+    label: string;
+    /** Must be a real registered route that opens the form or importer itself. */
+    href: string;
+    /** Where the import the copy promises is, when it needs a record first. */
+    note?: string;
+  };
   finish: VerticalFinish;
 }
 
@@ -51,6 +61,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Fill your", "seller pipeline."],
     dataSub:
       "Your job is raw land bought below market and resold at a profit. Pax can load a small set of realistic sample leads right now so you can see the loop work — parcel on the Map, blind offer, deal, resale — or import your own list. Wipe the samples whenever you're ready.",
+    leadImport: true,
     finish: {
       path: "/maps",
       cta: "Make your first offer →",
@@ -75,6 +86,8 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Two books,", "one workspace."],
     dataSub:
       "You run land and paper side by side. Pax can load realistic sample leads so Today shows both books working — land pipeline and note payments together.",
+    leadImport: true,
+    job: { label: "Import your notes", href: "/notes?action=new" },
     finish: {
       path: "/today",
       cta: "Open Today →",
@@ -87,6 +100,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Fill the top of", "your funnel."],
     dataSub:
       "Your job is contracts assigned to cash buyers. Load sample seller leads to see the pipeline work — intake, contract, assignment — or import your own list.",
+    leadImport: true,
     finish: {
       path: "/deals",
       cta: "Open your deal pipeline →",
@@ -99,6 +113,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "flip pipeline."],
     dataSub:
       "Load sample data to see the deal pipeline and rehab tracking in motion, or import your own leads. Heads up: residential comps run through your connected ATTOM key.",
+    leadImport: true,
     finish: {
       path: "/rehabs",
       cta: "Open your rehab board →",
@@ -111,6 +126,12 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "rental book."],
     dataSub:
       "Your job is doors that pay every month. Load sample data to see the workspace live, then bring in your rent roll — tenants, leases, and charges import together.",
+    job: {
+      label: "Add your first property",
+      href: "/properties?action=new",
+      note:
+        "Your rent roll comes in one property at a time. Once the property is added, open Leases, then Units, and choose Import rent roll.",
+    },
     finish: {
       path: "/rent-roll",
       cta: "Open your rent roll →",
@@ -123,6 +144,12 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "property book."],
     dataSub:
       "Load sample data to see the Bookings ledger live — recorded stays, occupancy, ADR, RevPAR and per-stay P&L — then record your own stays or import your channel's CSV export. Honest note: there is no live Airbnb/VRBO sync; every figure comes from amounts you record.",
+    job: {
+      label: "Add your first rental",
+      href: "/properties?action=new",
+      note:
+        "Your stays come in one rental at a time. Once the rental is added, open Leases, then Bookings, and choose Import a CSV.",
+    },
     finish: {
       path: "/leases?tab=bookings",
       cta: "Open your bookings →",
@@ -135,6 +162,12 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "unit book."],
     dataSub:
       "Your job is occupied units and on-time rent. Load sample data to see the workspace live, then bring in your rent roll — leases carry per-unit labels and renewal countdowns.",
+    job: {
+      label: "Add your first building",
+      href: "/properties?action=new",
+      note:
+        "Your rent roll comes in one building at a time. Once the building is added, open Leases, then Units, and choose Import rent roll.",
+    },
     finish: {
       path: "/rent-roll",
       cta: "Open your rent roll →",
@@ -147,6 +180,12 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "park book."],
     dataSub:
       "Your job is lot rent, every month, every pad. Load sample data to see the workspace live, then bring in your lot leases — rent ledger, renewals, and park maintenance together.",
+    job: {
+      label: "Add your first park",
+      href: "/properties?action=new",
+      note:
+        "Your lot leases come in one park at a time. Once the park is added, open Leases, then Units, and choose Import rent roll.",
+    },
     finish: {
       path: "/rent-roll",
       cta: "Open your rent roll →",
@@ -159,6 +198,12 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "lease book."],
     dataSub:
       "Your job is signed leases and collected base rent. Load sample data to see the workspace live, then bring in your leases. CAM reconciliation, rent steps and $/sqft live on the Leases → Commercial tab; percentage rent isn't modeled yet.",
+    job: {
+      label: "Add your first property",
+      href: "/properties?action=new",
+      note:
+        "Your leases come in one property at a time. Once the property is added, open Leases, then Units, and choose Import rent roll.",
+    },
     finish: {
       path: "/leases",
       cta: "Open your leases →",
@@ -171,6 +216,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "carry pipeline."],
     dataSub:
       "Your job is deals that become paper — subject-to, wraps, lease-options. Load sample data to see a seller-financed deal flow from close to carried note, or import your own leads.",
+    leadImport: true,
     finish: {
       path: "/money",
       cta: "Open your carried-note book →",
@@ -183,6 +229,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "project pipeline."],
     dataSub:
       "Your job is entitled dirt. Load sample data to see the workspace live, then track permits, county timelines, and lot pricing per project.",
+    leadImport: true,
     finish: {
       path: "/permits",
       cta: "Open permits & timelines →",
@@ -195,6 +242,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Find your", "parent parcel."],
     dataSub:
       "Your job is acreage split into lots that sell. Load sample data to see the workspace live — then the real work starts on the Map: find the parent parcel worth splitting.",
+    leadImport: true,
     finish: {
       path: "/maps",
       cta: "Find a parent parcel →",
@@ -207,6 +255,10 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["Set up your", "certificate book."],
     dataSub:
       "Your job is certificates bought right and redemptions tracked to the day. Load sample data to see the workspace live, then bring in your certificates — every redemption window on one clock.",
+    job: {
+      label: "Import your certificates",
+      href: "/redemption-clock?import=1",
+    },
     finish: {
       path: "/redemption-clock",
       cta: "Open the redemption clock →",
@@ -219,6 +271,7 @@ export const VERTICAL_ONBOARDING: Record<BusinessType, VerticalOnboardingCopy> =
     dataTitle: ["One loop,", "clients and you."],
     dataSub:
       "You run the same sourcing loop for clients and your own book — map to owner to offer. Pax can load a small set of realistic sample leads so Today is live from the start.",
+    leadImport: true,
     finish: {
       path: "/maps",
       cta: "Make your first offer →",

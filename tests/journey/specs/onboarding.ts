@@ -100,7 +100,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "land_investor",
     finishPath: "/maps",
     checklistTitles: [
-      "Look up your first parcel",
+      "Add your first parcel",
       "Import your county list",
       "Send your first mailer",
       "Track your first deal",
@@ -118,7 +118,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     slug: "notes",
     persona: "note_investor",
     finishPath: "/money",
-    checklistTitles: ["Import your note portfolio", "Record your first payment", "Track a note buy or sell"],
+    checklistTitles: ["Import your note portfolio", "Record your first payment", "Track a note you want to buy"],
     campaigns: ["Payment Reminder Sequence"],
     workflows: [
       "Note Payment Missed — Dunning Sequence",
@@ -164,8 +164,8 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     finishPath: "/redemption-clock",
     checklistTitles: [
       "Import your first delinquent roll",
-      "Look up a delinquent parcel",
-      "Track a certificate to deed",
+      "Add a delinquent parcel",
+      "Add your first certificate",
     ],
     campaigns: ["Post-Auction Owner Outreach", "Pre-Delinquency Outreach"],
     workflows: [
@@ -203,7 +203,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "subdivider",
     finishPath: "/maps",
     checklistTitles: [
-      "Look up your first parent parcel",
+      "Add your first parent parcel",
       "Add your first landowner lead",
       "Track your first acquisition",
     ],
@@ -223,7 +223,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "subdivider",
     finishPath: "/permits",
     checklistTitles: [
-      "Look up your first parent parcel",
+      "Add your first parent parcel",
       "Add your first landowner lead",
       "Track your first acquisition",
     ],
@@ -265,7 +265,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "land_investor",
     finishPath: "/leases",
     checklistTitles: [
-      "Add or look up your first property",
+      "Add your first property",
       "Record your first commercial lease",
       "Underwrite an acquisition",
       "Track your first acquisition",
@@ -348,7 +348,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "land_investor",
     finishPath: "/maps",
     checklistTitles: [
-      "Look up your first parcel",
+      "Add your first parcel",
       "Add your first seller lead",
       "Track your first deal",
     ],
@@ -368,7 +368,7 @@ export const ONBOARDING_EXPECTED: Record<WalkVertical, OnboardingExpectation> = 
     persona: "land_investor",
     finishPath: "/today",
     checklistTitles: [
-      "Look up your first property",
+      "Add your first property",
       "Add your first lead or note",
       "Send your first outreach",
       "Record your first note payment",

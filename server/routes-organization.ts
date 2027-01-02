@@ -4,7 +4,7 @@ import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
 import { eq, ne, and, sql, desc, inArray, isNull, notInArray } from "drizzle-orm";
-import { insertOrganizationSchema, leads, deals, properties, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
+import { leads, deals, properties, tasks, npsResponses, npsPromptQueue, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
 import { ACTIVE_ORG_COOKIE, ACTIVE_ORG_COOKIE_OPTS, getOrCreateOrg } from "./middleware/getOrCreateOrg";
@@ -15,7 +15,7 @@ import { onboardingService, type BusinessType } from "./services/onboarding";
 import { evaluateBusinessTypeAdoptionForRequest } from "./services/businessTypeMaturityGuard";
 import { enableStagingWalkSimulationMode } from "./services/stagingWalkSimulation";
 import { BUSINESS_TYPES } from "@shared/models/persona-mapping";
-import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
+import { ADMINISTRATIVE_DEAL_STATUSES, ADMINISTRATIVE_LEAD_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { activityLogger } from "./services/activityLogger";
 import { getAllUsageLimits, TIER_LIMITS, type SubscriptionTier } from "./services/usageLimits";
 import { getUserPermissionContext, resolveViewOnlyAssignedLeads, ROLES, getRoleLabel, type UserPermissionContext } from "./utils/permissions";
@@ -64,6 +64,8 @@ import { zoneToday } from "./utils/orgToday";
 import { assignedLeadScopeForRequest } from "./utils/assignedLeadScope";
 import { inLeadScope } from "./storage/leadScope";
 import { routeParam } from "./utils/routeParams";
+import { forgetPushDevice, pushDevicesOf, removePushDevice, removePushDevicesOfMember, savePushDevice } from "./services/pushDevices";
+import { endLiveConnections } from "./services/realtimeAlerts";
 import { isEmailShape } from "@shared/security/emailShape";
 import { namedTimeZone } from "@shared/dates/timeZones";
 
@@ -1387,6 +1389,32 @@ export function registerOrganizationRoutes(app: Express): void {
     res.json(withEffectiveViewOnly(updated));
   });
 
+  // What a teammate still holds, said before their access is taken away. Nothing
+  // is moved for them: whoever removes them decides who takes it on.
+  api.get("/api/team/:id/open-work", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req, res) => {
+    try {
+      const orgId = getOrganizationId(req as AuthenticatedRequest);
+      const memberId = Number(routeParam(req.params.id));
+      if (!Number.isInteger(memberId) || memberId <= 0) return Errors.badRequest(res, "Invalid team member id");
+      const openLeads = await db.$count(
+        leads,
+        and(
+          eq(leads.organizationId, orgId),
+          eq(leads.assignedTo, memberId),
+          isNull(leads.deletedAt),
+          notInArray(leads.status, [...TERMINAL_LEAD_STATUSES, ...ADMINISTRATIVE_LEAD_STATUSES]),
+        ),
+      );
+      const openTasks = await db.$count(
+        tasks,
+        and(eq(tasks.organizationId, orgId), eq(tasks.assignedTo, memberId), notInArray(tasks.status, ["completed", "cancelled"])),
+      );
+      res.json({ openLeads, openTasks });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
   // Risk-auth audit AUTH-6 (#1099): an owner or admin can take away a
   // teammate's access. Nothing else ever wrote isActive=false, so someone who
   // had left kept reading every lead, deal and borrower. The row is kept (the
@@ -1416,6 +1444,14 @@ export function registerOrganizationRoutes(app: Express): void {
     if (!target.isActive) return res.json({ id: target.id, isActive: false });
 
     const updated = await storage.updateTeamMember(memberId, { isActive: false }, org.id);
+
+    // Their access is over once the row above is saved; what is already open or
+    // registered follows. A failure here does not undo it: sending and the live
+    // connections both check the team for themselves.
+    endLiveConnections(org.id, target.userId);
+    await removePushDevicesOfMember(org.id, target.userId).catch((err) =>
+      logger.warn("Could not remove a former member's devices", { orgId: org.id, error: err instanceof Error ? err.message : String(err) }),
+    );
 
     await auditFromRequest(req, {
       action: AuditActions.ORG_MEMBER_REMOVED,
@@ -2407,41 +2443,59 @@ export function registerOrganizationRoutes(app: Express): void {
 
   api.post("/api/push/subscribe", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const org = req.organization;
-      const user = req.user;
-      const userId = (user as any)?.id ?? user?.id ?? "unknown";
+      const authed = req as AuthenticatedRequest;
       const parsed = pushSubscribeSchema.safeParse(req.body);
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
       const { endpoint, keys } = parsed.data;
-      // Upsert: ignore if same endpoint already registered
-      await db.execute(
-        sql`INSERT INTO push_subscriptions (organization_id, user_id, endpoint, p256dh, auth)
-            VALUES (${org.id}, ${userId}, ${endpoint}, ${keys.p256dh}, ${keys.auth})
-            ON CONFLICT (endpoint) DO NOTHING`
-      );
+      await savePushDevice(getOrganizationId(authed), getUserId(authed), { endpoint, ...keys });
       res.status(201).json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
       Errors.internal(res, err);
     }
   });
 
-  // Unsubscribe — remove endpoint
-  const pushUnsubscribeSchema = z.object({
+  // The signed-in person's own devices in this company, so the switch in
+  // Settings can say whether THIS device is on for THIS company.
+  api.get("/api/push/devices", isAuthenticated, getOrCreateOrg, async (req, res) => {
+    try {
+      const authed = req as AuthenticatedRequest;
+      res.json({ endpoints: await pushDevicesOf(getOrganizationId(authed), getUserId(authed)) });
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
+  const pushEndpointSchema = z.object({
     endpoint: z.string().url("endpoint must be a valid URL"),
   });
 
   api.post("/api/push/unsubscribe", isAuthenticated, getOrCreateOrg, async (req, res) => {
     try {
-      const parsed = pushUnsubscribeSchema.safeParse(req.body);
+      const authed = req as AuthenticatedRequest;
+      const parsed = pushEndpointSchema.safeParse(req.body);
       if (!parsed.success) {
         return Errors.validationFailed(res, parsed.error.issues);
       }
-      const { endpoint } = parsed.data;
-      await db.execute(sql`DELETE FROM push_subscriptions WHERE endpoint = ${endpoint}`);
+      await removePushDevice(getOrganizationId(authed), getUserId(authed), parsed.data.endpoint);
       res.json({ success: true });
-    } catch (err: any) {
+    } catch (err) {
+      Errors.internal(res, err);
+    }
+  });
+
+  // Signing out. No company step: the device leaves every company this person
+  // saved it for, and signing out works whatever state their company is in.
+  api.post("/api/push/forget-device", isAuthenticated, async (req, res) => {
+    try {
+      const parsed = pushEndpointSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return Errors.validationFailed(res, parsed.error.issues);
+      }
+      await forgetPushDevice(getUserId(req as AuthenticatedRequest), parsed.data.endpoint);
+      res.json({ success: true });
+    } catch (err) {
       Errors.internal(res, err);
     }
   });

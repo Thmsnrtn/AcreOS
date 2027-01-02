@@ -7,8 +7,8 @@
     "land_flipper": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first parcel",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
+        "title": "Add your first parcel",
+        "description": "Add it by parcel number, county and state, then open it — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "import",
@@ -28,27 +28,27 @@
     ],
     "note_investor": [
       {
-        "base": "import",
+        "base": "noteImport",
         "title": "Import your note portfolio",
-        "description": "Upload your existing notes — originated notes get their amortization schedule automatically",
-        "href": "/notes?action=new"
+        "description": "Upload your existing notes — originated notes get their amortization schedule automatically"
       },
       {
         "base": "notePayment",
         "title": "Record your first payment",
-        "description": "Log a P&I payment and see the schedule update to the cent"
+        "description": "Open a note and choose Record payment. Payments on loans you wrote yourself are recorded in Finance",
+        "href": "/notes"
       },
       {
-        "base": "deal",
-        "title": "Track a note buy or sell",
-        "description": "Move a note acquisition or disposition through your pipeline"
+        "base": "noteBuy",
+        "title": "Track a note you want to buy",
+        "description": "Start it in your note pipeline and follow it from first look to funded"
       }
     ],
     "hybrid": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first property",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
+        "title": "Add your first property",
+        "description": "Add it by parcel number, county and state, then open it — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "lead",
@@ -79,8 +79,9 @@
       },
       {
         "base": "deal",
+        "href": "/leads",
         "title": "Get your first contract into the pipeline",
-        "description": "Move a signed contract into Deals"
+        "description": "Move a signed contract into Deals: open its lead and choose Make this a deal"
       }
     ],
     "fix_and_flip": [
@@ -96,15 +97,16 @@
       },
       {
         "base": "deal",
+        "href": "/leads",
         "title": "Track your first flip",
-        "description": "Move a lead into Deals and follow it from offer through rehab to resale"
+        "description": "Open a lead and choose Make this a deal, then follow it from offer through rehab to resale"
       }
     ],
     "buy_and_hold": [
       {
         "base": "propertyLookup",
         "title": "Add your first rental property",
-        "description": "Add a property (or look one up on the map) — your portfolio starts here",
+        "description": "Add a property — your portfolio starts here",
         "href": "/properties?action=new",
         "iconKey": "building2"
       },
@@ -123,7 +125,7 @@
       {
         "base": "propertyLookup",
         "title": "Add your first rental",
-        "description": "Add a property (or look one up on the map) — your portfolio starts here",
+        "description": "Add a property — your portfolio starts here",
         "href": "/properties?action=new",
         "iconKey": "building2"
       },
@@ -142,7 +144,7 @@
       {
         "base": "propertyLookup",
         "title": "Add your first building",
-        "description": "Add a building (or look one up on the map) — your unit portfolio starts here",
+        "description": "Add a building — your unit portfolio starts here",
         "href": "/properties?action=new",
         "iconKey": "building2"
       },
@@ -161,7 +163,7 @@
       {
         "base": "propertyLookup",
         "title": "Add your first park or home",
-        "description": "Add a park or home (or look one up on the map) — your portfolio starts here",
+        "description": "Add a park or home — your portfolio starts here",
         "href": "/properties?action=new",
         "iconKey": "building2"
       },
@@ -179,7 +181,7 @@
     "commercial": [
       {
         "base": "propertyLookup",
-        "title": "Add or look up your first property",
+        "title": "Add your first property",
         "description": "Parcel, zoning and flood facts from public data — your diligence starts here"
       },
       {
@@ -206,8 +208,9 @@
       },
       {
         "base": "deal",
+        "href": "/leads",
         "title": "Move your first creative deal",
-        "description": "Track a subject-to or wrap through the pipeline — Close & Carry turns it into a serviced note"
+        "description": "Open a lead and choose Make this a deal. Track a subject-to or wrap through the pipeline — Close & Carry turns it into a serviced note"
       },
       {
         "base": "notePayment",
@@ -218,8 +221,8 @@
     "developer": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first parent parcel",
-        "description": "Soils, flood, wetlands & elevation from free public data — the build decision starts here"
+        "title": "Add your first parent parcel",
+        "description": "Soils, flood, wetlands & elevation from free public data on its page — the build decision starts here"
       },
       {
         "base": "lead",
@@ -235,8 +238,8 @@
     "subdivider": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first parent parcel",
-        "description": "Soils, flood, wetlands & elevation from free public data — the split decision starts here"
+        "title": "Add your first parent parcel",
+        "description": "Soils, flood, wetlands & elevation from free public data on its page — the split decision starts here"
       },
       {
         "base": "lead",
@@ -257,20 +260,20 @@
       },
       {
         "base": "propertyLookup",
-        "title": "Look up a delinquent parcel",
-        "description": "Open it on the map — soils, flood, wetlands & elevation from free public data"
+        "title": "Add a delinquent parcel",
+        "description": "Add it by parcel number, county and state, then open it — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
-        "base": "deal",
-        "title": "Track a certificate to deed",
-        "description": "Open the certificate to watch its redemption clock — time remaining and the current redemption amount"
+        "base": "certificate",
+        "title": "Add your first certificate",
+        "description": "Enter one you hold, or import your list, then open it to watch its redemption clock — time remaining and the current redemption amount"
       }
     ],
     "agent_investor": [
       {
         "base": "propertyLookup",
-        "title": "Look up your first parcel",
-        "description": "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
+        "title": "Add your first parcel",
+        "description": "Add it by parcel number, county and state, then open it — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel"
       },
       {
         "base": "lead",

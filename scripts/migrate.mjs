@@ -17101,6 +17101,11 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   `ALTER TABLE "mail_shipments" ADD COLUMN IF NOT EXISTS "sending_since" timestamptz`,
   `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "handed_over_at" timestamptz`,
   `ALTER TABLE "mail_shipment_pieces" ADD COLUMN IF NOT EXISTS "unbilled" boolean NOT NULL DEFAULT false`,
+  // 0341 — a device's phone alerts are kept per company: unique on the device and
+  // the company together. The wider rule is added before the old one goes.
+  // Mirrors migrations/0341_push_device_per_company.sql.
+  `CREATE UNIQUE INDEX IF NOT EXISTS "push_subscriptions_endpoint_org_uk" ON "push_subscriptions" ("endpoint", "organization_id")`,
+  `ALTER TABLE "push_subscriptions" DROP CONSTRAINT IF EXISTS "push_subscriptions_endpoint_key"`,
 ];
 
 if (LIST_STATEMENTS) {

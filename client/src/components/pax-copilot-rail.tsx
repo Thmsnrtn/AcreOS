@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useBrandName } from "@/hooks/use-white-label";
 import { useToast } from "@/hooks/use-toast";
+import { useOrganization } from "@/hooks/use-organization";
 import { usePaxRail } from "@/contexts/pax-rail-context";
 import { ToolCallStream, type ToolEvent, parseToolResultSummary, toolResultRefused } from "@/components/tool-call-stream";
 import { PaxArtifact, type PaxArtifactData } from "@/components/pax-artifact";
@@ -455,8 +456,12 @@ export function PaxCopilotRail() {
   }, [isOpen]);
 
   // ── Real-time observations via SSE ────────────────────────────────────────
+  // One stream per company on screen: opening another company starts a new one,
+  // and what the last one sent is dropped.
+  const companyId = useOrganization().data?.id;
+  useEffect(() => setSseObservations([]), [companyId]);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || companyId === undefined) return;
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     const connect = () => {
@@ -480,7 +485,7 @@ export function PaxCopilotRail() {
       es?.close();
       if (reconnectTimer) clearTimeout(reconnectTimer);
     };
-  }, [isOpen]);
+  }, [isOpen, companyId]);
 
   // ── Pax ambient mode — auto-open and brief if away 12+ hours ─────────────
   useEffect(() => {

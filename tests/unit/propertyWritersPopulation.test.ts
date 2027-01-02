@@ -46,6 +46,8 @@ const WRITERS: Record<string, { kind: Kind; note: string }> = {
   "server/storage/dealRepo.ts": { kind: "direct", note: "deal close marks the parcel owned — status only, org-scoped conditional update; never names a parent (writer landed via #625, after #500's base; classified at bring-current)" },
   // Added 2026-12-29: puts back what a deal's close wrote, when the close is undone or proves to be an assignment.
   "server/storage/parcelAtClose.ts": { kind: "direct", note: "status, purchase and sold prices and dates only, org-scoped, from the recorded close; never names a parent" },
+  // 2027-01-01: deleting properties takes their deals with them, in one save.
+  "server/storage/deleteDeals.ts": { kind: "direct", note: "status 'deleted' only, org-scoped, under a row lock; never names a parent" },
   // 2026-12-30: closing a sale marks its property sold.
   "server/storage/saleAtClose.ts": { kind: "direct", note: "status, sold price and sold date only, org-scoped, on a live property; reads its lots but never names a parent" },
   "server/routes-properties.ts": { kind: "via-repository", note: "POST, PUT, bulk-update, land-status, fetch-parcel" },

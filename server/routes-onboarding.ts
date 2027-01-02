@@ -258,7 +258,7 @@ router.post("/skip", async (req: Request, res: Response) => {
 
 // ============================================================================
 // Checklist status — single endpoint for the GettingStartedChecklist component
-// Returns completion state of all 5 onboarding items
+// Returns the completion state behind every checklist step
 // ============================================================================
 router.get("/checklist-status", async (req: Request, res: Response) => {
   try {
@@ -269,22 +269,38 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
     }
 
     const { db } = await import("./storage");
-    const { leads, campaigns, deals, payments, properties, activationEvents, mailShipments, byokCredentials, rentalLeases, scenarios } = await import("@shared/schema");
+    const {
+      leads, campaigns, deals, notes, payments, acquiredNotes, notePayments, noteAcquisitions, taxCertificates,
+      properties, mailShipments, byokCredentials, rentalLeases, scenarios,
+    } = await import("@shared/schema");
     const { eq, sql, and, inArray, isNull, isNotNull } = await import("drizzle-orm");
     // "Items complete by the user actually doing the work" — so the sample
-    // book seeded by "Try with sample data" is not the work (DEFECT-0137).
-    const { realLead, realProperty, realDeal, realPayment, realRentalLease, realPropertyScenario } = await import("./services/onboarding/sampleFilters");
+    // book seeded by "Try with sample data" is not the work (DEFECT-0137), and
+    // neither is a record the customer has since deleted.
+    const { realLead, realProperty, realDeal, realNote, realPayment, realTaxCertificate, realRentalLease, realPropertyScenario } = await import("./services/onboarding/sampleFilters");
+    const { liveProperty, liveDeal } = await import("./storage/liveBook");
+    const { liveNote } = await import("./storage/liveNotes");
     const realLeadP = realLead();
     const notSampleProperty = realProperty();
     const dealNotOnSampleProperty = realDeal();
     const paymentNotOnSampleNote = realPayment();
 
-    const [leadResult, importResult, campaignResult, dealResult, notePaymentResult, propertyLookupResult, connectedServiceResult, commercialLeaseResult, underwriteResult] = await Promise.all([
+    const [
+      leadResult, importResult, campaignResult, dealResult, servicedPaymentResult, acquiredPaymentResult,
+      propertyLookupResult, connectedServiceResult, commercialLeaseResult, underwriteResult,
+      writtenNoteResult, acquiredNoteResult, noteAcquisitionResult, certificateResult,
+    ] = await Promise.all([
       // hasLead: org has >= 1 lead
-      db.select({ count: sql<number>`count(*)` }).from(leads).where(and(eq(leads.organizationId, orgId), realLeadP)).then(r => r[0]?.count > 0),
-      // hasImport: any lead with source = 'csv_import' or 'import'
+      db.select({ count: sql<number>`count(*)` }).from(leads).where(and(eq(leads.organizationId, orgId), isNull(leads.deletedAt), realLeadP)).then(r => r[0]?.count > 0),
+      // hasImport: a lead that came in from a file. Each importer stamps its own
+      // source: the lead importer, the older one, and the delinquent tax roll. None
+      // of them is the sample book's.
       db.select({ count: sql<number>`count(*)` }).from(leads).where(
-        sql`${leads.organizationId} = ${orgId} AND (${leads.source} = 'csv_import' OR ${leads.source} = 'import')`
+        and(
+          eq(leads.organizationId, orgId),
+          inArray(leads.source, ["csv_import", "import", "tax_delinquent"]),
+          isNull(leads.deletedAt),
+        ),
       ).then(r => r[0]?.count > 0),
       // hasCampaign: the customer sent or queued something — a campaign that
       // is scheduled, active, completed or has sent a message, OR a queued
@@ -305,26 +321,25 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
         ).then(r => r[0]?.count > 0),
       ]).then(([byCampaign, byShipment]) => byCampaign || byShipment),
       // hasDeal: org has >= 1 deal
-      db.select({ count: sql<number>`count(*)` }).from(deals).where(and(eq(deals.organizationId, orgId), dealNotOnSampleProperty)).then(r => r[0]?.count > 0),
-      // hasNotePayment: org has >= 1 payment recorded
+      db.select({ count: sql<number>`count(*)` }).from(deals).where(and(eq(deals.organizationId, orgId), liveDeal(), dealNotOnSampleProperty)).then(r => r[0]?.count > 0),
+      // hasNotePayment: a payment on a note the lender wrote, or on one they
+      // bought. The two books keep their payments in two tables.
       db.select({ count: sql<number>`count(*)` }).from(payments)
-        .where(and(eq(payments.organizationId, orgId), paymentNotOnSampleNote))
+        .where(and(
+          eq(payments.organizationId, orgId),
+          paymentNotOnSampleNote,
+          sql`EXISTS (SELECT 1 FROM ${notes} WHERE ${notes.id} = ${payments.noteId} AND ${notes.deletedAt} IS NULL)`,
+        ))
         .then(r => r[0]?.count > 0),
-      // RAFE (Tahoe Wave-2): hasPropertyLookup — the parcel-data "aha" is the
-      // single most differentiated free-tier moment (soils/flood/wetlands on a
-      // real parcel). It completes when the org has a property whose enrichment
-      // actually ran, OR an activation event recorded the first enrichment/parcel.
-      Promise.all([
-        db.select({ count: sql<number>`count(*)` }).from(properties).where(
-          and(sql`${properties.organizationId} = ${orgId} AND ${properties.enrichmentStatus} = 'completed'`, notSampleProperty)
-        ).then(r => r[0]?.count > 0),
-        db.select({ count: sql<number>`count(*)` }).from(activationEvents).where(
-          and(
-            eq(activationEvents.organizationId, orgId),
-            inArray(activationEvents.eventName, ["first_lead_enriched", "first_property_added"]),
-          )
-        ).then(r => r[0]?.count > 0),
-      ]).then(([byProperty, byEvent]) => byProperty || byEvent),
+      db.select({ count: sql<number>`count(*)` }).from(notePayments)
+        .where(eq(notePayments.organizationId, orgId))
+        .then(r => r[0]?.count > 0),
+      // hasPropertyLookup: a parcel of the org's own is on file. That is what
+      // the step asks for; the public data shows on that parcel's own page.
+      // Opening a parcel on the map saves nothing, so it cannot tick the step.
+      db.select({ count: sql<number>`count(*)` }).from(properties).where(
+        and(eq(properties.organizationId, orgId), liveProperty(), notSampleProperty),
+      ).then(r => r[0]?.count > 0),
       // R5 reshape: hasConnectedService — the org has connected at least one of
       // its own provider accounts (any non-revoked BYOK credential). Drives the
       // OPTIONAL "connect your services" first-run item (never a blocking aha).
@@ -347,6 +362,21 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
           realPropertyScenario(),
         ),
       ).then(r => r[0]?.count > 0),
+      // hasNote: a note is on file, written by the lender or bought.
+      db.select({ count: sql<number>`count(*)` }).from(notes).where(
+        and(eq(notes.organizationId, orgId), liveNote(), realNote()),
+      ).then(r => r[0]?.count > 0),
+      db.select({ count: sql<number>`count(*)` }).from(acquiredNotes).where(
+        eq(acquiredNotes.organizationId, orgId),
+      ).then(r => r[0]?.count > 0),
+      // hasNoteDeal: a note in the buying pipeline, or a deal of any kind.
+      db.select({ count: sql<number>`count(*)` }).from(noteAcquisitions).where(
+        eq(noteAcquisitions.organizationId, orgId),
+      ).then(r => r[0]?.count > 0),
+      // hasCertificate: a tax certificate is on the redemption clock.
+      db.select({ count: sql<number>`count(*)` }).from(taxCertificates).where(
+        and(eq(taxCertificates.organizationId, orgId), realTaxCertificate()),
+      ).then(r => r[0]?.count > 0),
     ]);
 
     res.json({
@@ -354,11 +384,14 @@ router.get("/checklist-status", async (req: Request, res: Response) => {
       hasImport: importResult,
       hasCampaign: campaignResult,
       hasDeal: dealResult,
-      hasNotePayment: notePaymentResult,
+      hasNotePayment: servicedPaymentResult || acquiredPaymentResult,
       hasPropertyLookup: propertyLookupResult,
       hasConnectedService: connectedServiceResult,
       hasCommercialLease: commercialLeaseResult,
       hasUnderwrite: underwriteResult,
+      hasNote: writtenNoteResult || acquiredNoteResult,
+      hasNoteDeal: noteAcquisitionResult || dealResult,
+      hasCertificate: certificateResult,
     });
   } catch (err) {
     Errors.internal(res, err);

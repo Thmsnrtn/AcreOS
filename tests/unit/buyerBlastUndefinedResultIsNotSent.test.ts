@@ -9,7 +9,6 @@
  * database and transport.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { buyerBlastRecipients } from "@shared/schema";
 
 // The tax-hold gate (V-Tax-1 T4b) reads tax certificates; this suite's db is
 // mocked for another invariant, so no tax position holds the parcel here. The
@@ -18,6 +17,7 @@ vi.mock("../../server/services/tax/landExit", () => ({ refuseRedeemableDeedSpend
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const S = vi.hoisted(() => ({
+  reset: () => undefined as void,
   selects: [] as unknown[][],
   recipientSets: [] as Array<Record<string, unknown>>,
   sendResults: new Map<string, unknown>(),
@@ -30,28 +30,11 @@ vi.mock("../../server/services/emailService", () => ({
   counterpartyEmailIdentityStatus: async () => ({ canSend: true, ownSesCredentials: false, verifiedDomain: true }),
 }));
 vi.mock("../../server/services/listability", () => ({ offerabilityRefusal: () => null }));
-vi.mock("../../server/db", () => {
-  const chain = (rows: unknown[]) => {
-    const c: Record<string, unknown> = {};
-    for (const m of ["from", "innerJoin", "leftJoin", "where", "orderBy", "limit", "groupBy"]) c[m] = () => c;
-    c.then = (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => Promise.resolve(rows).then(ok, no);
-    return c;
-  };
-  return {
-    db: {
-      select: () => chain(S.selects.shift() ?? []),
-      insert: () => ({
-        values: () => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 1, status: "queued" }] }),
-      }),
-      update: (t: unknown) => ({
-        set: (patch: Record<string, unknown>) => ({
-          where: async () => {
-            if (t === buyerBlastRecipients) S.recipientSets.push(patch);
-          },
-        }),
-      }),
-    },
-  };
+vi.mock("../../server/db", async () => {
+  const { blastDb } = await import("../helpers/blastDb");
+  const fake = blastDb(S);
+  S.reset = fake.reset;
+  return { db: fake.db, withTransaction: (fn: (tx: unknown) => unknown) => fn(fake.db) };
 });
 
 async function handler() {
@@ -74,6 +57,7 @@ function res() {
 const buyer = (id: number) => ({ buyerId: id, matchScore: 90, buyerFirstName: "B", buyerLastName: `${id}`, buyerEmail: `b${id}@example.com`, financialInfo: { financingType: "cash" } });
 
 beforeEach(() => {
+  S.reset();
   S.selects = [[{ id: 5, status: "owned" }], [buyer(1), buyer(2)], []];
   S.recipientSets = [];
   S.sendResults = new Map();

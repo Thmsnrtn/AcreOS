@@ -31,6 +31,8 @@ import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { BidsSection } from "@/components/rehabs/bids-section";
 import { DrawsSection } from "@/components/rehabs/draws-section";
 import { BudgetAndDates } from "@/components/rehabs/budget-and-dates";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { lineKeptByChangeOrders } from "@shared/rehab/changeOrders";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
 import { RehabPhotoGallery } from "@/components/rehabs/rehab-photo-gallery";
 import { formatCalendarDate, todayForInput } from "@/lib/calendar-date";
@@ -522,7 +524,9 @@ export default function RehabDetailPage() {
       const description = getErrorMessage(error);
       toast({ title, description, variant: "destructive" });
     },
+    onSettled: () => setDeletingLine(null),
   });
+  const [deletingLine, setDeletingLine] = useState<LineItem | null>(null);
 
   const seedTemplate = useMutation({
     mutationFn: async () => {
@@ -759,6 +763,7 @@ export default function RehabDetailPage() {
       rejectedCount: 0,
     },
   };
+  const ordersOnDeletingLine = changeOrders.orders.filter((o) => String(o.lineItemId) === String(deletingLine?.id)).length;
   const exitDecisions = data.exit?.decisions ?? [];
   const latestExit = exitDecisions[0] ?? null;
   const realized: RealizedPayload = data.realized ?? { facts: null, grading: null, scenario: null };
@@ -1576,7 +1581,7 @@ export default function RehabDetailPage() {
                     </td>
                     <td className="px-2 py-1 text-right">
                       {data.estimateLock.locked && it.budgetCents > 0 ? null : (
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => deleteItem.mutate(it.id)} aria-label={`Delete line ${it.scope}`}>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setDeletingLine(it)} aria-label={`Delete line ${it.scope}`}>
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </Button>
                       )}
@@ -1639,6 +1644,18 @@ export default function RehabDetailPage() {
           </TableScroll>
         </CardContent>
       </Card>
+      <ConfirmDialog
+        open={deletingLine !== null}
+        onOpenChange={(open) => !open && setDeletingLine(null)}
+        title={`Delete ${deletingLine?.scope ?? "this line"}?`}
+        description={deletingLine === null ? "" : `${
+          deletingLine.spentCents === 0 ? "Nothing spent is recorded on it." : `${fmtUsdCents(deletingLine.spentCents)} spent is recorded on it.`
+        } ${ordersOnDeletingLine > 0 ? lineKeptByChangeOrders(ordersOnDeletingLine) : "It comes off this project's totals, and this can't be undone here."}`}
+        confirmLabel="Delete line"
+        confirmDisabled={ordersOnDeletingLine > 0}
+        isLoading={deleteItem.isPending}
+        onConfirm={() => deletingLine && deleteItem.mutate(deletingLine.id)}
+      />
     </PageShell>
   );
 }

@@ -186,11 +186,15 @@ describe("getDataStepCopy — note-role fork", () => {
     expect(service.dataSub).not.toMatch(/servicing notes for others|fee & escrow|escrow tracking/i);
   });
 
-  it("non-note verticals ignore noteRole and carry no job link", () => {
+  // 2027-01-02: "carry no job link" was the defect. The tax type said "bring in
+  // your certificates" and its only import button opened the lead importer.
+  it("non-note verticals ignore noteRole and carry their own job, not a note job", () => {
     const copy = getDataStepCopy(DATA, "tax_lien_deed", "originate");
     expect(copy.dataSub).toBe(VERTICAL_ONBOARDING.tax_lien_deed.dataSub);
-    expect(copy.jobLabel).toBeNull();
-    expect(copy.jobHref).toBeNull();
+    expect(copy.jobLabel).toBe("Import your certificates");
+    expect(copy.jobHref).toBe("/redemption-clock?import=1");
+    expect(copy.leadImport).toBe(false);
+    expect(copy).toEqual(getDataStepCopy(DATA, "tax_lien_deed", "invest"));
   });
 });
 

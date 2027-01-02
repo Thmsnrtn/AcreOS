@@ -8,7 +8,7 @@
  * Uses the `web-push` npm package for VAPID signing.
  * If the package is not installed, operations are logged but skipped gracefully.
  *
- * Subscription storage: `push_subscriptions` table (created by the org routes).
+ * Subscription storage: `push_subscriptions` table, written by ./pushDevices.ts.
  */
 
 import { db } from "../db";
@@ -92,14 +92,23 @@ async function getWebPush(): Promise<any> {
 // Subscription queries
 // ---------------------------------------------------------------------------
 
+// Each read names its columns as this file uses them: `SELECT *` gives user_id,
+// not userId, and the per-person choices below are keyed by userId.
+
+/** A device is sent to only while its person owns the company or is on its team. */
+const STILL_IN_THE_COMPANY = sql`(
+  EXISTS (SELECT 1 FROM organizations o WHERE o.id = ps.organization_id AND o.owner_id = ps.user_id)
+  OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.organization_id = ps.organization_id AND tm.user_id = ps.user_id AND tm.is_active)
+)`;
+
 async function getSubscriptionsForUser(
   organizationId: number,
   userId: string
 ): Promise<PushSubscription[]> {
   try {
     const rows = await db.execute(
-      sql`SELECT * FROM push_subscriptions
-          WHERE organization_id = ${organizationId} AND user_id = ${userId}`
+      sql`SELECT ps.id, ps.organization_id AS "organizationId", ps.user_id AS "userId", ps.endpoint, p256dh, auth FROM push_subscriptions ps
+          WHERE ps.organization_id = ${organizationId} AND ps.user_id = ${userId} AND ${STILL_IN_THE_COMPANY}`
     );
     return (rows as any).rows ?? [];
   } catch {
@@ -112,7 +121,8 @@ async function getSubscriptionsForOrg(
 ): Promise<PushSubscription[]> {
   try {
     const rows = await db.execute(
-      sql`SELECT * FROM push_subscriptions WHERE organization_id = ${organizationId}`
+      sql`SELECT ps.id, ps.organization_id AS "organizationId", ps.user_id AS "userId", ps.endpoint, p256dh, auth FROM push_subscriptions ps
+          WHERE ps.organization_id = ${organizationId} AND ${STILL_IN_THE_COMPANY}`
     );
     return (rows as any).rows ?? [];
   } catch {
@@ -272,10 +282,11 @@ export async function sendPushToUser(
  *
  * ── WHY DROPPING THE ORG FILTER IS SAFE HERE ────────────────────────────────
  * This is not a tenant query. A push subscription belongs to a PERSON and a
- * device; `user_id` already identifies exactly one human, and the endpoint is
- * unique. Matching on user id alone reaches that human's own devices and
- * nobody else's — there is no other tenant's data to leak, because the only
- * thing returned is the subscriber's own browser endpoint.
+ * device; `user_id` already identifies exactly one human. Matching on user id
+ * alone reaches that human's own devices and nobody else's — there is no other
+ * tenant's data to leak, because the only thing returned is the subscriber's
+ * own browser endpoint. A device saved for several companies has a row in each
+ * and is sent to once.
  *
  * It is deliberately a SEPARATE function rather than making the org optional on
  * `sendPushToUser`, so an ordinary customer-facing caller cannot reach it by
@@ -307,7 +318,7 @@ export async function sendPushToPerson(
   let subscriptions: PushSubscription[] = [];
   try {
     const rows = await db.execute(
-      sql`SELECT * FROM push_subscriptions WHERE user_id = ${userId}`,
+      sql`SELECT DISTINCT ON (ps.endpoint) ps.id, ps.organization_id AS "organizationId", ps.user_id AS "userId", ps.endpoint, p256dh, auth FROM push_subscriptions ps WHERE ps.user_id = ${userId} ORDER BY ps.endpoint, ps.id DESC`,
     );
     subscriptions = (rows as any).rows ?? [];
   } catch (err) {

@@ -76,6 +76,13 @@ export function usePWA() {
           duration: 8000,
         });
       }
+      if (event.data?.type === "OFFLINE_SYNC_OTHER_COMPANY") {
+        toast({
+          title: "A saved change is waiting",
+          description: "You made it in another company. It is kept on this device and sent when you open that company again.",
+          duration: 8000,
+        });
+      }
       if (event.data?.type === "OFFLINE_NOT_SENT") {
         toastNotSent({ texts: Number(event.data.texts) || 0, changes: Number(event.data.changes) || 0 });
       }

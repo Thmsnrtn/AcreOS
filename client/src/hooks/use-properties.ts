@@ -3,8 +3,10 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import { okOrThrow, listFrom, nullOn404 } from "@/lib/fetch-honesty";
 import { api, buildUrl, type InsertProperty } from "@shared/routes";
 import type { Property } from "@shared/schema";
+import type { DealsGoing } from "@shared/property/dealsGoing";
+import { dealsGoingNow } from "@/lib/deal-endings";
 import { z } from "zod";
-import { ApiError, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
+import { ApiError, apiRequest, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getErrorMessage, getErrorTitle, refusalMessage } from "@/lib/error-utils";
 
@@ -185,20 +187,15 @@ export function useDeleteProperty() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   return useMutation({
-    mutationFn: async (id: number) => {
-      const res = await fetch(`/api/properties/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const error = await res.json().catch(() => ({ message: "Failed to delete property" }));
-        throw new Error(error.message || `${res.status}: Failed to delete property`);
-      }
+    // `shown`: the deals the person was told go with it. The server deletes only if that still holds.
+    mutationFn: async ({ id, shown }: { id: number; shown: DealsGoing }) => {
+      const { deals, closed, documentsOut } = shown;
+      await apiRequest("DELETE", `/api/properties/${id}?deals=${deals}&closed=${closed}&documentsOut=${documentsOut}`);
     },
     // 2026-05-26: optimistic delete so the row disappears the instant
     // the user confirms — matches the perceived-speed bar set by Linear
     // and Attio. Snapshot every cached list so we can roll back on error.
-    onMutate: async (id) => {
+    onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: [api.properties.list.path] });
       const snapshots: Array<[readonly unknown[], unknown]> = [];
       const listEntries = queryClient.getQueriesData({ queryKey: [api.properties.list.path] });
@@ -219,29 +216,26 @@ export function useDeleteProperty() {
       }
       return { snapshots };
     },
-    onSuccess: (_data, id) => {
+    onSuccess: (_data, { id }) => {
       queryClient.invalidateQueries({ queryKey: [api.properties.list.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/today-priorities"] });
       queryClient.invalidateQueries({ queryKey: ["/api/today"] }); // F-11-1: Today door key
+      queryClient.invalidateQueries({ queryKey: ["/api/deals"] }); // its deals went with it
       queryClient.removeQueries({ queryKey: [api.properties.get.path, id] });
-      toast({
-        title: "Success",
-        description: "Property deleted successfully.",
-      });
+      toast({ title: "Property deleted", description: "It has been removed from your inventory." });
     },
-    onError: (error, _id, context) => {
+    onError: (error, _asked, context) => {
       // Roll back the optimistic delete.
       if (context?.snapshots) {
         for (const [key, value] of context.snapshots) {
           queryClient.setQueryData(key, value);
         }
       }
-      const title = getErrorTitle(error);
-      const description = getErrorMessage(error);
+      if (dealsGoingNow(error)) return; // the window that asked shows what goes with it now
       toast({
-        title,
-        description,
+        title: "Couldn't delete property",
+        description: refusalMessage(error),
         variant: "destructive",
       });
     },

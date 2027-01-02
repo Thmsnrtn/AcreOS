@@ -1,5 +1,6 @@
 import React from "react";
-import { useQuery, useQueries, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation, useQueryClient, useInfiniteQuery, keepPreviousData, type QueryClient } from "@tanstack/react-query";
+import { WHERE_DELETED_LEADS_ARE } from "@shared/leads/deletedLeads";
 import { api, buildUrl, type InsertLead } from "@shared/routes";
 import type { Lead } from "@shared/schema";
 import { apiRequest, ApiError, STALE_TIMES, CACHE_TIMES, throwIfResNotOk } from "@/lib/queryClient";
@@ -278,7 +279,7 @@ export function useUpdateLead() {
         body: JSON.stringify(updates),
         credentials: "include",
       });
-      if (!res.ok) throw new Error(`${res.status}: Failed to update lead`);
+      if (!res.ok) await throwIfResNotOk(res);
       return api.leads.update.responses[200].parse(await res.json());
     },
     listKeys: [[api.leads.list.path]],
@@ -288,6 +289,26 @@ export function useUpdateLead() {
     detailKey: ({ id }) => [api.leads.get.path, id],
     getId: ({ id }) => id,
     successToast: { title: "Success", description: "Lead updated successfully." },
+    describeError: refusalMessage,
+  });
+}
+
+/** Brings one deleted lead back, and everything that counts or lists leads with it. Throws when it is refused. */
+async function restoreLead(queryClient: QueryClient, id: number): Promise<void> {
+  await apiRequest("PATCH", `/api/leads/${id}/restore`);
+  for (const key of [api.leads.list.path, "/api/leads/deleted", "/api/dashboard/stats", "/api/dashboard/today-priorities", "/api/today", "/api/leads/aging"]) {
+    queryClient.invalidateQueries({ queryKey: [key] });
+  }
+}
+
+export function useRestoreLead() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  // allow-no-invalidation: restoreLead does it, for this and for Undo.
+  return useMutation({
+    mutationFn: (id: number) => restoreLead(queryClient, id),
+    onSuccess: () => toast({ title: "Lead restored", description: "It's back in your leads." }),
+    onError: (error) => toast({ title: "Couldn't restore that lead", description: refusalMessage(error), variant: "destructive" }),
   });
 }
 
@@ -312,6 +333,7 @@ export function useDeleteLead() {
       // (caught 2026-05-12: "I deleted 17 sample leads, they never
       // disappeared from the dashboard").
       queryClient.invalidateQueries({ queryKey: [api.leads.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leads/deleted"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/today-priorities"] });
       // Audit F-11-1: the Today door reads /api/today (not today-priorities);
@@ -321,28 +343,18 @@ export function useDeleteLead() {
       queryClient.removeQueries({ queryKey: [api.leads.get.path, id] });
       toast({
         title: "Lead deleted",
-        description: "Lead moved to trash.",
+        description: WHERE_DELETED_LEADS_ARE,
         action: React.createElement("button", {
           className: "shrink-0 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted",
           onClick: async () => {
-            // The restore used to be a raw fetch inside `catch { /* ignore */ }`.
-            // A refused restore therefore looked exactly like a successful one:
-            // the toast dismissed, the caches were invalidated, and the customer
-            // walked away believing they had undone a deletion that is still a
-            // deletion. apiRequest throws on a non-OK status, so the failure now
-            // reaches the person who pressed Undo.
+            // restoreLead throws when the server refuses, so a restore that
+            // didn't happen is said to the person who pressed Undo.
             try {
-              await apiRequest("PATCH", `/api/leads/${id}/restore`);
-              queryClient.invalidateQueries({ queryKey: [api.leads.list.path] });
-              queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
-              queryClient.invalidateQueries({ queryKey: ["/api/dashboard/today-priorities"] });
-              queryClient.invalidateQueries({ queryKey: ["/api/today"] }); // F-11-1
-              queryClient.invalidateQueries({ queryKey: ["/api/leads/aging"] });
+              await restoreLead(queryClient, id);
             } catch (err) {
               toast({
                 title: "Couldn't undo that",
-                description:
-                  (err as Error)?.message || "The lead is still in trash — try restoring it from there.",
+                description: `${refusalMessage(err)} The lead is still deleted. ${WHERE_DELETED_LEADS_ARE}`,
                 variant: "destructive",
               });
             }

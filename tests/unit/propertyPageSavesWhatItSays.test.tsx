@@ -11,7 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../client/src/components/ui/tooltip";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), search: "", businessType: "land_flipper", addedMeanwhile: "", slow: undefined as Promise<void> | undefined }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), search: "", businessType: "land_flipper", addedMeanwhile: "", slow: undefined as Promise<void> | undefined, going: { deals: 1, closed: 1, documentsOut: 0 } }));
 vi.mock("wouter", async (original) => ({ ...(await original<object>()), useSearch: () => h.search }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }), toast: h.toast }));
 vi.mock("@/hooks/use-persona", () => ({ useTerm: (k: string) => k, usePersona: () => "land_investor" }));
@@ -76,6 +76,11 @@ beforeEach(() => {
         row = { ...row, dueDiligenceData: { ...row.dueDiligenceData, researchNotes: body.text } };
         return json(row);
       }
+      if (url === "/api/properties/delete-preview") return json(h.going);
+      if (url === "/api/properties/bulk-delete") {
+        h.going = { deals: 2, closed: 0, documentsOut: 0 };
+        return body.shown.deals === 2 ? json({ deletedCount: 1 }) : json({ error: "CONFLICT", message: "Changed", details: { code: "DEALS_GOING_CHANGED", now: h.going } }, 409);
+      }
       if (method === "POST" && url === "/api/properties") return json({ ...PARCEL, id: 8, ...body }, 201);
       return json({ error: "NOT_FOUND", message: "Cannot " + method }, 404);
     }
@@ -128,6 +133,40 @@ describe("Facts on file (was: Quick Verdict)", () => {
     expect(at("facts-on-file-count")!.textContent).toBe("Facts on file: 3 of 4");
     expect(at("facts-on-file-card")!.textContent).not.toMatch(/Strong Buy|Investigate|Insufficient Data|Score/);
     expect(at("facts-on-file-list")!.textContent).toMatch(/Annual tax/);
+  });
+});
+
+// 2027-01-01: the two delete windows named no deals, though every deal on the property goes too.
+describe("deleting properties", () => {
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  const confirm = async (name: string) => { await act(async () => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === name)!.click()); await settle(); };
+
+  it("the selected ones: names the deals, and when they changed it shows the new count and sends that", async () => {
+    h.going = { deals: 1, closed: 1, documentsOut: 0 };
+    await mount();
+    await click("checkbox-property-7");
+    await click("button-bulk-delete-properties");
+    expect(dialog()?.textContent).toContain("Delete 1 property?");
+    expect(dialog()?.textContent).toContain("This also deletes its 1 entity.deal, which is closed.");
+    await confirm("Delete 1 Property");
+    expect(dialog()?.textContent).toContain("This also deletes its 2 entity.deal.plural.");
+    expect(h.toast).not.toHaveBeenCalled();
+    await confirm("Delete 1 Property");
+    expect(writes.filter((w) => w.url.endsWith("/bulk-delete")).map((w) => w.body)).toEqual([
+      { ids: [7], shown: { deals: 1, closed: 1, documentsOut: 0 } },
+      { ids: [7], shown: { deals: 2, closed: 0, documentsOut: 0 } },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Properties deleted" }));
+  });
+
+  it("one of them: names the deals before it is sent", async () => {
+    h.going = { deals: 1, closed: 0, documentsOut: 0 };
+    await mount();
+    await click("button-delete-property-7");
+    expect(dialog()?.textContent).toContain("This also deletes its 1 entity.deal.");
+    await confirm("Delete Property");
+    expect(writes.filter((w) => w.method === "DELETE").map((w) => w.url)).toEqual(["/api/properties/7?deals=1&closed=0&documentsOut=0"]);
   });
 });
 

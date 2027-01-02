@@ -52,6 +52,7 @@ export interface RealtimeAlert {
 
 const REDIS_URL = process.env.REDIS_URL;
 const ALERT_CHANNEL = 'acreos:alerts';
+const MEMBER_LEFT_CHANNEL = 'acreos:member-left';
 
 /** Lazily-resolved ioredis instances. Null when Redis is unavailable. */
 let redisPub: any = null;
@@ -69,9 +70,14 @@ async function initRedis(): Promise<boolean> {
     await redisSub.connect();
 
     // Subscribe once; the message handler dispatches to WS clients
-    await redisSub.subscribe(ALERT_CHANNEL);
-    redisSub.on('message', (_channel: string, message: string) => {
+    await redisSub.subscribe(ALERT_CHANNEL, MEMBER_LEFT_CHANNEL);
+    redisSub.on('message', (channel: string, message: string) => {
       try {
+        if (channel === MEMBER_LEFT_CHANNEL) {
+          const left: { organizationId: number; userId: string } = JSON.parse(message);
+          closeHere(left.organizationId, left.userId);
+          return;
+        }
         const alert: RealtimeAlert = JSON.parse(message);
         deliverToWebSocket(alert);
       } catch {
@@ -103,6 +109,35 @@ export const realtimeAlertWords = ({ title, message, metadata }: RealtimeAlert) 
 function deliverToWebSocket(alert: RealtimeAlert): void {
   if (!wsServerRef) return;
   void broadcastToOrgAbout(alert.organizationId, { kind: 'payload', data: realtimeAlertWords(alert) }, 'notification', { alert });
+}
+
+// ---------------------------------------------------------------------------
+// A person who left a company
+// ---------------------------------------------------------------------------
+
+/** Each open Pax stream by company, and who is reading it (routes-ai.ts). */
+type OpenStreams = Map<number, Map<{ end: () => void }, string>>;
+
+function closeHere(organizationId: number, userId: string): void {
+  wsServerRef?.disconnectMember(organizationId, userId);
+  const streams = (global as { __paxObsClients?: OpenStreams }).__paxObsClients?.get(organizationId);
+  for (const [stream, reader] of [...(streams ?? [])]) {
+    if (reader !== userId) continue;
+    streams?.delete(stream);
+    stream.end();
+  }
+}
+
+/**
+ * Close what a person has open for a company they are no longer in: on this
+ * server now, and on every other one through the channel the alerts use. With
+ * no Redis, each server finds out from its own regular check of the team.
+ */
+export function endLiveConnections(organizationId: number, userId: string): void {
+  closeHere(organizationId, userId);
+  redisPub?.publish(MEMBER_LEFT_CHANNEL, JSON.stringify({ organizationId, userId })).catch((err: unknown) => {
+    logger.warn('[RealtimeAlerts] Could not tell the other servers someone left', { metadata: { detail: err instanceof Error ? err.message : String(err) } });
+  });
 }
 
 // ---------------------------------------------------------------------------

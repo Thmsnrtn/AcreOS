@@ -732,14 +732,16 @@ export default function OnboardingV2() {
 
   const isPendingData =
     sampleDataMutation.isPending ||
-    completeStepMutation.isPending;
+    completeStepMutation.isPending ||
+    completeMutation.isPending;
 
   const isPendingComplete = completeMutation.isPending;
 
   // Step 2 copy + entrypoint, tailored per vertical from the single per-type
   // config (client/src/lib/onboarding-verticals.ts). The note vertical's
   // three roles each override with their real first job ("load sample
-  // leads" isn't it). Sample data + CSV stay available for everyone as the fast path.
+  // leads" isn't it). Sample data stays available for everyone; the lead
+  // importer is offered only to the types whose own list is seller leads.
   const dataStep = verticalDataValid
     ? getDataStepCopy(verticalData, businessType, noteRole)
     : null;
@@ -753,6 +755,8 @@ export default function OnboardingV2() {
     sub: dataStep?.dataSub,
     jobLabel: dataStep?.jobLabel,
     jobHref: dataStep?.jobHref,
+    jobNote: dataStep?.jobNote,
+    leadImport: dataStep?.leadImport ?? false,
   };
 
   // ── Skeleton while disclosure status loads ───────────────────────────────
@@ -1161,25 +1165,34 @@ export default function OnboardingV2() {
                 <motion.div variants={staggerItem} className="ob2-secondary-links">
                   {dataStepCopy.jobHref && dataStepCopy.jobLabel && (
                     <>
-                      <a
-                        href={dataStepCopy.jobHref}
+                      {/* Finishes setup on the way out: leaving by a plain
+                          link left it open, and Today sent them back here. */}
+                      <button
+                        type="button"
                         className="ob2-link"
-                        data-testid="link-note-role-job"
+                        onClick={() => completeMutation.mutate(dataStepCopy.jobHref ?? undefined)}
+                        disabled={isPendingData}
+                        data-testid="button-setup-first-job"
                       >
                         {dataStepCopy.jobLabel}
-                      </a>
+                      </button>
                       <span className="ob2-link-sep" aria-hidden="true">·</span>
                     </>
                   )}
-                  <button
-                    type="button"
-                    className="ob2-link"
-                    onClick={() => setIsCsvImportOpen(true)}
-                    disabled={isPendingData}
-                  >
-                    Import a CSV instead
-                  </button>
-                  <span className="ob2-link-sep" aria-hidden="true">·</span>
+                  {dataStepCopy.leadImport && (
+                    <>
+                      <button
+                        type="button"
+                        className="ob2-link"
+                        onClick={() => setIsCsvImportOpen(true)}
+                        disabled={isPendingData}
+                        data-testid="button-setup-import-leads"
+                      >
+                        Import seller leads
+                      </button>
+                      <span className="ob2-link-sep" aria-hidden="true">·</span>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="ob2-link"
@@ -1189,6 +1202,11 @@ export default function OnboardingV2() {
                     {leadsAreIn ? "Continue" : "Set up data later"}
                   </button>
                 </motion.div>
+                {dataStepCopy.jobNote && (
+                  <p className="text-sm text-center text-acr-ink-2" data-testid="text-setup-import-note">
+                    {dataStepCopy.jobNote}
+                  </p>
+                )}
                 {leadsImported !== null && !isCsvImportOpen && (
                   <p className="text-sm text-center text-acr-ink-2" role="status" data-testid="text-csv-import-outcome">
                     {leadsAreIn

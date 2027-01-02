@@ -27,12 +27,17 @@ const FIVE_CORE = ["land_flipper", "note_investor", "buy_and_hold", "residential
 
 /** Where each step's work is actually done. Anything else is a wrong destination. */
 const DONE_HERE: Record<string, readonly string[]> = {
-  propertyLookup: ["/maps", "/properties?action=new"], // parcel on the map / the add-property dialog
+  // 2027-01-02: the map was allowed here, but nothing opened on the map is saved, so the step never ticked.
+  propertyLookup: ["/properties?action=new"], // the add-property dialog
   lead: ["/leads?action=new"], // the add-lead dialog
-  import: ["/leads?import=1", "/notes?action=new"], // the CSV importer / the note-tape import
+  import: ["/leads?import=1"], // the CSV importer
   campaign: ["/campaigns"],
-  deal: ["/deals?action=new"], // the new-deal dialog
-  notePayment: ["/finance"], // Finance → Record payment
+  deal: ["/deals?action=new", "/leads"], // the new-deal dialog / a lead's Make this a deal
+  // Finance → Record payment for loans the lender wrote; a bought note takes it on its own page.
+  notePayment: ["/finance", "/notes"],
+  noteImport: ["/notes?action=new"], // the note-tape import
+  noteBuy: ["/notes/pipeline?action=new"], // the new-purchase dialog
+  certificate: ["/redemption-clock?action=new"], // the add-certificate dialog
 };
 
 // 2026-12-22: the three pages open their form through one hook, which reads
@@ -45,6 +50,8 @@ const PAGE_HANDLES: Array<{ href: string; file: string; pattern: RegExp }> = [
   { href: "/notes?action=new", file: "client/src/pages/notes.tsx", pattern: /actionFromUrl === "new"/ },
   { href: "/deals?action=new", file: "client/src/pages/deals.tsx", pattern: CREATE_DIALOG },
   { href: "/properties?action=new", file: "client/src/pages/properties.tsx", pattern: CREATE_DIALOG },
+  { href: "/notes/pipeline?action=new", file: "client/src/pages/notes-pipeline.tsx", pattern: /get\("action"\) === "new"/ },
+  { href: "/redemption-clock?action=new", file: "client/src/pages/redemption-clock.tsx", pattern: /get\("action"\) === "new"/ },
 ];
 
 describe("B — checklist items land where the step is done (five core types)", () => {
@@ -61,7 +68,7 @@ describe("B — checklist items land where the step is done (five core types)", 
   }
 
   it("the note investor's import opens the note import, not the Finance overview", () => {
-    const imp = getChecklistItems(ONBOARDING_CHECKLIST_DATA, "note_investor").find((i) => i.id === "import");
+    const imp = getChecklistItems(ONBOARDING_CHECKLIST_DATA, "note_investor").find((i) => i.id === "noteImport");
     expect(imp?.href).toBe("/notes?action=new");
   });
 
