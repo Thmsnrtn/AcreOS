@@ -5,6 +5,7 @@ import type { AuthUserView } from "@shared/accountViews";
 import { hasAnyClerkSession } from "@/lib/clerk-session-detect";
 import { touchClerkSession } from "@/lib/clerk-touch";
 import { resetAnalytics } from "@/lib/analytics";
+import { forgetThisPushDevice } from "@/lib/push-device";
 
 // The served shape of GET /api/auth/user — an allowlist, not the users row.
 export type AuthUser = AuthUserView;
@@ -145,6 +146,9 @@ export function useAuth() {
       // resync attempt if Clerk-JS does manage to re-resurrect us.
       sessionStorage.removeItem("acreos:auth-resync-attempted");
     } catch { /* sessionStorage unavailable */ }
+
+    // Before the session goes: the server has to know whose device it is.
+    await forgetThisPushDevice();
 
     try {
       // unchecked-mutation: logout must proceed whatever the server says. The local session is cleared either way; blocking on a refused POST would strand the user signed in.

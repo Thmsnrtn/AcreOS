@@ -36,6 +36,7 @@ import { lenderCalendarDay } from "./services/notes/lenderCalendarDay";
 import { LONGEST_NOTE_MONTHS, upcomingInstallments } from "./services/notes/upcomingInstallments";
 import { reminderOutcome, REMINDER_STATUS } from "./services/reminderOutcome";
 import { exportNotesToCSV, type ExportFilters } from "./services/importExport";
+import { recordPurpose } from "./services/purposeLedger";
 import { checkUsury } from "./services/usury";
 import { logger } from "./utils/logger";
 import { ATR_CURE_REFUSAL_MESSAGE, AtrDeterminationRequired, calculateAmortizationSchedule } from "./storage/noteRepo";
@@ -312,6 +313,14 @@ export function registerFinanceRoutes(app: Express): void {
   // export — registered BEFORE /api/notes/:id so the literal path wins (2026-07-11 route-order sweep).
   api.get("/api/notes/export", isAuthenticated, getOrCreateOrg, requirePermission("canExportData"), async (req, res) => {
     const org = req.organization;
+    // The file names each borrower, so who took it is recorded first.
+    await recordPurpose({
+      organizationId: org.id,
+      actorUserId: getUserId(req),
+      surface: "lead_contact_read",
+      purposeCode: "account_review",
+      metadata: { action: "notes_export" },
+    });
     const csv = await exportNotesToCSV(org.id);
     const date = clock.now().toISOString().split("T")[0];
     res.setHeader("Content-Type", "text/csv");

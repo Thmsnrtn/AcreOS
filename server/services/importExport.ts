@@ -13,10 +13,10 @@ import { z } from "zod";
 import {
   readAllDeals,
   readAllLeads,
-  readAllNotes,
+  readAllNotes, readNoteParties,
   readAllProperties,
 } from "../storage/wholeBookReads";
-import { insertLeadSchema, insertPropertySchema, insertDealSchema, leads, properties, activityLog } from "@shared/schema";
+import { insertLeadSchema, insertPropertySchema, insertDealSchema, leads, notes, properties, activityLog } from "@shared/schema";
 import { calculateMonthlyPayment } from "../storage/noteRepo";
 import { firstDueAfter } from "./notes/scheduleAnchor";
 import { daysPastDue } from "@shared/notes/delinquency";
@@ -25,6 +25,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { PROPERTY_STATUS_LABELS, readPropertyStatus, type PropertyStatus } from "@shared/lifecycle/property-statuses";
 import { storage } from "../storage";
 import { liveProperty } from "../storage/liveBook";
+import { liveNote } from "../storage/liveNotes";
 import { db } from "../db";
 import { apnMatchForm, createParcelDedupeIndex, existingLeadBlocksImport, IMPORT_BLOCK_COLUMNS } from "./leads/parcelDedupe";
 // Wave B "Wire the engine" — CSV/bulk imports are a lead-creation path, so
@@ -1072,16 +1073,18 @@ const EXPORT_ONLY_HEADERS: Record<"leads" | "properties" | "deals" | "notes", re
   leads: ["ID", "Score", "Last Contacted At", "Updated At"],
   properties: ["ID", "Created At", "Updated At"],
   deals: ["ID", "Created At", "Updated At"],
-  // Notes: Property ID / Borrower ID are keys in the source organization, and the
-  // export deliberately carries no borrower name or contact (that is lead data,
-  // exported with the leads), so a re-import refuses each row naming the borrower;
+  // Notes: Property ID / Borrower ID are keys in the source organization. The
+  // borrower's name is read back in; their contact details are lead data, exported
+  // with the leads. ID tells a loan already here (it is not added twice) and Sample
+  // a demonstration loan (never imported). The property is named for the reader;
+  // the import links none;
   // Maturity Date is DERIVED by createNote from the start date, the term and the
   // first payment date (Next Payment Date is read back in: without it a seasoned
   // note would land late since its first month); payment method and auto-pay are
   // not carried because automation needs the destination's own connected
   // account ("be the rail").
   notes: [
-    "ID", "Property ID", "Borrower ID", "Maturity Date", "Down Payment",
+    "ID", "Sample", "Property APN", "Property Address", "Property ID", "Borrower ID", "Maturity Date", "Down Payment",
     "Down Payment Received", "Payment Method", "Auto Pay Enabled", "Created At", "Updated At",
   ],
 };
@@ -1333,6 +1336,11 @@ export async function exportDealsToCSV(
 
 const NOTE_EXPORT_HEADERS = [
   "ID",
+  "Sample",
+  "Borrower First Name",
+  "Borrower Last Name",
+  "Property APN",
+  "Property Address",
   "Property ID",
   "Borrower ID",
   "Original Principal",
@@ -1362,6 +1370,7 @@ export async function exportNotesToCSV(
   filters?: ExportFilters
 ): Promise<string> {
   let notes = await readAllNotes(organizationId);
+  const parties = await readNoteParties(organizationId);
 
   if (filters) {
     if (filters.status) {
@@ -1379,9 +1388,16 @@ export async function exportNotesToCSV(
 
   const headers = NOTE_EXPORT_HEADERS;
 
-  const rows = notes.map((note) =>
-    [
+  const rows = notes.map((note) => {
+    const party = parties.get(note.id);
+    return [
       escapeCSV(note.id),
+      // Kept and marked: Finance leaves these out of its totals.
+      escapeCSV(party?.sample ? "Yes" : "No"),
+      escapeCSV(party?.borrowerFirstName),
+      escapeCSV(party?.borrowerLastName),
+      escapeCSV(party?.apn),
+      escapeCSV(party?.address),
       escapeCSV(note.propertyId),
       escapeCSV(note.borrowerId),
       escapeCSV(formatCurrency(note.originalPrincipal)),
@@ -1405,8 +1421,8 @@ export async function exportNotesToCSV(
       escapeCSV(note.notes),
       escapeCSV(formatDate(note.createdAt)),
       escapeCSV(formatDate(note.updatedAt)),
-    ].join(",")
-  );
+    ].join(",");
+  });
 
   return [headers.join(","), ...rows].join("\n");
 }
@@ -1791,6 +1807,32 @@ export interface NoteImportFieldMap {
   [csvColumn: string]: string; // csvColumn -> acreos field name
 }
 
+/**
+ * Our own notes export, opened in the account it came from: each row carries the
+ * loan's ID here. Skipping those keeps the book from being doubled. Another
+ * system's ID can be the same number, so the amount and start date must match too;
+ * two real loans on the same terms have two IDs and are both kept.
+ */
+async function exportedLoansAlreadyHere(csvData: Array<Record<string, string>>, organizationId: number) {
+  const idOf = (raw: Record<string, string>) => (/^\d{1,9}$/.test(raw.ID?.trim() ?? "") ? Number(raw.ID) : null);
+  const ids = Array.from(new Set(csvData.map(idOf).filter((id): id is number => id !== null)));
+  const here = new Map<number, { principal: number; start: string }>();
+  for (let i = 0; i < ids.length; i += 1000) {
+    const found = await db
+      .select({ id: notes.id, originalPrincipal: notes.originalPrincipal, startDate: notes.startDate })
+      .from(notes)
+      .where(and(eq(notes.organizationId, organizationId), inArray(notes.id, ids.slice(i, i + 1000)), liveNote()));
+    for (const n of found) here.set(n.id, { principal: Number(n.originalPrincipal), start: formatDate(n.startDate) });
+  }
+  return (raw: Record<string, string>, row: Record<string, string>) => {
+    const id = idOf(raw);
+    const match = id === null ? undefined : here.get(id);
+    return !!match
+      && match.principal === Number(row.originalPrincipal?.replace(/[$,\s]/g, ""))
+      && match.start === (parseDate(row.startDate) ?? "");
+  };
+}
+
 export async function importNotesFromCSV(
   csvData: Array<Record<string, string>>,
   organizationId: number,
@@ -1817,11 +1859,20 @@ export async function importNotesFromCSV(
     : [];
   const effectiveMap: Record<string, string> = Object.assign(Object.create(null), NOTE_COLUMN_MAP, Object.fromEntries(callerEntries));
 
+  const alreadyHere = await exportedLoansAlreadyHere(csvData, organizationId);
+
   for (let i = 0; i < csvData.length; i++) {
     const rawRow = csvData[i];
     const row = normalizeRow<Record<string, string>>(rawRow, effectiveMap);
+    if (alreadyHere(rawRow, row)) {
+      result.duplicatesSkipped++;
+      continue;
+    }
 
     try {
+      if (rawRow.Sample?.trim().toLowerCase() === "yes") {
+        throw new Error("This is a sample loan, so it was not imported");
+      }
       // ── Validate the whole row BEFORE anything is written ────────────────
       // Every refusal below names the column and the fix; none supplies a
       // value the file did not state.

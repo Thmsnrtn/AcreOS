@@ -19,6 +19,7 @@ import { Errors } from "./utils/errors";
 import { clock } from "./utils/clock";
 import { calendarDayIn } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
+import { isAssignableLeadMember, NOT_ON_THE_TEAM } from "./utils/orgScope";
 import { mayOpenRecord, tasksVisibleTo } from "./services/recordsForViewer";
 import { withDeletedRecords } from "./services/deletedTaskRecords";
 import { finishedARepeat } from "./utils/taskRecurrence";
@@ -334,6 +335,8 @@ export function registerCRMExtrasRoutes(app: Express): void {
       const { entityType, entityId } = validated;
       if (!(await mayOpenRecord(orgId, await leadViewerForRequest(req), { entityType, entityId }))) return Errors.notFound(res, "Record");
       
+      if (!(await isAssignableLeadMember(validated.assignedTo, orgId))) return Errors.badRequest(res, NOT_ON_THE_TEAM);
+
       const task = await storage.createTask(validated);
       
       await activityLogger.logTaskCreated(
@@ -395,6 +398,11 @@ export function registerCRMExtrasRoutes(app: Express): void {
         if (!(await mayOpenRecord(orgId, await leadViewerForRequest(req), { entityType, entityId }))) return Errors.notFound(res, "Record");
       }
       
+      // Only a new choice is checked: a task someone left behind can still be edited.
+      if (updates.assignedTo !== undefined && updates.assignedTo !== existingTask.assignedTo && !(await isAssignableLeadMember(updates.assignedTo, orgId))) {
+        return Errors.badRequest(res, NOT_ON_THE_TEAM);
+      }
+
       const task = await storage.updateTask(id, updates, orgId);
       // Completed from the edit form is completed: a repeating task gets its next one.
       if (finishedARepeat(existingTask, task)) await storage.createNextRecurringTask(orgId, task);

@@ -1,25 +1,37 @@
 import { useState, useEffect, useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { thisPushDevice } from "@/lib/push-device";
 import { useToast } from "@/hooks/use-toast";
 import { clientLogger } from "@/lib/clientLogger";
 
 export interface PushNotificationState {
   isSupported: boolean;
+  /** This device gets this company's alerts for this person, as the server has it. */
   isSubscribed: boolean;
+  /** The server could not be asked, so `isSubscribed` is not known. */
+  isLoadingError: boolean;
   isLoading: boolean;
   isConfigured: boolean;
   permission: NotificationPermission | "unsupported";
 }
 
+const DEVICES_KEY = ["/api/push/devices"];
+
 export function usePushNotifications() {
-  const [state, setState] = useState<PushNotificationState>({
+  const [state, setState] = useState<Omit<PushNotificationState, "isSubscribed" | "isLoadingError">>({
     isSupported: false,
-    isSubscribed: false,
     isLoading: false,
     isConfigured: false,
     permission: "unsupported",
   });
+  // Which registration this browser holds. Whether it is on for the company on
+  // screen is the server's answer, asked again when the company changes.
+  const [endpoint, setEndpoint] = useState<string | null>(null);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const devices = useQuery<{ endpoints: string[] }>({ queryKey: DEVICES_KEY, enabled: endpoint !== null });
+  const isSubscribed = endpoint !== null && !!devices.data?.endpoints.includes(endpoint);
 
   useEffect(() => {
     const checkSupport = async () => {
@@ -37,13 +49,11 @@ export function usePushNotifications() {
       }));
 
       if (Notification.permission === "granted") {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
-        setState(prev => ({ ...prev, isSubscribed: !!subscription }));
+        setEndpoint((await thisPushDevice())?.endpoint ?? null);
       }
     };
 
-    checkSupport();
+    checkSupport().catch((error) => clientLogger.error("Error checking this device's push registration:", error));
   }, []);
 
   const requestPermission = useCallback(async () => {
@@ -133,10 +143,12 @@ export function usePushNotifications() {
       // as `{ subscription }` made every subscribe a 422 and nothing was ever stored.
       await apiRequest("POST", "/api/push/subscribe", subscription.toJSON());
 
-      setState(prev => ({ ...prev, isSubscribed: true, isLoading: false, isConfigured: true }));
+      setEndpoint(subscription.endpoint);
+      await queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
+      setState(prev => ({ ...prev, isLoading: false, isConfigured: true }));
       toast({
-        title: "Subscribed",
-        description: "You'll now receive push notifications.",
+        title: "Alerts are on",
+        description: "This device gets this company's alerts.",
       });
       return true;
     } catch (error) {
@@ -149,37 +161,40 @@ export function usePushNotifications() {
       });
       return false;
     }
-  }, [state.isSupported, state.permission, requestPermission, toast]);
+  }, [state.isSupported, state.permission, requestPermission, queryClient, toast]);
 
   const unsubscribe = useCallback(async () => {
     setState(prev => ({ ...prev, isLoading: true }));
 
     try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      
-      if (subscription) {
-        await subscription.unsubscribe();
-        await apiRequest("POST", "/api/push/unsubscribe", {
-          endpoint: subscription.endpoint,
-        });
-      }
+      // Only this company's alerts stop. The browser's registration stays: the
+      // person's other companies may be using it.
+      await apiRequest("POST", "/api/push/unsubscribe", { endpoint });
+      await queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
 
-      setState(prev => ({ ...prev, isSubscribed: false, isLoading: false }));
+      setState(prev => ({ ...prev, isLoading: false }));
       toast({
-        title: "Unsubscribed",
-        description: "You won't receive push notifications anymore.",
+        title: "Alerts are off",
+        description: "This device no longer gets this company's alerts.",
       });
       return true;
     } catch (error) {
       clientLogger.error("Error unsubscribing from push notifications:", error);
       setState(prev => ({ ...prev, isLoading: false }));
+      toast({
+        title: "Couldn't turn alerts off",
+        description: "This device still gets this company's alerts. Try again in a moment.",
+        variant: "destructive",
+      });
       return false;
     }
-  }, [toast]);
+  }, [endpoint, queryClient, toast]);
 
   return {
     ...state,
+    isSubscribed,
+    isLoadingError: endpoint !== null && devices.isLoadingError,
+    isLoading: state.isLoading || devices.isLoading,
     requestPermission,
     subscribe,
     unsubscribe,
