@@ -80,14 +80,16 @@ const H = vi.hoisted(() => {
     getSignatures: async () => [],
     getDocumentSignatures: async () => [],
   };
-  const chain = (): any => {
+  // 2027-01-02: sending a draft reads it again inside a transaction. Each case here has one document.
+  const chain = (table?: any): any => {
+    const rows = table?.[Symbol.for("drizzle:Name")] === "generated_documents" ? [...store.documents.values()] : [];
     const c: any = {};
-    for (const m of ["where", "limit", "orderBy", "innerJoin", "leftJoin"]) c[m] = () => c;
-    c.then = (f: any, r: any) => Promise.resolve([]).then(f, r);
+    for (const m of ["where", "limit", "orderBy", "innerJoin", "leftJoin", "for"]) c[m] = () => c;
+    c.then = (f: any, r: any) => Promise.resolve(rows).then(f, r);
     return c;
   };
   const dbMock: any = {
-    select: () => ({ from: () => chain() }),
+    select: () => ({ from: (table: any) => chain(table) }),
     insert: () => ({ values: () => ({ returning: async () => [] }) }),
     update: () => ({ set: () => ({ where: async () => [] }) }),
     execute: async () => ({ rows: [] }),
@@ -100,7 +102,7 @@ vi.mock("../../server/utils/assignedLeadScope", () => ({ leadViewerForRequest: a
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../../server/db", () => ({ db: H.dbMock }));
+vi.mock("../../server/db", () => ({ db: H.dbMock, withTransaction: (fn: any) => fn(H.dbMock) }));
 vi.mock("../../server/storage", () => ({ storage: H.storageMock, db: H.dbMock }));
 vi.mock("../../server/auth", () => ({
   isAuthenticated: (req: any, _res: any, next: any) => {

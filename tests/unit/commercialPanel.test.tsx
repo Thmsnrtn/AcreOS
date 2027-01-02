@@ -236,12 +236,27 @@ describe("with a lease: the real endpoints, the server's figures", () => {
 
   it("shows a frozen statement with its provenance", async () => {
     routes["GET /api/cam-pools/pool-1/reconciliations"] = { status: 200, body: { reconciliations: [
-      { leaseId: "lease-1", statementMarkdown: "- **Balance due: $50.00**", generatedAt: "2026-11-06T12:00:00Z", generatedBy: "engine" },
+      { leaseId: "lease-1", leaseIds: ["lease-1"], statementMarkdown: "- **Balance due: $50.00**", generatedAt: "2026-11-06T12:00:00Z", generatedBy: "engine" },
     ] } };
     await render(React.createElement(CommercialPanel));
     await pickLease();
     expect(q("commercial-cam-statement")!.textContent).toContain("Balance due: $50.00");
     expect(q("commercial-pool-pool-1")!.textContent).toContain("Computed by RangeMeridian on 2026-11-06");
+  });
+
+  it("shows a renewed tenant's one statement on either lease, and deletes it from the one that is open", async () => {
+    routes["DELETE /api/cam-pools/pool-1/reconciliations/lease-1"] = { status: 200, body: { deleted: true } };
+    routes["GET /api/cam-pools/pool-1/reconciliations"] = { status: 200, body: { reconciliations: [
+      { leaseId: "lease-9", leaseIds: ["lease-9"], statementMarkdown: "someone else's", generatedAt: null, generatedBy: "engine" },
+      { leaseId: "lease-2", leaseIds: ["lease-1", "lease-2"], statementMarkdown: "- **Balance due: $50.00**", generatedAt: "2027-01-02T12:00:00Z", generatedBy: "engine" },
+    ] } };
+    await render(React.createElement(CommercialPanel));
+    await pickLease();
+    expect(q("commercial-cam-statement")!.textContent).toBe("- **Balance due: $50.00**");
+    expect(q("commercial-pool-pool-1")!.textContent).toContain("This tenant renewed, so the same statement shows on each of their leases.");
+    await press(q("commercial-statement-delete-pool-1"));
+    await press(inDialog("button-confirm-action"));
+    expect(sent("DELETE").map((c) => c.url)).toEqual(["/api/cam-pools/pool-1/reconciliations/lease-1"]);
   });
 
   it("Save terms PATCHes the real commercial-terms path; blank is null, money in cents", async () => {
@@ -337,7 +352,7 @@ describe("a CAM pool's gross-up, and taking a wrong pool back (2026-12-31)", () 
     routes["DELETE /api/cam-pools/pool-1"] = { status: 409, body: { error: "CONFLICT", message: refusal } };
     routes["DELETE /api/cam-pools/pool-1/reconciliations/lease-1"] = { status: 200, body: { deleted: true } };
     routes["GET /api/cam-pools/pool-1/reconciliations"] = { status: 200, body: { reconciliations: [
-      { id: "r1", leaseId: "lease-1", statementMarkdown: "## CAM reconciliation", generatedBy: "engine", generatedAt: "2026-11-06T00:00:00Z" },
+      { id: "r1", leaseId: "lease-1", leaseIds: ["lease-1"], statementMarkdown: "## CAM reconciliation", generatedBy: "engine", generatedAt: "2026-11-06T00:00:00Z" },
     ], count: 1 } };
     await render(React.createElement(CommercialPanel));
     await pickLease();

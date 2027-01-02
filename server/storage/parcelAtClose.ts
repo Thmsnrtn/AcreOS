@@ -56,8 +56,10 @@ export async function recordParcelChange(organizationId: number, propertyId: num
 }
 
 /** The deal's changes to this parcel since its last close, as one: where each field started and where it ended. */
-export async function changeSinceClose(organizationId: number, propertyId: number, dealId: number): Promise<{ before: ParcelFields; after: ParcelFields } | null> {
-  const rows = await db
+export async function changeSinceClose(
+  organizationId: number, propertyId: number, dealId: number, reader: Pick<PrimaryDb, "select"> = db,
+): Promise<{ before: ParcelFields; after: ParcelFields } | null> {
+  const rows = await reader
     .select({ changes: auditLog.changes, metadata: auditLog.metadata })
     .from(auditLog)
     .where(and(

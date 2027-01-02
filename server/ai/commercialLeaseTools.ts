@@ -30,7 +30,7 @@
  * charge, computes NO percentage rent, moves NO money — the same posture
  * the route itself documents.
  */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   camExpensePools,
   camReconciliations,
@@ -38,6 +38,8 @@ import {
   rentalLeases,
 } from "@shared/schema";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import { camTenancy } from "@shared/rental/camTenancy";
+import { leasesOnProperty } from "../services/rental/leaseDirectory";
 import { currentLeaseRents } from "../services/rental/leaseRent";
 import { computePerSqftMetrics, type PerSqftMetrics } from "@shared/rental/perSqft";
 import type { RentScheduleStepInput } from "@shared/rental/rentEscalation";
@@ -263,10 +265,12 @@ export async function paxGetLeaseCamStatus(orgId: number, leaseId: unknown): Pro
     .from(camExpensePools)
     .where(and(eq(camExpensePools.organizationId, orgId), eq(camExpensePools.propertyId, lease.propertyId)))
     .orderBy(desc(camExpensePools.periodStart));
+  // A renewed tenant's statement is kept under one of their leases and answers for all of them.
+  const tenancy = camTenancy(lease, await leasesOnProperty(orgId, lease.propertyId));
   const reconciliations = await db
     .select()
     .from(camReconciliations)
-    .where(and(eq(camReconciliations.organizationId, orgId), eq(camReconciliations.leaseId, lease.id)))
+    .where(and(eq(camReconciliations.organizationId, orgId), inArray(camReconciliations.leaseId, tenancy.leases.map((l) => l.id))))
     .orderBy(desc(camReconciliations.generatedAt));
   const terms = shapeCommercialTerms(lease);
   const latest = reconciliations[0] ?? null;

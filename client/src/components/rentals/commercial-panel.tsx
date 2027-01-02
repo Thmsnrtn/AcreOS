@@ -90,7 +90,8 @@ interface CamPool {
 }
 
 interface CamReconciliation {
-  leaseId: string;
+  /** Every lease of the tenancy: a tenant who renewed has one statement, shown on each of their leases. */
+  leaseIds: string[];
   statementMarkdown: string | null;
   generatedAt: string | null;
   generatedBy: string | null;
@@ -524,7 +525,7 @@ function PoolRow({ pool, leaseId, poolsKey }: { pool: CamPool; leaseId: string; 
     },
   });
   const adds = pool.grossUpPct != null ? Number(pool.grossUpPct) : null;
-  const mine = q.data?.reconciliations.find((r) => r.leaseId === leaseId);
+  const mine = q.data?.reconciliations.find((r) => r.leaseIds.includes(leaseId));
   const kindLabel = POOL_KINDS.find(([k]) => k === pool.poolKind)?.[1] ?? pool.poolKind;
   return (
     <div className="rounded-md border border-border p-3 space-y-2 text-sm" data-testid={`commercial-pool-${pool.id}`}>
@@ -547,6 +548,7 @@ function PoolRow({ pool, leaseId, poolsKey }: { pool: CamPool; leaseId: string; 
           <p className="text-xs text-muted-foreground">
             {mine.generatedBy === "engine" ? "Computed by RangeMeridian" : "Entered by hand (not computed by RangeMeridian)"}
             {mine.generatedAt ? ` on ${mine.generatedAt.slice(0, 10)}` : ""} — frozen as generated.
+            {mine.leaseIds.length > 1 && " This tenant renewed, so the same statement shows on each of their leases."}
           </p>
           {mine.statementMarkdown && (
             <pre className="whitespace-pre-wrap text-xs bg-muted/40 rounded p-2 mt-1" data-testid="commercial-cam-statement">{mine.statementMarkdown}</pre>
