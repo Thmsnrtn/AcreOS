@@ -8,12 +8,13 @@ import { assertWritableLandStatus } from "../utils/landStatus";
 import { assertParentParcelInOrganization, assertParentParcelSharesOrganization } from "../utils/parentParcel";
 import { db } from "../db";
 import {
-  properties, deals, dueDiligenceChecklists,
+  properties, dueDiligenceChecklists,
   type Property, type InsertProperty,
 } from "@shared/schema";
 import { assertNotUnderLegalHold } from "../services/legalHold";
 import type { DatabaseStorage, PaginationOptions, PaginatedResult } from "../storage";
-import { deleteDealsWhere } from "./deleteDeals";
+import { deletePropertiesAndDeals } from "./deleteDeals";
+import type { DealsGoing } from "@shared/property/dealsGoing";
 import { LIST_READ_CAP, capListRead } from "./listCap";
 import { clock } from "../utils/clock";
 import { savedData } from "./paxNotes";
@@ -202,7 +203,7 @@ export const propertyRepo = {
     this: DatabaseStorage,
     id: number,
     organizationId: number,
-    options?: { cascadeDeals?: boolean },
+    options?: { cascadeDeals?: boolean; shown?: DealsGoing },
   ): Promise<void> {
     // Task 223: Soft delete — set status='deleted' on the property (and cascade soft-delete
     // dependent deals) so records are preserved for audit purposes.
@@ -212,15 +213,16 @@ export const propertyRepo = {
     // already soft-deleted the recorded sample deals itself via bulkDeleteDeals,
     // and every other deal on the parcel is the customer's — deleting the sample
     // parcel must not take them with it. Every other caller keeps the cascade.
+    // `shown`: what the person was told goes with it. If that has changed, the
+    // delete is refused (DealsGoingChanged) and nothing is written.
     await assertNotUnderLegalHold(organizationId, "property", id);
+    // Any deals tied to this property go too, so they also disappear from list views
+    if (options?.cascadeDeals !== false) return deletePropertiesAndDeals(organizationId, [id], options?.shown);
     await db.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })
       .where(and(eq(properties.id, id), eq(properties.organizationId, organizationId)));
     const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
     await withdrawListingsForUnheldProperty(organizationId, id, "deleted");
-    if (options?.cascadeDeals === false) return;
-    // Soft-delete any deals tied to this property so they also disappear from list views
-    await deleteDealsWhere(organizationId, eq(deals.propertyId, id));
   },
 
   async getPropertyCount(this: DatabaseStorage, orgId: number): Promise<number> {
@@ -228,7 +230,7 @@ export const propertyRepo = {
     return result?.count || 0;
   },
 
-  async bulkDeleteProperties(this: DatabaseStorage, orgId: number, ids: number[]): Promise<number> {
+  async bulkDeleteProperties(this: DatabaseStorage, orgId: number, ids: number[], shown?: DealsGoing): Promise<number> {
     if (ids.length === 0) return 0;
     // Only this org's own properties (DEFECT-0183). This HARD-deleted
     // diligence rows, listings and deals by the request's ids with no org
@@ -243,12 +245,7 @@ export const propertyRepo = {
     ).map((r) => r.id);
     if (owned.length === 0) return 0;
     for (const id of owned) await assertNotUnderLegalHold(orgId, "property", id);
-    await db.update(properties)
-      .set({ status: "deleted", updatedAt: clock.now() })
-      .where(and(eq(properties.organizationId, orgId), inArray(properties.id, owned)));
-    await deleteDealsWhere(orgId, inArray(deals.propertyId, owned));
-    const { withdrawListingsForUnheldProperty } = await import("../services/listingWithdrawal");
-    for (const id of owned) await withdrawListingsForUnheldProperty(orgId, id, "deleted");
+    await deletePropertiesAndDeals(orgId, owned, shown);
     return owned.length;
   },
 

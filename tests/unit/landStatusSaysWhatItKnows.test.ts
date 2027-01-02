@@ -259,6 +259,8 @@ describe("population: writers that bypass the repository cannot store an arbitra
     "server/storage/dealRepo.ts": "names-no-land-status",
     // Taking back what a close wrote (2026-12-28): properties.status, purchase and sold prices and dates only.
     "server/storage/parcelAtClose.ts": "names-no-land-status",
+    // Deleting properties with their deals (2027-01-01): properties.status only.
+    "server/storage/deleteDeals.ts": "names-no-land-status",
     // Closing a sale (2026-12-30): properties.status, sold price and date only.
     "server/storage/saleAtClose.ts": "names-no-land-status",
     // Pax notes: appends to dueDiligenceData.researchNotes only.

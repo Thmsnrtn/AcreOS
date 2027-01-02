@@ -1,4 +1,5 @@
 import { useState, useEffect, useId } from "react";
+import { WHERE_DELETED_LEADS_ARE } from "@shared/leads/deletedLeads";
 import { refusalMessage } from "@/lib/error-utils";
 import { Label } from "@/components/ui/label";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -103,12 +104,13 @@ export function SafeBulkDeleteDialog({
     onSuccess: (data) => {
       setLastDeletedIds(selectedIds);
       queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leads/deleted"] });
       onOpenChange(false);
       onSuccess?.(selectedIds);
       
       // Show toast with undo action
       toast({
-        title: "Leads moved to trash",
+        title: "Leads deleted",
         description: (
           <div className="flex items-center justify-between gap-4">
             <span>{data.message}</span>
@@ -117,7 +119,7 @@ export function SafeBulkDeleteDialog({
               size="sm"
               onClick={() => handleUndo(selectedIds)}
               className="shrink-0"
-              aria-label={`Undo — restore ${selectedIds.length} lead${selectedIds.length === 1 ? "" : "s"} from trash`}
+              aria-label={`Undo — restore ${selectedIds.length} lead${selectedIds.length === 1 ? "" : "s"}`}
               data-testid="button-undo-delete"
             >
               <Undo2 className="w-3 h-3 mr-1" aria-hidden="true" />
@@ -148,6 +150,7 @@ export function SafeBulkDeleteDialog({
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/leads/deleted"] });
       toast({
         title: "Leads restored",
         description: `${data.restoredCount} lead${data.restoredCount === 1 ? "" : "s"} restored.`,
@@ -156,7 +159,7 @@ export function SafeBulkDeleteDialog({
     onError: (error: Error) => {
       toast({
         title: "Couldn't restore leads",
-        description: `${error.message} — the leads are still in trash. You can try again or restore them manually from Trash.`,
+        description: `${refusalMessage(error)} The leads are still deleted. ${WHERE_DELETED_LEADS_ARE}`,
         variant: "destructive",
       });
     },
@@ -189,7 +192,7 @@ export function SafeBulkDeleteDialog({
               <div className="flex items-start gap-2 p-3 bg-acr-warn-soft dark:bg-acr-warn-soft/30 border border-acr-warn-soft dark:border-acr-warn-soft rounded-md">
                 <Info className="w-4 h-4 text-acr-warn dark:text-acr-warn mt-0.5 shrink-0" aria-hidden="true" />
                 <p className="text-sm text-acr-warn dark:text-acr-warn">
-                  These leads will be moved to trash and can be restored from there.
+                  They leave your lists. {WHERE_DELETED_LEADS_ARE}
                 </p>
               </div>
 
@@ -308,58 +311,4 @@ export function SafeBulkDeleteDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-// Hook for showing the undo toast after programmatic deletes
-export function useLeadUndoToast() {
-  const { toast } = useToast();
-  
-  const restoreMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      const res = await apiRequest("POST", "/api/leads/restore", { ids });
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.message || "Failed to restore leads");
-      }
-      return res.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
-      toast({
-        title: "Leads restored",
-        description: `${data.restoredCount} lead${data.restoredCount === 1 ? "" : "s"} restored.`,
-      });
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Couldn't restore leads",
-        description: `${error.message} — the leads are still in trash. You can try again or restore them manually from Trash.`,
-        variant: "destructive",
-      });
-    },
-  });
-
-  const showUndoToast = (deletedCount: number, deletedIds: number[]) => {
-    toast({
-      title: "Leads moved to trash",
-      description: (
-        <div className="flex items-center justify-between gap-4">
-          <span>{deletedCount} lead{deletedCount === 1 ? "" : "s"} moved to trash.</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => restoreMutation.mutate(deletedIds)}
-            className="shrink-0"
-            aria-label={`Undo — restore ${deletedCount} lead${deletedCount === 1 ? "" : "s"} from trash`}
-          >
-            <Undo2 className="w-3 h-3 mr-1" aria-hidden="true" />
-            Undo
-          </Button>
-        </div>
-      ),
-      duration: 10000,
-    });
-  };
-  
-  return { showUndoToast, isRestoring: restoreMutation.isPending };
 }

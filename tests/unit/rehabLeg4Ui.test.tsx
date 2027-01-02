@@ -222,6 +222,36 @@ describe("rehab page — change orders", () => {
   });
 });
 
+// 2027-01-01: the bin button deleted the line at once, whatever was recorded on it.
+describe("rehab page — deleting a line", () => {
+  const SPENT = { ...ITEMS[0], id: "septic", scope: "Septic repair", budgetCents: 0, spentCents: 680_000 };
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)); });
+  const confirm = () => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Delete line");
+  const deletes = () => vi.mocked(globalThis.fetch).mock.calls.filter(([, init]) => init?.method === "DELETE").map(([url]) => String(url));
+  beforeEach(() => { ITEMS.push(SPENT); });
+  afterEach(() => { ITEMS.pop(); });
+
+  it("asks first and names the money spent", async () => {
+    await renderPage();
+    await press(container.querySelector('[aria-label="Delete line Septic repair"]'));
+    expect(dialog()?.textContent).toContain("Delete Septic repair?");
+    expect(dialog()?.textContent).toContain("$6,800 spent is recorded on it.");
+    expect(deletes()).toEqual([]);
+    await press(confirm());
+    expect(deletes()).toEqual(["/api/rehab-line-items/septic"]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("a line with change orders can't be deleted, and the window says why", async () => {
+    h.orders = [{ ...ORDER_APPROVED, lineItemId: "septic" }, { ...ORDER_PROPOSED, lineItemId: "septic" }, ORDER_PROPOSED];
+    await renderPage();
+    await press(container.querySelector('[aria-label="Delete line Septic repair"]'));
+    expect(dialog()?.textContent).toContain("2 change orders are recorded on this line.");
+    expect(confirm()?.hasAttribute("disabled")).toBe(true);
+  });
+});
+
 describe("rehab page — exit decision", () => {
   it("before listing, says when the decision is recorded and offers no form", async () => {
     h.status = "demo";
