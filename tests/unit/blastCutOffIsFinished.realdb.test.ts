@@ -23,16 +23,23 @@ const H = vi.hoisted(() => ({
   now: 0,
   most: 0,
   answer: (_m: { to: string }): unknown => ({ success: true, messageId: "m" }),
+  /** Stands between a sender and the email service, to hold one sender while another works. */
+  between: null as null | ((m: { to: string }, send: () => Promise<any>) => Promise<any>),
 }));
 
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../server/auth", () => ({ isAuthenticated: (_q: unknown, _s: unknown, n: () => void) => n() }));
 vi.mock("../../server/middleware/getOrCreateOrg", () => ({ getOrCreateOrg: (_q: unknown, _s: unknown, n: () => void) => n() }));
 vi.mock("../../server/middleware/roleGuard", () => ({ requireRole: () => (_q: unknown, _s: unknown, n: () => void) => n() }));
-vi.mock("../../server/services/emailService", async (original) => ({
-  ...(await original<typeof import("../../server/services/emailService")>()),
-  counterpartyEmailIdentityStatus: vi.fn(async () => ({ canSend: true, ownSesCredentials: false, verifiedDomain: true })),
-}));
+vi.mock("../../server/services/emailService", async (original) => {
+  const real = await original<typeof import("../../server/services/emailService")>();
+  return {
+    ...real,
+    sendEmail: (m: Parameters<typeof real.sendEmail>[0]) =>
+      H.between ? H.between(m as { to: string }, () => real.sendEmail(m)) : real.sendEmail(m),
+    counterpartyEmailIdentityStatus: vi.fn(async () => ({ canSend: true, ownSesCredentials: false, verifiedDomain: true })),
+  };
+});
 
 const tag = `bco${Math.random().toString(36).slice(2, 10)}`;
 const MINUTE = 60_000;
@@ -122,6 +129,7 @@ describe.runIf(realDbAvailable)("a buyer blast cut off by a restart — real dat
     H.mails.length = 0;
     H.most = 0;
     H.answer = () => ({ success: true, messageId: "m" });
+    H.between = null;
   });
   afterAll(async () => {
     const { db } = await import("../../server/db");
@@ -260,6 +268,119 @@ describe.runIf(realDbAvailable)("a buyer blast cut off by a restart — real dat
     const res = await press(a);
     expect(res.body.blast.sentCount).toBe(1);
     expect((await people(res.body.blast.id)).map((r) => r.status)[1]).toBe("sent");
+  });
+
+  /*
+   * Two senders on one blast (2027-01-02): a slow first sender wakes while the
+   * finisher works on the same blast. Nobody was emailed twice, but a buyer who
+   * did get it could read "not sent", was left out of the two-a-week limit and
+   * could be emailed again in the next blast.
+   */
+  const send = async (a: Account, id: string) => (await import("../../server/services/wholesale/buyerBlastSend")).sendBlast(a.org, id);
+  const refusal = { success: false, error: "Address refused", errorType: "recipient_rejected", attempts: 1 };
+
+  it("an email the other sender has just sent reads as sent", async () => {
+    const a = await account(1);
+    const b = await cutOff(a);
+    H.between = async (_m, mail) => {
+      await mail(); // the other sender's, accepted a moment before this one asks
+      return { success: false, mayHaveBeenSent: true, retryable: false, error: "Outward action email.counterparty:x is already in flight." };
+    };
+    await send(a, b.id);
+    expect(H.mails).toHaveLength(1);
+    expect((await people(b.id))[0]).toMatchObject({ status: "sent", failure_reason: null, sent_at: expect.anything() });
+    expect(await blastNow(b.id)).toMatchObject({ status: "sent", sent_count: 1, failed_count: 0 });
+    const [buyer] = await q`SELECT engagement FROM buyer_profiles WHERE id = ${a.people[0].id}`;
+    expect(buyer.engagement?.lastContactDate).toBeTruthy();
+  });
+
+  it("one the other sender had refused says why in the provider's words", async () => {
+    const a = await account(1);
+    const b = await cutOff(a);
+    H.answer = () => refusal;
+    H.between = async (_m, mail) => {
+      await mail();
+      return { success: false, mayHaveBeenSent: true, retryable: false, error: "Outward action email.counterparty:x is already in flight." };
+    };
+    await send(a, b.id);
+    expect((await people(b.id))[0]).toMatchObject({ status: "failed", failure_reason: "Address refused" });
+  });
+
+  it("refused for one sender and accepted for the other, it reads as sent", async () => {
+    const a = await account(1);
+    const b = await cutOff(a);
+    H.answer = () => (H.mails.length === 1 ? refusal : { success: true, messageId: "m" });
+    let calls = 0;
+    H.between = async (_m, mail) => {
+      if (++calls === 1) {
+        await vi.waitFor(() => expect(calls).toBe(2), { timeout: 30_000, interval: 20 });
+        return mail();
+      }
+      await vi.waitFor(async () => expect((await people(b.id))[0].status).toBe("failed"), { timeout: 30_000, interval: 20 });
+      return mail();
+    };
+    await Promise.all([send(a, b.id), send(a, b.id)]);
+    expect(H.mails).toHaveLength(2);
+    expect((await people(b.id))[0]).toMatchObject({ status: "sent", failure_reason: null });
+    expect(await blastNow(b.id)).toMatchObject({ status: "sent", sent_count: 1, failed_count: 0 });
+  });
+
+  it("a blast closed while its sender held a few emails shows the ones that left, and keeps a later answer", async () => {
+    const a = await account(4);
+    const b = await cutOff(a);
+    let open = () => undefined as void;
+    const gate = new Promise<void>((done) => { open = done; });
+    H.answer = (m) => {
+      if (m.to === a.people[3].email) throw new Error("socket hang up");
+      return { success: true, messageId: "m" };
+    };
+    let held = 0;
+    H.between = async (m, mail) => {
+      held++;
+      await gate;
+      return m.to === a.people[2].email ? refusal : mail();
+    };
+    const sending = send(a, b.id);
+    await vi.waitFor(() => expect(held).toBe(4), { timeout: 30_000, interval: 20 });
+    await q`UPDATE properties SET status = 'deleted' WHERE id = ${a.property}`;
+    await finish();
+    expect((await people(b.id)).map((r) => r.status)).toEqual(["failed", "failed", "failed", "failed"]);
+    await q`UPDATE buyer_blast_recipients SET status = 'bounced' WHERE id = ${b.recipients[1]}`;
+    open();
+    await sending;
+    const rows = await people(b.id);
+    expect(rows.map((r) => r.status)).toEqual(["sent", "bounced", "failed", "unconfirmed"]);
+    expect(rows[0].failure_reason).toBeNull();
+    expect(rows[2].failure_reason).toMatch(/deleted/);
+    expect(await blastNow(b.id)).toMatchObject({ status: "sent", sent_count: 1, failed_count: 2 });
+  });
+
+  it("a doubt that the other sender has since settled doesn't come back", async () => {
+    const a = await account(1);
+    const b = await cutOff(a);
+    await claim(a, b.recipients[0], "in_flight");
+    await claim(a, "another-buyer", "ambiguous"); // a doubt about somebody else's email
+    const { pool } = await import("../../server/db");
+    const holder = await pool.connect();
+    try {
+      // The doubting sender has read "on its way" and waits to write it down; the other one is refused meanwhile.
+      await holder.query("BEGIN");
+      const me = (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
+      await holder.query("LOCK TABLE buyer_blast_recipients IN SHARE MODE");
+      const sending = send(a, b.id);
+      await vi.waitFor(async () => {
+        const { rows } = await holder.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [me]);
+        expect(rows).toHaveLength(1);
+      }, { timeout: 30_000, interval: 50 });
+      await holder.query("UPDATE outward_actions SET status = 'failed', last_error = 'Address refused' WHERE organization_id = $1 AND idempotency_key = $2", [a.org, `buyer-blast:${b.recipients[0]}`]);
+      await holder.query("UPDATE buyer_blast_recipients SET status = 'failed', failure_reason = 'Address refused' WHERE id = $1", [b.recipients[0]]);
+      await holder.query("COMMIT");
+      await sending;
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect((await people(b.id))[0]).toMatchObject({ status: "failed", failure_reason: "Address refused" });
   });
 
   it("pressing Send again while one is going out is refused, and the same press twice is one blast", async () => {

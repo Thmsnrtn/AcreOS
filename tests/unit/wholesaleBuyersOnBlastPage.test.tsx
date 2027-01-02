@@ -305,7 +305,7 @@ describe("what a blast says it did", () => {
     const recipients = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ buyerProfileId: n, name: `Buyer ${n}`, email: `b${n}@x.test`, matchScore: 90 }));
     on("POST", /blast-buyers$/, (body) =>
       body.dryRun
-        ? { body: { recipientCount: 7, recipients, declinedCount: 1, declined: [{ buyerProfileId: 9, name: "Nora No" }], suppressedCount: 0 } }
+        ? { body: { recipientCount: 7, recipients, declinedCount: 1, declined: [{ buyerProfileId: 9, name: "Nora No" }], suppressedCount: 0, noEmail: [{ buyerProfileId: 11, name: "Noel Nomail" }], otherFinancingCount: 2 } }
         : { status: 201, body: { recipientCount: 6, blast: { id: "b1", sentCount: 6, failedCount: 0, status: "sent" } } });
     await open();
     await click(q("new-blast-button"));
@@ -315,6 +315,8 @@ describe("what a blast says it did", () => {
     const preview = () => click(Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Preview") ?? null);
     await preview();
     expect(q("blast-declined")!.textContent).toBe("1 left out: this buyer said no to this propertyNora No");
+    expect(q("blast-no-email")!.textContent).toBe("1 left out: no email address on fileNoel Nomail");
+    expect(q("blast-other-financing")!.textContent).toBe('2 left out: not marked as cash buyersChoose "Any financing" above to include them.');
     const ticks = () => [...document.querySelectorAll<HTMLInputElement>('[data-testid^="blast-buyer-"]')];
     expect(ticks()).toHaveLength(7);
     expect(ticks()[6].closest("label")!.textContent).toContain("Buyer 7");
