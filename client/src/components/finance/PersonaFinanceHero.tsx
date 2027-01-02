@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { motion } from "@/lib/motion-features";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
@@ -15,6 +17,7 @@ import {
   type OriginatorMetrics,
   type ServicerBookMetrics,
 } from "@shared/notes/personaFinanceMetrics";
+import type { RentSnapshot } from "@shared/rental/rentSnapshot";
 import type { ProjectPnl } from "@shared/outcomes/projectPnl";
 import type { SaleBasis, SaleGroup } from "@shared/outcomes/saleProfit";
 import { useFinanceBookFigures } from "@/hooks/use-finance-book-figures";
@@ -27,6 +30,7 @@ import {
   Clock,
   Handshake,
   Hammer,
+  Home,
   Landmark,
   Lock,
   Wallet,
@@ -125,13 +129,25 @@ interface LotEconomicsSummary {
  *   subdivider     → Lot economics hero (wave V2, ruling #11): plans on file,
  *     lots allocated/sold, basis allocated vs recorded sale proceeds from
  *     /api/lots/economics-summary.
- *   fix_flipper / landlord → Project P&L hero.
+ *   landlord       → this month's rent from /api/landlord/dashboard, then the
+ *     Project P&L hero once a property has sold or is for sale.
+ *   fix_flipper    → Project P&L hero.
  *   land_investor / unknown → null (existing land hero stays).
  *
  * Each figure traces to a real stored column or shows an honest empty state —
  * never a fabricated number (money-surface honesty contract).
  */
 export function PersonaFinanceHero() {
+  const persona = usePersona();
+  return (
+    <>
+      {persona === "landlord" && <RentHero />}
+      <BookHero />
+    </>
+  );
+}
+
+function BookHero() {
   const persona = usePersona();
   const propertyPluralLabel = useTerm("entity.property.plural");
   const term = useVocabulary();
@@ -332,6 +348,9 @@ export function PersonaFinanceHero() {
   const uncosted = projects.salesWithoutPurchasePrice ?? 0;
   const [monthMain, ...monthRest] = projects.monthSales ?? [];
   const marginSales = projects.marginSales ?? null;
+  // A landlord who has sold nothing and lists nothing has no project to report.
+  const nothingToSell = projects.grossMarginPct === null && uncosted === 0 && !monthMain && projects.top.length === 0;
+  if (persona === "landlord" && nothingToSell) return null;
   const outsideMargin = projects.salesOutsideMargin ?? 0;
   return (
     <Card className="mb-6 glass-panel">
@@ -445,6 +464,69 @@ const SALE_BASIS: Record<SaleBasis, { title: string; caption: (g: SaleGroup) => 
     caption: (g) => `${plural(g.sales, "sale")} with no rehab project. Only the purchase price and any recorded closing costs are taken off.`,
   },
 };
+
+interface LandlordDashboard {
+  hasData: boolean;
+  rent?: RentSnapshot;
+}
+
+/** A landlord's month: rent in, rent charged, and what is late. */
+function RentHero() {
+  const q = useQuery<LandlordDashboard>({ queryKey: ["/api/landlord/dashboard"] });
+  if (q.isLoadingError) {
+    return (
+      <QueryErrorState
+        className="mb-6"
+        error={q.error}
+        onRetry={() => void q.refetch()}
+        isRetrying={q.isRefetching}
+        title="Couldn't load your rent"
+        testId="finance-rent-error"
+      />
+    );
+  }
+  if (!q.data) {
+    return (
+      <HeroFrame eyebrow="Rent" blurb="This month's rent, across your leases." icon={Home}>
+        <div className="grid grid-cols-3 gap-4" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-12 w-full" announce={i === 0} announceText="Loading your rent" />
+          ))}
+        </div>
+      </HeroFrame>
+    );
+  }
+  const { rent } = q.data;
+  const stats = rent && [
+    { id: "collected", label: "Collected this month", cents: rent.collectedCents, tone: "text-acr-pos", note: plural(rent.activeLeases, "active lease") },
+    { id: "billed", label: "Charged this month", cents: rent.billedCents, tone: "", note: rent.billedCents > 0 ? null : "No charges posted for this month yet" },
+    { id: "late", label: "Late", cents: rent.lateCents, tone: rent.lateCents > 0 ? "text-acr-neg" : "", note: rent.lateCents > 0 ? `On ${plural(rent.lateLeases, "lease")}, from any month` : "Nothing past its due date" },
+  ];
+  const held = rent && (rent.activeLeases > 0 || rent.lateCents > 0 || rent.collectedCents !== 0 || rent.billedCents !== 0);
+  return (
+    <HeroFrame eyebrow="Rent" blurb="This month's rent, across your leases." icon={Home}>
+      {held && stats ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {stats.map((s) => (
+            <div key={s.id}>
+              <p className="text-xs text-muted-foreground">{s.label}</p>
+              <p className={`text-2xl font-bold tabular-nums ${s.tone}`} data-testid={`text-rent-${s.id}`}>{usd(s.cents / 100, { noCents: s.cents % 100 === 0 })}</p>
+              {s.note && <p className="text-[11px] text-muted-foreground/80 mt-0.5">{s.note}</p>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground" data-testid="text-rent-empty">
+          No active lease on file yet. Add one and its rent shows here.
+        </p>
+      )}
+      <SampleExcludedNote sample={{ leases: rent?.sampleLeases }} testId="text-rent-sample-excluded" />
+      <Button asChild variant="outline" size="sm" className="mt-4">
+        <Link href="/rent-roll" data-testid="link-finance-rent-roll">Open rent roll</Link>
+      </Button>
+    </HeroFrame>
+  );
+}
 
 // ── Shared sub-pieces ────────────────────────────────────────────────────
 

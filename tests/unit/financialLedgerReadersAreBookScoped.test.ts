@@ -109,6 +109,7 @@ const LEDGER_FILES: Record<string, string> = {
   "server/services/outreachStopLoss.ts": "outreach mail/data spend read",
   "server/services/audit/detectors/taxReserveDetector.ts": "tax reserve detector revenue read",
   "server/services/mail/mailLane.ts": "house mail lane writer + org-scoped read-back",
+  "server/services/campaignMailProgress.ts": "what already came back of a campaign mailing's charge, by its own refund keys",
   "server/services/mail/mailRefundState.ts": "what came back of a mailing's credits, by its own refund keys",
 };
 

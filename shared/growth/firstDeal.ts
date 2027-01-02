@@ -7,7 +7,8 @@
  *   sent, no replies yet             → follow up with a second touch
  *   replies, no accepted offer       → answer the people who replied and make offers
  *   an accepted offer, not closed    → work the closing checklist for that deal
- *   a closed deal                    → done: the first deal is closed
+ *   a closed deal, or a lease or tax
+ *   certificate on file              → done: the first deal is behind them
  *
  * Every count is a count of rows (server/services/growth/firstDealProgram.ts
  * says which). Nothing is estimated, nothing is a benchmark, and no step is
@@ -38,6 +39,8 @@ export interface FirstDealState {
     dueDiligenceDone: boolean | null;
   };
   closedDealCount: number;
+  /** What they already hold that no closed deal here accounts for. */
+  holdings: { leases: number; certificates: number };
 }
 
 export interface ChecklistItem {
@@ -87,6 +90,20 @@ export function nextFirstDealStep(s: FirstDealState): FirstDealStep {
       ordinal: at("done"),
       title: "Your first deal is closed",
       detail: `${plural(s.closedDealCount, "closed deal")} on record. The program is complete.`,
+      cta: { label: "See it in Finance", href: "/finance" },
+    };
+  }
+  const held = [
+    s.holdings.leases > 0 ? plural(s.holdings.leases, "lease") : null,
+    s.holdings.certificates > 0 ? plural(s.holdings.certificates, "tax certificate") : null,
+  ].filter((h) => h !== null);
+  if (held.length > 0) {
+    return {
+      ...base,
+      step: "done",
+      ordinal: at("done"),
+      title: "You already hold your first deal",
+      detail: `${held.join(" and ")} on file. The program is complete.`,
       cta: { label: "See it in Finance", href: "/finance" },
     };
   }

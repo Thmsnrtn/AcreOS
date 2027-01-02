@@ -15,8 +15,11 @@
  *
  * It stops at the 28th because job_health_logs keeps 30 days: past that, the
  * success row could be gone and the month would look unrun.
+ *
+ * A second job runs once a day and emails the statements that did not go out
+ * the first time (services/periodicStatements/redelivery.ts).
  */
-import { and, eq, gte, or } from "drizzle-orm";
+import { and, eq, gte, inArray, or } from "drizzle-orm";
 import { jobHealthLogs } from "@shared/schema";
 import { db } from "../db";
 import { clock } from "../utils/clock";
@@ -104,5 +107,51 @@ export function startPeriodicStatementsMonthlyJob(): void {
     HOUR_MS,
     // Deploys closer together than an hour would otherwise never reach a tick.
     { initialDelayMs: 5 * 60 * 1000 },
+  );
+}
+
+/** Has the delivery run finished or failed within the last day? */
+async function deliveredToday(now: Date): Promise<boolean> {
+  const [row] = await db
+    .select({ id: jobHealthLogs.id })
+    .from(jobHealthLogs)
+    .where(
+      and(
+        eq(jobHealthLogs.jobName, "periodic_statement_delivery"),
+        inArray(jobHealthLogs.status, ["success", "failed"]),
+        gte(jobHealthLogs.runStartedAt, new Date(now.getTime() - RETRY_AFTER_MS)),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+async function redeliverForEveryLender(now: Date): Promise<void> {
+  const { redeliverStatements } = await import("../services/periodicStatements/redelivery");
+  const { orgsStillServiced } = await import("../services/borrower/servicingPhase");
+  let broke = 0;
+  for (const orgId of await orgsStillServiced(now)) {
+    try {
+      broke += await redeliverStatements(orgId, now);
+    } catch (err) {
+      broke += 1;
+      log(`statement delivery failed for org ${orgId}: ${err}`, "compliance");
+    }
+  }
+  if (broke > 0) throw new Error(`${broke} statement(s) or lender(s) could not be worked through`);
+}
+
+export function startPeriodicStatementDeliveryJob(): void {
+  trackInterval(
+    () => {
+      const now = clock.now();
+      deliveredToday(now)
+        .then((done) => (done ? null : withJobLock("periodic_statement_delivery", TTL_SECONDS, () => redeliverForEveryLender(now))))
+        .catch((err: unknown) => {
+          log(`statement delivery job failed: ${err instanceof Error ? err.message : String(err)}`, "compliance");
+        });
+    },
+    HOUR_MS,
+    { initialDelayMs: 15 * 60 * 1000 },
   );
 }

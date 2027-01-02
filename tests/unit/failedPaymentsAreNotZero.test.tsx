@@ -35,6 +35,11 @@ vi.mock("@/lib/queryClient", async (importOriginal) => {
   });
   return { ...actual, queryClient: h.client, fetchJsonArray: read };
 });
+const P = vi.hoisted(() => ({ persona: "land_investor" }));
+vi.mock("@/hooks/use-persona", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-persona")>()),
+  usePersona: () => P.persona,
+}));
 vi.mock("@clerk/react", () => ({
   useClerk: () => ({ signOut: vi.fn(), session: null, loaded: true }),
   useAuth: () => ({ isLoaded: true, isSignedIn: true, userId: "u1", getToken: async () => null, signOut: vi.fn() }),
@@ -156,6 +161,33 @@ describe("a loan's drawer on Finance", () => {
     expect(total()).toBe("Total paid: $0.00");
     expect(text()).toContain("No payments recorded yet.");
     expect(at(ERROR)).toBeNull();
+  });
+});
+
+describe("Finance's four note totals", () => {
+  afterEach(() => {
+    P.persona = "land_investor";
+  });
+  const openFinance = (notes: unknown[]) => {
+    h.routes["/api/notes"] = ok(notes);
+    return open("/finance", <FinancePage />, () => expect(h.client.isFetching({ queryKey: ["/api/notes"] })).toBe(0));
+  };
+
+  it("show to a landlord only once they carry a note", async () => {
+    P.persona = "landlord";
+    await openFinance([]);
+    await settle();
+    expect(at("text-active-notes")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    h.client.clear();
+    await openFinance([LOAN]);
+    await vi.waitFor(async () => { await settle(20); expect(at("text-active-notes")).not.toBeNull(); }, { timeout: 20_000 });
+  });
+
+  it("always show to someone who carries notes for a living", async () => {
+    await openFinance([]);
+    await vi.waitFor(async () => { await settle(20); expect(at("text-active-notes")).not.toBeNull(); }, { timeout: 20_000 });
   });
 });
 

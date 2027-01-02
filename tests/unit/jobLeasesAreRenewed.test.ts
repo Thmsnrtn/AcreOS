@@ -28,7 +28,10 @@
  * idempotent: true — storage and timers fully faked.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stripComments } from "../helpers/stripComments";
 
 const acquire = vi.hoisted(() => vi.fn(async () => true));
 const release = vi.hoisted(() => vi.fn(async () => {}));
@@ -131,5 +134,60 @@ describe("a held lease is re-extended while its body runs", () => {
       "a caller that lost the race is beating anyway — it would eventually take " +
         "the lease out from under the machine that won it",
     ).toBe(afterRun);
+  });
+});
+
+describe("a process that is stopping (2027-01-01)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    acquire.mockReset().mockImplementation(async () => true);
+    release.mockReset().mockImplementation(async () => {});
+  });
+
+  it("starts no more locked jobs, and can see the ones still running", async () => {
+    const { withJobLock, getRunningLockedJobs } = await import("../../server/utils/jobRuntime");
+    const { beginShutdown } = await import("../../server/utils/shutdown");
+    let finish: () => void = () => {};
+    const body = new Promise<void>((r) => (finish = r));
+    const running = withJobLock("mail_flush", 60, () => body);
+    await vi.waitFor(() => expect(getRunningLockedJobs()).toEqual(["mail_flush"]));
+    beginShutdown();
+    const late = vi.fn(async () => "ran");
+    expect(await withJobLock("late", 60, late)).toBeNull();
+    expect(late).not.toHaveBeenCalled();
+    expect(acquire).toHaveBeenCalledTimes(1);
+    finish();
+    await running;
+    expect(getRunningLockedJobs()).toEqual([]);
+  });
+
+  it("the same job running twice here is waited for until both are done", async () => {
+    const { withJobLock, getRunningLockedJobs } = await import("../../server/utils/jobRuntime");
+    const finish: Array<() => void> = [];
+    const body = () => new Promise<void>((r) => void finish.push(r));
+    const runs = [withJobLock("twice", 60, body), withJobLock("twice", 60, body)];
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[0]();
+    await runs[0];
+    expect(getRunningLockedJobs()).toEqual(["twice"]);
+    finish[1]();
+    await runs[1];
+    expect(getRunningLockedJobs()).toEqual([]);
+  });
+
+  it("a job that fails, and a lock that will not be given back, are not waited for", async () => {
+    const { withJobLock, getRunningLockedJobs } = await import("../../server/utils/jobRuntime");
+    release.mockRejectedValueOnce(new Error("no database"));
+    await expect(withJobLock("broken", 60, async () => Promise.reject(new Error("no")))).rejects.toThrow();
+    expect(getRunningLockedJobs()).toEqual([]);
+  });
+
+  it("the worker says it is stopping before it waits, and waits for those jobs", () => {
+    const worker = stripComments(readFileSync(resolve(__dirname, "../../server/worker.ts"), "utf8"));
+    const body = worker.slice(worker.indexOf("async function shutdown("));
+    expect(body.indexOf("beginShutdown();")).toBeGreaterThan(0);
+    expect(body.indexOf("beginShutdown();")).toBeLessThan(body.indexOf("SHUTDOWN_GRACE_MS"));
+    expect(body).toMatch(/jobsRunning = \(\) => \[\.\.\.scheduledInFlight\(\), \.\.\.getRunningLockedJobs\(\)\]/);
+    expect(body).toMatch(/while \([^{]*jobsRunning\(\)\.length > 0/);
   });
 });

@@ -418,6 +418,9 @@ export const mailShipments = pgTable("mail_shipments", {
   // or 'pool' (another provider, credit pool). The flusher sends only through
   // the provider and lane it was funded for. NULL for rows queued before this.
   fundingLane: text("funding_lane"),
+  // When the worker last touched this mailing while sending it (migration
+  // 0340). Old enough, no worker is on it, and the next run takes it over.
+  sendingSince: timestamp("sending_since", { withTimezone: true }),
 }, (table) => [
   index("mail_shipments_org_status_idx").on(table.organizationId, table.status),
   index("mail_shipments_leaves_at_idx").on(table.leavesAt),
@@ -442,6 +445,12 @@ export const mailShipmentPieces = pgTable("mail_shipment_pieces", {
   // suppressed (the lead opted out or was removed during the hold — never sent)
   status: text("status").notNull().default("pending"),
   providerPieceId: text("provider_piece_id"),
+  // Set just before the piece is handed to the provider (migration 0340). Still
+  // 'pending' with this set = its answer was lost, and it may be printed.
+  handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+  // Accepted, pre-paid, and cost RangeMeridian nothing (migration 0340): its
+  // share of the charge comes back when the mailing ends, whichever run ends it.
+  unbilled: boolean("unbilled").notNull().default(false),
   printedAt: timestamp("printed_at", { withTimezone: true }),
   inTransitAt: timestamp("in_transit_at", { withTimezone: true }),
   expectedDeliveryAt: timestamp("expected_delivery_at", { withTimezone: true }),

@@ -402,7 +402,7 @@ export function TeamChatPanel() {
 
   function displayName(userId: string): string {
     const m = memberByUserId.get(userId);
-    return m?.displayName ?? m?.email ?? userId.slice(0, 8);
+    return m?.displayName || m?.email || "Team member";
   }
 
   const activeConv = [...channels, ...dms].find(c => c.id === activeConvId);

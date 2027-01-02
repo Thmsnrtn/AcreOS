@@ -11,6 +11,10 @@ export function creditsReturnedWords(returned: CreditsReturned | null): string |
   return null;
 }
 
+/** Said when our sender was cut off while handing pieces over. The counts beside it say how many. */
+export const PRINTING_UNKNOWN =
+  "Our sender was interrupted while handing this mailing to the mail provider, so we can't tell whether the rest was printed. It was not sent again, and what it cost was not returned.";
+
 /** Every sentence of ours about a mailing that stopped says one of these. A provider's or a database's text never does. */
 const WE_WROTE_IT = /nothing was (?:mailed|charged|quoted)|Settings → /i;
 
@@ -19,6 +23,7 @@ function plainCause(cause: string): string {
     .replace(/^MailRouter\.route: (every viable provider failed\. Last error: )?/, "")
     .replace(/^Failed to send (?:letter|postcard): /, "")
     .trim();
+  if (text === PRINTING_UNKNOWN) return text;
   if (WE_WROTE_IT.test(text)) return /[.!?]$/.test(text) ? text : `${text}.`;
   if (/^no (viable provider|providers available)/.test(text)) return "No mail provider could take this mailing.";
   // The commonest refusal, and one the customer can fix.

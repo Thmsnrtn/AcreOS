@@ -98,7 +98,7 @@ function ConversationList({
     const otherParticipants = conv.participantIds?.filter(id => id !== currentUserId) || [];
     const names = otherParticipants.map(id => {
       const member = teamMembers.find(m => m.userId === id);
-      return member?.displayName || "Unknown";
+      return member?.displayName || "Team member";
     });
     
     return names.length > 0 ? names.join(", ") : "Direct message";
@@ -330,7 +330,7 @@ function ChatView({
     const otherParticipants = conversation.participantIds?.filter(id => id !== currentUserId) || [];
     const names = otherParticipants.map(id => {
       const member = teamMembers.find(m => m.userId === id);
-      return member?.displayName || "Unknown";
+      return member?.displayName || "Team member";
     });
     
     return names.length > 0 ? names.join(", ") : "Direct message";
@@ -339,7 +339,7 @@ function ChatView({
   const getSenderName = (senderId: string) => {
     if (senderId === currentUserId) return "You";
     const member = teamMembers.find(m => m.userId === senderId);
-    return member?.displayName || "Unknown";
+    return member?.displayName || "Team member";
   };
 
   const getInitials = (name: string) => {

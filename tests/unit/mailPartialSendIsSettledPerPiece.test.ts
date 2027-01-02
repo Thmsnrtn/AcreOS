@@ -77,14 +77,21 @@ vi.mock("../../server/db", () => ({
     }),
     update: (t: { __t: string }) => ({
       set: (v: Record<string, unknown>) => ({
-        where: async (cond: unknown) => {
+        // 2027-01-01: ending a mailing asks for the rows it wrote, and ends only the pieces still pending.
+        where: (cond: unknown) => {
+          const write = async () => {
           if (t.__t === "pieces") {
             if (S.failWriteBack && v.status === "sent") throw new Error("connection reset during write-back");
             const id = eqVal(cond, T.mailShipmentPieces.id);
-            for (const p of S.pieces) if (id === undefined || p.id === id) Object.assign(p, v);
+            const only = eqVal(cond, T.mailShipmentPieces.status);
+            for (const p of S.pieces) if ((id === undefined || p.id === id) && (only === undefined || p.status === only)) Object.assign(p, v);
           } else if (t.__t === "ships") {
             Object.assign(S.ship, v);
           }
+          return [{ id: 1 }];
+          };
+          const written = write();
+          return Object.assign(written, { returning: () => written });
         },
       }),
     }),

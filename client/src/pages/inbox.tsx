@@ -5,7 +5,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Sidebar, useSidebarCollapsed } from "@/components/layout-sidebar";
 import "./today.css";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { ApiError, queryClient, apiRequest, generateIdempotencyKey } from "@/lib/queryClient";
 import { refusalMessage } from "@/lib/error-utils";
 import { plainTextToHtml } from "@shared/outreach/plainTextHtml";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
@@ -70,6 +70,17 @@ type UnifiedItem = {
   timestamp: Date;
 };
 
+/**
+ * One key for the words being sent. Pressing Send again with the same words
+ * carries the same key, so a first try that did go out is not sent twice.
+ */
+type SendKey = { key: string; text: string };
+const keyFor = (held: SendKey | null, text: string): SendKey =>
+  held?.text === text ? held : { key: generateIdempotencyKey(), text };
+/** The request left and no answer came back (or only a broken one): it may have been sent. */
+const answerNeverCame = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
+const NOT_HEARD = { title: "We didn't hear back", variant: "destructive" } as const;
+
 /** An unsent email reply, and what is still being done for it. */
 type ReplyDraft = {
   text: string;
@@ -80,12 +91,15 @@ type ReplyDraft = {
   autoDrafted: boolean;
   drafting: boolean;
   sending: boolean;
+  sendKey: SendKey | null;
+  /** A try that may have gone out: asks before sending the same words again. */
+  maybeSent: boolean;
 };
-const EMPTY_REPLY: ReplyDraft = { text: "", open: false, attribution: null, error: null, autoDrafted: false, drafting: false, sending: false };
+const EMPTY_REPLY: ReplyDraft = { text: "", open: false, attribution: null, error: null, autoDrafted: false, drafting: false, sending: false, sendKey: null, maybeSent: false };
 
 /** An unsent text message. */
-type TextDraft = { text: string; sending: boolean };
-const EMPTY_TEXT: TextDraft = { text: "", sending: false };
+type TextDraft = { text: string; sending: boolean; sendKey: SendKey | null };
+const EMPTY_TEXT: TextDraft = { text: "", sending: false, sendKey: null };
 
 function getInitials(name?: string | null, email?: string | null): string {
   if (name) {
@@ -490,21 +504,23 @@ function EmailMessageDetail({
   const restoreMutation = useRestoreEmail(onBack);
 
   const sendReplyMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (sendKey: SendKey) => {
       const res = await apiRequest("POST", "/api/send-email", {
         to: message.senderEmail,
         subject: `Re: ${message.subject || "(No subject)"}`,
-        text: replyText,
-        html: plainTextToHtml(replyText),
+        text: sendKey.text,
+        html: plainTextToHtml(sendKey.text),
         inReplyToMessageId: message.messageId,
         // The lead this reply belongs to: their next answer comes back to them.
         leadId: message.leadId ?? undefined,
-      });
+      }, { idempotencyKey: sendKey.key });
       return res.json();
     },
-    onMutate: () => changeDraft((d) => ({ ...d, sending: true })),
-    onSuccess: () => {
+    onMutate: (sendKey) => changeDraft((d) => ({ ...d, sending: true, sendKey, maybeSent: false })),
+    onSettled: () => {
       if (message.leadId) queryClient.invalidateQueries({ queryKey: [`/api/leads/${message.leadId}/emails`] });
+    },
+    onSuccess: () => {
       toast({
         title: "Reply sent",
         description: "Your reply has been sent successfully.",
@@ -512,7 +528,13 @@ function EmailMessageDetail({
       changeDraft(() => ({ ...EMPTY_REPLY, autoDrafted: true }));
     },
     onError: (error: Error) => {
-      changeDraft((d) => ({ ...d, sending: false }));
+      const maybeSent = error instanceof ApiError && error.status === 409;
+      changeDraft((d) => ({ ...d, sending: false, maybeSent }));
+      if (maybeSent) return;
+      if (answerNeverCame(error)) {
+        toast({ ...NOT_HEARD, description: "Your reply may have been sent. Your draft is still here. Press Send again to check: it won't go out twice." });
+        return;
+      }
       toast({
         title: "Couldn't send reply",
         description: `${refusalMessage(error)} Your draft is still here.`,
@@ -757,7 +779,7 @@ function EmailMessageDetail({
                     {Verbs.CANCEL}
                   </Button>
                   <Button
-                    onClick={() => sendReplyMutation.mutate()}
+                    onClick={() => sendReplyMutation.mutate(keyFor(draft.sendKey, replyText))}
                     disabled={!replyText.trim() || draft.sending}
                     data-testid="button-send-reply"
                   >
@@ -786,6 +808,15 @@ function EmailMessageDetail({
           setPendingArchive(false);
         }}
         isLoading={archiveMutation.isPending}
+      />
+      <ConfirmDialog
+        open={draft.maybeSent}
+        onOpenChange={(open) => { if (!open) changeDraft((d) => ({ ...d, maybeSent: false })); }}
+        title="Send it again?"
+        description={`Your reply may already have reached ${message.senderEmail}, and we can't tell. If it did, sending again means they get it twice.`}
+        confirmLabel="Send again"
+        variant="default"
+        onConfirm={() => sendReplyMutation.mutate(keyFor(null, replyText))}
       />
     </div>
   );
@@ -823,29 +854,40 @@ function SMSConversationDetail({
   }, [isMessagesError, toast]);
 
   const sendSmsMutation = useMutation({
-    mutationFn: async () => {
-      if (!lead?.id) throw new Error("No lead associated with this conversation");
+    mutationFn: async (sendKey: SendKey) => {
+      if (!lead?.id) throw new ApiError(404, "No lead associated with this conversation", null);
       const res = await apiRequest("POST", `/api/leads/${lead.id}/sms`, {
-        message: newMessage,
-      });
+        message: sendKey.text,
+      }, { idempotencyKey: sendKey.key });
       return res.json();
     },
-    onMutate: () => changeDraft((d) => ({ ...d, sending: true })),
+    onMutate: (sendKey) => changeDraft((d) => ({ ...d, sending: true, sendKey })),
+    // After a lost answer too: a text that did go out then shows above the box.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/conversations", conversation.id, "messages"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/conversations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/inbox/unified"] });
+    },
     onSuccess: () => {
       toast({
         title: "SMS sent",
         description: "Your message has been sent successfully.",
       });
       changeDraft(() => EMPTY_TEXT);
-      queryClient.invalidateQueries({ queryKey: ["/api/conversations", conversation.id, "messages"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/conversations"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/inbox/unified"] });
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       changeDraft((d) => ({ ...d, sending: false }));
+      if (error instanceof ApiError && error.body?.error === "IDEMPOTENCY_IN_PROGRESS") {
+        toast({ title: "Still sending", description: "Your first try is still going out. Your message is still here. Give it a minute, then press Send again: it won't go out twice." });
+        return;
+      }
+      if (answerNeverCame(error)) {
+        toast({ ...NOT_HEARD, description: "Your text may have been sent. If it isn't in the conversation in a minute, press Send again." });
+        return;
+      }
       toast({
         title: "Couldn't send SMS",
-        description: `${error.message || "Network error"} — your message draft is preserved. Try again or check the SMS provider status.`,
+        description: `${refusalMessage(error)} Your message is still here.`,
         variant: "destructive",
       });
     },
@@ -988,7 +1030,7 @@ function SMSConversationDetail({
             data-testid="input-sms-message"
           />
           <Button
-            onClick={() => sendSmsMutation.mutate()}
+            onClick={() => sendSmsMutation.mutate(keyFor(draft.sendKey, newMessage))}
             disabled={!newMessage.trim() || draft.sending || !lead?.id}
             data-testid="button-send-sms"
             aria-label="Send SMS"

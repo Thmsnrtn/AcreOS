@@ -23,6 +23,7 @@ export interface LeftOut {
 }
 
 const NAMES_SHOWN = 10;
+const RECENT_DAYS = 90;
 
 export function addLeftOut(list: LeftOut[], reason: string, who: { firstName?: string | null; lastName?: string | null } | null): void {
   let row = list.find((r) => r.reason === reason);
@@ -45,7 +46,7 @@ export function leftOutSentence(list: readonly LeftOut[]): string {
  */
 export function notMailedReason(err: unknown, unconfirmed: boolean): string {
   if (unconfirmed) {
-    return "The mail service did not answer, so this one may have been mailed. Check the mailing history before mailing it again";
+    return `The mail service did not answer, so this one may have been mailed. It is left out of new mailings for ${RECENT_DAYS} days`;
   }
   if (err instanceof ProviderNotContactedError) return `Not mailed: ${err.message.replace(/\.$/, "")}`;
   const text = err instanceof Error ? err.message : "";
@@ -54,7 +55,6 @@ export function notMailedReason(err: unknown, unconfirmed: boolean): string {
     : "Not mailed: the mail service refused this piece";
 }
 
-const RECENT_DAYS = 90;
 const DEDUPE_REASON: Record<keyof PreMailDedupeResult["skipped"], string> = {
   doNotContact: "Asked not to be mailed",
   missingAddress: "No complete mailing address",

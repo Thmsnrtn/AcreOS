@@ -51,7 +51,8 @@ import { eq, sql } from "drizzle-orm";
 import { logger } from "./utils/logger";
 import { runWithRestoredTraceContext } from "./utils/queueTraceContext";
 import { initSentry, Sentry } from "./utils/sentry";
-import { instanceId } from "./utils/jobRuntime";
+import { getRunningLockedJobs, instanceId } from "./utils/jobRuntime";
+import { beginShutdown } from "./utils/shutdown";
 import { requireEncryptionKey } from "./utils/validateEnv";
 import { bootWorkerRuntimeSync, bootWorkerRuntimeAsync } from "./workerBoot";
 // Founder Autopilot — the Solene founder-ops dispatch consumer. Separate queue
@@ -727,6 +728,7 @@ async function runSoleneDispatchLoop(): Promise<void> {
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
+  beginShutdown();
   logger.info(`[worker] received ${signal} — draining (inFlight=${inFlight})`);
 
   // Tier 1H: stop the scheduled-job runners from firing NEW ticks, then
@@ -746,12 +748,15 @@ async function shutdown(signal: string): Promise<void> {
     clearInterval(handle);
   }
 
+  // Jobs on their own timer (trackInterval + withJobLock), the mail sender among them.
+  const jobsRunning = () => [...scheduledInFlight(), ...getRunningLockedJobs()];
+
   const deadline = clock.nowMs() + SHUTDOWN_GRACE_MS;
-  while ((inFlight > 0 || soleneInFlight > 0 || scheduledInFlight().length > 0) && clock.nowMs() < deadline) {
+  while ((inFlight > 0 || soleneInFlight > 0 || jobsRunning().length > 0) && clock.nowMs() < deadline) {
     await new Promise((r) => setTimeout(r, 250));
   }
 
-  const stillRunning = scheduledInFlight();
+  const stillRunning = jobsRunning();
   if (inFlight > 0 || soleneInFlight > 0 || stillRunning.length > 0) {
     logger.warn(
       `[worker] grace expired with ${inFlight} outbox job(s), ${soleneInFlight} dispatch(es), and ${stillRunning.length} scheduled job(s) [${stillRunning.join(", ")}] still in flight; exiting anyway`,

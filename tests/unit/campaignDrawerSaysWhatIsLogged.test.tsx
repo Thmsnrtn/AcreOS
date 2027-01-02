@@ -42,6 +42,7 @@ beforeEach(() => {
       : /\/api\/campaigns(\?|$)/.test(url) ? list
       : url.includes("/api/campaigns/") ? []
       : url.includes("/api/me/permissions") ? { role: "owner", permissions: { canCreateCampaign: true } }
+      : url.includes("/api/mailing-orders") ? []
       : url.includes("/api/leads") ? { data: [], total: 0 }
       : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });

@@ -107,6 +107,7 @@ import {
   legalHoldRefusalDetails,
 } from "./services/legalHoldError";
 import { ownTenantErasureSubject } from "./services/privacy/dsarActionGate";
+import { rentSnapshot } from "./services/rental/rentSnapshot";
 import { correctDepositAmounts, DEPOSIT_ROLE_REFUSAL, logDepositCorrected } from "./services/rental/depositAmount";
 import { getUserPermissionContext, isAdminOrAbove } from "./utils/permissions";
 
@@ -1726,42 +1727,10 @@ export function registerRentalRoutes(app: Express): void {
       const orgId = getOrganizationId(req);
 
       const today = zoneTodayIso(req.organization?.timezone);
-      const monthStartStr = `${today.slice(0, 7)}-01`;
       const in30DaysStr = addDaysIso(today, 30);
 
-      // Active leases count.
-      const leasesActive = await db.execute(sql`
-        SELECT COUNT(*) AS c FROM rental_leases
-        WHERE organization_id = ${orgId} AND status = 'active'
-      `);
-      const activeLeases = Number((leasesActive.rows?.[0]?.c) ?? 0);
-
-      if (activeLeases === 0) return res.json({ hasData: false });
-
-      // MTD rent collected.
-      const collectedRow = await db.execute(sql`
-        SELECT COALESCE(SUM(amount_cents), 0) AS total FROM rent_payments
-        WHERE organization_id = ${orgId}
-          AND received_at >= ${monthStartStr}::date
-      `);
-      const mtdCollected = Number((collectedRow.rows?.[0]?.total) ?? 0);
-
-      // MTD billed.
-      const billedRow = await db.execute(sql`
-        SELECT COALESCE(SUM(amount_cents), 0) AS total FROM rent_charges
-        WHERE organization_id = ${orgId}
-          AND charged_for_month = ${monthStartStr}::date
-      `);
-      const mtdBilled = Number((billedRow.rows?.[0]?.total) ?? 0);
-
-      // Late count.
-      const lateRow = await db.execute(sql`
-        SELECT COUNT(*) AS c FROM rent_charges
-        WHERE organization_id = ${orgId}
-          AND balance_cents > 0
-          AND due_date < ${today}::date
-      `);
-      const lateCount = Number((lateRow.rows?.[0]?.c) ?? 0);
+      const rent = await rentSnapshot(orgId, today);
+      if (!rent) return res.json({ hasData: false });
 
       // Maintenance open.
       const maintOpenRow = await db.execute(sql`
@@ -1784,13 +1753,8 @@ export function registerRentalRoutes(app: Express): void {
 
       return res.json({
         hasData: true,
-        activeLeases,
-        rent: {
-          mtdCollectedCents: mtdCollected,
-          mtdBilledCents: mtdBilled,
-          mtdCollectedPct: mtdBilled > 0 ? Math.round((mtdCollected / mtdBilled) * 100) : 0,
-          lateCount,
-        },
+        activeLeases: rent.activeLeases,
+        rent,
         maintenanceOpenCount: maintOpen,
         expiringNext30Count: expiringCount,
       });

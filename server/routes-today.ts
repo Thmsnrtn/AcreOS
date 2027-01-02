@@ -71,7 +71,11 @@ import { livePropertyById, orgHasLiveProperty, staleListedProperties } from "./s
 
 import { ACTIVE_DEAL_STATUSES, TERMINAL_LEAD_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { clock } from "./utils/clock";
-import { orgToday } from "./utils/orgToday";
+import { orgToday, orgTodayIso } from "./utils/orgToday";
+import { resolveOrgTimeZone } from "./utils/orgTimeZone";
+import { longDate } from "@shared/dates/calendar";
+import { recordedDay } from "@shared/dates/periods";
+import { rentSnapshot } from "./services/rental/rentSnapshot";
 import { buildPaxPriorities } from "./services/today/paxPriorities";
 import { linkToObservedRecord } from "./services/today/observedRecordLink";
 import { acquiredBookToday, type AcquiredBookToday } from "./services/finance/acquiredBook";
@@ -134,6 +138,11 @@ interface DecisionItem {
   // Urgency class set by the gather site that owns the underlying signal.
   // Absent → classified "routine" by the comparator (never upgraded).
   urgency?: QueueUrgency;
+  /**
+   * A prompt about the state of the book ("40 leads with no activity") with no
+   * one event behind it. Done or Dismiss rests it for STANDING_REST_DAYS.
+   */
+  standing?: true;
 }
 
 /** Honest classification: an item is only as urgent as its builder could prove. */
@@ -164,6 +173,10 @@ export function compareQueueItems(
 
 // Snooze duration for the "Snooze 3d" inline action (Maren CPO #2).
 const SNOOZE_DAYS = 3;
+/** How long Done or Dismiss rests a standing prompt. */
+const STANDING_REST_DAYS = 30;
+/** Counts of the whole book: dismissed for a while, not for good. */
+const STANDING_ALERT_TYPES: ReadonlySet<string> = new Set(["stale_leads", "stuck_deals", "stale_avm"]);
 
 const alertHrefByType: Record<string, string> = {
   ...Object.fromEntries(Object.entries(ACCOUNT_ALERT_LINKS).map(([t, l]) => [t, l.href])),
@@ -188,12 +201,24 @@ function daysAgo(days: number, from: Date) {
   return new Date(from.getTime() - days * DAY_MS);
 }
 
+/**
+ * An item's id: the record, then the day of the event that raised it. Done and
+ * Dismiss are kept by this id, so they hide that event and no later one. An id
+ * that named only the record hid a note's July payment because its February
+ * one had been handled.
+ */
+export function eventId(record: string, event: Date | string | null | undefined): string {
+  const at = event ? new Date(event) : null;
+  return at && Number.isFinite(at.getTime()) ? `${record}.${at.toISOString().slice(0, 10)}` : record;
+}
+
 // ── Inline-action derivation (Maren CPO #2) ─────────────────────────────────
 // Every queue item is now inline-resolvable (Done / Snooze / Dismiss). On TOP
 // of that, follow-up-shaped items get a "Pax, draft the follow-up" affordance
 // when we can extract the underlying lead/deal id from the synthetic item id.
 //
-// The synthetic ids the queue builder emits and the lead id they carry:
+// The synthetic ids the queue builder emits and the lead id they carry (each
+// may end in ".<day>", see eventId):
 //   stale-lead-<leadId>        (pax-noticed)
 //   ai-follow-up-<leadId>      (ai-queue)
 //   suggest-stale-<leadId>     (pax-suggests)
@@ -219,9 +244,11 @@ export function deriveInlineAction(item: Pick<DecisionItem, "id">): InlineAction
 // ── Inline-resolution state machine (Maren CPO #2) ──────────────────────────
 // The two pure halves of the resolver, extracted for direct unit testing:
 //   • resolveActionToState: the PATCH body's action → persisted (status,
-//     snoozedUntil). "snooze" hides for SNOOZE_DAYS; done/dismiss are permanent.
+//     snoozedUntil). "snooze" hides for SNOOZE_DAYS; done/dismiss hold for
+//     as long as the item is the same event (eventId).
 //   • isQueueItemHidden: given a persisted state row + now, should the GET
-//     payload subtract this item? done/dismissed always; snoozed only while the
+//     payload subtract this item? done/dismissed always, except a standing
+//     prompt, which comes back after STANDING_REST_DAYS; snoozed only while the
 //     snooze window is still in the future (so the item re-surfaces after).
 export type ResolveAction = "done" | "snooze" | "dismiss";
 export interface QueueResolveState {
@@ -237,11 +264,15 @@ export function resolveActionToState(action: ResolveAction, now: Date): QueueRes
 }
 
 export function isQueueItemHidden(
-  state: { status: string; snoozedUntil: Date | string | null } | undefined,
+  state: { status: string; snoozedUntil: Date | string | null; updatedAt?: Date | string | null } | undefined,
   now: Date,
+  standing = false,
 ): boolean {
   if (!state) return false;
-  if (state.status === "done" || state.status === "dismissed") return true;
+  if (state.status === "done" || state.status === "dismissed") {
+    if (!standing || !state.updatedAt) return true;
+    return new Date(state.updatedAt).getTime() > daysAgo(STANDING_REST_DAYS, now).getTime();
+  }
   if (state.status === "snoozed") {
     return !!state.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   }
@@ -479,6 +510,7 @@ async function gatherPaxPriorities(orgId: number, now: Date, leadScope?: Assigne
     // Only the stale-follow-up priority sits on a real clock (28-day silence
     // window). Scoring/campaign/review prompts are honest routine.
     urgency: (p.id === "follow-up" ? "time" : "routine") as QueueUrgency,
+    standing: true as const,
   }));
 }
 
@@ -557,6 +589,7 @@ async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): P
       id: l.id,
       firstName: l.firstName,
       lastName: l.lastName,
+      lastContactedAt: l.lastContactedAt,
       daysSinceContact: l.lastContactedAt
         ? Math.floor((now.getTime() - new Date(l.lastContactedAt).getTime()) / DAY_MS)
         : 999,
@@ -564,7 +597,7 @@ async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): P
     .sort((a, b) => b.daysSinceContact - a.daysSinceContact)
     .forEach((lead) => {
       items.push({
-        id: `stale-lead-${lead.id}`,
+        id: eventId(`stale-lead-${lead.id}`, lead.lastContactedAt),
         source: "pax-noticed",
         priority: "medium",
         title: `${lead.firstName} ${lead.lastName} hasn't been contacted`,
@@ -579,7 +612,8 @@ async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): P
       });
     });
 
-  // Expiring offers: deals with offerDate within the last 72 hours.
+  // Offers sent in the last 72 hours with no answer recorded. The deal holds no
+  // expiry date, so the row states when the offer went out and nothing more.
   const seventyTwoHoursAgo = new Date(now.getTime() - 72 * 60 * 60 * 1000);
   const recentDeals = await db
     .select({
@@ -590,10 +624,12 @@ async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): P
     .from(dealsTable)
     .where(and(
       eq(dealsTable.organizationId, orgId),
+      eq(dealsTable.status, "offer_sent"),
       gte(dealsTable.offerDate, seventyTwoHoursAgo),
     ))
     .orderBy(desc(dealsTable.offerDate));
 
+  const timeZone = recentDeals.length > 0 ? await resolveOrgTimeZone(orgId) : "UTC";
   const propertyIds = [...new Set(recentDeals.map((d) => d.propertyId).filter(Boolean))];
   const propertyMap: Record<number, string> = {};
   if (propertyIds.length > 0) {
@@ -610,21 +646,18 @@ async function gatherPaxNoticed(orgId: number, now: Date, viewer: LeadViewer): P
 
   recentDeals.forEach((d) => {
     const title = propertyMap[d.propertyId] ?? `Deal #${d.id}`;
-    const offerExpiresAt = d.offerDate
-      ? new Date(new Date(d.offerDate).getTime() + 72 * 60 * 60 * 1000)
-      : null;
     items.push({
-      id: `expiring-offer-${d.id}`,
+      id: eventId(`offer-out-${d.id}`, d.offerDate),
       source: "pax-noticed",
       priority: "high",
       title,
-      description: `Offer expires ${offerExpiresAt
-        ? offerExpiresAt.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-        : "soon"}`,
+      description: d.offerDate
+        ? `Offer sent ${longDate(recordedDay(d.offerDate, timeZone))}. No answer recorded yet.`
+        : "No answer recorded yet.",
       actionLabel: "View deal",
       actionUrl: "/deals",
       rank: 250,
-      // A live offer with a 72-hour clock is money on the table.
+      // A live offer is money on the table.
       urgency: "money",
     });
   });
@@ -702,6 +735,8 @@ async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): 
         lastContactedAt: leadsTable.lastContactedAt,
         status: leadsTable.status,
         email: leadsTable.email,
+        doNotContact: leadsTable.doNotContact,
+        optOutDate: leadsTable.optOutDate,
       })
       .from(leadsTable)
       .where(and(eq(leadsTable.organizationId, orgId), sql`${leadsTable.deletedAt} IS NULL`, inLeadScope(leadScope)))
@@ -711,6 +746,7 @@ async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): 
     const staleFiltered = staleLeads
       .filter((l) => {
         if (["closed", "dead"].includes(l.status ?? "")) return false;
+        if (leadHasOptedOut(l)) return false;
         if (!l.lastContactedAt) return true;
         return new Date(l.lastContactedAt).getTime() < twentyOneDaysAgo.getTime();
       })
@@ -723,7 +759,7 @@ async function gatherPaxSuggests(orgId: number, now: Date, viewer: LeadViewer): 
         : null;
       const daysText = daysSince != null ? `${daysSince} days ago` : "never";
       suggestions.push({
-        id: `stale-${lead.id}`,
+        id: eventId(`stale-${lead.id}`, lead.lastContactedAt),
         suggestion: `Follow up with ${lead.firstName} ${lead.lastName}`,
         rationale: `Last contacted ${daysText}. Re-engaging stale leads improves conversion rates.`,
         actionLabel: "Open lead",
@@ -781,7 +817,7 @@ async function gatherAiQueue(
       ? Math.floor((now.getTime() - new Date(lead.lastContactedAt).getTime()) / DAY_MS)
       : null;
     actions.push({
-      id: `follow-up-${lead.id}`,
+      id: eventId(`follow-up-${lead.id}`, lead.lastContactedAt),
       priority: daysSinceContact && daysSinceContact > 14 ? "high" : "medium",
       title: `Follow up with ${lead.firstName} ${lead.lastName}`,
       description: daysSinceContact ? `Last contact ${daysSinceContact} days ago` : "Never contacted",
@@ -804,7 +840,7 @@ async function gatherAiQueue(
       ? Math.floor((now.getTime() - new Date(deal.offerDate).getTime()) / DAY_MS)
       : null;
     actions.push({
-      id: `review-deal-${deal.id}`,
+      id: eventId(`review-deal-${deal.id}-${deal.status}`, deal.offerDate),
       priority: daysSinceOffer && daysSinceOffer > 5 ? "high" : "medium",
       title: `Review offer on ${propertyName}`,
       description: deal.status === "offer_sent" ? "Awaiting seller response" : "In negotiation",
@@ -822,7 +858,7 @@ async function gatherAiQueue(
       : 0;
     if (daysListed > 30) {
       actions.push({
-        id: `property-${property.id}`,
+        id: eventId(`property-${property.id}`, property.updatedAt),
         priority: daysListed > 60 ? "high" : "medium",
         title: `Review listing for ${property.address || `Property #${property.id}`}`,
         description: `Listed for ${daysListed} days without a sale`,
@@ -1144,7 +1180,9 @@ export function buildAcquiredDelinquencyQueueItems(
   return delinquentAcquiredNotes(rows, now)
     .slice(0, 3)
     .map(({ note, daysDelinquent }) => ({
-      id: `acquired-note-delinquent-${note.id}`,
+      // The due date that was missed: paying it and missing a later one is a
+      // new row.
+      id: eventId(`acquired-note-delinquent-${note.id}`, note.nextPaymentDate),
       source: "portfolio-alert" as const,
       priority: (daysDelinquent > 30 ? "high" : "medium") as "high" | "medium",
       title: `Acquired note ${note.noteNumber} is ${daysDelinquent} day${daysDelinquent === 1 ? "" : "s"} past due`,
@@ -1203,7 +1241,7 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
     .map((t) => {
       const overdue = t.dueDate ? taskDueState(new Date(t.dueDate), today) === "overdue" : false;
       return {
-        id: `task-${t.id}`,
+        id: eventId(`task-${t.id}`, t.dueDate),
         source: "ai-queue" as const,
         priority: (t.priority as "high" | "medium" | "low") ?? "medium",
         title: t.title,
@@ -1224,7 +1262,9 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
     const sev: "high" | "medium" | "low" =
       a.severity === "critical" ? "high" : a.severity === "warning" ? "medium" : "low";
     return {
-      id: `alert-${a.id}`,
+      // One alert gathers every note past maturity; `latest` moves when
+      // another joins them (portfolioHealth.ts).
+      id: eventId(`alert-${a.id}`, typeof a.metadata?.latest === "string" ? a.metadata.latest : null),
       source: "portfolio-alert" as const,
       priority: sev,
       title: a.title,
@@ -1241,6 +1281,7 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
         : sev === "high"
           ? "time"
           : "routine") as QueueUrgency,
+      ...(STANDING_ALERT_TYPES.has(a.type) ? { standing: true as const } : {}),
     };
   });
 
@@ -1303,13 +1344,14 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
           itemId: todayQueueState.itemId,
           status: todayQueueState.status,
           snoozedUntil: todayQueueState.snoozedUntil,
+          updatedAt: todayQueueState.updatedAt,
         })
         .from(todayQueueState)
         .where(and(
           eq(todayQueueState.organizationId, orgId),
           inArray(todayQueueState.itemId, presentIds),
         ));
-      resolvedById = new Map(rows.map((r) => [r.itemId, { status: r.status, snoozedUntil: r.snoozedUntil }]));
+      resolvedById = new Map(rows.map((r) => [r.itemId, { status: r.status, snoozedUntil: r.snoozedUntil, updatedAt: r.updatedAt }]));
     } catch (e) {
       // Non-fatal: if the resolution ledger read fails we show the full queue
       // rather than break Today. Honest degradation.
@@ -1320,7 +1362,7 @@ async function buildActiveQueue(orgId: number, now: Date, viewer: LeadViewer): P
   }
 
   const items: DecisionItem[] = mergedQueue
-    .filter((item) => !isQueueItemHidden(resolvedById.get(item.id), now))
+    .filter((item) => !isQueueItemHidden(resolvedById.get(item.id), now, item.standing))
     .map((item) => ({ ...item, inlineAction: deriveInlineAction(item) }));
 
   return {
@@ -1622,6 +1664,13 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
     const firstCloseProperty = firstClose?.propertyId ? await livePropertyById(orgId, firstClose.propertyId) : undefined;
     const firstClosePrefix = deriveFirstClosePrefix(realDeals, firstCloseProperty ? [firstCloseProperty] : []);
     const persona = req.user?.persona as Persona | undefined;
+    // A landlord's own money is rent. undefined: it could not be read.
+    const rent = persona !== "landlord"
+      ? null
+      : await rentSnapshot(orgId, await orgTodayIso(orgId, now)).catch((e) => {
+          logger.warn("Today: rent could not be read", { error: e instanceof Error ? e.message : String(e) });
+          return undefined;
+        });
     const briefInputs: BriefInputs = {
       paxQueueItems,
       topCounter,
@@ -1686,6 +1735,12 @@ router.get("/", todayGuard, async (req: AuthenticatedRequest, res: Response) => 
         cashOnHand: projected90,
         openDealsValue: pipelineValue,
         openDealsCount: openDeals.count,
+        /** Of those, the ones both sides have agreed: accepted or in escrow. */
+        agreedDealsCount: realDeals.filter((d) => d.status === "accepted" || d.status === "in_escrow").length,
+        rent,
+        rentUnavailable: rent === undefined,
+        /** Open notes they originated; a book with none has nothing "current". */
+        openNotesCount: activeNotes.length,
         pendingPayments30: projected30,
         lateCount,
         acquired,
@@ -1840,7 +1895,8 @@ async function buildBriefCard(params: {
 // ── PATCH /api/today/queue/:id — inline-resolve a decision item (Maren CPO #2)
 // Records the operator's in-place action on a (derived) queue item so the GET
 // payload can subtract it. Body: { action: "done" | "snooze" | "dismiss" }.
-//   • done / dismiss → permanent hide.
+//   • done / dismiss → hides that event (eventId); a standing prompt rests for
+//                      STANDING_REST_DAYS.
 //   • snooze         → hide for SNOOZE_DAYS, then the item re-surfaces.
 // Upserts on the (organization_id, item_id) unique index so repeated actions on
 // the same item just overwrite the prior resolution. The item id is the same

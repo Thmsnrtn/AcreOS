@@ -419,6 +419,8 @@ export const JOB_ROSTER: JobRosterEntry[] = [
   // §1026.41 periodic statements — wall-clock 1st-of-month 09:00 UTC. cron not
   // yet consumed.
   { name: "periodic_statements_monthly", intervalMs: MONTH, critical: true, cron: "0 9 1 * *" },
+  // Emails the statements that did not go out the first time.
+  { name: "periodic_statement_delivery", intervalMs: DAY, critical: false },
   { name: "trust_evolution", intervalMs: WEEK, critical: false },
   { name: "agent_reaction_processor", intervalMs: 2 * MIN, critical: false },
   { name: "agent_proactive_engine", intervalMs: 5 * MIN, critical: false },

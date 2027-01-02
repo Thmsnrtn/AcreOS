@@ -49,6 +49,17 @@ export interface MailPiece {
   pieceRef?: string;
 }
 
+/**
+ * What the caller records about each piece as it goes, so a process that stops
+ * half-way leaves the truth behind. Called by every adapter, in piece order.
+ */
+export interface PieceHandoff {
+  /** Just before a piece is handed to the provider. A throw hands over nothing more. */
+  before(index: number): Promise<void>;
+  /** As soon as the provider has accepted it. `costUsNothing`: counted in unbilledPieceCount. Never throws. */
+  accepted(index: number, providerPieceId: string, costUsNothing?: boolean): Promise<void>;
+}
+
 export interface MailShipment {
   customerId: number;
   organizationId: number;
@@ -72,6 +83,7 @@ export interface MailShipment {
    * lane) nobody paid for.
    */
   onlyProviders?: MailProviderName[];
+  handoff?: PieceHandoff;
 }
 
 export type MailProviderName =
