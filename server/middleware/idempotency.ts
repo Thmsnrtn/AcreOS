@@ -11,6 +11,10 @@
  *   If not found → processes the request, caches the response, returns it.
  *   If the first request with that key is STILL RUNNING in this process →
  *   409 IDEMPOTENCY_IN_PROGRESS (a concurrent retry must not run it twice).
+ *   The 30-second limit (requestTimeout) answers 504 while the work carries on,
+ *   so that answer neither frees the key nor counts as the result: the key is
+ *   held until the handler itself answers, and a retry after that gets the
+ *   handler's answer.
  *
  * The middleware must sit AFTER getOrCreateOrg: the key is scoped by
  * req.organization, and without it two tenants' keys share one namespace —
@@ -164,7 +168,7 @@ export function idempotencyMiddleware(
         res,
         409,
         "IDEMPOTENCY_IN_PROGRESS",
-        "A request with this Idempotency-Key is still being processed. Retry in a moment.",
+        "The first try is still going through. Wait a moment, then try again: it won't run twice.",
       );
       return;
     }
@@ -175,11 +179,19 @@ export function idempotencyMiddleware(
     // releasing then would let its retry run the handler a second time. A
     // handler that never answers is covered by IN_FLIGHT_TTL_MS.
     const release = () => inFlight.delete(scopedKey);
-    res.on?.("finish", release);
+    // Nor on the time limit's own 504 (requestTimeout): the handler is still
+    // running behind it, and a text still going out went out again on the next
+    // press (audit of 1862, 2027-01-02).
+    const answeredByTheTimeLimit = () => res.locals?.timeLimitAnswered === true;
+    res.on?.("finish", () => {
+      if (!answeredByTheTimeLimit()) release();
+    });
 
     // Intercept the response to cache it
     const originalJson = res.json.bind(res);
     (res as any).json = function (body: unknown) {
+      const timedOut = answeredByTheTimeLimit();
+      if (timedOut && !res.headersSent) return originalJson(body); // the 504 itself
       const status = res.statusCode || 200;
       // Only cache success responses
       if (status < 400) {
@@ -191,7 +203,9 @@ export function idempotencyMiddleware(
         );
       }
       release();
-      return originalJson(body);
+      // The handler finished after the time limit answered: its result is kept
+      // for the retry, and there is no one left to send it to.
+      return timedOut ? res : originalJson(body);
     };
 
     next();
