@@ -10,6 +10,7 @@
  *   GET    /api/rehabs/:id                 — single rehab w/ line items + totals
  *   POST   /api/rehabs                     — create
  *   PATCH  /api/rehabs/:id                 — update top-level fields
+ *   DELETE /api/rehabs/:id                 — delete a project with nothing real recorded on it
  *   POST   /api/rehabs/:id/line-items      — append line item
  *   PATCH  /api/rehab-line-items/:id       — update line item
  *   DELETE /api/rehab-line-items/:id       — delete line item
@@ -80,6 +81,9 @@ import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { recordDecision, decisionsForSubject } from "./services/decisions/decisionStore";
 import { UnavailableScenarioError } from "./services/economics/scenarioStore";
 import { pricedLineTotals } from "./storage/rehabCosts";
+import { liveProperty } from "./storage/liveBook";
+import { currentRehab, currentRehabAs, liveRehab, sinceDeleted } from "./storage/liveRehabs";
+import { deleteRehab } from "./storage/deleteRehab";
 
 // ----------------------------------------------------------------------------
 // Scope templates — a STARTING SCOPE, not an estimate.
@@ -416,7 +420,7 @@ async function recomputeRehabSpend(orgId: number, rehabId: string) {
  */
 async function estimateLockedFor(orgId: number, rehabId: string): Promise<boolean | null> {
   const [r] = await db.select({ status: rehabs.status }).from(rehabs)
-    .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
+    .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId), liveRehab()));
   if (!r) return null;
   return r.status !== ESTIMATE_EDITABLE_STATUS;
 }
@@ -430,7 +434,7 @@ const isUnderWay = (status: string): boolean => status !== ESTIMATE_EDITABLE_STA
 async function heldBeforeWorkBegan(orgId: number, rehabId: string): Promise<boolean> {
   const moves = await db.select({ from: rehabStatusTransitions.fromStatus, to: rehabStatusTransitions.toStatus })
     .from(rehabStatusTransitions)
-    .where(and(eq(rehabStatusTransitions.organizationId, orgId), eq(rehabStatusTransitions.rehabId, rehabId)));
+    .where(and(eq(rehabStatusTransitions.organizationId, orgId), eq(rehabStatusTransitions.rehabId, rehabId), sinceDeleted(rehabStatusTransitions.transitionedAt, orgId, rehabId)));
   return moves.some((m) => m.from === ESTIMATE_EDITABLE_STATUS && m.to === "on_hold")
     && !moves.some((m) => isUnderWay(m.to) || (m.from !== null && isUnderWay(m.from)));
 }
@@ -465,7 +469,7 @@ export function registerRehabRoutes(app: Express): void {
           updatedAt: rehabs.updatedAt,
         })
         .from(rehabs)
-        .where(eq(rehabs.organizationId, orgId))
+        .where(and(eq(rehabs.organizationId, orgId), currentRehab(orgId)))
         .orderBy(desc(rehabs.updatedAt));
       const priced = await pricedLineTotals(orgId);
       return res.json({
@@ -482,8 +486,10 @@ export function registerRehabRoutes(app: Express): void {
       const [r] = await db
         .select()
         .from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
+      const [place] = await db.select({ id: properties.id }).from(properties)
+        .where(and(eq(properties.id, r.propertyId), eq(properties.organizationId, orgId), liveProperty()));
 
       const items = await db
         .select()
@@ -527,13 +533,13 @@ export function registerRehabRoutes(app: Express): void {
       const baselines = await db
         .select()
         .from(rehabBaselines)
-        .where(and(eq(rehabBaselines.rehabId, r.id as string), eq(rehabBaselines.organizationId, orgId)))
+        .where(and(eq(rehabBaselines.rehabId, r.id as string), eq(rehabBaselines.organizationId, orgId), sinceDeleted(rehabBaselines.createdAt, orgId, r.id)))
         .orderBy(asc(rehabBaselines.createdAt));
 
       const transitions = await db
         .select()
         .from(rehabStatusTransitions)
-        .where(and(eq(rehabStatusTransitions.rehabId, r.id as string), eq(rehabStatusTransitions.organizationId, orgId)))
+        .where(and(eq(rehabStatusTransitions.rehabId, r.id as string), eq(rehabStatusTransitions.organizationId, orgId), sinceDeleted(rehabStatusTransitions.transitionedAt, orgId, r.id)))
         .orderBy(asc(rehabStatusTransitions.transitionedAt));
 
       const holdingEntries = await db
@@ -632,6 +638,8 @@ export function registerRehabRoutes(app: Express): void {
 
       return res.json({
         rehab: r,
+        // It left the list and every total with its property, so the page says so.
+        propertyDeleted: !place,
         items,
         variance: {
           lines: varianceLines.map((l) => {
@@ -701,14 +709,12 @@ export function registerRehabRoutes(app: Express): void {
       const [prop] = await db
         .select({ id: properties.id })
         .from(properties)
-        .where(and(eq(properties.id, parsed.data.propertyId), eq(properties.organizationId, orgId)));
+        .where(and(eq(properties.id, parsed.data.propertyId), eq(properties.organizationId, orgId), liveProperty()));
       if (!prop) return Errors.notFound(res, "Property");
       // V-Tax-1 T4b: no improvement spend on a parcel still held by a tax position.
       if (!(await refuseRedeemableDeedSpend(res, orgId, parsed.data.propertyId, "A rehab"))) return;
 
-      const [created] = await db.insert(rehabs).values({
-        organizationId: orgId,
-        propertyId: parsed.data.propertyId,
+      const facts = {
         name: parsed.data.name,
         status: parsed.data.status,
         startedAt: parsed.data.startedAt ?? null,
@@ -722,17 +728,35 @@ export function registerRehabRoutes(app: Express): void {
         lenderName: parsed.data.lenderName ?? null,
         lenderLoanCents: parsed.data.lenderLoanCents ?? null,
         lenderRateBps: parsed.data.lenderRateBps ?? null,
-      }).returning();
-
-      // The status log's creation record (Leg 3): fromStatus is null because
-      // the rehab did not move — it opened in this status.
-      await db.insert(rehabStatusTransitions).values({
-        organizationId: orgId,
-        rehabId: created.id,
-        fromStatus: null,
-        toStatus: created.status,
-        recordedBy: userId,
+      };
+      const created = await withTransaction(async (tx) => {
+        // A deleted project's row is still there, and a property has one row:
+        // it is started over, with nothing of the old one left on it.
+        const now = clock.now();
+        const [row] = await tx.insert(rehabs).values({ organizationId: orgId, propertyId: parsed.data.propertyId, ...facts })
+          .onConflictDoUpdate({
+            target: [rehabs.organizationId, rehabs.propertyId],
+            set: {
+              ...facts, actualListingDate: null, closedAt: null, spentTotalCents: 0, notes: null,
+              realizedSalePriceCents: null, realizedSellingCostsCents: null, realizedClosingDate: null, realizedRecordedBy: null, realizedRecordedAt: null,
+              createdAt: now, updatedAt: now,
+            },
+            setWhere: eq(rehabs.status, "deleted"),
+          })
+          .returning();
+        if (!row) return null;
+        // The status log's creation record (Leg 3): fromStatus is null because
+        // the rehab did not move — it opened in this status.
+        await tx.insert(rehabStatusTransitions).values({
+          organizationId: orgId,
+          rehabId: row.id,
+          fromStatus: null,
+          toStatus: row.status,
+          recordedBy: userId,
+        });
+        return row;
       });
+      if (!created) return Errors.badRequest(res, "This property already has a rehab project. Open it from your rehabs list.", { code: "REHAB_EXISTS" });
 
       logger.info("[FF-2] rehab created", { orgId, userId, rehabId: created.id, propertyId: parsed.data.propertyId });
       return res.status(201).json({ rehab: created });
@@ -766,7 +790,7 @@ export function registerRehabRoutes(app: Express): void {
           startedAt: rehabs.startedAt, realizedClosingDate: rehabs.realizedClosingDate,
         })
         .from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!prev) return Errors.notFound(res, "Rehab");
       if (!(await refuseRedeemableDeedSpend(res, orgId, prev.propertyId, "A rehab update"))) return;
       // The estimate lock (§4.3) holds only if a project cannot step back into
@@ -799,7 +823,7 @@ export function registerRehabRoutes(app: Express): void {
       }
       const beforeStatus: string | null = parsed.data.status !== undefined ? prev.status ?? null : null;
       const [updated] = await db.update(rehabs).set(updates)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)))
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()))
         .returning();
       if (!updated) return Errors.notFound(res, "Rehab");
       // Append the status log for a GENUINE move (Leg 3): beforeStatus is null
@@ -826,6 +850,21 @@ export function registerRehabRoutes(app: Express): void {
     }
   });
 
+  app.delete("/api/rehabs/:id", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const rehabId = routeParam(req.params.id);
+      const done = await deleteRehab(orgId, userId, rehabId);
+      if (!done) return Errors.notFound(res, "Rehab");
+      if (done.kept) return Errors.badRequest(res, done.kept, { code: "REHAB_HAS_RECORDS" });
+      logger.info("[FF-2] rehab deleted", { orgId, userId, rehabId });
+      return res.json({ deleted: true, id: rehabId });
+    } catch (err) {
+      return Errors.internal(res, err);
+    }
+  });
+
   app.post("/api/rehabs/:id/line-items", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orgId = getOrganizationId(req);
@@ -833,7 +872,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id, propertyId: rehabs.propertyId }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
       if (!(await refuseRedeemableDeedSpend(res, orgId, r.propertyId, "A rehab line item"))) return;
       // A new line with an estimate after planning is a scope change. A $0-
@@ -884,7 +923,7 @@ export function registerRehabRoutes(app: Express): void {
       // V-Tax-1 T4b: a line-item update is rehab spend on the rehab's parcel.
       const [owner] = await db.select({ propertyId: rehabs.propertyId, rehabId: rehabLineItems.rehabId, budgetCents: rehabLineItems.budgetCents, category: rehabLineItems.category }).from(rehabLineItems)
         .innerJoin(rehabs, eq(rehabs.id, rehabLineItems.rehabId))
-        .where(and(eq(rehabLineItems.id, routeParam(req.params.id)), eq(rehabLineItems.organizationId, orgId)));
+        .where(and(eq(rehabLineItems.id, routeParam(req.params.id)), eq(rehabLineItems.organizationId, orgId), liveRehab()));
       if (!owner) return Errors.notFound(res, "Line item");
       if (!(await refuseRedeemableDeedSpend(res, orgId, owner.propertyId, "A rehab line item update"))) return;
       const changesEstimate =
@@ -960,6 +999,7 @@ export function registerRehabRoutes(app: Express): void {
         FROM rehabs
         WHERE organization_id = ${orgId}
           AND status IN (${statusList})
+          AND ${currentRehab(orgId)}
         ORDER BY updated_at DESC
       `);
 
@@ -1008,6 +1048,7 @@ export function registerRehabRoutes(app: Express): void {
       const stalledRows = await db.execute(sql`
         SELECT COUNT(*) AS c
         FROM construction_draws cd
+        JOIN rehabs r ON r.id = cd.rehab_id AND r.organization_id = ${orgId} AND ${currentRehabAs("r", orgId)}
         WHERE cd.organization_id = ${orgId}
           AND cd.status IN ('requested', 'inspected')
           AND cd.inspection_at IS NOT NULL
@@ -1065,7 +1106,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!tpl) return Errors.badRequest(res, `Unknown template ${parsed.data.templateKey}`);
 
       const [r] = await db.select({ id: rehabs.id, propertyId: rehabs.propertyId }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
       if (!(await refuseRedeemableDeedSpend(res, orgId, r.propertyId, "Seeding a rehab budget"))) return;
 
@@ -1112,7 +1153,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       // The revision chain hangs off the rehab's latest baseline. The first
@@ -1120,7 +1161,7 @@ export function registerRehabRoutes(app: Express): void {
       const [previous] = await db
         .select({ id: rehabBaselines.id })
         .from(rehabBaselines)
-        .where(and(eq(rehabBaselines.rehabId, r.id), eq(rehabBaselines.organizationId, orgId)))
+        .where(and(eq(rehabBaselines.rehabId, r.id), eq(rehabBaselines.organizationId, orgId), sinceDeleted(rehabBaselines.createdAt, orgId, r.id)))
         .orderBy(desc(rehabBaselines.createdAt))
         .limit(1);
 
@@ -1154,7 +1195,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const [entry] = await db.insert(rehabHoldingCostEntries).values({
@@ -1190,7 +1231,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const [line] = await db.select({ id: rehabLineItems.id }).from(rehabLineItems)
@@ -1227,7 +1268,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id }).from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const [order] = await db.select().from(rehabChangeOrders)
@@ -1294,7 +1335,7 @@ export function registerRehabRoutes(app: Express): void {
       const body = parsed.data;
 
       const [r] = await db.select().from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       if (!EXIT_STATUSES.includes(r.status)) {
@@ -1388,7 +1429,7 @@ export function registerRehabRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select().from(rehabs)
-        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, routeParam(req.params.id)), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       if (r.status !== "closed") {

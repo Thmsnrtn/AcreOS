@@ -29,6 +29,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { liveRehab } from "./storage/liveRehabs";
 import { assertEntityBelongsToOrg } from "./utils/orgScope";
 import { formatCents } from "@shared/finance/cents";
 import {
@@ -160,8 +161,9 @@ async function withBid<T>(orgId: number, bidId: string, work: (tx: PrimaryDb, bi
     const mine = and(eq(bidEstimates.id, bidId), eq(bidEstimates.organizationId, orgId));
     const [found] = await tx.select({ rehabId: bidEstimates.rehabId }).from(bidEstimates).where(mine);
     if (!found) return null;
-    await tx.select({ id: rehabs.id }).from(rehabs)
-      .where(and(eq(rehabs.id, found.rehabId), eq(rehabs.organizationId, orgId))).for("update");
+    const [project] = await tx.select({ id: rehabs.id }).from(rehabs)
+      .where(and(eq(rehabs.id, found.rehabId), eq(rehabs.organizationId, orgId), liveRehab())).for("update");
+    if (!project) return null;
     const [bid] = await tx.select().from(bidEstimates).where(mine);
     return bid ? work(tx, bid) : null;
   });
@@ -367,7 +369,7 @@ export function registerBidEstimateRoutes(app: Express): void {
       // Committing contractor amounts is rehab spend on the parcel (V-Tax-1 T4b).
       const [owner] = await db.select({ propertyId: rehabs.propertyId }).from(bidEstimates)
         .innerJoin(rehabs, and(eq(rehabs.id, bidEstimates.rehabId), eq(rehabs.organizationId, orgId)))
-        .where(and(eq(bidEstimates.id, bidId), eq(bidEstimates.organizationId, orgId)));
+        .where(and(eq(bidEstimates.id, bidId), eq(bidEstimates.organizationId, orgId), liveRehab()));
       if (!owner) return Errors.notFound(res, "Bid");
       if (!(await refuseRedeemableDeedSpend(res, orgId, owner.propertyId, "Committing a bid to rehab lines"))) return;
 

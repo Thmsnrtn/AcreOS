@@ -268,7 +268,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
       const result = await res.json();
       toast({ title: "Properties deleted", description: `Removed ${result.deletedCount} propert${result.deletedCount === 1 ? "y" : "ies"} from your inventory.` });
       setSelectedPropertyIds(new Set());
-      for (const key of ["/api/properties", "/api/deals", "/api/today"]) queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ["/api/properties", "/api/deals", "/api/today", "/api/rehabs", "/api/flipper/dashboard"]) queryClient.invalidateQueries({ queryKey: [key] });
     } catch (error) {
       if (!dealsGoingNow(error)) {
         toast({ title: "Couldn't delete properties", description: `${refusalMessage(error)} Your inventory is unchanged.`, variant: "destructive" });

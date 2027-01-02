@@ -3,7 +3,7 @@
  * deal leaves behind goes with it, and a step added here reaches all three.
  */
 import { and, eq, inArray, ne, type SQL } from "drizzle-orm";
-import { deals, properties } from "@shared/schema";
+import { deals, properties, rehabs } from "@shared/schema";
 import { CLOSED_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import type { DealsGoing } from "@shared/property/dealsGoing";
 import { db, withTransaction, type PrimaryDb } from "../db";
@@ -11,11 +11,12 @@ import { withdrawCommissionOnUndo } from "../services/dealCloseCommission";
 import { recordDealTransitionEvidence } from "../services/dealLifecycleEvents";
 import { documentsOutOnDeals, endDealSigning } from "../services/esign/endDealSigning";
 import { clock } from "../utils/clock";
+import { currentRehab } from "./liveRehabs";
 
 /** What goes with a property is no longer what the person was shown, so nothing was deleted. */
 export class DealsGoingChanged extends Error {
   constructor(readonly now: DealsGoing) {
-    super("The deals that would be deleted with it have changed, so nothing was deleted. Look at what goes with it now, then decide.");
+    super("What goes with it has changed, so nothing was deleted. Look at what goes with it now, then decide.");
     this.name = "DealsGoingChanged";
   }
 }
@@ -27,23 +28,26 @@ const dealsNamed = (tx: PrimaryDb, organizationId: number, where: SQL) =>
     .where(and(eq(deals.organizationId, organizationId), where, ne(deals.status, "deleted")))
     .orderBy(deals.id);
 
-const tallyOf = async (tx: PrimaryDb, organizationId: number, rows: ReadonlyArray<{ id: number; status: string }>): Promise<DealsGoing> => ({
+const tallyOf = async (tx: PrimaryDb, organizationId: number, propertyIds: number[], rows: ReadonlyArray<{ id: number; status: string }>): Promise<DealsGoing> => ({
   deals: rows.length,
   closed: rows.filter((r) => (CLOSED_DEAL_STATUSES as readonly string[]).includes(r.status)).length,
   documentsOut: await documentsOutOnDeals(tx, organizationId, rows.map((r) => r.id)),
+  // Nothing is done to the project: it leaves the list because its property does.
+  rehabs: (await tx.select({ id: rehabs.id }).from(rehabs)
+    .where(and(eq(rehabs.organizationId, organizationId), inArray(rehabs.propertyId, propertyIds), currentRehab(organizationId)))).length,
 });
 
 /** What deleting these properties takes with them. One already deleted, or not this organization's, adds nothing. */
 export async function dealsGoingWith(organizationId: number, propertyIds: number[]): Promise<DealsGoing> {
   const live = db.select({ id: properties.id }).from(properties)
     .where(and(eq(properties.organizationId, organizationId), inArray(properties.id, propertyIds), ne(properties.status, "deleted")));
-  return tallyOf(db, organizationId, await dealsNamed(db, organizationId, inArray(deals.propertyId, live)));
+  return tallyOf(db, organizationId, propertyIds, await dealsNamed(db, organizationId, inArray(deals.propertyId, live)));
 }
 
 /**
  * Delete these properties and their deals, in one save. With `shown`, only when
  * that is still what goes with them: the properties are locked first, so no
- * deal can be added to one between the count and the delete. Their listings
+ * deal or rehab can be added to one between the count and the delete. Their listings
  * come down once that is saved.
  */
 export async function deletePropertiesAndDeals(organizationId: number, propertyIds: number[], shown?: DealsGoing): Promise<void> {
@@ -55,8 +59,8 @@ export async function deletePropertiesAndDeals(organizationId: number, propertyI
       .where(and(eq(properties.organizationId, organizationId), inArray(properties.id, propertyIds)))
       .orderBy(properties.id).for("update");
     if (shown) {
-      const now = await tallyOf(tx, organizationId, await dealsNamed(tx, organizationId, onThem));
-      if (now.deals !== shown.deals || now.closed !== shown.closed || now.documentsOut !== shown.documentsOut) throw new DealsGoingChanged(now);
+      const now = await tallyOf(tx, organizationId, propertyIds, await dealsNamed(tx, organizationId, onThem));
+      if (now.deals !== shown.deals || now.closed !== shown.closed || now.documentsOut !== shown.documentsOut || now.rehabs !== shown.rehabs) throw new DealsGoingChanged(now);
     }
     await tx.update(properties)
       .set({ status: "deleted", updatedAt: clock.now() })

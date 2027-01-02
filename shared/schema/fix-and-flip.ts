@@ -62,6 +62,8 @@ export const REHAB_STATUSES = [
   "on_hold",
 ] as const;
 export type RehabStatus = typeof REHAB_STATUSES[number];
+/** What the column holds: a deleted project says so here (server/storage/liveRehabs.ts). Never a status to choose. */
+export type StoredRehabStatus = RehabStatus | "deleted";
 
 export const rehabs = pgTable(
   "rehabs",
@@ -71,7 +73,7 @@ export const rehabs = pgTable(
     propertyId: integer("property_id").references(() => properties.id, { onDelete: "cascade" }).notNull(),
 
     name: text("name").notNull(),                  // "1247 Cherokee Pl"
-    status: text("status").$type<RehabStatus>().notNull().default("planning"),
+    status: text("status").$type<StoredRehabStatus>().notNull().default("planning"),
     startedAt: date("started_at"),
     plannedListingDate: date("planned_listing_date"),
     actualListingDate: date("actual_listing_date"),
@@ -580,8 +582,8 @@ export const rehabStatusTransitions = pgTable(
     rehabId: uuid("rehab_id").references(() => rehabs.id, { onDelete: "cascade" }).notNull(),
 
     // NULL = the creation record (the rehab was opened in toStatus).
-    fromStatus: text("from_status").$type<RehabStatus>(),
-    toStatus: text("to_status").$type<RehabStatus>().notNull(),
+    fromStatus: text("from_status").$type<StoredRehabStatus>(),
+    toStatus: text("to_status").$type<StoredRehabStatus>().notNull(),
 
     transitionedAt: timestamp("transitioned_at", { withTimezone: true }).defaultNow().notNull(),
     recordedBy: text("recorded_by"),

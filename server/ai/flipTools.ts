@@ -32,6 +32,7 @@
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
+  properties,
   rehabs,
   rehabLineItems,
   rehabBaselines,
@@ -64,6 +65,8 @@ import { holdingClock } from "@shared/rehab/holdingClock";
 import type { ScenarioAssumption } from "@shared/economics/scenario";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { clock } from "../utils/clock";
+import { liveProperty } from "../storage/liveBook";
+import { currentRehab, liveRehab, sinceDeleted } from "../storage/liveRehabs";
 import { orgTodayIso, zoneTodayIso } from "../utils/orgToday";
 import { resolveOrgTimeZone } from "../utils/orgTimeZone";
 
@@ -110,7 +113,7 @@ async function loadRehab(orgId: number, rehabId: unknown) {
   const [row] = await db
     .select()
     .from(rehabs)
-    .where(and(eq(rehabs.id, rehabId.trim()), eq(rehabs.organizationId, orgId)))
+    .where(and(eq(rehabs.id, rehabId.trim()), eq(rehabs.organizationId, orgId), liveRehab()))
     .limit(1);
   return row ?? null;
 }
@@ -241,7 +244,7 @@ export async function paxGetRehabProjects(
   const rows = await db
     .select()
     .from(rehabs)
-    .where(and(...conditions))
+    .where(and(...conditions, currentRehab(orgId)))
     .orderBy(desc(rehabs.updatedAt))
     .limit(LIST_CAP + 1);
   const shown = rows.slice(0, LIST_CAP);
@@ -254,6 +257,7 @@ export async function paxGetRehabProjects(
       coverage:
         coverage(
           `this answer reads THIS account's rehab projects only (${shown.length} shown — ${filters.join(", ")}). ` +
+            "A project whose property was deleted is not in it. " +
             "An account with no rehab projects is reported as empty, never as on budget or on schedule.",
         ) + (capped ? ` The list is capped at ${LIST_CAP}, most recently updated first; more exist.` : ""),
       asOf: await orgTodayIso(orgId),
@@ -275,6 +279,10 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
   if (rehab === "bad_id") return badRehabId();
   if (!rehab) return noRehab();
   const { db } = await import("../db");
+  const [place] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(and(eq(properties.id, rehab.propertyId), eq(properties.organizationId, orgId), liveProperty()));
   const items = await db
     .select()
     .from(rehabLineItems)
@@ -283,12 +291,12 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
   const baselines = await db
     .select()
     .from(rehabBaselines)
-    .where(and(eq(rehabBaselines.rehabId, rehab.id), eq(rehabBaselines.organizationId, orgId)))
+    .where(and(eq(rehabBaselines.rehabId, rehab.id), eq(rehabBaselines.organizationId, orgId), sinceDeleted(rehabBaselines.createdAt, orgId, rehab.id)))
     .orderBy(asc(rehabBaselines.createdAt));
   const transitions = await db
     .select()
     .from(rehabStatusTransitions)
-    .where(and(eq(rehabStatusTransitions.rehabId, rehab.id), eq(rehabStatusTransitions.organizationId, orgId)))
+    .where(and(eq(rehabStatusTransitions.rehabId, rehab.id), eq(rehabStatusTransitions.organizationId, orgId), sinceDeleted(rehabStatusTransitions.transitionedAt, orgId, rehab.id)))
     .orderBy(asc(rehabStatusTransitions.transitionedAt));
   const holdingEntries = await db
     .select()
@@ -431,10 +439,11 @@ export async function paxGetRehabDetail(orgId: number, rehabId: unknown): Promis
       coverage: coverage(
         "this answer reads ONE rehab project in THIS account — its scope lines, kickoff baseline, status log, " +
           "recorded holding-cost entries, change orders, exit decisions and realized facts as recorded here. " +
-          "It shows what is recorded, not costs paid outside RangeMeridian and never recorded.",
+          "It shows what is recorded, not costs paid outside RangeMeridian and never recorded." +
+          (place ? "" : " Its property was deleted, so this project is not in the rehab list or any total."),
       ),
       asOf: today,
-      rehab: project,
+      rehab: { ...project, propertyDeleted: !place },
       variance: {
         lines: varianceLines.map((l) => {
           const approved = approvedByLine.get(l.id) ?? 0;

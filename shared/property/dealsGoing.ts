@@ -1,6 +1,6 @@
 /**
- * What is deleted with a property: its deals, and the papers out for signature
- * on them. The window shows it before asking, the delete is sent with what was
+ * What goes with a deleted property: its deals, the papers out for signature on
+ * them, and its rehab project, which is kept but leaves the rehabs list. The window shows it before asking, the delete is sent with what was
  * shown, and the server refuses it when that is no longer so.
  *
  * Every page loads this file, so it imports nothing: the check of what a
@@ -10,6 +10,7 @@ export interface DealsGoing {
   deals: number;
   closed: number;
   documentsOut: number;
+  rehabs: number;
 }
 
 /** `details.code` of the 409; `details.now` is what goes with it today. */

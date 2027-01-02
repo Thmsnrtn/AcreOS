@@ -15,6 +15,7 @@
 
 import { and, asc, count, eq, inArray, like } from "drizzle-orm";
 import { db } from "../db";
+import { liveRehab } from "./liveRehabs";
 import {
   rentalUnits, tenants, rentalLeases, leaseTenants, propertyExpenses, reservations,
   rentCharges, rentPayments, rentPaymentAllocations, securityDeposits,
@@ -306,14 +307,15 @@ export const sampleSeedRepo = {
    * project on a sample parcel is not in the recorded set and survives the
    * clear. The rehab's remaining children (bids, draws, holding entries,
    * change orders) cascade from the rehab delete exactly as they did when
-   * this deletion was keyed by property.
+   * this deletion was keyed by property. One the customer already deleted is
+   * left: its row holds a status log the database never lets go of.
    */
   async deleteRehabsByIds(this: DatabaseStorage, orgId: number, rehabIds: string[]): Promise<void> {
     if (rehabIds.length === 0) return;
     await db.delete(rehabLineItems)
       .where(and(eq(rehabLineItems.organizationId, orgId), inArray(rehabLineItems.rehabId, rehabIds)));
     await db.delete(rehabs)
-      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.id, rehabIds)));
+      .where(and(eq(rehabs.organizationId, orgId), inArray(rehabs.id, rehabIds), liveRehab()));
   },
 
   // ── Permit checklists + gates ────────────────────────────────────────

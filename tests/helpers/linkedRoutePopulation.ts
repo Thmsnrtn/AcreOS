@@ -183,6 +183,7 @@ export const LINKED_REVIEWED: Record<string, { kind: "no_person" | "gate" | "own
   "server/routes-outreach-mail.ts GET /api/outreach/mail/results/compare-templates": { kind: "no_person", why: FIGURES },
   "server/routes-outreach-mail.ts GET /api/outreach/mail/results/cohort-by-month": { kind: "no_person", why: FIGURES },
   "server/routes-va-engine.ts POST /api/writing-styles/:id/import": { kind: "no_person", why: "answers with how many messages it learned from" },
+  "server/routes-rehabs.ts DELETE /api/rehabs/:id": { kind: "no_person", why: "removes the tasks an automation made for the project itself; answers with the project's id" },
   "server/routes-wholesale-disposition.ts POST /decisions/:decisionId/outcome": { kind: "no_person", why: "records a figure against a decision" },
   "server/routes-wholesaler-dashboard.ts GET /api/wholesaler/dashboard": { kind: "no_person", why: FIGURES },
   "server/routes.ts POST /api/deals/bulk-stage-undo": { kind: "no_person", why: "puts deals back a stage and answers with their ids; the log entry itself is not returned" },

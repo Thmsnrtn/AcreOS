@@ -31,6 +31,7 @@ import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { BidsSection } from "@/components/rehabs/bids-section";
 import { DrawsSection } from "@/components/rehabs/draws-section";
 import { BudgetAndDates } from "@/components/rehabs/budget-and-dates";
+import { DeleteProject } from "@/components/rehabs/delete-project";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { lineKeptByChangeOrders } from "@shared/rehab/changeOrders";
 import { ArvCalculator } from "@/components/parcels/arv-calculator";
@@ -227,6 +228,8 @@ interface RehabTimeline {
 
 interface RehabDetail {
   rehab: Rehab;
+  /** Optional: an older payload doesn't say. */
+  propertyDeleted?: boolean;
   items: LineItem[];
   /** Estimate → committed → actual (Leg 2). A null committed means nothing is committed. */
   variance: {
@@ -802,7 +805,7 @@ export default function RehabDetailPage() {
           <Hammer className="w-6 h-6 text-primary" aria-hidden="true" />
           {rehab.name}
         </h1>
-        <div className="flex items-center gap-2 mt-2">
+        <div className="flex flex-wrap items-center gap-2 mt-2">
           <Select value={rehab.status} onValueChange={(s) => updateRehab.mutate({ status: s })}>
             <SelectTrigger className="h-8 w-[180px] text-xs">
               <SelectValue><Badge variant="outline">{rehab.status.replace(/_/g, " ")}</Badge></SelectValue>
@@ -820,7 +823,13 @@ export default function RehabDetailPage() {
           {totals.daysOnSite !== null && (
             <Badge variant="outline" className="text-xs">{totals.daysOnSite} days on site</Badge>
           )}
+          <DeleteProject rehabId={id} name={rehab.name} onDeleted={() => queryClient.invalidateQueries(readsThisRehab)} />
         </div>
+        {data.propertyDeleted && (
+          <p role="status" className="mt-3 rounded-card border border-border bg-muted/30 p-2 text-sm" data-testid="rehab-property-deleted">
+            This project&apos;s property was deleted, so the project is no longer in your rehabs list or its totals. What was recorded on it is still here.
+          </p>
+        )}
       </div>
 
       {/* Tiles */}

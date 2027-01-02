@@ -166,7 +166,8 @@ describe("deleting properties", () => {
     await click("button-delete-property-7");
     expect(dialog()?.textContent).toContain("This also deletes its 1 entity.deal.");
     await confirm("Delete Property");
-    expect(writes.filter((w) => w.method === "DELETE").map((w) => w.url)).toEqual(["/api/properties/7?deals=1&closed=0&documentsOut=0"]);
+    // 2027-01-02: the address also carries how many rehab projects leave the list with it.
+    expect(writes.filter((w) => w.method === "DELETE").map((w) => w.url)).toEqual(["/api/properties/7?deals=1&closed=0&documentsOut=0&rehabs=0"]);
   });
 });
 

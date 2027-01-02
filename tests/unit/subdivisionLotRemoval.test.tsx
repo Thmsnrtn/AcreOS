@@ -18,6 +18,7 @@ let children: ReturnType<typeof lot>[];
 let mayDelete: boolean | null;
 let refuse: string | null;
 let deleted: string[];
+// 2027-01-02: the address also carries how many rehab projects leave the list with it.
 let going: { deals: number; closed: number; documentsOut: number };
 let root: Root;
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
@@ -68,7 +69,7 @@ it("asks first, removes the one that was picked, and the table follows", async (
   expect(dialog).toContain("Remove lot 1?");
   expect(dialog).toContain("No deals go with it.");
   await press(confirm());
-  expect(deleted).toEqual(["/api/properties/12?deals=0&closed=0&documentsOut=0"]);
+  expect(deleted).toEqual(["/api/properties/12?deals=0&closed=0&documentsOut=0&rehabs=0"]);
   expect([...document.querySelectorAll("tbody tr")].slice(0, 2).map((r) => r.children[1].textContent)).toEqual(["A-11", "A-13"]);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
@@ -88,7 +89,7 @@ it("names the deals that go with a lot before it is removed", async () => {
   await press(removeButtons()[0]);
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("This also deletes its 2 deals, 1 of them closed. 1 document is out for signature now.");
   await press(confirm());
-  expect(deleted).toEqual(["/api/properties/11?deals=2&closed=1&documentsOut=1"]);
+  expect(deleted).toEqual(["/api/properties/11?deals=2&closed=1&documentsOut=1&rehabs=0"]);
 });
 
 it("a refused removal leaves the lot in the table", async () => {
