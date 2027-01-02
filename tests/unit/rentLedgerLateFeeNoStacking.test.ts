@@ -355,20 +355,32 @@ describe("scheduled rent never back-fills before the ledger's first month", () =
       "2026-09-01",
     ]);
     expect(res.body.totalToPostCents).toBe(280_000);
-    // There is no manual-charge route: the wire copy must not tell anyone to post one.
-    expect(res.body.prorationPolicy).toContain("RangeMeridian cannot post a manual charge yet");
-    expect(res.body.prorationPolicy).not.toMatch(/Post those periods manually/);
+    // 2027-01-02: this pinned "cannot post a manual charge yet". A part month can
+    // now be charged by hand (partMonthRent.realdb.test.ts), so the copy says where.
+    expect(res.body.prorationPolicy).toContain("use Post part month");
+    expect(res.body.prorationPolicy).not.toContain("cannot post");
   });
 
-  it("a skipped partial month says it cannot be posted here, not 'post it manually'", () => {
+  it("a lease that ended before it started, in the same month, plans nothing", () => {
+    const plan = planRentCharges({
+      lease: { ...imported, startDate: "2026-06-15", endDate: "2026-06-10" },
+      existingMonths: [],
+      throughDate: "2026-07-15",
+    });
+    expect([plan.create, plan.skipped]).toEqual([[], []]);
+  });
+
+  // 2027-01-02: it used to say it could not be posted here, which was true until then.
+  it("a skipped partial month says where to charge it, and gives no amount to charge", () => {
     const plan = planRentCharges({
       lease: { ...imported, startDate: "2026-06-15" },
       existingMonths: [],
       throughDate: "2026-07-15",
     });
     const partial = plan.skipped.find((s) => s.code === "partial_first_period")!;
-    expect(partial.reason).toContain("RangeMeridian cannot post a manual charge yet");
-    expect(partial.reason).not.toMatch(/post this first charge manually/);
+    expect(partial.reason).toContain("open the lease's ledger on the Rent roll and use Post part month");
+    expect(partial.reason).not.toMatch(/\$|cannot post/);
+    expect(partial.part).toMatchObject({ leaseDay: "2026-06-15", dueDate: "2026-06-15", maxCents: 140_000 });
   });
 });
 

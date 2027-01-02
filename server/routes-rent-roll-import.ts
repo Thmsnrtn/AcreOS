@@ -148,8 +148,8 @@ const rentRollSchema = z.object({
  * stands, and the import aligns to it. So a stated lease that starts after
  * the 1st of this month, ends before this month's last day, starts in a
  * later month, or has already ended is seeded NOTHING for this month; the
- * operator records that period at the agreed amount, as the generator's own
- * skipped-period surface already tells them.
+ * operator charges a part month at the agreed amount from the lease's ledger,
+ * as the generator's own skipped-period surface tells them.
  *
  * The planner is asked about the current period only: the previous month is
  * passed as the ledger's first month, which scopes its no-back-fill rule to

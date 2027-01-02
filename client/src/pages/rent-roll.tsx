@@ -84,6 +84,7 @@ import { Verbs } from "@/lib/labels";
 import { DepositReturnDialog, DepositReturnFacts, depositAnsweredLabel } from "@/components/rentals/deposit-return";
 import { AddDepositButton, CorrectDepositAmount } from "@/components/rentals/add-deposit";
 import { ChargeCorrectionActions, ChargeCorrectionNote, type CorrectedChargeFacts } from "@/components/rentals/charge-corrections";
+import { PostPartMonth, UnchargedPartMonths, type LedgerPartMonth } from "@/components/rentals/part-month";
 import { LeasePastEndNotice, LeaseSoldNotice } from "@/components/rentals/lease-past-end";
 import { RENT_LEDGER_KEYS } from "@/lib/rent-ledger-keys";
 import { LeaseActionDialog, type LeaseAction } from "@/components/rentals/lease-row-actions";
@@ -95,6 +96,7 @@ import {
 } from "@shared/rental/paymentAllocation";
 import type { LateFeeProposal } from "@shared/rental/lateFeeProposal";
 import { depositAmountLocked, depositIsAnswered, type DepositReturnRecord } from "@shared/rental/depositReturn";
+import type { ChargeablePartMonth } from "@shared/rental/rentSchedule";
 import { LEASE_NAME_MISSING } from "@shared/rental/leaseLabel";
 import type { LeaseOnSoldProperty, LeasePastEnd } from "@shared/rental/leasePastEnd";
 import {
@@ -209,6 +211,8 @@ interface LedgerCharge extends CorrectedChargeFacts {
 
 interface LedgerResponse {
   lease: Lease;
+  /** Part first and last months: the ones nothing is charged for, and charges for one the lease now covers whole. */
+  partMonths?: { open: LedgerPartMonth[]; nowWholeChargeIds: string[] };
   charges: LedgerCharge[];
   unappliedPayments: Array<{
     id: string;
@@ -245,7 +249,7 @@ interface ScheduledPreviewResponse {
     create: Array<{ chargedForMonth: string; amountCents: number }>;
     /** Months before the first one on the ledger: offered, never posted unasked. */
     earlier?: Array<{ chargedForMonth: string; amountCents: number }>;
-    skipped: Array<{ chargedForMonth: string; code: string }>;
+    skipped: Array<{ chargedForMonth: string; code: string; part?: ChargeablePartMonth }>;
     totalToPostCents: number;
   }>;
   /** Active leases past their end date: nothing more is posted on these. */
@@ -839,6 +843,7 @@ export default function RentRollPage() {
  */
 function RentDueSection({ onLeaseAction }: { onLeaseAction: (chosen: ChosenLease) => void }) {
   const { toast } = useToast();
+  const canPostPart = useCanCorrectLedger();
   const preview = useQuery<ScheduledPreviewResponse>({
     queryKey: ["/api/rent-charges/scheduled-preview"],
     queryFn: async () => {
@@ -991,9 +996,17 @@ function RentDueSection({ onLeaseAction }: { onLeaseAction: (chosen: ChosenLease
                         </div>
                       )}
                       {l.skipped.map((s) => (
-                        <div key={s.chargedForMonth} className="text-acr-warning">
-                          {s.chargedForMonth.slice(0, 7)} is a partial month and is not posted:
-                          RangeMeridian does not hold your lease's proration term and will not guess one.
+                        <div key={s.chargedForMonth} className="space-y-1 pt-1" data-testid={`rent-due-part-${l.leaseId}-${s.chargedForMonth.slice(0, 7)}`}>
+                          <p className="text-acr-warning">
+                            {s.chargedForMonth.slice(0, 7)} is a part month, so it is not posted by itself. Post the amount you and the
+                            tenant agreed.
+                          </p>
+                          {s.part && (
+                            <PostPartMonth
+                              leaseId={l.leaseId} part={s.part} allowed={canPostPart}
+                              testId={`button-rent-due-part-${l.leaseId}-${s.chargedForMonth.slice(0, 7)}`}
+                            />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1189,6 +1202,7 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
   const charges = ledger.charges;
   const openCharges = charges.filter((c) => c.balanceCents > 0);
   const canVoid = useCanCorrectLedger();
+  const partMonths = ledger.partMonths?.open ?? [];
   // A payment spread over several months is listed once per month; offer its
   // Void action on the first line only.
   const voidOffered = new Set<string>();
@@ -1215,6 +1229,8 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
           <div className="tabular-nums">{centsExact(ledger.totals.totalLateFeesCents)}</div>
         </Card>
       </div>
+
+      <UnchargedPartMonths leaseId={ledger.lease.id} parts={partMonths} allowed={canVoid} />
 
       {/* Per-charge detail: the rent/fee split is DERIVED from paidCents under
           the same rent-first rule the allocator uses, so the two can never
@@ -1246,6 +1262,12 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
                   <td className="px-3 py-2">
                     {String(c.chargedForMonth).slice(0, 7)}
                     <ChargeCorrectionNote charge={c} />
+                    {ledger.partMonths?.nowWholeChargeIds.includes(c.id) && (
+                      <p className="text-xs text-acr-warning" data-testid={`part-month-now-whole-${c.id}`}>
+                        Posted as a part month, but the lease now covers all of it. To charge the whole month, void this charge, then use
+                        Charge again.
+                      </p>
+                    )}
                     {canVoid && <ChargeCorrectionActions charge={c} />}
                   </td>
                   <td className="px-3 py-2">{String(c.dueDate).slice(0, 10)}</td>
@@ -1365,6 +1387,8 @@ function LedgerBody({ ledger }: { ledger: LedgerResponse }) {
         leaseId={ledger.lease.id}
         openCharges={openCharges}
         monthlyRentCents={ledger.lease.currentRentCents}
+        partMonths={partMonths}
+        canPostPart={canVoid}
       />
 
       <CollectRentSection
@@ -1633,10 +1657,14 @@ function RecordPaymentForm({
   leaseId,
   openCharges,
   monthlyRentCents,
+  partMonths,
+  canPostPart,
 }: {
   leaseId: string;
   openCharges: LedgerCharge[];
   monthlyRentCents: number;
+  partMonths: LedgerPartMonth[];
+  canPostPart: boolean;
 }) {
   const { toast } = useToast();
   const [amount, setAmount] = useState("");
@@ -1804,6 +1832,23 @@ function RecordPaymentForm({
           <h4 className="text-xs font-semibold">
             How {centsExact(amountCents)} will be applied
           </h4>
+          {/* Said before the money is kept as credit, or put on another month.
+              One from before the lease was added is usually long paid, so it is
+              raised only when some of this would be left over. */}
+          {partMonths
+            .filter((p) => !p.beforeTracking || allocation.unappliedCents > 0)
+            .map((p) => {
+              const month = p.chargedForMonth.slice(0, 7);
+              return (
+                <div key={month} className="space-y-1.5 text-xs" role="status" data-testid={`payment-part-month-${month}`}>
+                  <p className="text-acr-warning">
+                    No rent is charged yet for {month}, a part month. If this payment is for it, post the amount you agreed before you
+                    record the payment. Otherwise it goes to other months' rent, now or when the next one is posted.
+                  </p>
+                  <PostPartMonth leaseId={leaseId} part={p} allowed={canPostPart} testId={`button-payment-part-month-${month}`} />
+                </div>
+              );
+            })}
           {allocation.allocations.length === 0 ? (
             <p className="text-xs text-acr-warning">
               There is no open charge to apply this to. It will be recorded as an unapplied credit of{" "}

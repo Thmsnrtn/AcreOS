@@ -17,11 +17,12 @@ import { orgTodayIso } from "../../utils/orgToday";
 export async function rentStepsByLease(
   organizationId: number,
   leaseIds: readonly string[],
+  reader: Pick<typeof db, "select"> = db,
 ): Promise<Map<string, RentScheduleStepInput[]>> {
   const byLease = new Map<string, RentScheduleStepInput[]>();
   const ids = [...new Set(leaseIds)];
   if (ids.length === 0) return byLease;
-  const rows = await db
+  const rows = await reader
     .select({
       leaseId: leaseRentSchedule.leaseId,
       effectiveMonth: leaseRentSchedule.effectiveMonth,
@@ -60,8 +61,9 @@ type LeaseWithEnd = LeaseRentTerms & { status: string; endDate: string | null };
 export async function leaseRentForMonths<L extends LeaseRentTerms>(
   organizationId: number,
   leases: readonly L[],
+  reader: Pick<typeof db, "select"> = db,
 ): Promise<(lease: L, month: string) => number> {
-  const steps = await rentStepsByLease(organizationId, leases.map((l) => l.id));
+  const steps = await rentStepsByLease(organizationId, leases.map((l) => l.id), reader);
   return (lease, month) => effectiveBaseRentForMonth(lease.monthlyRentCents, steps.get(lease.id) ?? [], month);
 }
 

@@ -46,6 +46,8 @@ interface EndResult {
   lease: { status: string; endDate: string };
   chargesAfterEnd: PostedCharge[];
   fullChargeForPartialMonth: PostedCharge | null;
+  /** The month they left part-way through, when no rent is posted for it. */
+  unchargedPartMonth?: string | null;
   deposit: {
     /** false: no deposit on record to track. null: the deadline could not be stored. */
     tracked: boolean | null;
@@ -212,10 +214,17 @@ function EndLeaseDialog({ lease, name, onClose }: { lease: RunningLease; name: s
               {partial && (
                 <p>
                   A full month was posted for {partial.chargedForMonth.slice(0, 7)}, the month the tenant left
-                  ({formatCents(partial.amountCents)}). RangeMeridian does not prorate it: what is owed for those days depends on your lease.
+                  ({formatCents(partial.amountCents)}). RangeMeridian does not work out part of a month. If you agreed on less, an owner or admin can
+                  void it on the Rent roll, in this lease's ledger, and then use Charge again with that amount.
                 </p>
               )}
             </section>
+          )}
+          {end.data.unchargedPartMonth && (
+            <p data-testid="end-lease-part-month">
+              No rent is posted for {end.data.unchargedPartMonth.slice(0, 7)}, the month the tenant left. To charge the amount you agreed
+              for it, open this lease's ledger on the Rent roll.
+            </p>
           )}
         </div>
       </Shell>
@@ -315,8 +324,9 @@ function RenewLeaseDialog({ lease, name, isCommercial, onClose }: {
           {r.leadPaintUnchecked && !isCommercial && <p>{LEAD_PAINT_UNCHECKED}</p>}
           {r.unpostedChangeoverMonth && (
             <p>
-              The new term starts part-way through {r.unpostedChangeoverMonth.slice(0, 7)}, so neither lease will post rent for
-              that month. Record it at the amount you agreed.
+              The new term starts part-way through {r.unpostedChangeoverMonth.slice(0, 7)}, so a full month of rent is
+              not posted for it on either lease. To charge what you agreed, open each lease's ledger on the Rent roll and use
+              Post part month.
             </p>
           )}
           {r.voucherSplitCleared && (

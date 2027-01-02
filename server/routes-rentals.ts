@@ -37,7 +37,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, desc, asc, gt, gte, inArray, isNull, max, notExists, sql } from "drizzle-orm";
+import { and, eq, desc, asc, gt, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   tenants,
@@ -72,7 +72,7 @@ import {
   monthKey,
 } from "@shared/rental/leaseTransitions";
 import { formatCents } from "@shared/finance/cents";
-import { earlierStartNotice } from "@shared/rental/rentSchedule";
+import { earlierStartNotice, PART_MONTH_NOTE, partMonthsOf } from "@shared/rental/rentSchedule";
 import { LEAD_PAINT_REFUSAL_CODE, leadPaintRuleUnknown, propertyNeedsLeadPaintDisclosure } from "@shared/rental/leadPaint";
 import { effectiveBaseRentForMonth } from "@shared/rental/rentEscalation";
 import {
@@ -1544,6 +1544,7 @@ export function registerRentalRoutes(app: Express): void {
           amountCents: rentCharges.amountCents,
           paidCents: rentCharges.paidCents,
           balanceCents: rentCharges.balanceCents,
+          notes: rentCharges.notes,
         }).from(rentCharges)
           .where(and(
             eq(rentCharges.organizationId, orgId),
@@ -1619,13 +1620,17 @@ export function registerRentalRoutes(app: Express): void {
         endDateBefore: before.endDate, endDate,
       });
       await settleEndedLeaseAlerts(orgId);
+      const lastMonthRent = posted.find((c) => c.chargedForMonth === monthKey(endDate) && c.chargeType === "base_rent") ?? null;
+      const leftPartWay = partMonthsOf(ended).some((p) => p.chargedForMonth === monthKey(endDate));
       return res.json({
         lease: ended,
         chargesAfterEnd: posted.filter((c) => c.chargedForMonth > monthKey(endDate)),
-        // A full month was posted for a month the tenant left part-way through.
-        fullChargeForPartialMonth: isLastDayOfMonth(endDate)
-          ? null
-          : posted.find((c) => c.chargedForMonth === monthKey(endDate) && c.chargeType === "base_rent") ?? null,
+        // A full month was posted for a month the tenant left part-way through,
+        // and not one the landlord already charged at the amount agreed.
+        fullChargeForPartialMonth:
+          isLastDayOfMonth(endDate) || lastMonthRent?.notes?.startsWith(PART_MONTH_NOTE) ? null : lastMonthRent,
+        // Or nothing was, and nothing will be unless the landlord charges it.
+        unchargedPartMonth: leftPartWay && !lastMonthRent ? monthKey(endDate) : null,
         deposit: {
           tracked: clockOutcome?.depositFound ?? null,
           recordedCents: before.securityDepositCents,
@@ -1820,13 +1825,18 @@ export function registerRentalRoutes(app: Express): void {
 
         // The two leases may not both charge for one month. A voided month is
         // not charged on the old one, so the new term may cover it.
-        const [{ lastPostedMonth }] = await tx.select({ lastPostedMonth: max(rentCharges.chargedForMonth) }).from(rentCharges)
+        const [lastPosted] = await tx.select({ month: rentCharges.chargedForMonth, notes: rentCharges.notes }).from(rentCharges)
           .where(and(
             eq(rentCharges.organizationId, orgId),
             eq(rentCharges.leaseId, parent.id),
             eq(rentCharges.chargeType, "base_rent"),
             isNull(rentCharges.voidedAt),
-          ));
+          ))
+          .orderBy(desc(rentCharges.chargedForMonth))
+          .limit(1);
+        const lastPostedMonth = lastPosted?.month ?? null;
+        // Charged by hand for its own days only: the rest of that month is still uncharged.
+        const lastPostedIsPart = lastPosted?.notes?.startsWith(PART_MONTH_NOTE) ?? false;
         if (lastPostedMonth && lastPostedMonth >= firstChargedMonth) {
           return {
             ok: false as const,
@@ -1987,10 +1997,12 @@ export function registerRentalRoutes(app: Express): void {
             heldCreditCents: Number(heldCreditCents),
             voucherSplitCleared: parent.isSection8 && !splitStillHolds,
             rentStepsNotCarried: steps.filter((step) => step.effectiveMonth > monthKey(newStart)).length,
-            // The new term starts mid-month and the old lease has no rent posted
-            // for that month: neither lease will post it (no proration term).
+            // The new term starts mid-month and the old lease has no full month
+            // posted for it: neither lease posts it by itself (no proration term).
             unpostedChangeoverMonth:
-              newStart !== monthKey(newStart) && (lastPostedMonth ?? "") < monthKey(newStart) ? monthKey(newStart) : null,
+              newStart !== monthKey(newStart) && ((lastPostedMonth ?? "") < monthKey(newStart) || (lastPostedMonth === monthKey(newStart) && lastPostedIsPart))
+                ? monthKey(newStart)
+                : null,
           },
         };
       });

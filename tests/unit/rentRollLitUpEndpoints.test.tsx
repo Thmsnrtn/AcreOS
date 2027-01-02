@@ -310,7 +310,8 @@ describe("Rent due (scheduled-preview + generate-scheduled)", () => {
     expect(row.textContent).toContain("$2,800.00");
     // A partial month is said out loud — and never offered as postable.
     const partial = byTestId(`rent-due-${HAND_LEASE_ID}`)!;
-    expect(partial.textContent).toContain("2026-07 is a partial month and is not posted");
+    expect(partial.textContent).toContain("2026-07 is a part month, so it is not posted by itself");
+    // 2027-01-02: this said only that it isn't posted. It now says how to charge it (partMonthRent.test.tsx).
     expect(byTestId(`button-post-rent-${HAND_LEASE_ID}`)).toBeNull();
     // Nothing is posted by looking.
     expect(calls.some((c) => c.url.includes("generate-scheduled"))).toBe(false);

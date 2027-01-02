@@ -43,6 +43,7 @@ import {
 } from "@shared/schema";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { toolRefusal, type RefusalParts } from "@shared/refusal/plainRefusal";
+import { POST_PART_MONTH_HOW } from "@shared/rental/rentSchedule";
 import { orgTodayIso } from "../utils/orgToday";
 import { currentLeaseRents } from "../services/rental/leaseRent";
 
@@ -622,6 +623,24 @@ export async function paxRecordRentPayment(
   const payorType = args.payor_type === "hap" ? "hap" : "tenant";
   const acceptedDespitePartial = args.accepted_despite_partial === true;
   const { db } = await import("../db");
+  if (args.part_month_not_charged_ok !== true) {
+    const { unchargedPartMonths } = await import("../services/rental/partMonthCharge");
+    const months = await unchargedPartMonths(lease, today);
+    if (months.length > 0) {
+      return {
+        ok: false,
+        refusal: {
+          what: "Nothing was recorded on the lease ledger",
+          why:
+            `No rent is charged yet for ${months.join(" or ")}, a part month of this lease, so money paid for it would be taken off ` +
+            "another month's rent",
+          unlock:
+            `${POST_PART_MONTH_HOW} I can't work out or suggest that amount. Then ask me again. ` +
+            "If the payment isn't for that month, say so (part_month_not_charged_ok) and I will record it now",
+        },
+      };
+    }
+  }
   const { recordRentPayment, PartialPaymentUnderNoticeError } = await import(
     "../services/rental/paymentPosting"
   );
@@ -776,7 +795,9 @@ export async function paxGenerateScheduledRentCharges(
       creditAppliedCents: result.creditAppliedCents,
       skippedDuplicate: result.skippedDuplicate,
       leasesConsidered: result.leasesConsidered,
-      skippedPartialPeriods: result.skippedPartialPeriods,
+      // The reason says how the landlord charges one. The full month's rent it is
+      // bounded by is left out: no amount is ever suggested for a part month.
+      skippedPartialPeriods: result.skippedPartialPeriods.map((s) => ({ chargedForMonth: s.chargedForMonth, code: s.code, reason: s.reason })),
     },
     receipt: {
       before: { leaseId: leaseId ?? null, throughDate },

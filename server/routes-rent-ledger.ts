@@ -19,6 +19,7 @@
  *   POST  /api/leases/:id/rent-checkout/verify  — post a completed checkout
  *   POST  /api/rent-charges/:id/void            — void a charge posted in error
  *   POST  /api/rent-charges/:id/charge-again    — charge a voided month again
+ *   POST  /api/leases/:id/part-month-rent       — charge a part month as agreed
  *   POST  /api/rent-charges/:id/waive-late-fee  — waive the late fee on one
  *   GET   /api/rent-charges/:id/late-fee-proposal — propose, never charge
  *   GET   /api/rent/late-fee-proposals          — org-wide proposals
@@ -123,6 +124,7 @@ import { startDepositClock, resolveMoveOutDate } from "./services/rental/deposit
 import { leaseLabels, leasesOnSoldProperty, leasesPastEnd } from "./services/rental/leaseDirectory";
 import { currentLeaseRents, leaseRentForMonths } from "./services/rental/leaseRent";
 import { CHARGE_CORRECTION_REFUSALS, ChargeCorrectionRefused, chargeVoidedMonthAgain, voidRentCharge, waiveRentLateFee } from "./services/rental/chargeCorrections";
+import { ledgerPartMonths, PartMonthRefused, postPartMonthRent } from "./services/rental/partMonthCharge";
 import { correctDepositAmount, recordDepositAmount } from "./services/rental/depositAmount";
 import { recordDepositReturn } from "./services/rental/depositReturn";
 import { STATEMENT_DELIVERY_METHODS } from "@shared/rental/depositReturn";
@@ -166,6 +168,7 @@ import {
 } from "@shared/rental/utilityBillback";
 import { computeCommercialLateFee } from "@shared/rental/commercialLateFee";
 import { computePerSqftMetrics } from "@shared/rental/perSqft";
+import { POST_PART_MONTH_HOW } from "@shared/rental/rentSchedule";
 import type Stripe from "stripe";
 import { PAYMENT_UNCONFIRMED } from "@shared/notes/borrowerPortalView";
 import type { AuthenticatedRequest } from "./types/request";
@@ -1198,11 +1201,10 @@ export function registerRentLedgerRoutes(app: Express): void {
         soldProperty: sold.map(([leaseId, s]) => ({ leaseId, label: labels.get(leaseId), ...s })),
         // Partial first/final periods are NOT generated: proration is a lease
         // term RangeMeridian does not hold, and inventing a convention would overcharge
-        // somebody. They come back per-lease as `skipped`; RangeMeridian has no
-        // manual-charge route yet, so the operator records them on their own books.
+        // somebody. They come back per-lease as `skipped`, and the operator
+        // charges each at the agreed amount (POST /api/leases/:id/part-month-rent).
         prorationPolicy:
-          "Partial first/final periods are never generated — RangeMeridian does not hold the lease's " +
-          "proration convention and will not invent one. RangeMeridian cannot post a manual charge yet, so record those periods at the agreed amount on your own books.",
+          `A part first or last month is never posted by itself: RangeMeridian doesn't work out rent for part of a month. ${POST_PART_MONTH_HOW}`,
       });
     } catch (err) {
       return Errors.internal(res, err);
@@ -1329,6 +1331,7 @@ export function registerRentLedgerRoutes(app: Express): void {
       });
       return res.json({
         lease,
+        partMonths: await ledgerPartMonths(row, charges, zoneTodayIso(req.organization?.timezone)),
         tenantShare: share.subsidised ? share : null,
         charges: chargesWithPayments.map((c) => ({ ...c, payments: c.payments.map(mark) })),
         unappliedPayments: unappliedPayments.map(mark),
@@ -1809,6 +1812,38 @@ export function registerRentLedgerRoutes(app: Express): void {
       return res.json({ charge: done.charge, paidFromCreditCents: done.charge.paidCents, heldCreditCents: done.credit.stillHeldCents });
     } catch (err) {
       return refuseCorrection(res, err);
+    }
+  });
+
+  // Charge a part first or last month at the amount the landlord gives. The
+  // schedule skips it, and the app never works out or suggests the amount.
+  const partMonthSchema = z.object({
+    month: z.string().regex(/^\d{4}-\d{2}-01$/, "Give the month as YYYY-MM-01").refine(isCalendarDate, "Not a real month"),
+    amountCents: z.number().int().positive().max(100_000_000),
+    hapPortionCents: z.number().int().nonnegative().max(100_000_000).optional(),
+    tenantPortionCents: z.number().int().nonnegative().max(100_000_000).optional(),
+  }).strict();
+  app.post("/api/leases/:id/part-month-rent", isAuthenticated, getOrCreateOrg, requireAdminOrAbove(), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const orgId = getOrganizationId(req);
+      const userId = getUserId(req);
+      const parsed = partMonthSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
+      const leaseId = routeParam(req.params.id);
+      if (!z.string().uuid().safeParse(leaseId).success) return Errors.notFound(res, "Lease");
+      const done = await refusedOr(PartMonthRefused, db.transaction((tx) => postPartMonthRent(tx, {
+        organizationId: orgId, leaseId, ...parsed.data, today: zoneTodayIso(req.organization?.timezone),
+      })));
+      if (done === null) return Errors.notFound(res, "Lease");
+      if (done instanceof PartMonthRefused) return sendError(res, 409, done.code, done.message);
+      logger.info("[BH-3] part month rent charged", {
+        orgId, userId, leaseId, chargeId: done.charge.id, month: done.charge.chargedForMonth,
+        amountCents: done.charge.amountCents, paidFromCreditCents: done.charge.paidCents,
+      });
+      void withdrawRentCheckout(orgId, leaseId);
+      return res.json({ charge: done.charge, paidFromCreditCents: done.charge.paidCents, heldCreditCents: done.credit.stillHeldCents });
+    } catch (err) {
+      return Errors.internal(res, err);
     }
   });
 
