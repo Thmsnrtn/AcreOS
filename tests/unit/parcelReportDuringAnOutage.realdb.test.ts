@@ -52,6 +52,12 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
   let asked: string[] = [];
   let whenAsked: ((category: string) => Promise<void>) | null = null;
   let n = 0;
+  // The registry saves an answer without waiting for it, so a slow machine can
+  // finish a report first. Everything here that reads or clears the cache waits.
+  const saving: Promise<unknown>[] = [];
+  const answersSaved = async () => {
+    while (saving.length) await Promise.allSettled(saving.splice(0));
+  };
 
   const newKey = () => svc.normalizeReportKey("TX", county, `77-${String(++n).padStart(4, "0")}`)!;
   type Key = ReturnType<typeof newKey>;
@@ -60,7 +66,10 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
     (await db.select().from(reports()).where(and(eq(reports().countySlug, key.countySlug), eq(reports().apnKey, key.apnKey))))[0];
   const age = (key: Key, ms: number) =>
     db.update(reports()).set({ refreshedAt: new Date(Date.now() - ms) }).where(and(eq(reports().countySlug, key.countySlug), eq(reports().apnKey, key.apnKey)));
-  const clearCache = () => db.delete(schema.providerCache).where(like(schema.providerCache.cacheKey, `%::${lat}::%`));
+  const clearCache = async () => {
+    await answersSaved();
+    await db.delete(schema.providerCache).where(like(schema.providerCache.cacheKey, `%::${lat}::%`));
+  };
   const report = async (key: Key) => {
     const r = await svc.getOrCreateReport(key);
     if (!r.ok) throw new Error(r.reason);
@@ -74,6 +83,13 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
     ({ db } = await import("../../server/db"));
     svc = await import("../../server/services/publicParcelReport");
     ({ providerRegistry: registry } = await import("../../server/services/providers/provider-registry"));
+    const cache = registry as unknown as { writeCache: (...args: unknown[]) => Promise<void> };
+    const writeCache = cache.writeCache.bind(registry);
+    vi.spyOn(cache, "writeCache").mockImplementation((...args) => {
+      const write = writeCache(...args);
+      saving.push(write);
+      return write;
+    });
     const { openDataProvider } = await import("../../server/services/providers/open-data-provider");
     const { NoRecordError } = await import("../../server/services/providers/lookupMiss");
     const { DataSourceBroker } = await import("../../server/services/data-source-broker");
@@ -124,7 +140,6 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
   });
 
   afterAll(async () => {
-    await new Promise((r) => setTimeout(r, 100)); // cache writes are not awaited by the registry
     await clearCache();
     await db.delete(reports()).where(eq(reports().countyLabel, newKey().countyLabel));
   });
@@ -229,6 +244,7 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
   it("an older copy is shown with its own date, and an outage never writes over it", async () => {
     const key = newKey();
     await report(key);
+    await answersSaved();
     const cacheKey = (await db.select().from(schema.providerCache).where(like(schema.providerCache.cacheKey, `open-data::flood_zone::%::${lat}::%`)))[0]?.cacheKey;
     expect(cacheKey).toBeTruthy();
     const read = new Date("2026-10-05T12:00:00.000Z");
@@ -238,7 +254,7 @@ describe.runIf(realDbAvailable)("a parcel report while a source is down (real DB
     const other = newKey();
     const shown = fact(await report(other), "flood_zone");
     expect(shown).toMatchObject({ available: true, data: GOOD.flood_zone, miss: "unreachable", retrievedAt: read.toISOString() });
-    await new Promise((r) => setTimeout(r, 100));
+    await answersSaved();
     const kept = (await db.select().from(schema.providerCache).where(eq(schema.providerCache.cacheKey, cacheKey)))[0];
     expect(kept.responseData).toMatchObject({ data: GOOD.flood_zone });
     expect(kept.createdAt).toEqual(read);
