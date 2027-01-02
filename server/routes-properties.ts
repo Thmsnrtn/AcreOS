@@ -33,7 +33,7 @@ import { samePin } from "@shared/property/samePin";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { decodeCsvText } from "@shared/csv/decodeCsvText";
-import { DEALS_GOING_CHANGED, dealsGoingSchema } from "@shared/property/dealsGoing";
+import { DEALS_GOING_CHANGED, type DealsGoing } from "@shared/property/dealsGoing";
 import { DealsGoingChanged, dealsGoingWith } from "./storage/deleteDeals";
 import { refusedOr } from "./utils/refusedOr";
 
@@ -80,6 +80,9 @@ const parcelLookupSchema = z.object({
 const bulkIdsSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, "ids must be a non-empty array"),
 });
+const goingCount = z.coerce.number().int().min(0).default(0);
+/** What the window showed before the delete. A request that says nothing was shown nothing. */
+const dealsGoingSchema: z.ZodType<DealsGoing, unknown> = z.object({ deals: goingCount, closed: goingCount, documentsOut: goingCount });
 const bulkDeleteSchema = bulkIdsSchema.extend({ shown: dealsGoingSchema.default({ deals: 0, closed: 0, documentsOut: 0 }) });
 const bulkUpdateSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, "ids must be a non-empty array"),
