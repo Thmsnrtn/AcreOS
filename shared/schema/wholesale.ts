@@ -262,6 +262,7 @@ const BUYER_BLAST_RECIPIENT_STATUSES = [
   "replied_not_interested",
   "bounced",
   "failed",
+  "unconfirmed", // handed to the mail service, and the answer was lost: never sent again on a guess
 ] as const;
 export type BuyerBlastRecipientStatus = typeof BUYER_BLAST_RECIPIENT_STATUSES[number];
 

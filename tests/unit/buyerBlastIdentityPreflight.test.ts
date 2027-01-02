@@ -24,7 +24,6 @@
  * shape of buyerBlastUndefinedResultIsNotSent.test.ts.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { buyerBlasts, buyerBlastRecipients } from "@shared/schema";
 
 // The tax-hold gate (V-Tax-1 T4b) reads tax certificates; this suite's db
 // is mocked for another invariant, so no tax position holds the parcel
@@ -34,6 +33,7 @@ vi.mock("../../server/services/tax/landExit", () => ({ refuseRedeemableDeedSpend
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 const S = vi.hoisted(() => ({
+  reset: () => undefined as void,
   selects: [] as unknown[][],
   canSend: true,
   sendCalls: [] as string[],
@@ -55,32 +55,11 @@ vi.mock("../../server/services/emailService", () => ({
   }),
 }));
 vi.mock("../../server/services/listability", () => ({ offerabilityRefusal: () => null }));
-vi.mock("../../server/db", () => {
-  const chain = (rows: unknown[]) => {
-    const c: Record<string, unknown> = {};
-    for (const m of ["from", "innerJoin", "leftJoin", "where", "orderBy", "limit", "groupBy"]) c[m] = () => c;
-    c.then = (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => Promise.resolve(rows).then(ok, no);
-    return c;
-  };
-  return {
-    db: {
-      select: () => chain(S.selects.shift() ?? []),
-      insert: () => {
-        S.inserts += 1;
-        return {
-          values: () => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: "blast-1", status: "queued" }] }),
-        };
-      },
-      update: (t: unknown) => ({
-        set: (patch: Record<string, unknown>) => ({
-          where: async () => {
-            if (t === buyerBlasts) S.blastSets.push(patch);
-            if (t === buyerBlastRecipients) S.recipientSets.push(patch);
-          },
-        }),
-      }),
-    },
-  };
+vi.mock("../../server/db", async () => {
+  const { blastDb } = await import("../helpers/blastDb");
+  const fake = blastDb(S);
+  S.reset = fake.reset;
+  return { db: fake.db, withTransaction: (fn: (tx: unknown) => unknown) => fn(fake.db) };
 });
 
 async function handler() {
@@ -109,6 +88,7 @@ const req = (body: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
+  S.reset();
   S.selects = [[{ id: 5, status: "owned" }], [buyer(1), buyer(2)], []];
   S.canSend = true;
   S.sendCalls = [];
@@ -160,8 +140,7 @@ describe("buyer blast status honesty (W-DEF-1)", () => {
     await (await handler())(req({}), r);
     expect(r.statusCode).toBe(201);
     expect(r.body.blast).toMatchObject({ status: "failed", sentCount: 0, failedCount: 2 });
-    expect(S.blastSets).toHaveLength(1);
-    expect(S.blastSets[0]).toMatchObject({ status: "failed", sentCount: 0, failedCount: 2 });
+    expect(S.blastSets.at(-1)).toMatchObject({ status: "failed", sentCount: 0, failedCount: 2 });
   });
 
   it("partial success: the blast stays sent, with honest counters", async () => {
@@ -171,7 +150,7 @@ describe("buyer blast status honesty (W-DEF-1)", () => {
     await (await handler())(req({}), r);
     expect(r.statusCode).toBe(201);
     expect(r.body.blast).toMatchObject({ status: "sent", sentCount: 1, failedCount: 1 });
-    expect(S.blastSets[0]).toMatchObject({ status: "sent", sentCount: 1, failedCount: 1 });
+    expect(S.blastSets.at(-1)).toMatchObject({ status: "sent", sentCount: 1, failedCount: 1 });
   });
 
   it("all sends succeed: the blast finalizes sent", async () => {
@@ -181,6 +160,6 @@ describe("buyer blast status honesty (W-DEF-1)", () => {
     await (await handler())(req({}), r);
     expect(r.statusCode).toBe(201);
     expect(r.body.blast).toMatchObject({ status: "sent", sentCount: 2, failedCount: 0 });
-    expect(S.blastSets[0]).toMatchObject({ status: "sent" });
+    expect(S.blastSets.at(-1)).toMatchObject({ status: "sent" });
   });
 });

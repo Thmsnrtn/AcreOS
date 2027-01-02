@@ -35,6 +35,9 @@ import { chainAndInsertAuditLog } from "../../utils/auditLogChain";
 import type { Response } from "express";
 import { logger } from "../../utils/logger";
 import { sendError } from "../../utils/errors";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { auditLog } from "@shared/schema";
+import { db } from "../../db";
 
 /** Every surface that can act on a warn — the acknowledgement names which one. */
 export type ComplianceSurface =
@@ -175,14 +178,40 @@ export async function offerComplianceGate(args: {
  * For a background path with nobody present to acknowledge (the channel sync):
  * an under-contract property is skipped in any state that blocks OR warns.
  * Returns the reason to skip, or null to proceed.
+ *
+ * `acknowledged`: a person already acknowledged this state's warning for this
+ * very offer (see `blastWarningAcknowledged`); a block still refuses.
  */
-export async function unattendedOfferRefusal(property: { status: string | null | undefined; state: string | null | undefined }): Promise<string | null> {
+export async function unattendedOfferRefusal(
+  property: { status: string | null | undefined; state: string | null | undefined },
+  acknowledged = false,
+): Promise<string | null> {
   if (!isAssignmentOffer(property.status)) return null;
   const { checkAssignmentCompliance } = await import("../../routes-wholesaler-rules");
   const result = await checkAssignmentCompliance(property.state);
   if (result.blocked) return `Assignment advertising is blocked in ${property.state ?? "this state"}: ${result.summary}`;
-  if (result.warn) return `Assignment advertising in ${property.state ?? "this state"} needs an operator's acknowledgement; the background sync cannot give one.`;
+  if (result.warn && !acknowledged) return `Assignment advertising in ${property.state ?? "this state"} needs your acknowledgement, and none is on record.`;
   return null;
+}
+
+/**
+ * Did the operator acknowledge the state's warning when they sent this blast?
+ * The acknowledgement is recorded moments before the blast itself is saved.
+ */
+export async function blastWarningAcknowledged(blast: { organizationId: number; propertyId: number; createdAt: Date }): Promise<boolean> {
+  const [ack] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(
+      eq(auditLog.organizationId, blast.organizationId),
+      eq(auditLog.action, COMPLIANCE_ACK_ACTION),
+      eq(auditLog.entityType, "property"),
+      eq(auditLog.entityId, blast.propertyId),
+      sql`${auditLog.metadata}->>'surface' = 'buyer_blast'`,
+      gte(auditLog.createdAt, new Date(blast.createdAt.getTime() - 5 * 60 * 1000)),
+    ))
+    .limit(1);
+  return ack !== undefined;
 }
 
 /**
