@@ -14,6 +14,7 @@ import { TIER_LIMITS, nextPaidTier as computeNextPaidTier, type SubscriptionTier
 import { TIER_PRICES_CENTS, type Tier } from "@shared/billing/tier-pricing";
 import { usd } from "@/lib/format";
 import { refusalFromBody, type RefusalView } from "@/lib/refusal";
+import { dealsGoingNow } from "@/lib/deal-endings";
 
 // Per-request timeout (ms). Short enough that a stalled endpoint
 // surfaces as a retry-able error rather than a perpetual spinner; long
@@ -465,6 +466,9 @@ function handleMutationError(error: unknown): void {
     });
     return;
   }
+
+  // The window that asked before deleting stays open and says this itself.
+  if (dealsGoingNow(err)) return;
 
   // A refusal names its own next step — show that, not the generic copy.
   if (err instanceof ApiError && err.refusal) {

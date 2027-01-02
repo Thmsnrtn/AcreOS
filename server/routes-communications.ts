@@ -352,6 +352,8 @@ export function registerCommunicationRoutes(app: Express): void {
     try {
       const org = req.organization;
       const id = parseInt(routeParam(req.params.id));
+      // Setting one clears the others first, so one that is gone must be refused before that.
+      if (!(await storage.getMailSenderIdentity(org.id, id))) return Errors.notFound(res, "Mail identity");
       await storage.setDefaultMailSenderIdentity(org.id, id);
 
       try {

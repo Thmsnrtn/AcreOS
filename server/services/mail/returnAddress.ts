@@ -27,6 +27,11 @@ export async function returnAddressInUse(organizationId: number): Promise<MailSe
   return identities.find((i) => i.isDefault && i.isActive) ?? identities[0] ?? null;
 }
 
+/** SQL: this saved address was not deleted. Deleting one makes it inactive (`deleteMailSenderIdentity`, storage/mailRepo.ts). */
+export function notDeletedReturnAddress(): SQL {
+  return sql`${mailSenderIdentities.isActive} IS NOT FALSE`;
+}
+
 /** SQL: this row's printed address is NOT the one given (a blank second line equals none). */
 export function returnAddressDiffersSql(address: Partial<ReturnAddress>): SQL {
   const parts = RETURN_ADDRESS_FIELDS.filter((f) => address[f] !== undefined).map(
@@ -55,6 +60,7 @@ export async function recordReturnAddressCheck(
       and(
         eq(mailSenderIdentities.id, checked.id),
         eq(mailSenderIdentities.organizationId, organizationId),
+        notDeletedReturnAddress(),
         sql`NOT ${returnAddressDiffersSql(returnAddressOf(checked))}`,
       ),
     )

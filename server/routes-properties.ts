@@ -33,6 +33,9 @@ import { samePin } from "@shared/property/samePin";
 import { leadViewerForRequest } from "./utils/assignedLeadScope";
 import { mayOpenRecord } from "./services/recordsForViewer";
 import { decodeCsvText } from "@shared/csv/decodeCsvText";
+import { DEALS_GOING_CHANGED, dealsGoingSchema } from "@shared/property/dealsGoing";
+import { DealsGoingChanged, dealsGoingWith } from "./storage/deleteDeals";
+import { refusedOr } from "./utils/refusedOr";
 
 // Write schemas for POST / PUT / bulk-update. `land_status` is a free-text
 // column, so drizzle-zod's insert schema accepts ANY string for it; the
@@ -77,6 +80,7 @@ const parcelLookupSchema = z.object({
 const bulkIdsSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, "ids must be a non-empty array"),
 });
+const bulkDeleteSchema = bulkIdsSchema.extend({ shown: dealsGoingSchema.default({ deals: 0, closed: 0, documentsOut: 0 }) });
 const bulkUpdateSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1, "ids must be a non-empty array"),
   updates: updatePropertySchema,
@@ -736,6 +740,17 @@ export function registerPropertyRoutes(app: Express): void {
     }
   });
 
+  // What goes with these properties, for the window that asks before deleting one or several.
+  api.post("/api/properties/delete-preview", isAuthenticated, getOrCreateOrg, requirePermission("canDeleteProperties"), async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.safeParse(req.body);
+      if (!parsed.success) return Errors.badRequest(res, parsed.error.issues[0].message);
+      res.json(await dealsGoingWith(req.organization.id, parsed.data.ids));
+    } catch (error) {
+      Errors.internal(res, error);
+    }
+  });
+
   api.delete("/api/properties/:id", isAuthenticated, getOrCreateOrg, requirePermission("canDeleteProperties"), async (req, res) => {
     try {
       const org = req.organization;
@@ -744,6 +759,8 @@ export function registerPropertyRoutes(app: Express): void {
       if (isNaN(propertyId)) {
         return Errors.badRequest(res, "Invalid property ID");
       }
+      const shown = dealsGoingSchema.safeParse(req.query);
+      if (!shown.success) return Errors.validationFailed(res, shown.error.issues);
       
       const existingProperty = await storage.getProperty(org.id, propertyId);
 
@@ -777,7 +794,10 @@ export function registerPropertyRoutes(app: Express): void {
         });
       }
 
-      await storage.deleteProperty(propertyId, org.id);
+      const refused = await refusedOr(DealsGoingChanged, storage.deleteProperty(propertyId, org.id, { shown: shown.data }));
+      if (refused instanceof DealsGoingChanged) {
+        return Errors.conflict(res, refused.message, { code: DEALS_GOING_CHANGED, now: refused.now });
+      }
       
       const user = req.user;
       const userId = user?.id || user?.id;
@@ -802,11 +822,11 @@ export function registerPropertyRoutes(app: Express): void {
   api.post("/api/properties/bulk-delete", isAuthenticated, getOrCreateOrg, requirePermission("canDeleteProperties"), async (req, res) => {
     try {
       const org = req.organization;
-      const parsed = bulkIdsSchema.safeParse(req.body);
+      const parsed = bulkDeleteSchema.safeParse(req.body);
       if (!parsed.success) {
         return Errors.badRequest(res, parsed.error.issues[0].message);
       }
-      const { ids } = parsed.data;
+      const { ids, shown } = parsed.data;
 
       // HYB-DEF-1: the bulk path soft-deletes the same rows, so the same
       // guard applies — refuse the batch naming the first encumbered
@@ -840,7 +860,10 @@ export function registerPropertyRoutes(app: Express): void {
         }
       }
 
-      const deletedCount = await storage.bulkDeleteProperties(org.id, ids);
+      const deletedCount = await refusedOr(DealsGoingChanged, storage.bulkDeleteProperties(org.id, ids, shown));
+      if (deletedCount instanceof DealsGoingChanged) {
+        return Errors.conflict(res, deletedCount.message, { code: DEALS_GOING_CHANGED, now: deletedCount.now });
+      }
       
       const user = req.user;
       const userId = user?.id || user?.id;

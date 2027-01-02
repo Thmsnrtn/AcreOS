@@ -30,7 +30,7 @@ import type { DatabaseStorage } from "../storage";
 import { assertWritablePatch } from "../utils/patch";
 import { clock } from "../utils/clock";
 import { fromLeadInScope, type AssignedLeadScope } from "./leadScope";
-import { returnAddressDiffersSql } from "../services/mail/returnAddress";
+import { notDeletedReturnAddress, returnAddressDiffersSql } from "../services/mail/returnAddress";
 import type { ReturnAddress } from "@shared/outreach/returnAddress";
 
 /**
@@ -238,16 +238,19 @@ export const mailRepo = {
   },
 
   // Mail Sender Identities
+  // A deleted return address is an inactive one (deleteMailSenderIdentity): past
+  // mailings point at it, and none of these reads offers it again.
   async getMailSenderIdentities(this: DatabaseStorage, orgId: number): Promise<MailSenderIdentity[]> {
     return await db.select()
       .from(mailSenderIdentities)
-      .where(eq(mailSenderIdentities.organizationId, orgId))
+      .where(and(eq(mailSenderIdentities.organizationId, orgId), notDeletedReturnAddress()))
       .orderBy(desc(mailSenderIdentities.createdAt));
   },
 
   // Tier 1F: org-scoped by construction.
   async getMailSenderIdentity(this: DatabaseStorage, organizationId: number, id: number): Promise<MailSenderIdentity | undefined> {
-    return await forOrg(organizationId).findById(mailSenderIdentities, id);
+    const identity = await forOrg(organizationId).findById(mailSenderIdentities, id);
+    return identity?.isActive === false ? undefined : identity;
   },
 
   async getDefaultMailSenderIdentity(this: DatabaseStorage, orgId: number): Promise<MailSenderIdentity | undefined> {
@@ -255,7 +258,8 @@ export const mailRepo = {
       .from(mailSenderIdentities)
       .where(and(
         eq(mailSenderIdentities.organizationId, orgId),
-        eq(mailSenderIdentities.isDefault, true)
+        eq(mailSenderIdentities.isDefault, true),
+        notDeletedReturnAddress(),
       ));
     return identity;
   },
@@ -308,10 +312,16 @@ export const mailRepo = {
       ));
   },
 
+  /**
+   * Put away, not removed: every mailing sent from an address points at it, so
+   * the database refuses to remove one that has been used. It leaves the list
+   * and can't be mailed from; past mailings keep what was printed on them.
+   */
   async deleteMailSenderIdentity(this: DatabaseStorage, id: number, organizationId?: number): Promise<void> {
     const conditions = [eq(mailSenderIdentities.id, id)];
     if (organizationId) conditions.push(eq(mailSenderIdentities.organizationId, organizationId));
-    await db.delete(mailSenderIdentities)
+    await db.update(mailSenderIdentities)
+      .set({ isActive: false, isDefault: false, updatedAt: clock.now() })
       .where(and(...conditions));
   },
 

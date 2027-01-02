@@ -8,7 +8,7 @@
  * happen without the other. What was signed stays signed (withdrawFromSigning),
  * and nobody is contacted.
  */
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { activityEvents, contractAssignments, generatedDocuments } from "@shared/schema";
 import type { PrimaryDb } from "../../db";
 import { clock } from "../../utils/clock";
@@ -16,6 +16,29 @@ import { withdrawFromSigning } from "./withdrawFromSigning";
 
 /** An assignment not yet signed by everyone: its contract is what was withdrawn. */
 const ASSIGNMENT_STILL_OPEN = ["draft", "doc_generated", "sent_for_signature"] as const;
+const OUT_FOR_SIGNATURE = ["pending_signature", "partially_signed"] as const;
+
+/** How many documents somebody could still sign, of the ones `endDealSigning` below withdraws when these deals are called off. */
+export async function documentsOutOnDeals(tx: PrimaryDb, organizationId: number, dealIds: readonly number[]): Promise<number> {
+  if (dealIds.length === 0) return 0;
+  const ofAssignments = tx.select({ id: contractAssignments.generatedDocumentId })
+    .from(contractAssignments)
+    .where(and(
+      eq(contractAssignments.organizationId, organizationId),
+      inArray(contractAssignments.dealId, [...dealIds]),
+      inArray(contractAssignments.status, [...ASSIGNMENT_STILL_OPEN]),
+    ));
+  const [{ n }] = await tx.select({ n: count() })
+    .from(generatedDocuments)
+    .where(and(
+      eq(generatedDocuments.organizationId, organizationId),
+      inArray(generatedDocuments.status, [...OUT_FOR_SIGNATURE]),
+      // One withdrawn after a first signature keeps its status; its expiry says it is over.
+      or(isNull(generatedDocuments.expiresAt), gt(generatedDocuments.expiresAt, clock.now())),
+      or(inArray(generatedDocuments.dealId, [...dealIds]), inArray(generatedDocuments.id, ofAssignments)),
+    ));
+  return Number(n);
+}
 
 export async function endDealSigning(
   tx: PrimaryDb,
@@ -29,7 +52,7 @@ export async function endDealSigning(
     .where(and(
       eq(generatedDocuments.organizationId, organizationId),
       inArray(generatedDocuments.dealId, [...dealIds]),
-      inArray(generatedDocuments.status, ["pending_signature", "partially_signed"]),
+      inArray(generatedDocuments.status, [...OUT_FOR_SIGNATURE]),
     ));
   // An assignment names its contract itself; the document need not name the deal.
   const ofAssignments = await tx.select({ id: contractAssignments.generatedDocumentId, dealId: contractAssignments.dealId })

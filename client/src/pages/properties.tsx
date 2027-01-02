@@ -14,6 +14,9 @@ import { useProperties, usePropertiesPaginated, useCreateProperty, useDeleteProp
 import { useScrollRestoration } from "@/hooks/use-scroll-restoration";
 import { queryClient } from "@/lib/queryClient";
 import { telemetry } from "@/lib/telemetry";
+import { DeletePropertiesDialog } from "@/components/properties/delete-properties-dialog";
+import { dealsGoingNow } from "@/lib/deal-endings";
+import type { DealsGoing } from "@shared/property/dealsGoing";
 import { HoldPeriodBadge } from "@/components/properties/hold-period-badge";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
@@ -85,14 +88,13 @@ import { Plus, MapPin, Ruler, DollarSign, Trash2, Loader2, Map as MapIcon, Refre
 import { LandCreditBadge } from "@/components/land-credit-badge";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { serverSentence } from "@/lib/error-utils";
+import { refusalMessage, serverSentence } from "@/lib/error-utils";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useCreateDialog } from "@/hooks/use-create-dialog";
 import { DealCalculator } from "@/components/deal-calculator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FirstHelloEmpty, EmptyFilter } from "@/components/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { PropertyMap, SinglePropertyMap, StaticPropertyMap } from "@/components/property-map-lazy";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -195,7 +197,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
     skipReasons?: SkipReason[];
     errors: Array<{ row: number; data: Record<string, string>; error: string }>;
   } | null>(null);
-  const { mutate: deleteProperty, isPending: isDeleting } = useDeleteProperty();
+  const { mutateAsync: deleteProperty } = useDeleteProperty();
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<Set<number>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
@@ -258,21 +260,21 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
     setSelectedPropertyIds(newSet);
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedPropertyIds.size === 0) return;
+  const handleBulkDelete = async (shown: DealsGoing) => {
     setIsBulkDeleting(true);
     try {
-      const res = await apiRequest("POST", "/api/properties/bulk-delete", { ids: Array.from(selectedPropertyIds) });
-      if (!res.ok) throw new Error("Failed to delete properties");
+      const res = await apiRequest("POST", "/api/properties/bulk-delete", { ids: Array.from(selectedPropertyIds), shown });
       const result = await res.json();
       toast({ title: "Properties deleted", description: `Removed ${result.deletedCount} propert${result.deletedCount === 1 ? "y" : "ies"} from your inventory.` });
       setSelectedPropertyIds(new Set());
-      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
-    } catch (error: any) {
-      toast({ title: "Couldn't delete properties", description: `${error.message || "No properties were deleted"} — your inventory is unchanged.`, variant: "destructive" });
+      for (const key of ["/api/properties", "/api/deals", "/api/today"]) queryClient.invalidateQueries({ queryKey: [key] });
+    } catch (error) {
+      if (!dealsGoingNow(error)) {
+        toast({ title: "Couldn't delete properties", description: `${refusalMessage(error)} Your inventory is unchanged.`, variant: "destructive" });
+      }
+      throw error;
     } finally {
       setIsBulkDeleting(false);
-      setShowBulkDeleteConfirm(false);
     }
   };
 
@@ -416,25 +418,6 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
     setImportFile(null);
     setImportPreview(null);
     setImportResult(null);
-  };
-
-  const handleDelete = () => {
-    if (deletingProperty) {
-      deleteProperty(deletingProperty.id, {
-        onSuccess: () => {
-          toast({ title: "Property deleted", description: "It has been removed from your inventory." });
-          setDeletingProperty(null);
-        },
-        onError: (error: Error) => {
-          toast({
-            title: "Couldn't delete property",
-            description: `${error.message || "No changes were made"} — the property is still in your inventory.`,
-            variant: "destructive",
-          });
-          setDeletingProperty(null);
-        },
-      });
-    }
   };
 
   return (
@@ -709,26 +692,22 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
           )}
 
 
-      <ConfirmDialog
-        open={!!deletingProperty}
-        onOpenChange={(open) => !open && setDeletingProperty(null)}
+      <DeletePropertiesDialog
+        ids={deletingProperty ? [deletingProperty.id] : []}
         title="Delete Property"
-        description={`Are you sure you want to delete this property in ${deletingProperty?.county}, ${deletingProperty?.state} (APN: ${deletingProperty?.apn})? This action cannot be undone and will permanently remove the property from your inventory.`}
+        question={`Delete this property in ${deletingProperty?.county}, ${deletingProperty?.state} (APN: ${deletingProperty?.apn})? This can't be undone.`}
         confirmLabel="Delete Property"
-        onConfirm={handleDelete}
-        isLoading={isDeleting}
-        variant="destructive"
+        onDelete={async (shown) => { if (deletingProperty) await deleteProperty({ id: deletingProperty.id, shown }); }}
+        onClose={() => setDeletingProperty(null)}
       />
 
-      <ConfirmDialog
-        open={showBulkDeleteConfirm}
-        onOpenChange={(open) => !open && setShowBulkDeleteConfirm(false)}
+      <DeletePropertiesDialog
+        ids={showBulkDeleteConfirm ? Array.from(selectedPropertyIds) : []}
         title="Delete Selected Properties"
-        description={`Are you sure you want to delete ${selectedPropertyIds.size} propert${selectedPropertyIds.size !== 1 ? "ies" : "y"}? This action cannot be undone and will permanently remove them from your inventory.`}
+        question={`Delete ${plural(selectedPropertyIds.size, "property")}? This can't be undone.`}
         confirmLabel={`Delete ${selectedPropertyIds.size} Propert${selectedPropertyIds.size !== 1 ? "ies" : "y"}`}
-        onConfirm={handleBulkDelete}
-        isLoading={isBulkDeleting}
-        variant="destructive"
+        onDelete={handleBulkDelete}
+        onClose={() => setShowBulkDeleteConfirm(false)}
       />
 
       <ResponsiveModal open={isImportOpen} onOpenChange={(open) => !open && resetImportDialog()}>

@@ -193,14 +193,12 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   // Paginated Leads (W5.3 SQL-scored stage/cursor variants live on LeadRepo)
   getLeadsPaginated(orgId: number, options: PaginationOptions, filters?: { assignedTo?: number | null; q?: string }): Promise<PaginatedResult<Lead>>;
 
-  // Properties
+  // Properties (the deletes live on PropertyRepo)
   getProperties(orgId: number): Promise<Property[]>;
   getProperty(orgId: number, id: number): Promise<Property | undefined>;
   createProperty(property: InsertProperty & { organizationId: number }): Promise<Property>;
   updateProperty(id: number, updates: Partial<InsertProperty>, organizationId?: number): Promise<Property>;
-  deleteProperty(id: number, organizationId: number, options?: { cascadeDeals?: boolean }): Promise<void>;
   getPropertyCount(orgId: number): Promise<number>;
-  bulkDeleteProperties(orgId: number, ids: number[]): Promise<number>;
   bulkUpdateProperties(orgId: number, ids: number[], updates: Partial<InsertProperty>): Promise<number>;
   
   // Paginated Properties
