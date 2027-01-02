@@ -4,6 +4,7 @@ import type { Request, Response, NextFunction } from "express";
 import { e2eTestAuthEnabled } from "../auth/testAuth";
 import { sendError } from "../utils/errors";
 import { clock } from "../utils/clock";
+import { logger } from "../utils/logger";
 
 // ─── F-A05-1: Per-request CSP nonce ─────────────────────────────────────────
 // In production, generate a unique nonce per response and embed it in the CSP.
@@ -206,13 +207,14 @@ export function requestTimeout(req: Request, res: Response, next: NextFunction) 
   const timeoutMs = timeoutForPath(req.originalUrl || req.path);
   const timeout = setTimeout(() => {
     if (!res.headersSent) {
-      const { logger } = require("../utils/logger");
       logger.warn("Request timeout exceeded", {
         method: req.method,
         path: req.originalUrl || req.path,
         duration: clock.nowMs() - startTime,
         timeoutMs,
       });
+      // The work carries on: this answer is ours, not the handler's.
+      res.locals.timeLimitAnswered = true;
       sendError(res, 504, "Gateway Timeout", "Request took too long to process");
     }
   }, timeoutMs);
