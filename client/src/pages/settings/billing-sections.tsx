@@ -16,6 +16,12 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { QueryErrorState } from "@/components/query-error-state";
+import {
+  FORMER_STRIPE_ACCOUNTS_KEY,
+  StripeAccountChoice,
+  StripeReconnectedNotice,
+  type StripeReconnected,
+} from "@/components/settings/StripeAccountChoice";
 import { useToast } from "@/hooks/use-toast";
 import {
   Wallet,
@@ -24,7 +30,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
-  Link2,
   ExternalLink,
   RefreshCw,
   Unlink,
@@ -78,6 +83,7 @@ interface StripeConnectStatusResponse {
 export function StripeConnectSettings() {
   const { toast } = useToast();
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
+  const [reconnected, setReconnected] = useState<StripeReconnected | null>(null);
 
   const {
     data: connectStatus,
@@ -93,8 +99,8 @@ export function StripeConnectSettings() {
 
   // allow-no-invalidation: returns a Stripe Connect URL the browser navigates away to
   const connectMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/stripe/connect/link", {}, { idempotent: true });
+    mutationFn: async (differentAccount: boolean) => {
+      const res = await apiRequest("POST", "/api/stripe/connect/link", differentAccount ? { differentAccount } : {}, { idempotent: true });
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
       return res.json();
     },
@@ -104,6 +110,8 @@ export function StripeConnectSettings() {
       }
     },
     onError: (error: any) => {
+      // Refused because there is an account to offer back: show it.
+      queryClient.invalidateQueries({ queryKey: FORMER_STRIPE_ACCOUNTS_KEY });
       toast({
         title: "Couldn't start Stripe onboarding",
         description: error?.message || "Check your connection and try again — your Stripe connection is unchanged.",
@@ -142,7 +150,9 @@ export function StripeConnectSettings() {
     },
     onSuccess: ({ paymentLinksStillOn: left = 0, paymentLinksChecked = true }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/stripe/connect/status"] });
+      queryClient.invalidateQueries({ queryKey: FORMER_STRIPE_ACCOUNTS_KEY });
       setShowDisconnectConfirm(false);
+      setReconnected(null);
       toast({
         title: "Stripe disconnected",
         description: !paymentLinksChecked
@@ -322,6 +332,8 @@ export function StripeConnectSettings() {
           </dl>
         )}
 
+        {connectStatus?.isConnected && reconnected && <StripeReconnectedNotice {...reconnected} />}
+
         {connectStatus?.requirements && connectStatus.requirements.currentlyDue.length > 0 && (
           <div
             className="p-4 rounded-md bg-acr-warn/10 border border-acr-warn/20"
@@ -340,24 +352,16 @@ export function StripeConnectSettings() {
 
         <div className="flex flex-wrap gap-3 pt-4 border-t">
           {!connectStatus?.isConnected ? (
-            <Button
-              onClick={() => connectMutation.mutate()}
-              disabled={connectMutation.isPending}
-              className="min-h-11 pointer-fine:sm:min-h-9"
-              data-testid="button-connect-stripe"
-            >
-              {connectMutation.isPending ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-              ) : (
-                <Link2 className="w-4 h-4 mr-2" aria-hidden="true" />
-              )}
-              Connect Stripe account
-            </Button>
+            <StripeAccountChoice
+              onConnect={(different) => connectMutation.mutate(different)}
+              isConnecting={connectMutation.isPending}
+              onReconnected={setReconnected}
+            />
           ) : (
             <>
-              {!connectStatus.detailsSubmitted && (
+              {(!connectStatus.detailsSubmitted || !!connectStatus.requirements?.currentlyDue.length) && (
                 <Button
-                  onClick={() => connectMutation.mutate()}
+                  onClick={() => connectMutation.mutate(false)}
                   disabled={connectMutation.isPending}
                   className="min-h-11 pointer-fine:sm:min-h-9"
                   data-testid="button-complete-onboarding"
@@ -428,7 +432,7 @@ export function StripeConnectSettings() {
         open={showDisconnectConfirm}
         onOpenChange={setShowDisconnectConfirm}
         title="Disconnect your Stripe account?"
-        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too, and payment links you've sent them are turned off. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. Connecting again sets up a new Stripe account, and borrowers on autopay will have to authorize it again."
+        description="Card and bank payments will stop being offered in RangeMeridian until you reconnect — RangeMeridian will not collect them on your behalf in the meantime. Automatic payments from your borrowers stop too, and payment links you've sent them are turned off. Payments already in Stripe keep processing, pay out to you normally and are still recorded here. You can reconnect the same Stripe account later: autopay then starts again for the borrowers who authorized it. If you connect a different one, they will have to authorize autopay again."
         confirmLabel="Disconnect Stripe"
         cancelLabel="Keep connected"
         variant="destructive"

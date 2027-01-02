@@ -167,7 +167,8 @@ Get the Stripe Connect status for the organization.
 ```
 
 #### POST /api/stripe/connect/link
-Create or get Stripe Connect onboarding link.
+Create or get Stripe Connect onboarding link. An organization that had a Stripe account connected before
+gets `409` unless the body says `{ "differentAccount": true }`: it is offered that account first.
 
 **Response:**
 ```json
@@ -177,6 +178,14 @@ Create or get Stripe Connect onboarding link.
   "isExisting": false
 }
 ```
+
+#### GET /api/stripe/connect/former
+The Stripe accounts this organization had connected before, with what autopay does if each is reconnected.
+Needs permission to manage billing. Empty while an account is connected.
+
+#### POST /api/stripe/connect/reconnect
+Connect one of them again: `{ "formerAccount": 12 }`, an `id` from the list above. A Stripe account id is never accepted.
+`onboardingUrl` is set when Stripe still needs information.
 
 ### Borrower Portal (Public)
 

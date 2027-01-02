@@ -30,6 +30,7 @@ vi.mock("stripe", () => {
 vi.mock("../../server/storage", () => ({
   storage: {
     getOrganizationIntegration: vi.fn(async () => undefined),
+    getFormerStripeAccounts: vi.fn(async () => []),
     upsertOrganizationIntegration: vi.fn(async () => ({})),
   },
 }));

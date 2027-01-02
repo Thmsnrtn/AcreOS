@@ -122,6 +122,10 @@ and the `/api/stripe/connect/*` routes.
 13. Disconnect L1 (`/api/stripe/connect/disconnect`) and attempt the same
     borrower payment. The expected behaviour is a refusal or a route-out — the
     payment must not fall back to the platform account.
+14. In Settings → Billing, reconnect the account L1 just disconnected. Confirm
+    the same `acct_…` is connected and no new account was made in the platform's
+    Connect list. Then revoke AcreOS's access from L1's own Stripe dashboard,
+    disconnect here, and confirm the account is shown as gone, not as an error.
 
 ## Pass criteria
 

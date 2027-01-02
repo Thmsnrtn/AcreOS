@@ -239,7 +239,7 @@ export function autopayStatusMessage(input: {
   if (input.accountDisconnected) {
     return input.availability.available
       ? "Autopay has stopped because your lender changed the account they collect payments into. No further payment will be taken from your bank automatically. To use autopay again, authorize your bank account again. Until then, please make each payment yourself."
-      : "Autopay has stopped because your lender's payment account is no longer connected. No further payment will be taken from your bank automatically. Your lender has to set it up again before you can use autopay. Until then, please arrange each payment with your lender.";
+      : "Autopay has stopped because your lender's payment account is no longer connected. No further payment will be taken from your bank automatically. Your lender has to set it up again before you can use autopay. If they connect the same account again, autopay starts again with the authorization you already gave. You can withdraw it on this page. Until then, please arrange each payment with your lender.";
   }
   if (input.armed && input.overAuthorization) {
     const { dueCents, authorizedCents } = input.overAuthorization;

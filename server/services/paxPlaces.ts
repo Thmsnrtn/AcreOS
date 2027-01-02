@@ -133,7 +133,8 @@ const SETTINGS_SECTIONS = {
     evidence: [
       { file: SETTINGS_PAGE, marker: "<StripeConnectSettings />", withinSettingsTab: "billing" },
       { file: "client/src/pages/settings/billing-sections.tsx", marker: "Stripe Connect" },
-      { file: "client/src/pages/settings/billing-sections.tsx", marker: 'data-testid="button-connect-stripe"' },
+      { file: "client/src/pages/settings/billing-sections.tsx", marker: "<StripeAccountChoice" },
+      { file: "client/src/components/settings/StripeAccountChoice.tsx", marker: 'data-testid="button-connect-stripe"' },
     ],
   },
   mailbox: {

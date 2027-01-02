@@ -312,6 +312,8 @@ describe.runIf(realDbAvailable)("disconnecting Stripe (real DB)", () => {
     expect(stopped).toMatchObject({ autopayEnabled: false, achAvailable: false, mandate: { armed: false, accountDisconnected: true } });
     expect(stopped.statusMessage).toContain("No further payment will be taken from your bank automatically");
     expect(stopped.statusMessage).toContain("Your lender has to set it up again");
+    // 2026-12-30: the lender is offered the same account back, so the borrower is told what that does.
+    expect(stopped.statusMessage).toContain("If they connect the same account again, autopay starts again with the authorization you already gave. You can withdraw it on this page.");
     expect(JSON.stringify(await portal.statement())).toContain('"autopayEnabled":false');
     await connect(OLD);
     expect(await portal.autopay()).toMatchObject({ autopayEnabled: true, mandate: { armed: true } });
