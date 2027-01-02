@@ -11,7 +11,7 @@ customer who experiences that becomes an evangelist, and one who never does chur
 thinking we're "just another CRM."
 
 > The product now leads the land/hybrid getting-started checklist with
-> **"Look up your first property"** (→ Map door) ahead of add-lead/send-mailer, and
+> **"Add your first parcel"** (→ the add-property form) ahead of add-lead/send-mailer, and
 > the Map door's empty state has a **"See a sample"** button that runs a real
 > free-data lookup on a curated, data-rich parcel. Use both as anchors in the calls
 > below — never demo on a thin county.
@@ -71,7 +71,7 @@ said "oh, nice" — that's the activation moment we double down on.
 - Watch for: signs they never reached the data aha (didn't open the Map door / no
   enrichment lookup recorded). If so, re-offer a 5-minute screen-share.
 
-**Internal signal:** the getting-started checklist's "Look up your first property" step
+**Internal signal:** the getting-started checklist's "Add your first parcel" step
 should be complete by now (`hasPropertyLookup`). If it isn't, that's the retention risk
 to act on today.
 

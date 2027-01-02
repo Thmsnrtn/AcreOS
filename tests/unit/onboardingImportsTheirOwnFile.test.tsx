@@ -3,10 +3,13 @@
  * The setup wizard imports a customer's own lead list, and moves on only when
  * leads are really in (2026-12-21).
  *
- * "Import a CSV instead" had its own uploader. It offered .xlsx and could not
+ * Its import button had its own uploader. It offered .xlsx and could not
  * read one, knew only exact header names (a county list's "Owner Name" failed
  * every row), and went on to "Your workspace is ready" whatever happened,
  * including "0 imported". It now opens the importer the Leads page uses.
+ *
+ * 2027-01-02: the button is now offered only to the types whose own list is
+ * seller leads, so the wizard here belongs to a land investor.
  *
  * The real wizard and the real importer are rendered; only `fetch` is stubbed.
  */
@@ -48,7 +51,7 @@ beforeEach(() => {
     const url = String(input);
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     if (url.includes("/api/me/ai-disclosure/status")) return json({ disclosed: true, version: AI_DISCLOSURE_VERSION, at: "2026-11-01T00:00:00Z" });
-    if (url.includes("/api/onboarding/status")) return json({ completed: false, currentStep: 1, data: {} });
+    if (url.includes("/api/onboarding/status")) return json({ completed: false, currentStep: 1, data: { businessType: "land_flipper" } });
     if (url.includes("/onboarding-verticals.json")) return json(ONBOARDING_ASSET);
     if (url.includes("/api/onboarding/complete-step")) { steps.push(body); return json({}); }
     if (/\/api\/lead-imports\/batches\/\d+\/undo/.test(url)) return json({ removed: sentRows.length, kept: [] });
@@ -85,7 +88,7 @@ const onDataStep = () => byId("card-load-sample-data") !== null;
 const onReadyStep = () => byId("button-finish-onboarding") !== null;
 
 async function importFile(name = "county.csv", text = COUNTY_CSV) {
-  await click(button("Import a CSV instead"));
+  await click(button("Import seller leads"));
   await until(() => document.querySelector('input[type="file"]'), "the importer");
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const file = new File([text], name, { type: "text/csv" });
@@ -146,7 +149,7 @@ describe("the setup wizard's own-file import", () => {
 
   it("opening the importer and closing it again changes nothing", async () => {
     await mountOnDataStep();
-    await click(button("Import a CSV instead"));
+    await click(button("Import seller leads"));
     await until(() => document.querySelector('input[type="file"]'), "the importer");
     await click(button("Close"));
     await settle();
