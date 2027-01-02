@@ -36,6 +36,7 @@ import { isCalendarDate } from "@shared/dates/calendar";
 import { missingOwnerAddressParts } from "@shared/tax/notice";
 import { computeRedemptionDeadline, STATE_REDEMPTION_RULES } from "../redemptionClock";
 import { emitCertAcquired, type CertEventRow } from "../certificateEvents";
+import { CANCELLED_IS_CORRECTED } from "./correctCertificate";
 import { deadlineRuleFor, registerRedemptionExpiry } from "./taxEvents";
 
 type Executor = Pick<typeof db, "insert" | "select">;
@@ -419,18 +420,19 @@ export async function validateTaxCertificateImport(
   // Duplicates against the organization's own certificates (org-scoped; the
   // natural-key unique index is per organization).
   const apns = Array.from(new Set(prepared.flatMap((p) => (p ? [p.values.apn] : []))));
-  const existing = new Set<string>();
+  const existing = new Map<string, string>();
   for (let i = 0; i < apns.length; i += 500) {
     const chunk = apns.slice(i, i + 500);
     const found = await db
-      .select({ state: taxCertificates.state, county: taxCertificates.county, apn: taxCertificates.apn, saleDate: taxCertificates.saleDate })
+      .select({ state: taxCertificates.state, county: taxCertificates.county, apn: taxCertificates.apn, saleDate: taxCertificates.saleDate, status: taxCertificates.status })
       .from(taxCertificates)
       .where(and(eq(taxCertificates.organizationId, organizationId), inArray(taxCertificates.apn, chunk)));
-    for (const f of found) existing.add(naturalKey({ ...f, saleDate: f.saleDate as unknown as string }));
+    for (const f of found) existing.set(naturalKey({ ...f, saleDate: f.saleDate as unknown as string }), f.status);
   }
   prepared.forEach((p, i) => {
     if (p && existing.has(naturalKey(p.values))) {
-      results[i] = { index: i, ok: false, errors: ["A certificate for this state, county, APN and sale date is already on your redemption clock."] };
+      const cancelled = existing.get(naturalKey(p.values)) === "cancelled" ? ` ${CANCELLED_IS_CORRECTED}` : "";
+      results[i] = { index: i, ok: false, errors: [`A certificate for this state, county, APN and sale date is already on your redemption clock.${cancelled}`] };
       prepared[i] = null;
     }
   });

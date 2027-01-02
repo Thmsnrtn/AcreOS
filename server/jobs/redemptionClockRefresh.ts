@@ -41,7 +41,7 @@ import { realTaxCertificate } from "../services/onboarding/sampleFilters";
 import { taxCertificates, systemAlerts } from "@shared/schema";
 import { computeRedemptionDeadline, scraTollingHold } from "../services/redemptionClock";
 import { deadlineRuleFor, registerRedemptionExpiry } from "../services/tax/taxEvents";
-import { resolveRedemptionAlerts } from "../services/tax/redemptionAlerts";
+import { alertParcel, currentRedemptionAlertKey, REDEMPTION_LAST_WEEK_DAYS, resolveRedemptionAlerts, thresholdAlertKey } from "../services/tax/redemptionAlerts";
 import {
   emitCertRedemptionApproaching,
   emitCertForeclosureEligible,
@@ -54,9 +54,7 @@ import { orgTodayIso } from "../utils/orgToday";
 // "Crosses threshold today" window. Configurable later via founder_settings
 // once we add the surface; 7d is the bucket Marcus uses in his head ("if
 // it's inside a week I'm in the office calling the redeemer").
-const THRESHOLD_DAYS = 7;
-/** The key of a certificate's last-week alert for one UTC day. */
-export const thresholdAlertKey = (certificateId: string, dayIso: string): string => `redemption_clock_alert:${certificateId}:${dayIso}`;
+const THRESHOLD_DAYS = REDEMPTION_LAST_WEEK_DAYS;
 // 60-day redemption-approaching workflow window (cert.redemption_period_60d).
 const SIXTY_DAYS = 60;
 
@@ -233,7 +231,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
       const daysUntil = (Date.parse(recomputed) - Date.parse(todayIso)) / 86_400_000;
       // Which certificate, and what its date rests on, for the sentence the
       // customer reads.
-      const parcel = `${row.county} County, ${row.state} (APN ${row.apn})`;
+      const parcel = alertParcel(row);
       const basis =
         row.deadlineSource === "operator_entered"
           ? "Deadline as entered from the county's records."
@@ -387,15 +385,7 @@ export async function runRedemptionClockRefresh(): Promise<RefreshResult> {
         // now. Every older one is resolved — the wider lanes, an earlier
         // deadline's, and any "closes in N days" once the window has lapsed or
         // is held for SCRA.
-        const current = lapsed
-          ? markerFc
-          : daysUntil >= 0 && daysUntil <= 30
-            ? `redemption_clock_30d:${row.id}:${recomputed}`
-            : daysUntil >= 0 && daysUntil <= SIXTY_DAYS
-              ? marker60
-              : daysUntil >= 0 && daysUntil <= 90
-                ? `redemption_clock_90d:${row.id}:${recomputed}`
-                : null;
+        const current = currentRedemptionAlertKey({ id: row.id, deadline: recomputed, todayIso, lapsed });
         await resolveRedemptionAlerts(db, row.organizationId, row.id, current);
         continue;
       }

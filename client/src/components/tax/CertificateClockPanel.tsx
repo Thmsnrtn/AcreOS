@@ -8,6 +8,7 @@
  * the lock — never a confident blank. RangeMeridian never declares a deadline law or
  * a title marketable; it states what the date rests on.
  */
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, Lock, ShieldAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,7 @@ import { QueryErrorState } from "@/components/query-error-state";
 import { formatDate } from "@/lib/format";
 import type { Clock } from "@shared/tax/clock";
 import { CertificateLedgerPanel } from "./CertificateLedgerPanel";
+import { CorrectCertificate } from "./CorrectCertificate";
 import { MoveToLandControl } from "./MoveToLandControl";
 import { UpdateCertificateStatus } from "./UpdateCertificateStatus";
 
@@ -30,7 +32,10 @@ const PHASE_LABEL: Record<Clock["phase"], string> = {
   cancelled: "cancelled",
 };
 
-export function CertificateClockPanel({ certificateId, label, onClose }: { certificateId: string; label: string; onClose: () => void }) {
+export function CertificateClockPanel({ certificateId, label: opened, onClose }: { certificateId: string; label: string; onClose: () => void }) {
+  // The parcel the panel was opened on, until it is corrected here.
+  const [corrected, setCorrected] = useState<{ id: string; label: string } | null>(null);
+  const label = corrected?.id === certificateId ? corrected.label : opened;
   const q = useQuery<Clock>({ queryKey: [`/api/tax-certificates/${certificateId}/clock`] });
   return (
     <Card className="mb-4 p-5" data-testid={`certificate-clock-${certificateId}`}>
@@ -48,7 +53,10 @@ export function CertificateClockPanel({ certificateId, label, onClose }: { certi
       ) : (
         <>
           <ClockBody c={q.data} />
-          <div className="mt-4"><UpdateCertificateStatus certificateId={certificateId} label={label} clock={q.data} /></div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <UpdateCertificateStatus certificateId={certificateId} label={label} clock={q.data} />
+            <CorrectCertificate key={certificateId} certificateId={certificateId} label={label} onCorrected={(next) => setCorrected({ id: certificateId, label: next })} />
+          </div>
           {q.data.phase === "deed_held" && <div className="mt-4"><MoveToLandControl certificateId={certificateId} /></div>}
         </>
       )}

@@ -15,7 +15,7 @@
  * yet. The banner stays until TD-3 lands the reviewed all-50-states database.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
 import { CertificateClockPanel } from "@/components/tax/CertificateClockPanel";
 import { ImportCertificatesDialog } from "@/components/tax/ImportCertificatesDialog";
@@ -55,6 +55,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/empty-state";
+import { ListPagination } from "@/components/list-pagination";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -92,6 +93,10 @@ interface Certificate {
 
 interface ListResponse {
   certificates: Certificate[];
+  /** Every certificate the filters match, not only this page. */
+  total: number;
+  page: number;
+  pageSize: number;
   asOf: string;
   rulesAttorneyReviewed: boolean;
 }
@@ -104,6 +109,8 @@ interface SummaryResponse {
   within90Count: number;
   totalCapitalCents: number;
 }
+
+const PAGE_SIZE = 100;
 
 function fmtUsd(cents: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -189,16 +196,31 @@ export default function RedemptionClockPage() {
   const [importOpen, setImportOpen] = useState(new URLSearchParams(clockSearch).get("import") === "1");
   const { isMobile } = useIsMobile();
 
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchText.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
+  // Another filter is another list: it starts at its first page.
+  useEffect(() => setPage(1), [statusFilter, stateFilter, search]);
+
   const certsQuery = useQuery<ListResponse>({
-    queryKey: ["/api/tax-certificates", statusFilter, stateFilter],
+    queryKey: ["/api/tax-certificates", statusFilter, stateFilter, search, page],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (statusFilter) params.set("status", statusFilter);
       if (stateFilter) params.set("state", stateFilter);
+      if (search) params.set("q", search);
+      params.set("page", String(page));
+      params.set("pageSize", String(PAGE_SIZE));
       const res = await fetch(`/api/tax-certificates?${params}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Failed (${res.status})`);
       return res.json();
     },
+    // Turning a page keeps the one being read until the next is here. Another filter does not.
+    placeholderData: (prev, q) => (q && [statusFilter, stateFilter, search].every((f, i) => q.queryKey[i + 1] === f) ? prev : undefined),
   });
 
   const summaryQuery = useQuery<SummaryResponse>({
@@ -212,6 +234,7 @@ export default function RedemptionClockPage() {
 
   const certs = certsQuery.data?.certificates ?? [];
   const summary = summaryQuery.data;
+  const narrowed = search !== "" || stateFilter !== "";
   const anyPreliminary = certs.some((c) => c.preliminary);
 
   return (
@@ -286,7 +309,7 @@ export default function RedemptionClockPage() {
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3 mb-6">
+      <div className="flex flex-wrap items-center gap-3 mb-6">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-44" aria-label="Filter by status" data-testid="status-filter"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -305,12 +328,34 @@ export default function RedemptionClockPage() {
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value.toUpperCase())}
         />
+        <Input
+          type="search"
+          className="w-full sm:w-72"
+          maxLength={120}
+          placeholder="Parcel, county or certificate number"
+          aria-label="Search by parcel, county or certificate number"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          data-testid="certificate-search"
+        />
       </div>
 
       {certsQuery.isError ? (
         <QueryErrorFor q={certsQuery} what="your certificates" />
       ) : certsQuery.isLoading ? (
         <Card><div className="p-5"><Skeleton className="h-40" /></div></Card>
+      ) : certs.length === 0 && narrowed ? (
+        <EmptyState
+          icon={Clock}
+          headline="No certificates match"
+          subtitle={`Nothing under ${STATUS_LABELS[statusFilter as Certificate["status"]]} matches ${[search && `"${search}"`, stateFilter && `state ${stateFilter}`].filter(Boolean).join(" and ")}. Try another status, or clear the search.`}
+          cta={{
+            label: "Clear the search",
+            onClick: () => { setSearchText(""); setSearch(""); setStateFilter(""); },
+            "data-testid": "redemption-clock-clear-search",
+          }}
+          actionIcon={null}
+        />
       ) : certs.length === 0 ? (
         <EmptyState
           icon={Clock}
@@ -496,6 +541,12 @@ export default function RedemptionClockPage() {
             </div>
           )}
         </Card>
+      )}
+
+      {certsQuery.data && !certsQuery.isError && certsQuery.data.total > certsQuery.data.pageSize && (
+        <div data-testid="certificate-pages">
+          <ListPagination currentPage={certsQuery.data.page} totalItems={certsQuery.data.total} pageSize={certsQuery.data.pageSize} onPageChange={setPage} />
+        </div>
       )}
 
       <CreateCertificateDialog open={createOpen} onOpenChange={setCreateOpen} />

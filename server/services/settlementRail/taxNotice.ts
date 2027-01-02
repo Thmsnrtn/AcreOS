@@ -32,6 +32,7 @@ import { STATE_REDEMPTION_RULES } from "../redemptionClock";
 import { certificateRedemptionAmount } from "../tax/certificateStanding";
 import { currentProcedure } from "../tax/taxProcedures";
 import { deadlineBasisOf } from "../tax/certificateClock";
+import { certificateCorrections } from "../tax/correctCertificate";
 import { latestTaxEvents } from "../tax/taxEvents";
 import { buildTaxRedemptionNotice, type RailDocumentArtifact } from "./documents";
 import { deliverRailLetterByMail, type RailDeliveryReceipt } from "./delivery";
@@ -135,6 +136,10 @@ export async function sendTaxRedemptionNotice(args: {
     return { artifact, redemptionDeadline, deadlineBasis, amountCents: readiness.amount.cents, delivery: null };
   }
 
+  // A corrected certificate makes a new notice: without this, one sent and then
+  // corrected on the same day could not go out again with the right figures.
+  const corrections = (await certificateCorrections(args.organizationId, cert.id)).length;
+
   // The gate proved the recipient complete for mail lanes.
   const receipt = await deliverRailLetterByMail({
     organizationId: args.organizationId,
@@ -144,8 +149,8 @@ export async function sendTaxRedemptionNotice(args: {
     // One statutory notice per certificate per day per procedure version:
     // a retry after a crash replays to the provider's recorded acceptance
     // instead of printing a second copy; a genuinely new notice (another
-    // day, or re-verified requirements) is a new piece.
-    idempotencyKey: `tax-redemption-notice:${cert.id}:${today}:v${procedure?.version ?? 0}`,
+    // day, re-verified requirements, or a corrected certificate) is a new piece.
+    idempotencyKey: `tax-redemption-notice:${cert.id}:${today}:v${procedure?.version ?? 0}${corrections > 0 ? `:c${corrections}` : ""}`,
   });
 
   // Witnessed send: the ledger entry exists ONLY because the provider
