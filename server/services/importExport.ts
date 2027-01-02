@@ -21,7 +21,7 @@ import { calculateMonthlyPayment } from "../storage/noteRepo";
 import { firstDueAfter } from "./notes/scheduleAnchor";
 import { daysPastDue } from "@shared/notes/delinquency";
 import { leadHasOptedOut } from "./leadContactability";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { PROPERTY_STATUS_LABELS, readPropertyStatus, type PropertyStatus } from "@shared/lifecycle/property-statuses";
 import { storage } from "../storage";
 import { liveProperty } from "../storage/liveBook";
@@ -1807,45 +1807,8 @@ export interface NoteImportFieldMap {
   [csvColumn: string]: string; // csvColumn -> acreos field name
 }
 
-/**
- * Our own notes export, opened in the account it came from: each row carries the
- * loan's ID here. Skipping those keeps the book from being doubled. Another
- * system's ID can be the same number, so the amount and start date must match too;
- * two real loans on the same terms have two IDs and are both kept.
- */
-async function exportedLoansAlreadyHere(csvData: Array<Record<string, string>>, organizationId: number) {
-  const idOf = (raw: Record<string, string>) => (/^\d{1,9}$/.test(raw.ID?.trim() ?? "") ? Number(raw.ID) : null);
-  const ids = Array.from(new Set(csvData.map(idOf).filter((id): id is number => id !== null)));
-  const here = new Map<number, { principal: number; start: string }>();
-  for (let i = 0; i < ids.length; i += 1000) {
-    const found = await db
-      .select({ id: notes.id, originalPrincipal: notes.originalPrincipal, startDate: notes.startDate })
-      .from(notes)
-      .where(and(eq(notes.organizationId, organizationId), inArray(notes.id, ids.slice(i, i + 1000)), liveNote()));
-    for (const n of found) here.set(n.id, { principal: Number(n.originalPrincipal), start: formatDate(n.startDate) });
-  }
-  return (raw: Record<string, string>, row: Record<string, string>) => {
-    const id = idOf(raw);
-    const match = id === null ? undefined : here.get(id);
-    return !!match
-      && match.principal === Number(row.originalPrincipal?.replace(/[$,\s]/g, ""))
-      && match.start === (parseDate(row.startDate) ?? "");
-  };
-}
-
-export async function importNotesFromCSV(
-  csvData: Array<Record<string, string>>,
-  organizationId: number,
-  userFieldMap?: NoteImportFieldMap
-): Promise<ImportResult> {
-  const result: ImportResult = {
-    totalRows: csvData.length,
-    successCount: 0,
-    errorCount: 0,
-    duplicatesSkipped: 0,
-    errors: [],
-  };
-
+/** Which note field each of a file's columns holds. */
+function noteColumns(userFieldMap?: NoteImportFieldMap): Record<string, string> {
   // Apply user's custom field map first, then fall back to the built-in NOTE_COLUMN_MAP
   // A null-prototype map, and no reserved key: `fieldMap` arrives from the request
   // body, and a column named __proto__ / constructor must never address
@@ -1857,20 +1820,137 @@ export async function importNotesFromCSV(
         ([csvCol, acreosField]) => !!acreosField && typeof acreosField === "string" && !RESERVED_HEADER_NAMES.has(csvCol),
       )
     : [];
-  const effectiveMap: Record<string, string> = Object.assign(Object.create(null), NOTE_COLUMN_MAP, Object.fromEntries(callerEntries));
+  return Object.assign(Object.create(null), NOTE_COLUMN_MAP, Object.fromEntries(callerEntries));
+}
 
-  const alreadyHere = await exportedLoansAlreadyHere(csvData, organizationId);
+/** A cell by its header, in any letter case ("ID", "id"). */
+const cellNamed = (raw: Record<string, string>, header: string): string =>
+  Object.entries(raw).find(([name]) => name.trim().toLowerCase() === header)?.[1]?.trim() ?? "";
+
+const sameName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const inCents = (amount: unknown) => Math.round(Number(String(amount ?? "").replace(/[$,\s]/g, "")) * 100);
+
+/** Why a row was not added: this is what the person reads, with the row numbers. */
+const NOTE_SKIP_REASON = "A loan to this borrower for the same amount and start date is already in your notes";
+
+interface LoanInFile { name: string; email: string; amount: string; start: string }
+export interface LoansAlreadyHere {
+  /** The row names a loan of this account by its ID, as our own export does. */
+  byId(raw: Record<string, string>, row: Record<string, string>): boolean;
+  /** A loan here has the same borrower, amount and start date, and no earlier row was taken for it. */
+  byTerms(raw: Record<string, string>, loan: LoanInFile): boolean;
+}
+
+/**
+ * The loans in the book before a file is read, so importing the same file twice
+ * does not double it. Read once for the WHOLE file, never once per chunk: each
+ * loan here answers for one row only, so a borrower's two loans on the same
+ * terms are both added from a file that has both.
+ *
+ * Our own export carries each loan's ID. In the account it came from, the ID
+ * with the amount and start date settles it (another system's ID can be the
+ * same number). A row whose ID is a loan deleted here is a loan to bring back:
+ * only one added since the delete counts as already here.
+ */
+export async function loansAlreadyHere(
+  csvData: Array<Record<string, string>>,
+  organizationId: number,
+  userFieldMap?: NoteImportFieldMap,
+): Promise<LoansAlreadyHere> {
+  const columns = noteColumns(userFieldMap);
+  const idOf = (raw: Record<string, string>) => {
+    const id = cellNamed(raw, "id");
+    return /^\d{1,9}$/.test(id) ? Number(id) : null;
+  };
+  const book = await db
+    .select({
+      id: notes.id, originalPrincipal: notes.originalPrincipal, startDate: notes.startDate, createdAt: notes.createdAt,
+      firstName: leads.firstName, lastName: leads.lastName, email: leads.email,
+    })
+    .from(notes)
+    .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, organizationId)))
+    .where(and(eq(notes.organizationId, organizationId), liveNote()));
+  const termsOf = (cents: number, start: string) => `${cents}|${start}`;
+  const termsInFile = (row: Record<string, string>) => termsOf(inCents(row.originalPrincipal), parseDate(row.startDate) ?? "");
+  const byNumber = new Map<number, string>();
+  const byTerms = new Map<string, Array<{ id: number; name: string; email: string; addedAt: number }>>();
+  for (const n of book) {
+    const terms = termsOf(inCents(n.originalPrincipal), formatDate(n.startDate));
+    byNumber.set(n.id, terms);
+    const loan = { id: n.id, name: sameName(`${n.firstName ?? ""} ${n.lastName ?? ""}`), email: (n.email ?? "").trim().toLowerCase(), addedAt: n.createdAt?.getTime() ?? 0 };
+    byTerms.set(terms, [...(byTerms.get(terms) ?? []), loan]);
+  }
+
+  // Each loan the file names by ID is spoken for before any row is matched by its terms.
+  const named = csvData.flatMap((raw) => {
+    const id = idOf(raw);
+    return id === null ? [] : [{ id, terms: termsInFile(normalizeRow<Record<string, string>>(raw, columns)) }];
+  });
+  const taken = new Set(named.filter((l) => byNumber.get(l.id) === l.terms).map((l) => l.id));
+  const deletedAt = new Map<string, number>();
+  const gone = Array.from(new Set(named.map((l) => l.id).filter((id) => !byNumber.has(id))));
+  for (let i = 0; i < gone.length; i += 1000) {
+    const found = await db
+      .select({ id: notes.id, originalPrincipal: notes.originalPrincipal, startDate: notes.startDate, deletedAt: notes.deletedAt })
+      .from(notes)
+      .where(and(eq(notes.organizationId, organizationId), inArray(notes.id, gone.slice(i, i + 1000)), isNotNull(notes.deletedAt)));
+    for (const n of found) deletedAt.set(`${n.id}|${termsOf(inCents(n.originalPrincipal), formatDate(n.startDate))}`, n.deletedAt!.getTime());
+  }
+
+  return {
+    byId(raw, row) {
+      const id = idOf(raw);
+      return id !== null && byNumber.get(id) === termsInFile(row);
+    },
+    byTerms(raw, loan) {
+      const terms = termsOf(inCents(loan.amount), loan.start);
+      const since = deletedAt.get(`${idOf(raw)}|${terms}`) ?? 0;
+      const name = sameName(loan.name);
+      const email = loan.email.trim().toLowerCase();
+      const match = byTerms.get(terms)?.find(
+        (n) => !taken.has(n.id) && n.addedAt >= since && ((name !== "" && n.name === name) || (email !== "" && n.email === email)),
+      );
+      if (match) taken.add(match.id);
+      return !!match;
+    },
+  };
+}
+
+export async function importNotesFromCSV(
+  csvData: Array<Record<string, string>>,
+  organizationId: number,
+  userFieldMap?: NoteImportFieldMap,
+  /** When `csvData` is one chunk of a file: the answer for the whole file. */
+  known?: LoansAlreadyHere,
+): Promise<ImportResult> {
+  const skipReasons: ImportSkipReason[] = [];
+  const result: ImportResult = {
+    totalRows: csvData.length,
+    successCount: 0,
+    errorCount: 0,
+    duplicatesSkipped: 0,
+    skipReasons,
+    errors: [],
+  };
+  const skip = (index: number) => {
+    result.duplicatesSkipped++;
+    mergeSkipReasons(skipReasons, [{ reason: NOTE_SKIP_REASON, count: 1, rows: [index + 2] }]);
+  };
+
+  const effectiveMap = noteColumns(userFieldMap);
+
+  const here = known ?? (await loansAlreadyHere(csvData, organizationId, userFieldMap));
 
   for (let i = 0; i < csvData.length; i++) {
     const rawRow = csvData[i];
     const row = normalizeRow<Record<string, string>>(rawRow, effectiveMap);
-    if (alreadyHere(rawRow, row)) {
-      result.duplicatesSkipped++;
+    if (here.byId(rawRow, row)) {
+      skip(i);
       continue;
     }
 
     try {
-      if (rawRow.Sample?.trim().toLowerCase() === "yes") {
+      if (cellNamed(rawRow, "sample").toLowerCase() === "yes") {
         throw new Error("This is a sample loan, so it was not imported");
       }
       // ── Validate the whole row BEFORE anything is written ────────────────
@@ -1890,6 +1970,13 @@ export async function importNotesFromCSV(
       }
       if (!principalRaw || isNaN(parseFloat(principalRaw))) {
         throw new Error("Original principal amount is required and must be a number");
+      }
+      // Before the rest is checked: an old file's row can lack what a loan being
+      // paid needs today, and it still is the loan already here.
+      const starts = parseDate(row.startDate);
+      if (starts && here.byTerms(rawRow, { name: `${firstName ?? ""} ${lastName ?? ""}`, email: row.borrowerEmail ?? "", amount: principalRaw, start: starts })) {
+        skip(i);
+        continue;
       }
 
       // The two dates createNote builds the schedule and maturity from. A note

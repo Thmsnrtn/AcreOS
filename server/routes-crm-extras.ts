@@ -21,6 +21,7 @@ import { calendarDayIn } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
 import { isAssignableLeadMember, NOT_ON_THE_TEAM } from "./utils/orgScope";
 import { mayOpenRecord, tasksVisibleTo } from "./services/recordsForViewer";
+import { withDeletedRecords } from "./services/deletedTaskRecords";
 import { finishedARepeat } from "./utils/taskRecurrence";
 import { TASK_STATUSES } from "@shared/forms/entity-forms";
 
@@ -232,7 +233,7 @@ export function registerCRMExtrasRoutes(app: Express): void {
       }
       
       const tasks = await storage.getTasks(orgId, Object.keys(filters).length > 0 ? filters : undefined);
-      res.json(await tasksVisibleTo(orgId, await leadViewerForRequest(req), tasks));
+      res.json(await withDeletedRecords(orgId, await tasksVisibleTo(orgId, await leadViewerForRequest(req), tasks)));
     } catch (error) {
       logger.error("Get tasks error", error);
       Errors.internal(res, error);

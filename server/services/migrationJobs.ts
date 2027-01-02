@@ -66,6 +66,7 @@ import {
   importProperties,
   importDeals,
   importNotesFromCSV,
+  loansAlreadyHere,
   exportLeadsToCSV,
   exportPropertiesToCSV,
   exportDealsToCSV,
@@ -73,6 +74,7 @@ import {
   importRowError,
   mergeSkipReasons,
   type ImportSkipReason,
+  type LoansAlreadyHere,
 } from "./importExport";
 import { DOCUMENT_IMPORTED, importedDocumentMeta, liveImportedDocuments, mimeOf } from "./importedDocuments";
 import { FULL_EXPORT_TABLES, packFullExportTables } from "./fullExportTables";
@@ -618,9 +620,11 @@ export async function runImportJob(job: ImportJob): Promise<void> {
     const overLimit = await importOverPlanLimit(job.organizationId, job.kind, total);
     if (overLimit) throw new Error(importPlanLimitMessage(overLimit, total));
 
+    // Once for the file: a chunk must not take the loans of the chunk before it for ones already here.
+    const knownLoans = job.kind === "notes" ? await loansAlreadyHere(csvData, job.organizationId, job.fieldMap ?? undefined) : undefined;
     for (let offset = 0; offset < total; offset += IMPORT_CHUNK_SIZE) {
       const chunk = csvData.slice(offset, offset + IMPORT_CHUNK_SIZE);
-      const chunkResult = await runImportChunk(job, chunk);
+      const chunkResult = await runImportChunk(job, chunk, knownLoans);
       success += chunkResult.successCount;
       errorCount += chunkResult.errorCount;
       dupes += chunkResult.duplicatesSkipped;
@@ -690,7 +694,8 @@ async function writeImportProgress(
 
 async function runImportChunk(
   job: ImportJob,
-  chunk: Array<Record<string, string>>
+  chunk: Array<Record<string, string>>,
+  knownLoans?: LoansAlreadyHere,
 ): Promise<{
   successCount: number;
   errorCount: number;
@@ -736,12 +741,13 @@ async function runImportChunk(
     };
   }
   if (job.kind === "notes") {
-    const r = await importNotesFromCSV(chunk, job.organizationId, job.fieldMap ?? undefined);
+    const r = await importNotesFromCSV(chunk, job.organizationId, job.fieldMap ?? undefined, knownLoans);
     return {
       successCount: r.successCount,
       errorCount: r.errorCount,
       duplicatesSkipped: r.duplicatesSkipped,
       errors: r.errors.map((e) => ({ row: e.row, error: e.error })),
+      skipReasons: r.skipReasons,
     };
   }
   throw new Error(`Unsupported import kind for chunked CSV: ${job.kind}`);
