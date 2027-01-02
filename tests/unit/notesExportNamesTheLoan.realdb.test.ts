@@ -108,6 +108,34 @@ describe.runIf(realDbAvailable)("the notes file from Finance", () => {
     expect(landed.map((l) => [l["Borrower First Name"], l["Borrower Last Name"], l["Interest Rate"]])).toEqual([["Dana", "Ruiz, Jr", "9.875"], ["Dana", "Ruiz, Jr", "9.875"]]);
   });
 
+  // 2027-01-02: only the ID told a loan already here, and another account has other IDs.
+  it("adds nothing when the same file is imported into that account again, and says which rows", async () => {
+    const before = await count(orgs[1]);
+    const r = await svc.importNotesFromCSV(await rows(), orgs[1]);
+    expect({ added: r.successCount, skipped: r.duplicatesSkipped }).toEqual({ added: 0, skipped: 2 });
+    expect(r.skipReasons).toEqual([{ reason: "A loan to this borrower for the same amount and start date is already in your notes", count: 2, rows: expect.any(Array) }]);
+    expect(await count(orgs[1])).toBe(before);
+  });
+
+  it("a second loan typed above the exported one is added: the loan here answers for the row with its ID", async () => {
+    const [mine] = (await rows()).filter((r) => Number(r.ID) === ids.real);
+    const { ID: _none, ...typed } = mine;
+    const terms = { "Original Principal": "41000" };
+    const one = await svc.importNotesFromCSV([{ ...typed, ...terms }], orgs[1]);
+    expect(one.successCount).toBe(1);
+    const [kept] = (await rows(orgs[1])).filter((r) => Number(r["Original Principal"]) === 41000);
+    const r = await svc.importNotesFromCSV([{ ...typed, ...terms }, kept], orgs[1]);
+    expect({ added: r.successCount, skipped: r.skipReasons?.[0].rows }).toEqual({ added: 1, skipped: [3] });
+  });
+
+  it("reads the ID and Sample columns whatever the case of their headers", async () => {
+    const lower = (await rows()).map(({ ID, Sample, ...rest }) => ({ ...rest, id: ID, sample: Sample }));
+    const back = await svc.importNotesFromCSV(lower, orgs[0]);
+    expect({ added: back.successCount, skipped: back.duplicatesSkipped }).toEqual({ added: 0, skipped: 4 });
+    const sample = await svc.importNotesFromCSV(lower.filter((r) => r.sample === "Yes"), orgs[1]);
+    expect(sample.errors.map((e) => e.error)).toEqual(["This is a sample loan, so it was not imported"]);
+  });
+
   it("another system's loan that happens to share a number here is still imported", async () => {
     const [row] = (await rows()).filter((r) => Number(r.ID) === ids.real);
     const other = [{ ...row, "Original Principal": "20000.01" }, { ...row, "Start Date": ahead(-11).toISOString().slice(0, 10) }];
@@ -123,6 +151,9 @@ describe.runIf(realDbAvailable)("the notes file from Finance", () => {
     await db.update(s.notes).set({ deletedAt: new Date() }).where(eq(s.notes.id, ids.twin));
     const r = await svc.importNotesFromCSV(file, orgs[0]);
     expect({ added: r.successCount, skipped: r.duplicatesSkipped }).toEqual({ added: 1, skipped: 0 });
+    // 2027-01-02: it came back again, one more copy, each time the file was imported.
+    const again = await svc.importNotesFromCSV(file, orgs[0]);
+    expect({ added: again.successCount, skipped: again.duplicatesSkipped }).toEqual({ added: 0, skipped: 1 });
   });
 
   it("never names a person or a property of another account", async () => {
