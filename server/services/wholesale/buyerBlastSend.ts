@@ -7,7 +7,7 @@
  * buyers who were never emailed are emailed. One whose answer was lost is never
  * sent again on a guess: it reads "may have been sent".
  */
-import { and, count, eq, exists, gt, inArray, isNull, lt, not, sql } from "drizzle-orm";
+import { and, count, eq, exists, gt, inArray, isNull, lt, not, or, sql } from "drizzle-orm";
 import { buyerBlastRecipients, buyerBlasts, buyerProfiles, leads, organizations, outwardActions, properties } from "@shared/schema";
 import { customerCopyToHtml } from "@shared/outreach/plainTextHtml";
 import { db } from "../../db";
@@ -37,6 +37,24 @@ const keyOf = (recipientId: string) => `buyer-blast:${recipientId}`;
 type Blast = typeof buyerBlasts.$inferSelect;
 type Outcome = { status: "sent"; at: Date } | { status: "failed" | "unconfirmed"; why: string };
 
+/**
+ * Two senders can work on one blast, so the surer answer wins: an email that
+ * went out replaces "not sent" and "may have been sent". A doubt replaces "not
+ * sent" only while the once-only record still holds that doubt.
+ */
+function replaces(orgId: number, recipientId: string, status: Outcome["status"]) {
+  if (status === "sent") return inArray(buyerBlastRecipients.status, ["queued", "unconfirmed", "failed"]);
+  if (status === "failed") return inArray(buyerBlastRecipients.status, ["queued", "unconfirmed"]);
+  return or(
+    eq(buyerBlastRecipients.status, "queued"),
+    and(eq(buyerBlastRecipients.status, "failed"), exists(db.select({ one: sql`1` }).from(outwardActions).where(and(
+      eq(outwardActions.organizationId, orgId),
+      eq(outwardActions.idempotencyKey, keyOf(recipientId)),
+      inArray(outwardActions.status, ["in_flight", "ambiguous"]),
+    )))),
+  );
+}
+
 async function record(orgId: number, recipientId: string, outcome: Outcome): Promise<void> {
   const patch = outcome.status === "sent"
     ? { status: "sent" as const, sentAt: outcome.at, failureReason: null }
@@ -47,18 +65,17 @@ async function record(orgId: number, recipientId: string, outcome: Outcome): Pro
     .where(and(
       eq(buyerBlastRecipients.organizationId, orgId),
       eq(buyerBlastRecipients.id, recipientId),
-      // What the sender knows for certain replaces "may have been sent"; a doubt never replaces an answer.
-      inArray(buyerBlastRecipients.status, outcome.status === "unconfirmed" ? ["queued"] : ["queued", "unconfirmed"]),
+      replaces(orgId, recipientId, outcome.status),
     ));
 }
 
 /** What the once-only record says about these emails. One never handed over is not in it. */
-async function claimsOf(orgId: number, recipientIds: string[]): Promise<Map<string, { status: string; at: Date }>> {
+async function claimsOf(orgId: number, recipientIds: string[]): Promise<Map<string, { status: string; at: Date; error: string | null }>> {
   const rows = await db
-    .select({ key: outwardActions.idempotencyKey, status: outwardActions.status, done: outwardActions.completedAt, claimed: outwardActions.claimedAt })
+    .select({ key: outwardActions.idempotencyKey, status: outwardActions.status, done: outwardActions.completedAt, claimed: outwardActions.claimedAt, error: outwardActions.lastError })
     .from(outwardActions)
     .where(and(eq(outwardActions.organizationId, orgId), inArray(outwardActions.idempotencyKey, recipientIds.map(keyOf))));
-  return new Map(rows.map((r) => [r.key, { status: r.status, at: r.done ?? r.claimed }]));
+  return new Map(rows.map((r) => [r.key, { status: r.status, at: r.done ?? r.claimed, error: r.error }]));
 }
 
 const isUnknown = (status: string | undefined) => status === "in_flight" || status === "ambiguous";
@@ -82,7 +99,9 @@ async function sendOne(blast: Blast, r: { id: string; email: string | null; buye
     why = err instanceof Error ? err.message : why;
   }
   const claim = (await claimsOf(blast.organizationId, [r.id])).get(keyOf(r.id));
-  return isUnknown(claim?.status) ? { status: "unconfirmed", why: UNKNOWN } : { status: "failed", why };
+  // The record also holds what another sender of this same email got for an answer.
+  if (claim?.status === "succeeded") return { status: "sent", at: claim.at };
+  return isUnknown(claim?.status) ? { status: "unconfirmed", why: UNKNOWN } : { status: "failed", why: claim?.error ?? why };
 }
 
 /** The counts and status a blast shows, from its recipients. */

@@ -318,6 +318,23 @@ describe.runIf(realDbAvailable)("a wholesaler's buyer list — real database", (
       expect((await as(org).patch(`/api/buyer-blasts/recipients/${row.id}`).send({ status })).status).toBe(200);
     };
 
+    it("the preview says who has no email address and how many aren't cash buyers", async () => {
+      await addBuyer(org, await addLead(org, "Ann"));
+      const noMail = await addLead(org, "Noel");
+      await addBuyer(org, noMail);
+      await addBuyer(org, await addLead(org, "Fin"), { ...BOX, financing: false });
+      // Ann's second record is not a cash buyer's, but Ann is being sent to.
+      await addBuyer(org, await addLead(org, "Ann2", { email: mail("ANN") }), { ...BOX, financing: false });
+      await match();
+      await q`UPDATE leads SET email = NULL WHERE id = ${noMail}`;
+      const CASH = await preview();
+      const ANY = await preview({ financingType: "any" });
+      const byHand = { cash: names(CASH.recipients), noEmail: names(CASH.noEmail), other: CASH.otherFinancingCount };
+      expect(byHand).toEqual({ cash: ["Ann Buyer"], noEmail: ["Noel Buyer"], other: 1 });
+      expect(names(ANY.recipients)).toEqual(["Ann Buyer", "Fin Buyer"]);
+      expect(ANY).toMatchObject({ otherFinancingCount: 0, noEmail: [{ name: "Noel Buyer" }] });
+    });
+
     it("a buyer who turned the property down is left out of its next blast and named in the preview", async () => {
       for (const n of ["Ann", "Bob", "Cat"]) await addBuyer(org, await addLead(org, n));
       await match();

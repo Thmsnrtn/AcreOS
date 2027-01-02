@@ -160,9 +160,11 @@ export function registerBuyerBlastRoutes(app: Express): void {
         // buy boxes, or a match recorded twice). Highest score first, so the
         // best match is the one kept.
         const addressed = new Set<string>();
+        const noEmail = matches.filter((m) => !m.buyerEmail);
+        const otherFinancing = matches.filter((m) =>
+          m.buyerEmail && financingType !== "any" && m.financialInfo?.financingType !== financingType);
         const matched = matches.filter((m) => {
-          if (!m.buyerEmail) return false;
-          if (financingType !== "any" && m.financialInfo?.financingType !== financingType) return false;
+          if (!m.buyerEmail || otherFinancing.includes(m)) return false;
           const address = m.buyerEmail.trim().toLowerCase();
           if (addressed.has(address)) return false;
           addressed.add(address);
@@ -261,6 +263,15 @@ export function registerBuyerBlastRoutes(app: Express): void {
             compliance: compliance.applies ? compliance.warning : null,
             sendingIdentityWarning: identityWarning,
             recipientCount: sendable.length,
+            // Matched, but the send would pass over them: said, so a short list explains itself.
+            noEmail: noEmail.map((m) => ({
+              buyerProfileId: m.buyerId,
+              name: `${m.buyerFirstName} ${m.buyerLastName}`.trim(),
+            })),
+            otherFinancingCount: new Set(otherFinancing
+              .map((m) => m.buyerEmail!.trim().toLowerCase())
+              // Their other record is being sent to.
+              .filter((email) => !addressed.has(email))).size,
             declinedCount: declined.length,
             declined: declined.map((m) => ({
               buyerProfileId: m.buyerId,

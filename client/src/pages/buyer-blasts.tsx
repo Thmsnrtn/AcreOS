@@ -392,6 +392,8 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
   const [preview, setPreview] = useState<{
     count: number;
     recipients: Array<{ buyerProfileId: number; name: string; email: string; matchScore: number }>;
+    noEmail?: Array<{ buyerProfileId: number; name: string }>;
+    otherFinancingCount?: number;
     declinedCount?: number;
     declined?: Array<{ buyerProfileId: number; name: string }>;
     suppressedCount?: number;
@@ -461,6 +463,8 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
     onSuccess: (d) => setPreview({
       count: d.recipientCount,
       recipients: d.recipients,
+      noEmail: d.noEmail,
+      otherFinancingCount: d.otherFinancingCount,
       declinedCount: d.declinedCount,
       declined: d.declined,
       suppressedCount: d.suppressedCount,
@@ -621,6 +625,24 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
                 <div className="p-3 rounded-md bg-acr-warning/10 border border-acr-warning/30 text-xs" data-testid="blast-identity-warning">
                   <div className="font-semibold mb-1 text-acr-warning">No sending identity connected</div>
                   <div className="text-muted-foreground">{preview.sendingIdentityWarning}</div>
+                </div>
+              )}
+              {(preview.noEmail ?? []).length > 0 && (
+                <div className="p-3 rounded-md border text-xs" data-testid="blast-no-email">
+                  <div className="font-semibold mb-1">
+                    {preview.noEmail!.length} left out: no email address on file
+                  </div>
+                  <div className="text-muted-foreground">
+                    {preview.noEmail!.map((b) => b.name || "No name").join(", ")}
+                  </div>
+                </div>
+              )}
+              {(preview.otherFinancingCount ?? 0) > 0 && (
+                <div className="p-3 rounded-md border text-xs" data-testid="blast-other-financing">
+                  <div className="font-semibold mb-1">
+                    {preview.otherFinancingCount} left out: not marked as {preview.otherFinancingCount === 1 ? "a cash buyer" : "cash buyers"}
+                  </div>
+                  <div className="text-muted-foreground">Choose "Any financing" above to include them.</div>
                 </div>
               )}
               {(preview.declinedCount ?? 0) > 0 && (
