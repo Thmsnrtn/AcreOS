@@ -48,6 +48,12 @@ const FIELD_ALIASES: Readonly<Record<string, string>> = {
   "date.current": "today",
 };
 
+/** The name a template field's value is kept under, whichever of its names the template uses. */
+export function storedNameOf(field: string): string {
+  const key = field.trim().toLowerCase();
+  return Object.hasOwn(FIELD_ALIASES, key) ? FIELD_ALIASES[key] : key;
+}
+
 export interface TemplateVariable {
   name: string;
   description?: string | null;

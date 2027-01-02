@@ -33,6 +33,7 @@ import { parcelFactRows } from "@shared/leads/parcelFacts";
 import { format } from "date-fns";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { CustomFieldValuesEditor } from "@/components/custom-fields";
+import { ContractsToWithdraw } from "@/components/documents/changed-terms";
 import { SkipTracePanel } from "@/components/skip-trace-panel";
 import { useTeamMembers, useUserPermissions } from "@/hooks/use-organization";
 import { useUpdateLead } from "@/hooks/use-leads";
@@ -162,6 +163,7 @@ export function LeadDetailContent({
           </TabsList>
 
           <TabsContent value="details" className="space-y-6">
+            <ContractsToWithdraw about={{ sellerId: lead.id }} />
             <Card className="glass-panel">
               <CardHeader className="pb-2">
                 <CardTitle className="text-base flex items-center gap-2">

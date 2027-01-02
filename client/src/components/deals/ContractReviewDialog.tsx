@@ -28,6 +28,7 @@ import DOMPurify from "isomorphic-dompurify";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useSendAsWritten } from "@/components/documents/changed-terms";
 import { QueryErrorState } from "@/components/query-error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -238,7 +239,7 @@ export function ContractReviewDialog({
 
   // STEP 3 — the pre-existing signing rail. Separate, explicit, operator-only.
   const requestSignature = useMutation({
-    mutationFn: async (input: { documentId: number; signers: ContractSignerRole[] }) => {
+    mutationFn: async (input: { documentId: number; signers: ContractSignerRole[]; sendAsWritten?: boolean }) => {
       const res = await apiRequest(
         "POST",
         `/api/generated-documents/${input.documentId}/request-signature`,
@@ -251,6 +252,7 @@ export function ContractReviewDialog({
             email: signerEmails[String(i)] ?? s.email ?? "",
             role: s.role,
           })),
+          ...(input.sendAsWritten ? { sendAsWritten: true } : {}),
         },
         { idempotent: true },
       );
@@ -266,13 +268,17 @@ export function ContractReviewDialog({
       });
     },
     onError: (error: Error) => {
-      if (contractRefusalOf(error)) return;
+      if (contractRefusalOf(error) || stale.asks(error)) return;
       toast({
         title: "Couldn't send for signature",
         description: `${error.message} — the draft is untouched and no one was contacted.`,
         variant: "destructive",
       });
     },
+  });
+
+  const stale = useSendAsWritten(() => {
+    if (requestSignature.variables) requestSignature.mutate({ ...requestSignature.variables, sendAsWritten: true });
   });
 
   // Closing forgets this deal entirely — including a refusal from a previous
@@ -308,6 +314,7 @@ export function ContractReviewDialog({
           </DialogTitle>
           <DialogDescription>{dealLabel}</DialogDescription>
         </DialogHeader>
+        {stale.dialog}
 
         {previewQuery.isPending && dealId !== null ? (
           <div className="space-y-3" aria-busy="true">

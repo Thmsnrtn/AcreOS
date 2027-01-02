@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Trash2, Send, Loader2, CheckCircle2 } from "lucide-react";
+import { useSendAsWritten } from "@/components/documents/changed-terms";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -85,7 +86,7 @@ export function RequestSignaturesDialog({
 
   // allow-no-invalidation: onSuccess calls the parent's onSuccess prop, which refreshes the document view
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (sendAsWritten: boolean) => {
       const clean = signers
         .map((s) => ({ name: s.name.trim(), email: s.email.trim(), role: s.role }))
         .filter((s) => s.name && s.email);
@@ -93,7 +94,7 @@ export function RequestSignaturesDialog({
       const res = await apiRequest(
         "POST",
         `/api/generated-documents/${documentId}/request-signature`,
-        { signers: clean },
+        { signers: clean, ...(sendAsWritten ? { sendAsWritten } : {}) },
         { idempotent: true },
       );
       return res.json();
@@ -103,6 +104,7 @@ export function RequestSignaturesDialog({
       onSuccess?.();
     },
     onError: (err: Error) => {
+      if (stale.asks(err)) return;
       toast({
         title: "Couldn't request signatures",
         description: `${err.message} — your signer list is preserved. Try again.`,
@@ -110,6 +112,8 @@ export function RequestSignaturesDialog({
       });
     },
   });
+
+  const stale = useSendAsWritten(() => mutation.mutate(true));
 
   function updateSigner(idx: number, patch: Partial<SignerInput>) {
     setSigners((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
@@ -145,6 +149,7 @@ export function RequestSignaturesDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {stale.dialog}
         {links ? (
           <div className="space-y-3">
             <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-acr-pos/5 border border-acr-pos/20 p-3 text-sm">
@@ -188,7 +193,7 @@ export function RequestSignaturesDialog({
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!mutation.isPending) mutation.mutate();
+              if (!mutation.isPending) mutation.mutate(false);
             }}
           >
             {signers.map((s, i) => (
