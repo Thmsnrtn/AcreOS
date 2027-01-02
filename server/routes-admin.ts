@@ -2407,8 +2407,7 @@ export function registerAdminRoutes(app: Express): void {
 
       // RAFE (Tahoe Wave-2): the parcel-data "aha" is the differentiated
       // free-tier moment. Record it as an activation event (idempotent on
-      // org+event) so the getting-started "Look up your first property" step
-      // and the /founder/activation funnel both light up on the first lookup.
+      // org+event) so the /founder/activation funnel sees the first lookup.
       try {
         const { recordActivationEventAsync } = await import("./services/activation");
         recordActivationEventAsync({

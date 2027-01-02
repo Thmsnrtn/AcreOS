@@ -38,7 +38,10 @@ export type ChecklistStepBaseId =
   | "deal"
   | "notePayment"
   | "commercialLease"
-  | "underwrite";
+  | "underwrite"
+  | "noteImport"
+  | "noteBuy"
+  | "certificate";
 
 /** One checklist step as DATA: copy + optional door/icon overrides only. */
 export interface ChecklistStepRow {
@@ -63,7 +66,12 @@ export interface OnboardingChecklistData {
 // ---------------------------------------------------------------------------
 
 const PARCEL_AHA_DESCRIPTION =
-  "Open a parcel on the map — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel";
+  "Add it by parcel number, county and state, then open it — soils, flood, wetlands & elevation are looked up from free public data where it covers the parcel";
+
+// "Make this a deal" on the lead turns it into a deal and creates its property.
+// The new-deal form needs a property first, so the types whose first step is a
+// lead are sent to their leads instead.
+const FROM_A_LEAD = { base: "deal", href: "/leads" } as const;
 
 // The landlord family (buy_and_hold / short_term_rental / multifamily /
 // mobile_home — all "landlord" in persona-mapping.ts) shares one loop with
@@ -104,7 +112,7 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
   },
   checklists: {
     land_flipper: [
-      { base: "propertyLookup", title: "Look up your first parcel", description: PARCEL_AHA_DESCRIPTION },
+      { base: "propertyLookup", title: "Add your first parcel", description: PARCEL_AHA_DESCRIPTION },
       {
         base: "import",
         // Was "Pull your first county list": nothing pulls one — the task is a
@@ -126,27 +134,28 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
     ],
     note_investor: [
       {
-        base: "import",
+        base: "noteImport",
         title: "Import your note portfolio",
         description:
           "Upload your existing notes — originated notes get their amortization schedule automatically",
-        // The note-tape import dialog itself (the same door Today's first-tape
-        // CTA opens) — not the Finance overview, which has no import.
-        href: "/notes?action=new",
       },
       {
         base: "notePayment",
         title: "Record your first payment",
-        description: "Log a P&I payment and see the schedule update to the cent",
+        description:
+          "Open a note and choose Record payment. Payments on loans you wrote yourself are recorded in Finance",
+        // A bought note takes its payment on its own page; Finance lists only
+        // the loans the lender wrote.
+        href: "/notes",
       },
       {
-        base: "deal",
-        title: "Track a note buy or sell",
-        description: "Move a note acquisition or disposition through your pipeline",
+        base: "noteBuy",
+        title: "Track a note you want to buy",
+        description: "Start it in your note pipeline and follow it from first look to funded",
       },
     ],
     hybrid: [
-      { base: "propertyLookup", title: "Look up your first property", description: PARCEL_AHA_DESCRIPTION },
+      { base: "propertyLookup", title: "Add your first property", description: PARCEL_AHA_DESCRIPTION },
       {
         base: "lead",
         title: "Add your first lead or note",
@@ -178,10 +187,10 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
           "Reach sellers by mail — responses land as leads you can put under contract",
       },
       {
-        base: "deal",
+        ...FROM_A_LEAD,
         title: "Get your first contract into the pipeline",
         description:
-          "Move a signed contract into Deals",
+          "Move a signed contract into Deals: open its lead and choose Make this a deal",
       },
     ],
     fix_and_flip: [
@@ -197,32 +206,32 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
         description: "Reach owners before the MLS does — pick a template, target your list",
       },
       {
-        base: "deal",
+        ...FROM_A_LEAD,
         title: "Track your first flip",
         description:
-          "Move a lead into Deals and follow it from offer through rehab to resale",
+          "Open a lead and choose Make this a deal, then follow it from offer through rehab to resale",
       },
     ],
     buy_and_hold: landlordRows(
       "rental property",
-      "Add a property (or look one up on the map) — your portfolio starts here",
+      "Add a property — your portfolio starts here",
     ),
     short_term_rental: landlordRows(
       "rental",
-      "Add a property (or look one up on the map) — your portfolio starts here",
+      "Add a property — your portfolio starts here",
     ),
     multifamily: landlordRows(
       "building",
-      "Add a building (or look one up on the map) — your unit portfolio starts here",
+      "Add a building — your unit portfolio starts here",
     ),
     mobile_home: landlordRows(
       "park or home",
-      "Add a park or home (or look one up on the map) — your portfolio starts here",
+      "Add a park or home — your portfolio starts here",
     ),
     commercial: [
       {
         base: "propertyLookup",
-        title: "Add or look up your first property",
+        title: "Add your first property",
         description:
           "Parcel, zoning and flood facts from public data — your diligence starts here",
       },
@@ -252,10 +261,10 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
           "Subject-to and owner-carry candidates enter here — import a list or paste an address",
       },
       {
-        base: "deal",
+        ...FROM_A_LEAD,
         title: "Move your first creative deal",
         description:
-          "Track a subject-to or wrap through the pipeline — Close & Carry turns it into a serviced note",
+          "Open a lead and choose Make this a deal. Track a subject-to or wrap through the pipeline — Close & Carry turns it into a serviced note",
       },
       {
         base: "notePayment",
@@ -267,9 +276,9 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
     developer: [
       {
         base: "propertyLookup",
-        title: "Look up your first parent parcel",
+        title: "Add your first parent parcel",
         description:
-          "Soils, flood, wetlands & elevation from free public data — the build decision starts here",
+          "Soils, flood, wetlands & elevation from free public data on its page — the build decision starts here",
       },
       {
         base: "lead",
@@ -285,9 +294,9 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
     subdivider: [
       {
         base: "propertyLookup",
-        title: "Look up your first parent parcel",
+        title: "Add your first parent parcel",
         description:
-          "Soils, flood, wetlands & elevation from free public data — the split decision starts here",
+          "Soils, flood, wetlands & elevation from free public data on its page — the split decision starts here",
       },
       {
         base: "lead",
@@ -310,19 +319,18 @@ export const ONBOARDING_CHECKLIST_DATA: OnboardingChecklistData = {
       },
       {
         base: "propertyLookup",
-        title: "Look up a delinquent parcel",
-        description:
-          "Open it on the map — soils, flood, wetlands & elevation from free public data",
+        title: "Add a delinquent parcel",
+        description: PARCEL_AHA_DESCRIPTION,
       },
       {
-        base: "deal",
-        title: "Track a certificate to deed",
+        base: "certificate",
+        title: "Add your first certificate",
         description:
-          "Open the certificate to watch its redemption clock — time remaining and the current redemption amount",
+          "Enter one you hold, or import your list, then open it to watch its redemption clock — time remaining and the current redemption amount",
       },
     ],
     agent_investor: [
-      { base: "propertyLookup", title: "Look up your first parcel", description: PARCEL_AHA_DESCRIPTION },
+      { base: "propertyLookup", title: "Add your first parcel", description: PARCEL_AHA_DESCRIPTION },
       {
         base: "lead",
         title: "Add your first seller lead",

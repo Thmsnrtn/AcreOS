@@ -137,7 +137,8 @@ describe("W-4: moving a contract into Deals switches nothing on", () => {
   it("checklist (module + served) promises no buyer blasts or assignment tracking lighting up", () => {
     for (const pop of [CHECKLIST.module, CHECKLIST.served]) {
       expect(count(pop, /buyer blasts and assignment tracking/i)).toBe(0)
-      expect(count(pop, /^Move a signed contract into Deals$/)).toBe(1)
+      // 2027-01-02: the line now also says how, and nothing else.
+      expect(count(pop, /^Move a signed contract into Deals: open its lead and choose Make this a deal$/)).toBe(1)
     }
   })
 })
@@ -197,7 +198,7 @@ describe("L-11: parcel facts are looked up where public data covers the parcel",
     for (const pop of [CHECKLIST.module, CHECKLIST.served]) {
       expect(count(pop, /light up from free public data/i)).toBe(0)
     }
-    expect(count(CHECKLIST.served, /are looked up from free public data where it covers the parcel/)).toBe(3)
+    expect(count(CHECKLIST.served, /are looked up from free public data where it covers the parcel/)).toBe(4)
   })
 })
 

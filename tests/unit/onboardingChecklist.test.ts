@@ -60,6 +60,9 @@ const ALL_FALSE: ChecklistStatus = {
   hasConnectedService: false,
   hasCommercialLease: false,
   hasUnderwrite: false,
+  hasNote: false,
+  hasNoteDeal: false,
+  hasCertificate: false,
 };
 
 const ALL_TRUE: ChecklistStatus = {
@@ -72,6 +75,9 @@ const ALL_TRUE: ChecklistStatus = {
   hasConnectedService: true,
   hasCommercialLease: true,
   hasUnderwrite: true,
+  hasNote: true,
+  hasNoteDeal: true,
+  hasCertificate: true,
 };
 
 describe("checklist config — 15-vertical coverage (audit fix #2)", () => {

@@ -56,7 +56,9 @@ export function getVerticalOnboarding(
 /**
  * Data-step copy for the current selection: the vertical's own copy, with the
  * note-role override applied for the note vertical. `jobLabel`/`jobHref` are
- * null when the vertical has no dedicated first-job link.
+ * null when the vertical has no first job of its own, `jobNote` when that job
+ * needs no more said, and `leadImport` says whether a seller list is what this
+ * type would bring.
  */
 export function getDataStepCopy(
   data: OnboardingVerticalsData,
@@ -67,6 +69,8 @@ export function getDataStepCopy(
   dataSub: string;
   jobLabel: string | null;
   jobHref: string | null;
+  jobNote: string | null;
+  leadImport: boolean;
 } {
   if (businessType === "note_investor") {
     const o = data.noteRoleOverrides[noteRole] ?? data.noteRoleOverrides.invest;
@@ -76,6 +80,8 @@ export function getDataStepCopy(
         dataSub: o.dataSub,
         jobLabel: o.jobLabel,
         jobHref: o.jobHref,
+        jobNote: null,
+        leadImport: false,
       };
     }
     // No override at all — unreachable for guard-validated or module data
@@ -83,7 +89,14 @@ export function getDataStepCopy(
     // vertical's own copy instead of dereferencing an absent override.
   }
   const v = getVerticalOnboarding(data, businessType);
-  return { dataTitle: v.dataTitle, dataSub: v.dataSub, jobLabel: null, jobHref: null };
+  return {
+    dataTitle: v.dataTitle,
+    dataSub: v.dataSub,
+    jobLabel: v.job?.label ?? null,
+    jobHref: v.job?.href ?? null,
+    jobNote: v.job?.note ?? null,
+    leadImport: v.leadImport === true,
+  };
 }
 
 const NOTE_ROLES: readonly NoteRole[] = ["invest", "originate", "service"];
@@ -115,9 +128,20 @@ function isVerticalCopy(value: unknown): value is VerticalOnboardingCopy {
     isStr(value.noun) &&
     isStringPair(value.dataTitle) &&
     isStr(value.dataSub) &&
+    (value.leadImport === undefined || value.leadImport === true) &&
+    (value.job === undefined || isJob(value.job)) &&
     isStr(finish.path) &&
     isStr(finish.cta) &&
     isStr(finish.blurb)
+  );
+}
+
+function isJob(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isStr(value.label) &&
+    isStr(value.href) &&
+    (value.note === undefined || isStr(value.note))
   );
 }
 

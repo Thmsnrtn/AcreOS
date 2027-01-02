@@ -107,6 +107,9 @@ export function GettingStartedChecklist({ startCollapsed = false }: { startColla
     queryKey: ["/api/onboarding/checklist-status"],
     staleTime: 30_000,
     refetchInterval: 30_000,
+    // Every step is done on another page, so coming back is when to ask again:
+    // no importer or form has to remember to refresh this list.
+    refetchOnMount: "always",
   });
 
   const settings = organization?.settings as Record<string, unknown> | null;
