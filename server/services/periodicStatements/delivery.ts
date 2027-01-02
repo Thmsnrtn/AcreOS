@@ -28,31 +28,19 @@
  * Status state machine on `periodic_statements`:
  *   pending → delivered                (SES send succeeded)
  *   pending → bounced                  (SES rejected the RECIPIENT)
- *   pending → failed                   (transient send error; retryable)
+ *   pending → failed                   (proven not sent; tried again)
+ *   pending → outcome_unknown          (it may have gone out — TERMINAL)
  *   pending → suppressed               (no borrower email on file)
  *   pending → blocked_no_org_identity  (ORG has no connected identity —
- *                                       TERMINAL, alerts, never retried)
- *   delivered → delivered              (idempotent no-op on regenerate)
- *   blocked_no_org_identity → itself   (terminal no-op; see NON-RETRY below)
+ *                                       TERMINAL here, alerts)
+ *   sent / delivered → itself          (idempotent no-op on regenerate)
  *
- * NON-RETRY, precisely. Two queries gate a re-attempt and neither one can
- * re-send a blocked statement:
- *
- *   1. periodicStatements/index.ts:556-568 — the (loan_id, cycle_start)
- *      existence SELECT. `if (existing.length > 0 && !regenerate) return
- *      false` returns BEFORE notifyStatementGenerated is reached, so the
- *      monthly cron never re-enters delivery for any already-generated
- *      cycle. This gate is status-blind.
- *   2. THIS module's re-read + terminal guard below (the row SELECT at
- *      `where(eq(periodicStatements.id, statementId))` followed by the
- *      PERIODIC_STATEMENT_TERMINAL_DELIVERY_STATUSES check). This is the
- *      status-SENSITIVE gate, and `blocked_no_org_identity` is a member of
- *      that terminal set — so even an explicit re-entry (ops regenerate,
- *      manual replay, a future retry sweep) returns without touching SES.
- *
- * The only sanctioned way out is an operator regenerate, which rewrites the
- * row with `deliveryStatus: "pending"` (index.ts:602-612 / :1121-1128) after
- * the org has actually connected an identity.
+ * WHO TRIES AGAIN. The monthly run re-enters this only for a row still
+ * `pending`. The daily run in redelivery.ts re-enters it for a loan's latest
+ * statement that has not gone out, and is the only thing that takes a blocked
+ * statement back to `pending`, once the org can send. Neither can send twice:
+ * the terminal check below reads the row, and every attempt for one statement
+ * carries the same idempotency key.
  */
 
 import { db } from "../../db";
@@ -64,6 +52,7 @@ import {
   DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY,
   PERIODIC_STATEMENT_TERMINAL_DELIVERY_STATUSES,
   type PeriodicStatement,
+  type PeriodicStatementDeliveryStatus,
 } from "@shared/schema/reg-z";
 import { notes } from "@shared/schema";
 import { acquiredNotes } from "@shared/schema/notes-vertical";
@@ -73,6 +62,9 @@ import { logger } from "../../utils/logger";
 import { ORG_IDENTITY_BLOCK_REASON, isOrgIdentityRefusal } from "./orgIdentityBlock";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
+import { outwardActions } from "@shared/schema";
+import { returnAddressOf } from "@shared/outreach/returnAddress";
+import { returnAddressInUse } from "../mail/returnAddress";
 
 /**
  * Machine-readable reason stamped into `delivery_error` alongside the
@@ -94,7 +86,7 @@ function resolveAppUrl(): string {
  * Format a yyyy-mm-dd cycle start as "Month YYYY" for the subject line.
  * Borrowers think in "my June statement", not "2026-06-01".
  */
-function cycleMonthYear(cycleStart: string): string {
+export function cycleMonthYear(cycleStart: string): string {
   const [y, m] = cycleStart.split("-").map(Number);
   if (!y || !m) return cycleStart;
   const d = new Date(Date.UTC(y, m - 1, 1));
@@ -112,6 +104,9 @@ function fmtUsd(cents: number): string {
   });
 }
 
+/** A statement can go out days after it was made, and a payment may have arrived since. */
+const MADE_SINCE = "Payments received after this statement was made are not included.";
+
 interface BuildEmailInput {
   borrowerFirstName: string | null;
   orgName: string;
@@ -119,6 +114,8 @@ interface BuildEmailInput {
     PeriodicStatement,
     "id" | "cycleStart" | "dueDate" | "amountDueCents"
   >;
+  /** The lender's own checked return address, on one line. Left out when there is none. */
+  lenderAddress?: string | null;
 }
 
 export interface BuiltStatementEmail {
@@ -136,13 +133,11 @@ export interface BuiltStatementEmail {
  * Exposed for unit tests so we can assert the body composition without
  * touching SES.
  *
- * #154 callout: the CAN-SPAM postal address footer is gated on the LLC
- * being formed. Until then we render "RangeMeridian — physical address pending
- * LLC formation (#154)" so a missing footer is auditable rather than
- * silently absent.
+ * The sign-off names the lender and, when they have one on file that passed
+ * its check, their mailing address. With none, the line is left out.
  */
 export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail {
-  const { borrowerFirstName, orgName, statement } = input;
+  const { borrowerFirstName, orgName, statement, lenderAddress } = input;
   const appUrl = resolveAppUrl();
   const monthYear = cycleMonthYear(statement.cycleStart);
   const htmlName = escapeHtml(orgName);
@@ -166,12 +161,13 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
     "",
     `Amount due: ${fmtUsd(statement.amountDueCents)}`,
     `Due date: ${statement.dueDate}`,
+    MADE_SINCE,
     "",
     `View or download the statement:`,
     pdfUrl,
     "",
+    ...(lenderAddress ? [lenderAddress] : []),
     `Sent by ${orgName} via RangeMeridian.`,
-    `RangeMeridian — physical address pending LLC formation (#154).`,
   ].join("\n");
 
   // HTML alternative. Inline styles only (every email client). No
@@ -191,19 +187,65 @@ export function buildStatementEmail(input: BuildEmailInput): BuiltStatementEmail
       <div style="background: #f9fafb; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 14px;">
         <div style="margin-bottom: 4px;"><strong>Amount due:</strong> ${fmtUsd(statement.amountDueCents)}</div>
         <div><strong>Due date:</strong> ${statement.dueDate}</div>
+        <div style="margin-top: 4px;">${MADE_SINCE}</div>
       </div>
       <div style="margin: 24px 0;">
         <a href="${pdfUrl}" style="background: #18181b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600; display: inline-block;">View statement</a>
       </div>
       <p style="color: #6b7280; font-size: 12px; line-height: 1.6; border-top: 1px solid #e5e7eb; padding-top: 16px; margin-top: 24px;">
-        Sent by ${htmlName} via RangeMeridian.<br>
-        RangeMeridian — physical address pending LLC formation (#154).
+        ${lenderAddress ? `${escapeHtml(lenderAddress)}<br>\n        ` : ""}Sent by ${htmlName} via RangeMeridian.
       </p>
     </body>
     </html>
   `;
 
   return { subject, text, html, pdfUrl };
+}
+
+/** One email per issued statement. An ops regenerate restamps generatedAt, so it can send again. */
+function statementSendKey(statement: Pick<PeriodicStatement, "id" | "generatedAt">): string {
+  return `periodic-statement:${statement.id}:${new Date(statement.generatedAt).toISOString()}`;
+}
+
+/** What the send boundary has on record for a statement's email: whether it went out, and how often it was tried. */
+export async function statementSendOnRecord(
+  statement: Pick<PeriodicStatement, "id" | "generatedAt" | "organizationId">,
+) {
+  const [claim] = await db
+    .select({
+      status: outwardActions.status,
+      attempts: outwardActions.attempts,
+      claimedAt: outwardActions.claimedAt,
+      completedAt: outwardActions.completedAt,
+    })
+    .from(outwardActions)
+    .where(
+      and(
+        eq(outwardActions.organizationId, statement.organizationId),
+        eq(outwardActions.actionKind, "email.counterparty"),
+        eq(outwardActions.idempotencyKey, statementSendKey(statement)),
+      ),
+    )
+    .limit(1);
+  return claim;
+}
+
+/**
+ * How old a loan's latest statement may be and still be emailed late. A new one
+ * is made each month, so this only matters when that stopped: an older figure
+ * would read as today's.
+ */
+export const RESEND_WITHIN_DAYS = 35;
+
+/** Past this, a send still marked as under way belongs to a machine that stopped part-way. */
+const SEND_UNDER_WAY_MS = 60 * 60 * 1000;
+
+/** The lender's return address on one line, when the one they mail under passed its check. */
+async function checkedLenderAddress(organizationId: number): Promise<string | null> {
+  const saved = await returnAddressInUse(organizationId);
+  if (!saved || saved.status !== "verified" || !saved.isActive) return null;
+  const a = returnAddressOf(saved);
+  return [a.companyName, a.addressLine1, a.addressLine2, a.city, `${a.state} ${a.zipCode}`.trim()].filter(Boolean).join(", ");
 }
 
 export interface NotifyStatementResult {
@@ -400,7 +442,8 @@ async function alertOrgIdentityBlock(input: {
         `Remedy: the org connects email (Settings → Connections), then an operator re-runs ` +
         `generateStatementsForCycle with { regenerate: true }, which resets these rows to pending. ` +
         `Blocked rows: periodic_statements where delivery_status = '${DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY}' ` +
-        `and organization_id = ${organizationId}.`,
+        `and organization_id = ${organizationId}. No re-run is needed for a loan's latest statement ` +
+        `if it is under ${RESEND_WITHIN_DAYS} days old: the daily delivery run sends it once the org has connected email.`,
       dedupeKey: `org:${organizationId}`,
       domain: "compliance",
       citedReason:
@@ -430,10 +473,8 @@ async function alertOrgIdentityBlock(input: {
  * Send the statement-ready notification email for a single
  * periodic_statements row + persist the delivery status onto the row.
  *
- * Idempotency: if the row's current `delivery_status === 'delivered'`,
- * this is a no-op. Otherwise we attempt the send, then write back
- * one of {delivered, failed, suppressed} along with delivered_at +
- * delivery_method + delivery_error.
+ * Idempotency: a row in a terminal status is a no-op. Otherwise we attempt
+ * the send, then write back what came of it.
  *
  * Caller (generateStatementsForCycle) wraps this in a try/catch so a
  * single email failure never breaks the whole cron batch.
@@ -476,6 +517,15 @@ export async function notifyStatementGenerated(
         delivered: true,
         skippedAlreadyDelivered: true,
         skippedTerminalStatus: true,
+      };
+    }
+    // It may already have reached them, so it is never sent again.
+    if (statement.deliveryStatus === "outcome_unknown") {
+      return {
+        attempted: false,
+        delivered: false,
+        skippedTerminalStatus: true,
+        error: statement.deliveryError ?? "send_outcome_unknown",
       };
     }
     // Blocked on the org's missing sending identity. Retrying cannot fix
@@ -582,9 +632,7 @@ export async function notifyStatementGenerated(
   if (!borrowerEmail) {
     // No deliverable recipient. The §1026.41 obligation to deliver a
     // statement still attaches — the borrower can read it via portal —
-    // but the email channel is "suppressed" here. Beatrice gates the
-    // alternative-delivery (mail) backstop in the LLC-formation epic
-    // (#154).
+    // but the email channel is "suppressed" here.
     await db
       .update(periodicStatements)
       .set({
@@ -611,6 +659,7 @@ export async function notifyStatementGenerated(
     borrowerFirstName,
     orgName: org?.name ?? "your lender",
     statement,
+    lenderAddress: await checkedLenderAddress(statement.organizationId),
   });
 
   const result = await emailService.sendEmail({
@@ -638,16 +687,15 @@ export async function notifyStatementGenerated(
     // so we mark it transactional to suppress the marketing-unsubscribe
     // footer that now renders by default on all non-transactional sends.
     transactional: true,
-    // One email per issued statement. The monthly run catches up after a
-    // restart and re-enters this for a row still `pending`; if the restart hit
+    // Every attempt for this statement carries the same key. If a restart hit
     // between SES accepting the mail and the write below, the claim refuses a
-    // second one. An ops regenerate restamps generatedAt, so it can send again.
-    idempotencyKey: `periodic-statement:${statement.id}:${new Date(statement.generatedAt).toISOString()}`,
+    // second one.
+    idempotencyKey: statementSendKey(statement),
   });
 
   const now = clock.now();
-  if (result.success) {
-    await db
+  const recordSent = () =>
+    db
       .update(periodicStatements)
       .set({
         // "sent", NOT "delivered". `result.success` is SES accepting a
@@ -663,6 +711,8 @@ export async function notifyStatementGenerated(
         deliveryError: null,
       })
       .where(eq(periodicStatements.id, statementId));
+  if (result.success) {
+    await recordSent();
     return { attempted: true, delivered: true };
   }
 
@@ -739,13 +789,29 @@ export async function notifyStatementGenerated(
     };
   }
 
-  // SES rejected — record the failure on the row so the founder can
-  // see it in the periodic_statements admin view + the cron can retry
-  // selectively next cycle.
+  // A refusal is not always a failure: the boundary also refuses a send that
+  // another worker has done, or is doing, or whose outcome nobody knows. Its
+  // own record says which.
+  const onRecord = await statementSendOnRecord(statement);
+  if (onRecord?.status === "succeeded") {
+    await recordSent();
+    return { attempted: false, delivered: true, skippedAlreadyDelivered: true };
+  }
+  const underWay = onRecord?.status === "in_flight";
+  if (underWay && onRecord.claimedAt.getTime() > now.getTime() - SEND_UNDER_WAY_MS) {
+    return { attempted: false, delivered: false, error: result.error };
+  }
+
+  const deliveryStatus: PeriodicStatementDeliveryStatus =
+    underWay || onRecord?.status === "ambiguous"
+      ? "outcome_unknown"
+      : result.errorType === "recipient_rejected"
+        ? "bounced"
+        : "failed";
   await db
     .update(periodicStatements)
     .set({
-      deliveryStatus: result.errorType === "recipient_rejected" ? "bounced" : "failed",
+      deliveryStatus,
       deliveryError: result.error ?? "unknown_send_failure",
       deliveryMethod: "email",
     })

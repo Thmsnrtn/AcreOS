@@ -259,6 +259,64 @@ export async function tellTeamNotePaidOff(note: { orgId: number; noteId: NoteId;
   }
 }
 
+export interface StatementNotSent {
+  noteId: NoteId;
+  statementId: string;
+  /** The month it covers, as "December 2026". */
+  month: string;
+  reason: "no_email_connected" | "no_address" | "address_refused" | "unconfirmed" | "gave_up";
+}
+
+/**
+ * Borrower statements that were made but not emailed, and why. With no email
+ * connected none of them could go, so that is one notice however many there
+ * are; anything else is about one borrower. The caller passes each one once.
+ */
+export async function tellTeamStatementsNotSent(orgId: number, notSent: StatementNotSent[], tries: number): Promise<void> {
+  try {
+    const payers = await payersOf(orgId, notSent.map((s) => s.noteId));
+    const waiting = notSent.filter((s) => s.reason === "no_email_connected" && payers.has(s.noteId));
+    const why: Record<Exclude<StatementNotSent["reason"], "no_email_connected">, string> = {
+      no_address: "There is no email address on file for them. Add one and their latest statement goes out within a day.",
+      address_refused: "The email address on file for them didn't accept it. Correct the address and it is tried again within a day.",
+      unconfirmed: "We couldn't confirm whether it reached them, so it won't be sent again in case they get it twice. Ask them if it arrived.",
+      gave_up: `It was tried ${tries} times and didn't go out, so it won't be tried again. Their next statement is emailed as usual.`,
+    };
+    const items: TeamNoticeItem[] = waiting.length > 0
+      ? [
+          {
+            about: { kind: "no_record" },
+            title: "Borrower statements are waiting for your email",
+            message: `${plural(waiting.length, "statement")} couldn't be emailed because your business has no email connected. Connect one and each borrower's latest statement goes out within a day.`,
+            path: "/settings/email",
+            entityType: "settings",
+            entityId: null,
+          },
+        ]
+      : [];
+    for (const s of notSent) {
+      const who = payers.get(s.noteId);
+      if (who === undefined || s.reason === "no_email_connected") continue;
+      items.push({
+        ...atNote(s.noteId),
+        title: who ? `${who}'s ${s.month} statement wasn't emailed` : `A borrower's ${s.month} statement wasn't emailed`,
+        message: why[s.reason],
+      });
+    }
+    if (items.length === 0) return;
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    await dispatchTeamNotice({
+      orgId,
+      eventId: "finance.statement_not_sent",
+      key: `${notSent[0].statementId}:${notSent[0].reason}`,
+      items,
+      summary: () => "Some borrower statements weren't emailed",
+    });
+  } catch (err) {
+    failed("statement not sent", orgId, err);
+  }
+}
+
 /** A file of leads finished importing in the background. One notice for the file, never one per lead. */
 export async function tellTeamLeadsImported(done: {
   orgId: number;
