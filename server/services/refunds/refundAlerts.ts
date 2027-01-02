@@ -19,13 +19,15 @@ export async function raiseRefundQueueAlert(args: {
   reason: string | null;
   note?: string;
   severity?: "warning" | "critical";
+  /** A refund we owe without being asked (see correctionKind.ts). */
+  unasked?: boolean;
 }): Promise<void> {
   try {
     await storage.createSystemAlert({
       type: "refund_request",
       severity: args.severity ?? "warning",
-      title: `Refund Request: ${dollars(args.amountCents)}${args.brake ? ` (brake ${args.brake})` : ""}`,
-      message: `Org "${args.organizationName}" requested a refund. Reason: ${args.reason ?? "(none given)"}${args.note ? `\n${args.note}` : ""}`,
+      title: `${args.unasked ? "Refund owed" : "Refund Request"}: ${dollars(args.amountCents)}${args.brake ? ` (brake ${args.brake})` : ""}`,
+      message: `Org "${args.organizationName}" ${args.unasked ? "is owed a refund it did not ask for" : "requested a refund"}. Reason: ${args.reason ?? "(none given)"}${args.note ? `\n${args.note}` : ""}`,
       organizationId: args.organizationId,
       relatedEntityType: "refund_request",
       relatedEntityId: args.requestId,
@@ -39,7 +41,7 @@ export async function raiseRefundQueueAlert(args: {
 /** A founder-facing alert about a refund pipeline event that is not a queue entry. */
 export async function raiseRefundPipelineAlert(args: {
   type: string;
-  severity: "warning" | "critical";
+  severity: "info" | "warning" | "critical";
   title: string;
   message: string;
   organizationId?: number | null;

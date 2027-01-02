@@ -40,8 +40,8 @@ const FOUNDER_ONLY_TYPES = [
   "borrower_charge_dispute", "stripe_connect_onboarding_stall",
   // A payment for an organization that was erased (#1621): there is no customer left to tell
   "erased_org_charged",
-  // Which subscription to cancel, and what to refund, is the founder's decision
-  "second_subscription", "ended_plan_still_billing",
+  // Double and late charges, and refunded credits that were already used: put right for the customer, told to the founder
+  "second_subscription", "ended_plan_still_billing", "refund_correction_made", "refunded_credits_already_used",
   // Platform operation
   "system_error", "api_error", "service_degraded", "data_source_down", "health_check_failure", "invariant_breach",
   "cost_optimizer_margin", "agent_anomaly", "breach_notification", "dsar_breach",
@@ -311,6 +311,7 @@ const READERS: Record<string, "customer" | "founder" | "internal"> = {
   "server/services/lenderStripeNotices.ts": "internal", // was this organization already told?
   "server/services/leaseExpiryDetector.ts": "internal", // was this ended lease already raised?
   "server/services/refunds/requestGuaranteeRefund.ts": "internal",
+  "server/services/refunds/openCorrections.ts": "internal", // its own two types: the double and late charges still to put right
   "server/jobs/autonomousHealthMonitor.ts": "internal",
   "server/jobs/growthAutomation.ts": "internal",
   "server/jobs/redemptionClockRefresh.ts": "internal",

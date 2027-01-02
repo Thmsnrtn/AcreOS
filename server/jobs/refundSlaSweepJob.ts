@@ -6,7 +6,9 @@
  *   • retries guarantee-eligible requests whose execution failed BEFORE the
  *     refund call, with backoff, up to the attempt cap;
  *   • reminder at dueAt, severity raise + founder ask at dueAt + 24h;
- *   • lists `uncertain` requests every run until the founder resolves them.
+ *   • lists `uncertain` requests every run until the founder resolves them;
+ *   • finishes what a webhook could not: two plans at once, and a charge after
+ *     a guarantee refund (server/services/refunds/openCorrections.ts).
  *
  * Self-rescheduling (each run is awaited before the next is armed) and
  * lock-guarded, like the finance-agent sweep. Registered by
@@ -28,6 +30,9 @@ async function processRefundSlaSweep() {
         "refund-sla",
       );
     }
+    const { settleOpenCorrections } = await import("../services/refunds/openCorrections");
+    const c = await settleOpenCorrections({ dueOnly: true });
+    if (c.settled || c.open) log(`Double and late charges: put right=${c.settled}, still open=${c.open}`, "refund-sla");
     jobSupervisor.notifyResult("refund_sla_sweep", TEN_MINUTES, true);
   } catch (err) {
     log(`Refund SLA sweep error: ${err}`, "refund-sla");

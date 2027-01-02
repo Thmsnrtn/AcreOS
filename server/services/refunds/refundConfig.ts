@@ -42,6 +42,13 @@ export const GUARANTEE_REFUND_VELOCITY = {
 } as const;
 
 /**
+ * The most one refund nobody asked for may be without the founder (founder
+ * decision 2026-12-30: spends over $500 are the founder's). Above it the
+ * refund waits in the queue under brake B8.
+ */
+export const AUTOMATIC_CORRECTION_LIMIT_CENTS = 50_000;
+
+/**
  * A claimed ("processing") refund request whose claim is older than this is
  * stuck — the executor died mid-run, and the post-call state is unknown. The
  * SLA sweep alerts on it (never requeues it) and the founder queue flags it.

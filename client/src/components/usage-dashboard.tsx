@@ -243,7 +243,7 @@ export function UsageDashboard() {
                         <Badge 
                           variant={tx.type === "purchase" || tx.type === "bonus" || tx.type === "monthly_allowance" ? "default" : "secondary"}
                         >
-                          {tx.type === "monthly_allowance" ? "allowance" : tx.type}
+                          {tx.type === "monthly_allowance" ? "allowance" : tx.type.replace(/_/g, " ")}
                         </Badge>
                       </TableCell>
                       <TableCell className="max-w-[200px] truncate">

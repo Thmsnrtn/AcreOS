@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   org: { id: 7, name: "Org", stripeCustomerId: "cus_1", trialUsed: true } as any,
   getPrice: vi.fn(),
   createCheckoutSession: vi.fn(async () => ({ url: "https://checkout.test/s" })),
+  liveSubscriptions: vi.fn(async (_customer: string): Promise<Array<{ id: string }>> => []),
   ownedRow: null as any,
   purchases: [] as any[],
   deduct: vi.fn(),
@@ -59,7 +60,7 @@ vi.mock("../../server/services/featureFlags", () => ({
   buildFlagContext: () => ({}),
 }));
 vi.mock("../../server/stripeService", () => ({
-  stripeService: { getPrice: h.getPrice, createCheckoutSession: h.createCheckoutSession, createCustomer: vi.fn() },
+  stripeService: { getPrice: h.getPrice, createCheckoutSession: h.createCheckoutSession, liveSubscriptions: h.liveSubscriptions, createCustomer: vi.fn() },
 }));
 vi.mock("../../server/storage", () => ({ storage: { updateOrganization: vi.fn() } }));
 vi.mock("../../server/db", () => {
@@ -191,6 +192,23 @@ describe("founding-member yearly offer", () => {
     expect(res.status).toBe(422);
     expect(res.body.details.reason).toBe("not_yearly");
     expect(h.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-30: this checkout did not look, so it could sell a second plan beside a running one.
+  it("a customer who already has a plan is not sold a second one; nor is one Stripe can't tell us about", async () => {
+    h.flagOn = true;
+    priceOffer();
+    h.getPrice.mockResolvedValue({ id: "price_founding", type: "recurring", unit_amount: 39_000, currency: "usd", recurring: { interval: "year" } });
+    const buy = () => request(app()).post("/api/offers/founding-member/checkout").send({ acknowledged: true });
+    h.liveSubscriptions.mockResolvedValueOnce([{ id: "sub_1" }]);
+    const refused = await buy();
+    expect([refused.status, refused.body.details.reason]).toEqual([409, "has_a_plan"]);
+    expect(refused.body.message).toContain("would charge you for both");
+    h.liveSubscriptions.mockRejectedValueOnce(new Error("stripe is down"));
+    expect((await buy()).status).toBe(500);
+    expect(h.createCheckoutSession).not.toHaveBeenCalled();
+    expect((await buy()).body.url).toBe("https://checkout.test/s");
+    expect(h.liveSubscriptions).toHaveBeenCalledWith("cus_1");
   });
 
   it("a Stripe price whose amount differs from the founder's price is refused", async () => {

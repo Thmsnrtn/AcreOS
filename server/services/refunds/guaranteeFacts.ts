@@ -91,7 +91,7 @@ export interface FirstChargeTarget {
 }
 
 /** The charge that paid an invoice, or null where the linkage does not resolve. */
-async function chargeOfInvoice(stripe: GuaranteeStripe, inv: StripeInvoiceLike): Promise<StripeChargeLike | null> {
+export async function chargeOfInvoice(stripe: GuaranteeStripe, inv: StripeInvoiceLike): Promise<StripeChargeLike | null> {
   const legacy = idOf(inv.charge);
   if (legacy) return stripe.charges.retrieve(legacy);
   const payments = await stripe.invoicePayments.list({ invoice: inv.id, limit: 10 });

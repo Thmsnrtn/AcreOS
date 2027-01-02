@@ -172,6 +172,7 @@ const mockStripe: any = {
 vi.mock("../../server/stripeClient", () => ({
   getUncachableStripeClient: vi.fn(async () => mockStripe),
   getStripeSecretKey: vi.fn(() => "sk_test_123"),
+  invoiceSubscriptionId: () => null, // these invoices name no subscription
 }));
 
 vi.mock("../../server/storage", () => ({

@@ -98,6 +98,14 @@ export function registerAcquisitionOfferRoutes(app: Express): void {
 
         const org = req.organization!;
         let customerId: string | null = org.stripeCustomerId ?? null;
+        // One plan per organization, as at /api/stripe/checkout. If Stripe can't be read this fails, rather than sell a second.
+        if (customerId && (await stripeService.liveSubscriptions(customerId)).length > 0) {
+          return Errors.conflict(
+            res,
+            "You already have a plan. Buying this one too would charge you for both, so nothing was started. You can cancel your plan in Settings, under Billing, and buy this one once it ends.",
+            { reason: "has_a_plan" },
+          );
+        }
         if (!customerId) {
           const { storage } = await import("./storage");
           const customer = await stripeService.createCustomer(req.user!.email, req.user!.id, org.name);

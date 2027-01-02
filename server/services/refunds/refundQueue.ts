@@ -21,7 +21,8 @@ import { storage } from "../../storage";
 import { unscopedForPlatformOps } from "../../utils/orgScopedDb";
 import type { AuditActor } from "../../utils/auditLog";
 import { executeRefundRequest, completeProcessedRefund, withExecution, type ExecuteRefundResult } from "./executeRefund";
-import { REFUND_ESCALATION_AFTER_DUE_HOURS, REFUND_MAX_AUTO_ATTEMPTS, REFUND_STUCK_PROCESSING_AFTER_HOURS } from "./refundConfig";
+import { correctionOf } from "./correctionKind";
+import { REFUND_ESCALATION_AFTER_DUE_HOURS,REFUND_MAX_AUTO_ATTEMPTS, REFUND_STUCK_PROCESSING_AFTER_HOURS } from "./refundConfig";
 import { raiseRefundPipelineAlert } from "./refundAlerts";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -147,6 +148,8 @@ export async function denyRefundRequest(id: number, founderId: string, reason: s
     .returning({ id: refundRequests.id });
   if (updated.length === 0) return { found: true, denied: false, status: row.status };
   await resolveAlertsFor(row.id);
+  // The customer never asked for this one, so there is no answer to send them.
+  if (correctionOf(row)) return { found: true, denied: true, status: "denied" };
   try {
     const org = await storage.getOrganization(row.organizationId);
     const { emailService } = await import("../emailService");
@@ -359,7 +362,7 @@ export async function runRefundSlaSweep(nowMs = clock.nowMs()): Promise<RefundSw
           await askFounder({
             askingAgentRole: "general-purpose",
             questionSummary: `Refund request #${r.id} is overdue — approve or deny?`,
-            questionBody: `Org #${r.organizationId} asked for a $${(r.amountCents / 100).toFixed(2)} refund of ${r.stripeChargeId}${r.brake ? ` (held under ${r.brake})` : ""}. Reason: ${r.reason ?? "(none)"}. It is past its decision deadline by more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h.`,
+            questionBody: `Org #${r.organizationId} ${correctionOf(r) ? "is owed" : "asked for"} a $${(r.amountCents / 100).toFixed(2)} refund of ${r.stripeChargeId}${r.brake ? ` (held under ${r.brake})` : ""}. Reason: ${r.reason ?? "(none)"}. It is past its decision deadline by more than ${REFUND_ESCALATION_AFTER_DUE_HOURS}h.`,
             answerFormat: "free_text",
             urgency: "urgent",
           });

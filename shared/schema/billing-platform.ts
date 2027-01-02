@@ -206,8 +206,8 @@ export const refundRequests = pgTable("refund_requests", {
   createdAt: timestamp("created_at").defaultNow(),
   // Refund automation (migration 0309 — PROVISIONAL number, renumbered at
   // merge if another migration lands first). Design 2026-11 §4.
-  eligibility: jsonb("eligibility").$type<Record<string, unknown>>(), // E1–E6 verdicts at intake
-  brake: text("brake"), // B1–B7 when not auto-processed
+  eligibility: jsonb("eligibility").$type<Record<string, unknown>>(), // E1–E6 verdicts at intake; `correction` for a refund nobody asked for
+  brake: text("brake"), // B1–B8 when not auto-processed
   dueAt: timestamp("due_at", { withTimezone: true }), // decision SLA (createdAt + 24h)
   attempts: integer("attempts").notNull().default(0),
   lastError: text("last_error"),
