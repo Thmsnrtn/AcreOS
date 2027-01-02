@@ -329,6 +329,15 @@ export interface PayoffQuote {
 }
 
 /**
+ * Did the engine refuse, because the note's balance, rate or dates can't be
+ * priced? Anything else thrown on the way (a failed read) is not an answer
+ * about the note and must not be taken for one.
+ */
+export function payoffCannotBeWorkedOut(err: unknown): boolean {
+  return err instanceof Error && /^(computePayoffQuote|parseIsoDateUtc|decimalStringToScaledInt): /.test(err.message);
+}
+
+/**
  * THE payoff engine. Every payoff number AcreOS quotes comes from here.
  */
 export function computePayoffQuote(input: PayoffQuoteInput): PayoffQuote {

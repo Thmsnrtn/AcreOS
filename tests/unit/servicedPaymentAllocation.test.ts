@@ -16,7 +16,7 @@ import {
 import { splitPaymentCents } from "../../server/services/notePaymentMath";
 import { buildAchPaymentReceivedEventData } from "../../server/services/achAutopay";
 import { buildBorrowerPaymentEventData } from "../../server/services/borrower/portalPaymentPosting";
-import { installmentDueCents, scheduledDebitParts, splitDebitIntoParts } from "../../shared/notes/installmentDue";
+import { installmentsDueCents, scheduledDebitParts, splitDebitIntoParts } from "../../shared/notes/installmentDue";
 
 /** $10,000 at 12%, $500 a month: one month's interest is $100.00. */
 const BIG: ServicedAllocationInput = {
@@ -194,9 +194,9 @@ describe("what one installment asks for", () => {
   const note = { monthlyPayment: "500.00", currentBalance: "10000.00", interestRate: "12", serviceFee: "15.00", taxEscrowEnabled: true, monthlyTaxEscrow: "40.00" };
 
   it("is the monthly payment, capped at the balance plus a month's interest", () => {
-    expect(installmentDueCents(note)).toBe(50_000);
-    expect(installmentDueCents({ ...note, currentBalance: "67.12" })).toBe(6_779);
-    expect(installmentDueCents({ ...note, currentBalance: "0" })).toBe(0);
+    expect(installmentsDueCents(note, 1)).toBe(50_000);
+    expect(installmentsDueCents({ ...note, currentBalance: "67.12" }, 1)).toBe(6_779);
+    expect(installmentsDueCents({ ...note, currentBalance: "0" }, 1)).toBe(0);
   });
 
   it("a debit carries the fee and escrow on top, and a note with nothing left carries nothing", () => {

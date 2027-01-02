@@ -25,7 +25,7 @@
  * `daysValid: 30` and printed the literal string.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installmentDueCents } from "../../shared/notes/installmentDue";
+import { installmentsDueCents } from "../../shared/notes/installmentDue";
 import { stripComments } from "../helpers/stripComments";
 import express from "express";
 import request from "supertest";
@@ -396,7 +396,7 @@ describe("GET /api/borrower/payoff-quote — engine, session, recorded", () => {
     const portal = stripComments(readFileSync(resolve(__dirname, "../../client/src/pages/borrower-portal.tsx"), "utf8"));
     // 2026-12-22: the server works the amount out (portalAmountDue.ts), fees
     // included; borrowerPortalAmountDue.test.tsx renders it and clicks Pay.
-    expect(res.body.amountDue.paymentCents).toBe(installmentDueCents(res.body.note) + 2500);
+    expect(res.body.amountDue.paymentCents).toBe(installmentsDueCents(res.body.note, 1) + 2500);
     expect(portal).toContain("const amountDueDollars = data.amountDue.paymentCents / 100;");
     // 2026-12-28: it also names which amount it is paying, so the server can
     // refuse one that is no longer the amount due.

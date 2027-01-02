@@ -21,7 +21,7 @@
  *      docs/archive/.../octavia-hard-money.md §6.3.)
  *
  * Honesty rules baked in:
- *   - Every number rendered comes from the note row. When a value is missing
+ *   - Every number rendered comes from the note and its ledger. When a value is missing
  *     we say so in words ("your next scheduled payment") rather than printing
  *     a zero or inventing a date.
  *   - The letter path returns a DOCUMENT, not a delivery. Physical mail for
@@ -59,14 +59,24 @@ export const PHYSICAL_MAIL_STATUS = {
     "Physical mail delivery for borrower notices is not connected. RangeMeridian generated the notice document — download and mail it yourself, or record the mailing once you have.",
 } as const;
 
+/** What is owed, as the borrower portal and the payment link work it out. Cents. */
+export interface BorrowerNoticeAmount {
+  /** The payments due, less anything already paid toward them. */
+  paymentsCents: number;
+  lateFeesCents: number;
+  /** More than one payment is due. */
+  several: boolean;
+  /** Part of the oldest payment is already paid. */
+  partPaid: boolean;
+}
+
 export interface BorrowerNoticeInput {
   /** Borrower's display name; null/blank falls back to a neutral salutation. */
   borrowerName?: string | null;
-  /** Monthly payment amount as stored on the note (numeric string or number). */
-  amountDue?: string | number | null;
+  amountDue?: BorrowerNoticeAmount | null;
   /** Outstanding principal as stored on the note. */
   currentBalance?: string | number | null;
-  /** The due date of the period this notice is about. */
+  /** The due date of the oldest unpaid payment. */
   dueDate?: Date | null;
   /** Whole days past `dueDate`. 0 or negative means not yet late. */
   daysLate: number;
@@ -163,18 +173,43 @@ function senderLine(lenderName: string | null | undefined): string {
   return name;
 }
 
+const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+
 /**
  * The amount phrase. Falls back to words, never to "$0.00" — a fabricated
  * zero on a collection notice is both a lie and a compliance problem.
  */
 function amountPhrase(input: BorrowerNoticeInput): string {
-  const amount = money(input.amountDue);
-  return amount ? `your payment of ${amount}` : "your scheduled payment";
+  const owed = input.amountDue;
+  if (!owed || owed.paymentsCents <= 0) return "your scheduled payment";
+  const amount = dollars(owed.paymentsCents);
+  const payment = owed.several ? "your payments" : "your payment";
+  if (owed.partPaid) return `the remaining ${amount} of ${payment}`;
+  return owed.several ? `${payment} totaling ${amount}` : `${payment} of ${amount}`;
 }
 
 function duePhrase(input: BorrowerNoticeInput): string {
   const date = longDate(input.dueDate);
   return date ? `due ${date}` : "now due";
+}
+
+/**
+ * The amount and its due date as one statement. `single` is the verb for one
+ * payment; with several due the sentence names the oldest date and takes
+ * `several`, unless it speaks of one remainder.
+ */
+function owedSentence(input: BorrowerNoticeInput, single: (amount: string, due: string) => string, remainder: string, several: string): string {
+  const amount = amountPhrase(input);
+  const due = duePhrase(input);
+  if (!input.amountDue?.several) return single(amount, due);
+  return `${amount}, the first ${due}, ${input.amountDue.partPaid ? remainder : several}`;
+}
+
+/** Shown only with late fees owed: the whole amount due, and the two parts it is made of. */
+function totalWithFeesLine(input: BorrowerNoticeInput): string | null {
+  const owed = input.amountDue;
+  if (!owed || owed.lateFeesCents <= 0) return null;
+  return `Amount due: ${dollars(owed.paymentsCents + owed.lateFeesCents)} (${dollars(owed.paymentsCents)} in payments and ${dollars(owed.lateFeesCents)} in late fees).`;
 }
 
 function balanceLine(input: BorrowerNoticeInput): string | null {
@@ -196,24 +231,32 @@ const STAGE_SUBJECTS: Record<BorrowerNoticeStage, string> = {
 };
 
 function stageBody(input: BorrowerNoticeInput): string[] {
-  const amount = amountPhrase(input);
-  const due = duePhrase(input);
+  const total = totalWithFeesLine(input);
   const balance = balanceLine(input);
   const portal = portalLine(input);
   const lines: string[] = [];
 
   switch (stageOf(input)) {
     case "upcoming":
-      lines.push(`This is a courtesy reminder that ${amount} is ${due}.`);
+      lines.push(
+        `This is a courtesy reminder that ${owedSentence(input, (amount, due) => `${amount} is ${due}`, "is due", "are due")}.`,
+      );
       lines.push("No action is needed if your payment is already scheduled.");
       break;
     case "due":
-      lines.push(`${capitalize(amount)} is ${due}.`);
+      lines.push(`${capitalize(owedSentence(input, (amount, due) => `${amount} is ${due}`, "is due", "are due"))}.`);
       lines.push("Please submit your payment today to keep the account current.");
       break;
     case "late":
       lines.push(
-        `${capitalize(amount)} was ${due} and has not been received. Your account is ${input.daysLate} day(s) past due.`,
+        `${capitalize(
+          owedSentence(
+            input,
+            (amount, due) => `${amount} was ${due} and has not been received`,
+            "has not been received",
+            "have not been received",
+          ),
+        )}. Your account is ${input.daysLate} day(s) past due.`,
       );
       lines.push(
         "Please submit payment as soon as possible. If you are having difficulty paying, contact us — payment arrangements are often possible.",
@@ -221,7 +264,9 @@ function stageBody(input: BorrowerNoticeInput): string[] {
       break;
     case "final_warning":
       lines.push(
-        `${capitalize(amount)} was ${due} and remains unpaid. Your account is now ${input.daysLate} day(s) past due.`,
+        `${capitalize(
+          owedSentence(input, (amount, due) => `${amount} was ${due} and remains unpaid`, "remains unpaid", "remain unpaid"),
+        )}. Your account is now ${input.daysLate} day(s) past due.`,
       );
       lines.push(
         "This is a final notice before your account is escalated for further action. Please contact us immediately to resolve the delinquency or discuss options.",
@@ -229,7 +274,14 @@ function stageBody(input: BorrowerNoticeInput): string[] {
       break;
     case "demand_letter":
       lines.push(
-        `Your account is ${input.daysLate} day(s) past due. ${capitalize(amount)}, ${due}, has not been received.`,
+        `Your account is ${input.daysLate} day(s) past due. ${capitalize(
+          owedSentence(
+            input,
+            (amount, due) => `${amount}, ${due}, has not been received`,
+            "has not been received",
+            "have not been received",
+          ),
+        )}.`,
       );
       lines.push(
         "Payment in full of the past-due amount is demanded. If the delinquency is not cured, the note holder may pursue the remedies available under your note and applicable state law.",
@@ -240,6 +292,7 @@ function stageBody(input: BorrowerNoticeInput): string[] {
       break;
   }
 
+  if (total) lines.push(total);
   if (balance) lines.push(balance);
   if (portal) lines.push(portal);
   return lines;
@@ -335,7 +388,10 @@ export function buildBorrowerSmsText(
   stage: BorrowerNoticeStage,
   input: BorrowerNoticeInput,
 ): { text: string; miniMirandaIncluded: boolean } {
-  const amount = money(input.amountDue);
+  const owed = input.amountDue;
+  const amount = owed && owed.paymentsCents > 0 ? dollars(owed.paymentsCents + owed.lateFeesCents) : null;
+  // "your $500.00 payment" is only true of one whole payment with no fee on top.
+  const wholePayment = !owed || (!owed.several && !owed.partPaid && owed.lateFeesCents <= 0);
   const sender = senderLine(input.lenderName);
   const miniMiranda = requiresMiniMiranda(stage, input.daysLate);
 
@@ -343,12 +399,16 @@ export function buildBorrowerSmsText(
   switch (stage) {
     case "upcoming":
       core = amount
-        ? `${sender}: reminder, your ${amount} payment is coming due.`
+        ? wholePayment
+          ? `${sender}: reminder, your ${amount} payment is coming due.`
+          : `${sender}: reminder, ${amount} is ${owed?.several ? "due" : "coming due"} on your loan.`
         : `${sender}: reminder, your next payment is coming due.`;
       break;
     case "due":
       core = amount
-        ? `${sender}: your ${amount} payment is due today.`
+        ? wholePayment
+          ? `${sender}: your ${amount} payment is due today.`
+          : `${sender}: ${amount} is due ${owed?.several ? "" : "today "}on your loan.`
         : `${sender}: your payment is due today.`;
       break;
     case "late":

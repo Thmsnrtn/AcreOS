@@ -125,13 +125,12 @@ function usePropertiesKeyedBy(param: "ids" | "sellerIds", ids: Array<number | nu
 }
 
 /** Server-side property search for pickers (DEFECT-0168). */
-export function usePropertySearch(q: string, opts: { excludeStatus?: string; enabled?: boolean } = {}) {
+export function usePropertySearch(q: string, opts: { enabled?: boolean } = {}) {
   const term = q.trim();
   const params = new URLSearchParams({ page: "1", pageSize: "25" });
   if (term) params.set("q", term);
-  if (opts.excludeStatus) params.set("excludeStatus", opts.excludeStatus);
   return useQuery<PaginatedPropertiesResponse>({
-    queryKey: [api.properties.list.path, "search", term, opts.excludeStatus ?? ""],
+    queryKey: [api.properties.list.path, "search", term],
     enabled: opts.enabled ?? true,
     queryFn: async () => {
       const res = await okOrThrow(await fetch(`${api.properties.list.path}?${params}`, { credentials: "include" }));

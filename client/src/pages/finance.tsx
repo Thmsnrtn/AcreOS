@@ -9,6 +9,7 @@ import { LeadCombobox } from "@/components/record-pickers";
 import { useUserPermissions } from "@/hooks/use-organization";
 import { usePropertiesByIds } from "@/hooks/use-properties";
 import { PropertyCombobox } from "@/components/property-combobox";
+import { PropertyHasNoteWarning } from "@/components/notes/PropertyHasNoteWarning";
 import { useState, useEffect } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Label } from "@/components/ui/label";
@@ -2126,18 +2127,16 @@ function NoteForm({ onSuccess }: { onSuccess: () => void }) {
                   {formPropertyLabel} <span className="text-destructive" aria-label="required">*</span>
                 </FormLabel>
                 <FormControl>
-                  {/* Unsold land, searched on the server (DEFECT-0168). This
-                      filtered the newest-100 page in the browser, so older
-                      land could not be chosen and "No unsold properties yet"
-                      was said whenever that page happened to be all sold. */}
+                  {/* Sold land too: an owner-financed sale is often marked sold
+                      before its note is made. Searched on the server (DEFECT-0168). */}
                   <PropertyCombobox
                     value={field.value ?? null}
                     onChange={(id) => field.onChange(id)}
-                    excludeStatus="sold"
                     aria-label={formPropertyLabel}
                     data-testid="select-property"
                   />
                 </FormControl>
+                <PropertyHasNoteWarning propertyId={field.value} />
                 <FormMessage />
               </FormItem>
             )}

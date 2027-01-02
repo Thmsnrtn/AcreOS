@@ -365,7 +365,7 @@ vi.mock("../../server/services/notes/servicedLateFees", async (orig) => ({
 // ============================================================================
 
 import { achMandates } from "@shared/schema/ach-autopay";
-import { titleOrders, titlePartners, notes } from "@shared/schema";
+import { titleOrders, titlePartners, notes, organizations, payments } from "@shared/schema";
 import {
   lateFeeAssessments,
   paymentApplications,
@@ -380,6 +380,8 @@ for (const t of [
   titleOrders,
   titlePartners,
   notes,
+  organizations,
+  payments,
   paymentApplications,
   periodicStatementsTable,
   periodicStatementSkips,
@@ -587,7 +589,9 @@ describe("computeStatementFields sums only the caller's org", () => {
         id: 7,
         organizationId: ORG_A,
         status: "active",
-        nextPaymentDate: "2026-09-15",
+        // A Date, as the timestamp column returns; the amount due and the payoff read it (2027-01-02).
+        nextPaymentDate: new Date("2026-09-15T00:00:00.000Z"),
+        startDate: new Date("2026-07-15T00:00:00.000Z"),
         amortizationSchedule: null,
         monthlyPayment: "1000.00",
         currentBalance: "100000.00",

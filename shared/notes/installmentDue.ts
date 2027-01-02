@@ -32,13 +32,6 @@ export interface InstallmentTerms {
   interestRate: Decimal;
 }
 
-/** Principal and interest due for one installment, capped at what is left to pay. */
-export function installmentDueCents(note: InstallmentTerms): number {
-  const balanceCents = Math.max(0, centsFromDecimal(note.currentBalance));
-  const mostOwedCents = balanceCents + monthlyInterestCents(balanceCents, percentToBps(note.interestRate));
-  return Math.min(centsFromDecimal(note.monthlyPayment), mostOwedCents);
-}
-
 /** What earlier payments already put toward the installment that is due. */
 export interface InstallmentPaid {
   amountCents: number;
@@ -49,7 +42,7 @@ const NOTHING_PAID: InstallmentPaid = { amountCents: 0, interestCents: 0 };
 
 /**
  * What `count` installments in a row ask for, with none of them paid: the rule
- * above applied `count` times, each against the balance the one before leaves.
+ * at the top of this file applied `count` times, each against the balance the one before leaves.
  * Three missed payments of $500 are $1,500, and a loan with less than that
  * left to pay is asked for what is left.
  *

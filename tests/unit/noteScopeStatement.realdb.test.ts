@@ -96,7 +96,9 @@ describe.runIf(realDbAvailable)("NFSTMT-DEF-1 — product-created note reaches t
     await db.insert(noteOwnershipOfRecord).values({ organizationId: orgId, noteId, ownerOrgId: orgId, ownerType: "org", basisPercentage: "100.00" } as never);
 
     const { generateStatementsForCycle } = await import("../../server/services/periodicStatements/index");
-    const result = await generateStatementsForCycle(orgId, new Date(Date.UTC(2026, 10, 30, 12, 0, 0)));
+    const { setSimulatedClockOffset } = await import("../../server/utils/clock");
+    setSimulatedClockOffset(Date.UTC(2026, 10, 30, 12) - Date.now());
+    const result = await generateStatementsForCycle(orgId, new Date(Date.UTC(2026, 10, 30, 12, 0, 0))).finally(() => setSimulatedClockOffset(0));
     expect(result.loansEvaluated).toBe(1);
     expect(result.statementsGenerated).toBe(1);
     expect(result.statementsSkipped).toBe(0);
@@ -113,7 +115,9 @@ describe.runIf(realDbAvailable)("NFSTMT-DEF-1 — product-created note reaches t
     expect(s.paymentApplicationExplanation).toEqual({ principalCents: 21946, interestCents: 50000, escrowCents: 0, feesCents: 0 });
     expect(s.principalBalanceCents).toBe(10000000);
     expect(s.interestRateBps).toBe(600);
-    expect(s.payoffCents).toBe(10050000);
+    // The payoff quote for November 30 (2027-01-02): 15 days of interest since
+    // the paid-through date. It was the balance plus a whole month's interest.
+    expect(s.payoffCents).toBe(10_024_658);
   });
 
   it("consumer-purpose declared NO at commit → ledgered Gate-1 skip, no statement", async () => {

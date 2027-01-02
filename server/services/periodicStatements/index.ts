@@ -31,27 +31,30 @@
 
 import { db } from "../../db";
 import { notes, payments } from "@shared/schema";
-import { deriveNextPaymentDate } from "../notes/acquiredNoteSchedule";
+import { carriedInstallment, deriveNextPaymentDate } from "../notes/acquiredNoteSchedule";
 import {
   periodicStatements,
   periodicStatementSkips,
   type InsertPeriodicStatement,
 } from "@shared/schema/reg-z";
 import { lateFeeAssessments, paymentApplications, type PaymentApplication } from "@shared/schema/reg-z";
-import { outstandingServicedLateFeesCents } from "../notes/servicedLateFees";
-import { openInstallmentCredit } from "../notes/servicedPaymentAllocation";
+import { allocateServicedPayment, openInstallmentCredit } from "../notes/servicedPaymentAllocation";
+import { borrowerAmountDueNow } from "../borrower/portalView";
+import { boughtAmountDue } from "../notes/boughtAmountDue";
+import { deriveServicedNotePayoffInput } from "../notes/servicedNotePayoff";
+import { endedNoteHasNoPayoff } from "../notes/noteLifecycle";
+import { computePayoffQuote, isoDateUtc, parseIsoDateUtc, payoffCannotBeWorkedOut } from "../notePaymentMath";
+import { resolveOrgTimeZone } from "../../utils/orgTimeZone";
 import { acquiredNotes, notePayments, type AcquiredNote } from "@shared/schema/notes-vertical";
 import { and, asc, desc, eq, gt, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { logger } from "../../utils/logger";
 import { qualifiesForRegZStatement } from "./predicate";
 import { parseCalendarDate } from "@shared/dates/calendar";
-import { installmentDueCents, installmentsDueCents } from "@shared/notes/installmentDue";
+import { installmentsDueCents } from "@shared/notes/installmentDue";
 import { ENDED_NOTE_STATUSES } from "@shared/notes/acquiredNoteStatus";
-import { boughtPaymentsDueCents } from "@shared/notes/paymentEscrow";
 import { clock } from "../../utils/clock";
 import { liveNote } from "../../storage/liveNotes";
 import { openNote } from "../../storage/openNotes";
-import { readNotePayments } from "../../storage/wholeBookReads";
 
 // HUD-approved housing counsellor hotline — §1026.41(d)(8) mandates
 // disclosure when the borrower is 45+ days delinquent. The hotline
@@ -82,7 +85,9 @@ export type StatementSkipCode =
   // Money moved in the cycle and nothing applied it, so every past-payment
   // figure would print $0 on a federally mandated disclosure. See
   // breakdownWouldBeFabricated below (2026-09-04).
-  | "PAYMENTS_NOT_APPLIED";
+  | "PAYMENTS_NOT_APPLIED"
+  // The payoff engine refuses this note, so there is no figure to print.
+  | "NO_PAYOFF";
 
 export interface StatementSkip {
   loanId: string;
@@ -109,6 +114,43 @@ function noDerivableDueDateReason(
   detail: string,
 ): string {
   return `No payment due date could be derived for ${noteTable} ${loanId} (${detail}). Refusing to generate a §1026.41 periodic statement rather than print a due date the note does not support.`;
+}
+
+const PAYOFF_REFUSAL_CITATION =
+  "12 C.F.R. §1026.41(d)(3) — RangeMeridian refuses to state a payoff amount the payoff quote can't work out.";
+
+/** There is no payoff to print. The loan is skipped and the reason recorded, never estimated. */
+class NoPayoffError extends Error {}
+
+/**
+ * The payoff a quote for `day` gives. `day` is the one the statement prints
+ * beside its balances.
+ */
+async function payoffOn(
+  day: Date,
+  from: { note: typeof notes.$inferSelect } | { boughtNoteId: string; organizationId: number },
+): Promise<number> {
+  try {
+    if ("note" in from) {
+      const { input } = await deriveServicedNotePayoffInput({
+        note: from.note,
+        payoffDate: day,
+        lenderTimeZone: await resolveOrgTimeZone(from.note.organizationId),
+      });
+      return computePayoffQuote(input).totalPayoffCents;
+    }
+    const { computeAcquiredNotePayoff } = await import("../../routes-notes");
+    const payoff = await computeAcquiredNotePayoff(db, from.organizationId, from.boughtNoteId, day);
+    if (!payoff) throw new NoPayoffError("This note is no longer on file, so there is no payoff to quote.");
+    const ended = endedNoteHasNoPayoff(payoff.note.status);
+    if (ended) throw new NoPayoffError(ended);
+    return payoff.quote.totalPayoffCents;
+  } catch (err) {
+    if (!payoffCannotBeWorkedOut(err)) throw err;
+    throw new NoPayoffError(
+      "The payoff can't be worked out from this note's balance, interest rate and dates, so no statement was made. Check those on the note.",
+    );
+  }
 }
 
 export interface GenerateStatementsResult {
@@ -349,6 +391,13 @@ export async function generateStatementsForCycle(
         result.statementsSkipped += 1;
       }
     } catch (err) {
+      if (err instanceof NoPayoffError) {
+        await recordSkip(
+          { loanId: String(loan.id), noteTable: "notes", code: "NO_PAYOFF", reason: err.message, citation: PAYOFF_REFUSAL_CITATION },
+          cycleStart,
+        );
+        continue;
+      }
       const errMsg = err instanceof Error ? err.message : String(err);
       result.errors.push({ loanId: String(loan.id), error: errMsg });
       logger.error(
@@ -437,6 +486,13 @@ export async function generateStatementsForCycle(
         result.statementsSkipped += 1;
       }
     } catch (err) {
+      if (err instanceof NoPayoffError) {
+        await recordSkip(
+          { loanId: acq.id, noteTable: "acquired_notes", code: "NO_PAYOFF", reason: err.message, citation: PAYOFF_REFUSAL_CITATION },
+          cycleStart,
+        );
+        continue;
+      }
       const errMsg = err instanceof Error ? err.message : String(err);
       result.errors.push({ loanId: acq.id, error: errMsg });
       logger.error(
@@ -1043,26 +1099,16 @@ async function computeStatementFields(
     return Math.round(n * 100);
   };
 
-  // Late fees owed (founder ruling 2026-09-29 #6, DEFECT-0099): assessed
-  // under the note and unpaid. They are part of the amount due, and a payment
-  // of the amount due pays them — the collection rule applies money above the
-  // installment to fees (services/notes/servicedLateFees.ts), and the portal's
-  // Pay button charges installment + owed. Autopay debits only the authorized
-  // installment, so an autopay borrower's fees stay owed until paid here.
-  const lateFeesOwedCents = await outstandingServicedLateFeesCents(organizationId, loan.id);
-  // The same rule the portal's Pay button and the autopay debit use: the last
-  // installment is what is left, not a full payment.
-  const installmentCents = installmentDueCents(loan);
-  const amountDueCents = installmentCents + lateFeesOwedCents;
+  // The portal's own figure: one payment, less what a part payment already put
+  // toward it, plus late fees owed. The Pay button and the emailed payment link
+  // ask for the same. Autopay debits only the authorized installment, so an
+  // autopay borrower's fees stay owed until paid here.
+  const { payments: ledger, lateFeesOwedCents, amountDue } = await borrowerAmountDueNow(loan);
+  const amountDueCents = amountDue.paymentCents;
   const principalBalanceCents = dollarsToCents(loan.currentBalance);
   const interestRateBps = Math.round(parseFloat(loan.interestRate ?? "0") * 100);
-
-  // Payoff: balance + accrued interest since the last posting. We
-  // approximate using a one-cycle accrual (cycleEnd minus cycleStart).
-  const monthlyInterestCents = Math.round(
-    (principalBalanceCents * interestRateBps) / (10_000 * 12),
-  );
-  const payoffCents = principalBalanceCents + monthlyInterestCents;
+  const payoffCents = await payoffOn(parseIsoDateUtc(isoDateUtc(clock.now())), { note: loan });
+  const partPaid = openInstallmentCredit(ledger, loan.nextPaymentDate, dollarsToCents(loan.monthlyPayment));
 
   // Pull the cycle's payment_applications for the past-payment breakdown
   // + transactions array.
@@ -1115,21 +1161,23 @@ async function computeStatementFields(
     feesCents: Number(ytdRow[0]?.fees ?? 0),
   };
 
-  // Payment application explanation: how the upcoming payment will split.
-  // We approximate using a single-cycle accrual on the post-cycle balance.
-  const upcomingInterest = Math.round(
-    (principalBalanceCents * interestRateBps) / (10_000 * 12),
-  );
-  const upcomingEscrow = dollarsToCents(loan.monthlyTaxEscrow);
-  const upcomingPrincipal = Math.max(
-    0,
-    installmentCents - upcomingInterest - upcomingEscrow,
-  );
+  // How the amount due will be applied: the split the posting will make of it,
+  // so the lines add up to the amount due. That amount carries no escrow: the
+  // autopay debit collects escrow on top of the payment, nothing else does.
+  const split = allocateServicedPayment({
+    amountCents: amountDueCents,
+    balanceCents: principalBalanceCents,
+    annualRateBps: interestRateBps,
+    scheduledCents: dollarsToCents(loan.monthlyPayment),
+    open: partPaid,
+    lateFeesOwedCents,
+    payoffInterestCents: null,
+  });
   const paymentApplicationExplanation = {
-    principalCents: upcomingPrincipal,
-    interestCents: upcomingInterest,
-    escrowCents: upcomingEscrow,
-    feesCents: lateFeesOwedCents,
+    principalCents: split.principalCents,
+    interestCents: split.interestCents,
+    escrowCents: 0,
+    feesCents: split.lateFeeCents,
   };
 
   // Fees CHARGED in the cycle belong in the transaction activity
@@ -1163,11 +1211,6 @@ async function computeStatementFields(
     // The same count a purchased note's statement uses, not one installment:
     // paying the printed amount has to bring the loan current.
     const periodsUnpaid = periodsPastDue(nextDueDate, asOfDate, loan.firstPaymentDate.getUTCDate());
-    const partPaid = openInstallmentCredit(
-      await readNotePayments(organizationId, loan.id),
-      loan.nextPaymentDate,
-      dollarsToCents(loan.monthlyPayment),
-    );
     delinquencyInfo = {
       daysDelinquent,
       delinquentSinceDate: nextDueDate.toISOString().slice(0, 10),
@@ -1395,16 +1438,17 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
       ),
     );
 
-  // The last payment asks for what is left, not a full month's payment.
-  const amountDueCents = boughtPaymentsDueCents(note, 1);
-  const escrowDueCents = Math.min(note.paymentEscrowCents ?? 0, amountDueCents);
+  // A part payment comes off what is due, whether it was applied to the loan or
+  // is still held. The last payment asks for what is left, not a full one.
+  const { readNoteScheduleLedger } = await import("../../routes-notes");
+  const paid = {
+    carried: carriedInstallment((await readNoteScheduleLedger(db, organizationId, note)).entries),
+    heldCents: Math.max(0, note.unappliedBalanceCents ?? 0),
+  };
+  const due = boughtAmountDue(note, 1, paid);
   const principalBalanceCents = note.currentBalanceCents;
   const interestRateBps = note.interestRateBps;
-  const upcomingInterest = Math.round(
-    (principalBalanceCents * interestRateBps) / (10_000 * 12),
-  );
-  const upcomingPrincipal = Math.max(0, amountDueCents - escrowDueCents - upcomingInterest);
-  const payoffCents = principalBalanceCents + upcomingInterest;
+  const payoffCents = await payoffOn(parseIsoDateUtc(isoDateUtc(clock.now())), { boughtNoteId: note.id, organizationId });
 
   // §1026.41(d)(8) delinquency block.
   //
@@ -1421,7 +1465,7 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
   const delinquencyInfo = buildAcquiredDelinquencyInfo({
     note,
     oldestUnpaidDueDate: nextDueDate,
-    owedForCents: (payments) => boughtPaymentsDueCents(note, payments),
+    owedForCents: (payments) => boughtAmountDue(note, payments, paid).totalCents,
     asOfDate,
   });
 
@@ -1434,11 +1478,11 @@ async function generateOneAcquiredStatement(input: GenerateOneAcquiredInput): Pr
     cycleStart: cycleStart.toISOString().slice(0, 10),
     cycleEnd: cycleEnd.toISOString().slice(0, 10),
     dueDate: nextDueDate.toISOString().slice(0, 10),
-    amountDueCents,
+    amountDueCents: due.totalCents,
     paymentApplicationExplanation: {
-      principalCents: upcomingPrincipal,
-      interestCents: upcomingInterest,
-      escrowCents: escrowDueCents,
+      principalCents: due.principalCents,
+      interestCents: due.interestCents,
+      escrowCents: due.escrowCents,
       feesCents: 0,
     },
     principalBalanceCents,

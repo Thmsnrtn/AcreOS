@@ -70,6 +70,7 @@ const H = vi.hoisted(() => ({
     ),
     findLadderReminder: vi.fn(async () => undefined as any),
     createPaymentReminder: vi.fn(async (r: any) => ({ id: 77, ...r })),
+    updatePaymentReminder: vi.fn(async () => undefined),
     getOrganizationIntegration: vi.fn(async () => null),
     getOrganization: vi.fn(async () => ({ id: 7, name: "Acme Land" })),
   },
@@ -91,6 +92,9 @@ vi.mock("../../server/services/paxControls", async (importOriginal) => {
   return { ...actual, getPaxControls: H.getPaxControls };
 });
 vi.mock("../../server/services/notes/clearingDebits", () => ({ noteIdsWithDebitClearing: H.noteIdsWithDebitClearing }));
+vi.mock("../../server/services/borrower/portalView", () => ({
+  borrowerAmountDueNow: async () => ({ payments: [], lateFeesOwedCents: 0, amountDue: { paymentCents: 50_000, alreadyPaidCents: 0, catchUp: null } }),
+}));
 vi.mock("../../server/services/approvalKernel", () => ({
   proposePendingAction: H.proposePendingAction,
 }));
@@ -156,7 +160,9 @@ const ACTIVE_NOTE = {
   organizationId: ORG_ID,
   status: "active",
   borrowerId: 42,
-  nextPaymentDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+  // Six days late (2027-01-02; it was due in two days). A late notice to a
+  // borrower who isn't late is dropped now, and these notices are late ones.
+  nextPaymentDate: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000),
   reminderCount: 0,
   currentBalance: "1000",
 } as any;

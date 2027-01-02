@@ -1076,10 +1076,12 @@ export function registerFinanceRoutes(app: Express): void {
         .limit(1);
       if (!existing || !(await mayOpenRecord(org.id, await leadViewerForRequest(req), { noteId: existing.noteId }))) return Errors.notFound(res, "Payment reminder");
       const { status, content, channel } = req.body;
+      // The dispatcher writes the text from what is owed when it sends, so an
+      // edited one would be thrown away.
+      if (content) return Errors.badRequest(res, "A notice's text can't be edited. It's written from what the borrower owes when it's sent.");
 
       const updates: any = {};
       if (status) updates.status = status;
-      if (content) updates.content = content;
       if (channel) updates.channel = channel;
       if (status === "cancelled") updates.failureReason = req.body.reason || "Manually cancelled";
 

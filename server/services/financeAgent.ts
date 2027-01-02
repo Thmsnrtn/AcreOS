@@ -68,6 +68,7 @@ import { getIdentityForSend } from "./orgEmailIdentity";
 import { readIntegrationCredentials } from "./integrationCredentials";
 import { lenderServicingPhase } from "./borrower/servicingPhase";
 import { noteIdsWithDebitClearing } from "./notes/clearingDebits";
+import { borrowerAmountDueNow } from "./borrower/portalView";
 import {
   buildBorrowerLetter,
   buildBorrowerNotice,
@@ -204,6 +205,10 @@ export function rungScheduledFor(periodDueDate: Date, offsetDays: number): Date 
   return new Date(utcMidnight(periodDueDate).getTime() + offsetDays * DAY_MS);
 }
 
+/** The stages that say the borrower is behind. */
+const PAST_DUE_STAGES: readonly string[] = ["late", "final_warning", "demand_letter"];
+const NO_LENDER_NAME_WHY = "The lender's name could not be read, and a borrower notice must name the creditor";
+
 const DEBIT_CLEARING_WHY = "The borrower's autopay debit for this note is still clearing, so their payment is on its way";
 const DEBIT_CLEARING_UNLOCK = "If the bank returns the debit, we'll tell you and you can send it then";
 
@@ -245,22 +250,43 @@ export class FinanceAgentService {
   }
 
   /**
-   * Values every notice template needs, read ONLY from the note/borrower rows.
-   * Missing values stay missing — the templates render words instead of
-   * inventing an amount or a date.
+   * The text of one notice, worked out from what is owed right now.
+   *
+   * The ONE place a borrower notice gets its words: the ladder when it prepares
+   * a rung, the dispatcher when it sends one, and a hand-sent notice. The amount
+   * is the borrower portal's own, so the notice, the portal and the payment link
+   * ask for the same money: part payments come off, every missed payment and
+   * any late fee is in.
+   *
+   * `{ dropped }` when there is nothing to ask for: nothing is owed, or a
+   * past-due notice would go to a borrower who is not behind.
    */
-  private noticeInput(
+  private async writeNotice(
     note: Note,
     borrower: Lead | null,
+    stage: BorrowerNoticeStage,
+    channel: string,
     relativeDays: number,
-    lenderName: string | null,
-  ): BorrowerNoticeInput {
+    lenderName: string,
+  ): Promise<{ text: string; filename: string | null } | { dropped: string }> {
+    const { amountDue, lateFeesOwedCents } = await borrowerAmountDueNow(note);
+    const totalCents = amountDue.catchUp?.amountCents ?? amountDue.paymentCents;
+    if (totalCents <= 0) return { dropped: "The borrower owes nothing on this note right now" };
+    if (PAST_DUE_STAGES.includes(stage) && relativeDays <= 0) {
+      return { dropped: "The borrower isn't behind on this note, so a past-due notice would be wrong" };
+    }
+
     const name = borrower
       ? [borrower.firstName, borrower.lastName].filter(Boolean).join(" ").trim()
       : "";
-    return {
+    const input: BorrowerNoticeInput = {
       borrowerName: name.length > 0 ? name : null,
-      amountDue: note.monthlyPayment ?? null,
+      amountDue: {
+        paymentsCents: totalCents - lateFeesOwedCents,
+        lateFeesCents: lateFeesOwedCents,
+        several: amountDue.catchUp !== null,
+        partPaid: amountDue.alreadyPaidCents > 0,
+      },
       currentBalance: note.currentBalance ?? null,
       dueDate: note.nextPaymentDate ?? null,
       daysLate: Math.max(0, relativeDays),
@@ -268,6 +294,12 @@ export class FinanceAgentService {
       portalUrl: this.borrowerPortalUrl(note),
       noteReference: `Note #${note.id}`,
     };
+    if (channel === "sms") return { text: buildBorrowerSmsText(stage, input).text, filename: null };
+    if (channel === "letter") {
+      const letter = buildBorrowerLetter(stage, input, await orgToday(note.organizationId));
+      return { text: letter.letterText, filename: letter.filename };
+    }
+    return { text: buildBorrowerNotice(stage, input).text, filename: null };
   }
 
   /**
@@ -290,27 +322,6 @@ export class FinanceAgentService {
     } catch {
       return null;
     }
-  }
-
-  /**
-   * Deterministic notice body for a stage.
-   *
-   * Was an LLM call with a hardcoded fallback. Collection notices are
-   * regulated, carry statutory disclosure text, and quote money — a
-   * temperature-0.7 generator is the wrong tool, and an outage there must not
-   * be able to empty a legal notice. The templates in ./borrowerNotices are
-   * pure functions of the note row.
-   */
-  async generateReminderContent(
-    note: Note,
-    borrower: Lead | null,
-    type: ReminderType,
-    orgId: number,
-  ): Promise<string> {
-    const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate, await orgToday(orgId)) : 0;
-    const lenderName = await this.lenderNameFor(orgId);
-    const input = this.noticeInput(note, borrower, relativeDays, lenderName);
-    return buildBorrowerNotice(type, input).text;
   }
 
   /**
@@ -382,14 +393,11 @@ export class FinanceAgentService {
       });
       return { created: false, stage: rung.stage, idempotencyKey, reason: "lender_name_unknown" };
     }
-    const input = this.noticeInput(note, borrower, relativeDays, lenderName);
     const channel = this.channelForRung(rung, borrower);
-    const content =
-      channel === "sms"
-        ? buildBorrowerSmsText(rung.stage, input).text
-        : channel === "letter"
-          ? buildBorrowerLetter(rung.stage, input, await orgToday(note.organizationId)).letterText
-          : buildBorrowerNotice(rung.stage, input).text;
+    const notice = await this.writeNotice(note, borrower, rung.stage, channel, relativeDays, lenderName);
+    if ("dropped" in notice) {
+      return { created: false, stage: rung.stage, idempotencyKey, reason: "nothing_owed" };
+    }
 
     const reminder: InsertPaymentReminder = {
       organizationId: note.organizationId,
@@ -398,7 +406,7 @@ export class FinanceAgentService {
       type: rung.stage,
       scheduledFor,
       channel,
-      content,
+      content: notice.text,
       status: REMINDER_STATUS.scheduled,
     };
 
@@ -630,6 +638,31 @@ export class FinanceAgentService {
       return finish(reminder.scheduledFor ? REMINDER_STATUS.queued : REMINDER_STATUS.cancelled, `${DEBIT_CLEARING_WHY}. ${DEBIT_CLEARING_UNLOCK}.`);
     }
 
+    // ── Gate 0c: what is owed NOW ───────────────────────────────────────────
+    // The notice was written when it was prepared. A part payment recorded
+    // since changes what it asks for, and a late fee or another missed payment
+    // adds to it, so the text is written again here and that is what goes out.
+    const lenderName = await this.lenderNameFor(orgId);
+    if (lenderName === null) {
+      return finish(REMINDER_STATUS.queued, `${NO_LENDER_NAME_WHY}. Set the organization name in Settings and it will be tried again.`);
+    }
+    const recipient = reminder.borrowerId ? (await storage.getLead(orgId, reminder.borrowerId)) ?? null : null;
+    const relativeDays = note.nextPaymentDate ? daysRelativeToDue(note.nextPaymentDate, await orgToday(orgId)) : 0;
+    const notice = await this.writeNotice(
+      note,
+      recipient,
+      reminder.type as BorrowerNoticeStage,
+      reminder.channel,
+      relativeDays,
+      lenderName,
+    );
+    if ("dropped" in notice) {
+      return finish(REMINDER_STATUS.cancelled, `${notice.dropped}. It was not sent.`);
+    }
+    if (notice.text !== reminder.content) {
+      await storage.updatePaymentReminder(reminder.id, { content: notice.text }, orgId);
+    }
+
     // ── Gate 1: Pax controls — pause folded in (fails closed) ───────────────
     // Unchanged by a tap: a paused org's rung stays `queued` with the
     // glossary refusal and is retried inside the bounded window.
@@ -698,10 +731,7 @@ export class FinanceAgentService {
       return finish(REMINDER_STATUS.queued, rate.reason ?? "Daily autonomous send envelope reached");
     }
 
-    const body = reminder.content;
-    if (!body || body.trim().length === 0) {
-      return finish(REMINDER_STATUS.failed, "Reminder has no content — refusing to send an empty notice");
-    }
+    const body = notice.text;
 
     // ── Gate 5: the comms chokepoint ────────────────────────────────────────
     // sendToLead applies TCPA consent, the contact-frequency cap and per-channel
@@ -1058,43 +1088,14 @@ export class FinanceAgentService {
       if (lenderName === null) {
         return toolRefusal({
           what: "This notice was not prepared",
-          why: "The lender's name could not be read, and a borrower notice must name the creditor",
+          why: NO_LENDER_NAME_WHY,
           unlock: "Set the organization name in Settings, then try again",
         });
       }
-      const input = this.noticeInput(note, borrower, relativeDays, lenderName);
 
-      // The letter rung produces a DOCUMENT. Physical mail is not wired, so we
-      // hand back the artifact and record `document_ready` — never "sent".
-      if (type === "demand_letter") {
-        const letter = buildBorrowerLetter(type, input, await orgToday(orgId));
-        const created = await storage.createPaymentReminder({
-          organizationId: orgId,
-          noteId,
-          borrowerId: borrower?.id ?? null,
-          type,
-          scheduledFor: clock.now(),
-          channel: "letter",
-          content: letter.letterText,
-          status: REMINDER_STATUS.documentReady,
-          failureReason: PHYSICAL_MAIL_STATUS.reason,
-        });
-        return {
-          success: true,
-          reminderId: created.id,
-          status: REMINDER_STATUS.documentReady,
-          deliveryNote: PHYSICAL_MAIL_STATUS.reason,
-          document: {
-            filename: letter.filename,
-            text: letter.letterText,
-            delivered: false,
-            reason: PHYSICAL_MAIL_STATUS.reason,
-          },
-        };
-      }
-
-      // A rung the ladder already prepared and parked for this tap.
-      const parked = await this.findParkedReminder(orgId, noteId, type);
+      // A rung the ladder already prepared and parked for this tap. The
+      // dispatcher writes its text again, or cancels it when nothing is owed.
+      const parked = type === "demand_letter" ? null : await this.findParkedReminder(orgId, noteId, type);
       if (parked) {
         const outcome = await this.dispatchReminder(
           {
@@ -1120,13 +1121,44 @@ export class FinanceAgentService {
         };
       }
 
-      const channel: ReminderChannel = borrower?.email
-        ? "email"
-        : borrower?.phone
-          ? "sms"
-          : "email";
-      const content =
-        channel === "sms" ? buildBorrowerSmsText(type, input).text : buildBorrowerNotice(type, input).text;
+      const channel: ReminderChannel =
+        type === "demand_letter" ? "letter" : borrower?.email ? "email" : borrower?.phone ? "sms" : "email";
+      const notice = await this.writeNotice(note, borrower, type, channel, relativeDays, lenderName);
+      if ("dropped" in notice) {
+        return toolRefusal({
+          what: "This notice was not sent",
+          why: notice.dropped,
+          unlock: "If a payment was recorded by mistake, correct it on the note and try again",
+        });
+      }
+
+      // The letter rung produces a DOCUMENT. Physical mail is not wired, so we
+      // hand back the artifact and record `document_ready` — never "sent".
+      if (channel === "letter") {
+        const created = await storage.createPaymentReminder({
+          organizationId: orgId,
+          noteId,
+          borrowerId: borrower?.id ?? null,
+          type,
+          scheduledFor: clock.now(),
+          channel: "letter",
+          content: notice.text,
+          status: REMINDER_STATUS.documentReady,
+          failureReason: PHYSICAL_MAIL_STATUS.reason,
+        });
+        return {
+          success: true,
+          reminderId: created.id,
+          status: REMINDER_STATUS.documentReady,
+          deliveryNote: PHYSICAL_MAIL_STATUS.reason,
+          document: {
+            filename: notice.filename ?? `${type}-notice.txt`,
+            text: notice.text,
+            delivered: false,
+            reason: PHYSICAL_MAIL_STATUS.reason,
+          },
+        };
+      }
 
       const created = await storage.createPaymentReminder({
         organizationId: orgId,
@@ -1135,7 +1167,7 @@ export class FinanceAgentService {
         type,
         scheduledFor: clock.now(),
         channel,
-        content,
+        content: notice.text,
         status: REMINDER_STATUS.scheduled,
       });
 
@@ -1146,7 +1178,7 @@ export class FinanceAgentService {
         borrowerId: borrower?.id ?? null,
         type,
         channel,
-        content,
+        content: notice.text,
       }, { humanApproved: true });
 
       return {
