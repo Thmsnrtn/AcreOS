@@ -160,15 +160,16 @@ describe.runIf(realDbAvailable)("G11 fidelity fix — real database", () => {
       expect(res.body).toMatchObject({ totalRows: 0, successCount: 0, errorCount: 0 });
     });
 
-    it("an originated-notes export re-import refuses per row naming the borrower — it carries no borrower contact, and never 500s", async () => {
+    it("an originated-notes export re-imports with the borrower's name, which it has carried since 2027-01-02", async () => {
       const a = await newOrg("d1f-a");
       const b = await newOrg("d1f-b");
       const { importNotesFromCSV, exportNotesToCSV, parseCSV } = await import("../../server/services/importExport");
       const csv = `${head},Start Date,First Payment Date,Next Payment Date\nAnn,Synth,ann-${tag}@example.test,12000,8,12,1043.88,2026-01-01,2026-02-01,2026-02-01`;
       expect((await importNotesFromCSV(parseCSV(csv), a)).successCount).toBe(1);
       const r = await importNotesFromCSV(parseCSV(await exportNotesToCSV(a)), b);
-      expect(r).toMatchObject({ totalRows: 1, successCount: 0, errorCount: 1 });
-      expect(r.errors[0].error).toMatch(/Borrower name is required/);
+      expect(r).toMatchObject({ totalRows: 1, successCount: 1, errorCount: 0 });
+      // Their email and phone are still not in this file: that is lead data.
+      expect(await exportNotesToCSV(a)).not.toContain("@example.test");
     });
   });
 
