@@ -109,6 +109,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     .orderBy(asc(taxEvents.recordedAt));
   const today = await orgTodayIso(organizationId);
   const amount = certificateRedemptionAmount(cert, today);
+  const { certificateCorrections } = await import("./correctCertificate");
   const { countyBidStanding } = await import("./taxProcedures");
   const standing = await countyBidStanding(organizationId, cert.state, cert.county, today);
   const rule = standing.current?.fields.subsequentTaxRules;
@@ -119,6 +120,7 @@ export async function buildCertificateLedger(organizationId: number, certificate
     deadlineBasis,
     interest: { interestCents: amount.interestCents, asOfDate: amount.asOfDate, refusalReason: amount.refusalReason, preliminary: amount.preliminary },
     subsequentTaxRule: rule && standing.current ? { value: rule.value, source: rule.source, asOf: rule.asOf, version: standing.current.version } : null,
+    corrections: await certificateCorrections(organizationId, certificateId),
     events: events.map((e) => ({
       id: e.id,
       eventType: e.eventType,

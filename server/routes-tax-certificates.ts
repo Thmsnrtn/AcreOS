@@ -4,12 +4,13 @@
  * Marcus's deal-killer. The math behind the clock comes from
  * services/redemptionClock.ts; this module exposes:
  *
- *   GET    /api/tax-certificates                — sorted by deadline asc
+ *   GET    /api/tax-certificates                — sorted by deadline asc, a page at a time
  *   POST   /api/tax-certificates                — create (computes deadline)
  *   POST   /api/tax-certificates/import/preview — bulk CSV rows: judge each, write nothing
  *   POST   /api/tax-certificates/import         — bulk CSV rows: all or nothing, one transaction
  *   GET    /api/tax-certificates/:id            — detail + live amount
- *   PATCH  /api/tax-certificates/:id            — update status / mark redeemed
+ *   PATCH  /api/tax-certificates/:id            — update status / mark redeemed,
+ *                                                 or correct what was typed
  *   GET    /api/tax-certificates/:id/redemption-amount?asOf=YYYY-MM-DD
  *                                                 — payoff calculator
  *   POST   /api/tax-certificates/:id/ledger/:entryId/correction
@@ -19,7 +20,7 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   taxCertificates,
@@ -35,6 +36,7 @@ import { logger } from "./utils/logger";
 import { scraTollingHold, STATE_REDEMPTION_RULES } from "./services/redemptionClock";
 import { certificateRedemptionAmount, certificateStanding, redemptionAmountAsOf } from "./services/tax/certificateStanding";
 import { addDaysIso, isCalendarDate } from "@shared/dates/calendar";
+import { removeCountySuffix } from "@shared/parcel/countySuffix";
 import { emitCertRedeemed } from "./services/certificateEvents";
 import {
   announceCertAcquired,
@@ -53,6 +55,7 @@ import { routeParam } from "./utils/routeParams";
 
 import { deadlineBasisOf, REDEMPTION_CLOCK_ROLES } from "./services/tax/certificateClock";
 import { resolveRedemptionAlerts } from "./services/tax/redemptionAlerts";
+import { alreadyOnTheClock, certificateCorrectionBody, certificateCorrectionSchema, correctCertificate, correctionContext, isDuplicateCertificate } from "./services/tax/correctCertificate";
 
 import { ledgerCorrectionSchema, ledgerEntrySchema, happenedOnOf } from "./services/tax/ledgerEntryInput";
 
@@ -63,11 +66,31 @@ const patchSchema = z.object({
   redeemedAmountCents: z.number().int().nonnegative().nullable().optional(),
   ownerOccupiedAtSale: z.boolean().optional(),
   scraTollingApplied: z.boolean().optional(),
-  bidDownRateBps: z.number().int().min(0).max(10_000).optional(),
   ownerName: z.string().max(240).nullable().optional(),
   ownerAddress: completeOwnerAddressSchema.nullable().optional(),
   notes: z.string().max(8_000).optional(),
 });
+
+/** The most certificates one page of the list carries. */
+const LIST_PAGE_MAX = 500;
+const listQuerySchema = z.object({
+  q: z.string().trim().max(120).catch(""),
+  page: z.coerce.number().int().min(1).catch(1),
+  pageSize: z.coerce.number().int().min(1).max(LIST_PAGE_MAX).catch(LIST_PAGE_MAX),
+});
+
+/** Certificates whose parcel number, county or certificate number holds what was typed. */
+function matchesSearch(q: string) {
+  const has = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+  // A parcel number is found with or without its dashes and spaces.
+  const bare = /^[a-z0-9 ./-]+$/i.test(q) ? q.replace(/[^a-z0-9]/gi, "") : "";
+  return or(
+    ilike(taxCertificates.apn, has(q)),
+    ilike(taxCertificates.county, has(removeCountySuffix(q).trim() || q)),
+    ilike(taxCertificates.certificateNumber, has(q)),
+    bare.length > 0 ? sql`regexp_replace(${taxCertificates.apn}, '[^A-Za-z0-9]', '', 'g') ILIKE ${has(bare)}` : undefined,
+  );
+}
 
 /**
  * A created resource: 201 with its body. One writer for both create routes
@@ -106,13 +129,26 @@ export function registerTaxCertificateRoutes(app: Express): void {
         if (stateFilter && /^[A-Z]{2}$/.test(stateFilter)) {
           conditions.push(eq(taxCertificates.state, stateFilter));
         }
+        const { q, page: asked, pageSize } = listQuerySchema.parse(req.query);
+        const search = q ? matchesSearch(q) : undefined;
+        if (search) conditions.push(search);
+
+        // How many there are in all: until 2027-01-02 the list stopped at 500
+        // and said nothing, with the latest deadlines missing.
+        const [{ total = 0 } = {}] = await db
+          .select({ total: sql<number>`COUNT(*)::int` })
+          .from(taxCertificates)
+          .where(and(...conditions));
+        // A page past the end (the last certificate on it just left this list) is the last page.
+        const page = Math.min(asked, Math.max(1, Math.ceil(Number(total) / pageSize)));
 
         const rows = await db
           .select()
           .from(taxCertificates)
           .where(and(...conditions))
-          .orderBy(asc(taxCertificates.redemptionDeadline))
-          .limit(500);
+          .orderBy(asc(taxCertificates.redemptionDeadline), asc(taxCertificates.id))
+          .limit(pageSize)
+          .offset((page - 1) * pageSize);
 
         // Decorate each row with a live redemption-amount snapshot so the
         // dashboard renders the running total without N+1 calls from the
@@ -122,6 +158,9 @@ export function registerTaxCertificateRoutes(app: Express): void {
 
         return res.json({
           certificates: decorated,
+          total: Number(total),
+          page,
+          pageSize,
           asOf: today,
           // Surface the rule-coverage state so the UI can show a banner
           // when *any* rendered certificate uses preliminary math.
@@ -156,6 +195,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
         const rule = STATE_REDEMPTION_RULES[row.state];
         return res.json({
           certificate: row,
+          correcting: await correctionContext(orgId, row),
           redemptionAmount: amt,
           stateRule: rule
             ? {
@@ -437,16 +477,19 @@ export function registerTaxCertificateRoutes(app: Express): void {
         if (outcome.kind === "invalid") return Errors.validationFailed(res, outcome.error.flatten());
         if (outcome.kind === "refused") return Errors.badRequest(res, outcome.message, outcome.details);
 
-        const row = await writePreparedTaxCertificate(db, outcome.certificate, req.user?.id ?? "unknown");
+        const values = outcome.certificate.values;
+        const row = await writePreparedTaxCertificate(db, outcome.certificate, req.user?.id ?? "unknown").catch(async (err: unknown) => {
+          if (!isDuplicateCertificate(err)) throw err;
+          Errors.badRequest(res, await alreadyOnTheClock(orgId, values));
+          return undefined;
+        });
+        if (row === undefined) return;
         if (!row) return Errors.internal(res, new Error("Insert returned no row"));
         // A certificate create IS the genuine cert.acquired event — fire the
         // acquired-kickoff workflow lane. Fire-and-forget; never blocks the 201.
         announceCertAcquired(row);
         return sendCreated(res, { certificate: row });
       } catch (err) {
-        if (err instanceof Error && /unique/i.test(err.message)) {
-          return Errors.badRequest(res, "A certificate already exists for this (state, county, APN, sale date)");
-        }
         logger.error("taxCertificates.create failed", err instanceof Error ? err : undefined);
         return Errors.internal(res, err);
       }
@@ -519,7 +562,7 @@ export function registerTaxCertificateRoutes(app: Express): void {
       } catch (err) {
         // Lost a race to the natural-key unique index after validation: the
         // transaction rolled back, so nothing was written.
-        if (err instanceof Error && /unique/i.test(err.message)) {
+        if (isDuplicateCertificate(err)) {
           return Errors.badRequest(res, "A certificate in this file was added to your clock while it was importing (same state, county, APN and sale date). Nothing was imported — preview the file again.");
         }
         logger.error("taxCertificates.import failed", err instanceof Error ? err : undefined);
@@ -537,6 +580,18 @@ export function registerTaxCertificateRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
+        /** What was typed wrongly, put right: services/tax/correctCertificate.ts holds the rules. */
+        const correct = async () => {
+          const correction = certificateCorrectionSchema.safeParse(req.body);
+          if (!correction.success) return Errors.validationFailed(res, correction.error.flatten());
+          const r = await correctCertificate({ organizationId: orgId, certificateId: routeParam(req.params.id), input: correction.data, recordedBy: req.user?.id ?? "unknown", today: zoneTodayIso(req.organization?.timezone) });
+          if (r.kind === "not_found") return Errors.notFound(res, "Certificate");
+          if (r.kind === "refused") return Errors.unprocessable(res, r.reason);
+          if (r.kind === "conflict") return Errors.conflict(res, r.reason);
+          return res.json({ certificate: r.certificate, correction: r.correction });
+        };
+        if (certificateCorrectionBody.safeParse(req.body).success) return await correct();
+
         const parsed = patchSchema.safeParse(req.body);
         if (!parsed.success) return Errors.validationFailed(res, parsed.error.flatten());
 
@@ -556,6 +611,8 @@ export function registerTaxCertificateRoutes(app: Express): void {
           .limit(1);
         if (!preImage) return Errors.notFound(res, "Certificate");
         const beforeStatus = preImage.status;
+        // A cancelled certificate comes back to life in one place only.
+        if (beforeStatus === "cancelled" && parsed.data.status === "active") return await correct();
 
         // A deed is not held while the owner can still redeem (V-Tax-1 T2b):
         // the clock reads deed_obtained / expired_to_deed as "deed held", and

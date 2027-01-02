@@ -20,10 +20,15 @@
  *     (`sentByOperator`), or a notice drafted and sent IN-PRODUCT through
  *     the Settlement & Documents Rail (P3-2 / T-P1), recorded from the mail
  *     provider's receipt (`sentViaRail`, with the provider's id).
+ *   - A certificate typed wrongly can be corrected (shared/tax/correction.ts).
+ *     Each correction is listed with what it changed, and a notice made before
+ *     one keeps what it said and is marked as stating the old figures.
  *   - The foreclosure-filing deadline is stated with its source (the county
  *     procedure or the county's record). There is no national default: with
  *     none stated, it says so.
  */
+
+import { correctedAfterNotice, type CertificateCorrection } from "./correction";
 
 export interface LedgerEvent {
   /** The entry's own id, when it comes from the database: what a correction links to. */
@@ -45,6 +50,8 @@ export interface LedgerInput {
   /** The county procedure's subsequent-tax rule, if one is recorded. */
   subsequentTaxRule: { value: string; source: string; asOf: string; version: number } | null;
   events: LedgerEvent[];
+  /** Corrections to what was typed, oldest first. */
+  corrections?: CertificateCorrection[];
 }
 
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -71,7 +78,9 @@ export interface CertificateLedger {
     reimbursement: { status: "stated"; text: string } | { status: "not_stated"; why: string };
   };
   interest: { status: "computed"; text: string; cents: number } | { status: "not_computed"; why: string };
-  notices: Array<{ sentOn: string; method: string; note: string | null; source: string; viaRail: boolean; providerId: string | null; simulated: boolean | null }>;
+  notices: Array<{ sentOn: string; method: string; note: string | null; source: string; viaRail: boolean; providerId: string | null; simulated: boolean | null; /** The day the certificate was corrected after this notice: it states the old figures. */ correctedSince?: string }>;
+  /** Corrections to what was typed on the certificate, oldest first. */
+  corrections?: CertificateCorrection[];
   foreclosureFilingDeadline: { status: "stated"; date: string; basis: string } | { status: "not_stated"; why: string };
 }
 
@@ -92,6 +101,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
       };
     })
     .sort((a, b) => a.paidOn.localeCompare(b.paidOn));
+  const corrections = i.corrections ?? [];
   const notices = i.events
     .filter((e) => e.eventType === "redemption_notice_recorded")
     .map((e) => {
@@ -101,6 +111,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
       // true = test mode / sim_ id (NOT mailed); false = a real send or the operator's own word
       // about a send outside RangeMeridian; null = a rail row that carries no marker either way.
       const simulated: boolean | null = !viaRail ? false : e.detail.testMode === true || (providerId?.startsWith("sim_") ?? false) ? true : e.detail.testMode === false ? false : null;
+      const since = correctedAfterNotice(e, corrections);
       return {
         sentOn: e.eventDate,
         method: String(e.detail.method ?? "not stated"),
@@ -109,6 +120,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
         viaRail,
         providerId,
         simulated,
+        ...(since ? { correctedSince: since.on } : {}),
       };
     })
     .sort((a, b) => a.sentOn.localeCompare(b.sentOn));
@@ -139,6 +151,7 @@ export function certificateLedger(i: LedgerInput): CertificateLedger {
             text: `${usd(i.interest.interestCents)} accrued on the certificate amount as of ${i.interest.asOfDate}${i.interest.preliminary ? " — preliminary; verify with the county" : ""}. Subsequent taxes are not included.`,
           },
     notices,
+    ...(corrections.length > 0 ? { corrections } : {}),
     foreclosureFilingDeadline: foreclosure
       ? { status: "stated", date: foreclosure.eventDate, basis: sourceOf(foreclosure) }
       : { status: "not_stated", why: "no foreclosure-filing deadline is on record — enter it from the county procedure or the county's records, with its source" },

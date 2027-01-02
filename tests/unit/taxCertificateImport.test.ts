@@ -441,6 +441,7 @@ describe("population — every create path reaches the one rule", () => {
     const COMPUTES = new Set([
       "server/services/tax/createTaxCertificate.ts", // the rule
       "server/jobs/redemptionClockRefresh.ts", // nightly recompute of computed deadlines
+      "server/services/tax/correctCertificate.ts", // a corrected sale date: the computed deadline again
       "server/services/onboarding/sampleTaxFixtures.ts", // sample data
     ]);
     const files = listServerSources();

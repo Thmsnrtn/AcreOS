@@ -139,6 +139,7 @@ const UTC_DAY_IS_RIGHT: Record<string, { count: number; why: string }> = {
   "server/services/rentCycle.ts": { count: 2, why: `${NIGHTLY}: it posts scheduled rent and finds late rent in the morning, when every US zone is on UTC's date` },
   "server/services/selfAssessmentAgent.ts": { count: 1, why: PLATFORM },
   "server/services/solene/capitalTracker.ts": { count: 1, why: PLATFORM },
+  "server/services/tax/correctCertificate.ts": { count: 1, why: "the nightly job's key for its last-week alert, which is named by the UTC day it ran; the deadline itself is judged by the organization's day" },
   "server/services/trust/givingService.ts": { count: 1, why: PLATFORM },
   "server/services/unitEconomics.ts": { count: 3, why: PLATFORM },
   "server/storage/platformOpsRepo.ts": { count: 1, why: PLATFORM },

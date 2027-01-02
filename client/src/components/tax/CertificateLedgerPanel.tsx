@@ -32,6 +32,7 @@ import {
   redemptionNoticeRefusalText,
   type RedemptionNoticeDelivery,
 } from "./redemptionNoticeCopy";
+import { CorrectionHistory } from "./CorrectCertificate";
 import { OwnerAddressButton } from "./OwnerMailingAddress";
 
 const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -79,11 +80,12 @@ export function CertificateLedgerPanel({ certificateId }: { certificateId: strin
         <dt className="text-muted-foreground">Notices you sent</dt>
         <dd data-testid="ledger-notices">
           {l.notices.length === 0 ? <span className="text-muted-foreground">none recorded</span> : (
-            <ul className="text-xs">{l.notices.map((n, i) => <li key={i}>{formatDate(n.sentOn)} · {n.method}{n.note ? ` · ${n.note}` : ""} — {n.source}{n.viaRail ? <> · {n.simulated === true ? "simulated — not mailed" : n.simulated === false ? "sent through RangeMeridian" : "sent through RangeMeridian — mailing status not recorded"}{n.providerId ? <> · provider id {n.providerId}</> : null}</> : null}</li>)}</ul>
+            <ul className="text-xs">{l.notices.map((n, i) => <li key={i}>{formatDate(n.sentOn)} · {n.method}{n.note ? ` · ${n.note}` : ""} — {n.source}{n.viaRail ? <> · {n.simulated === true ? "simulated — not mailed" : n.simulated === false ? "sent through RangeMeridian" : "sent through RangeMeridian — mailing status not recorded"}{n.providerId ? <> · provider id {n.providerId}</> : null}</> : null}{n.correctedSince ? <span className="block text-muted-foreground" data-testid="ledger-notice-old-figures">This notice keeps the old figures: the certificate was corrected on {formatDate(n.correctedSince)}, after it was sent.</span> : null}</li>)}</ul>
           )}
         </dd>
         <dt className="text-muted-foreground">Foreclosure-filing deadline</dt>
         <dd data-testid="ledger-foreclosure">{l.foreclosureFilingDeadline.status === "stated" ? <>{formatDate(l.foreclosureFilingDeadline.date)} <span className="text-xs text-muted-foreground">— {l.foreclosureFilingDeadline.basis}</span></> : <span className="text-muted-foreground">{l.foreclosureFilingDeadline.why}</span>}</dd>
+        {l.corrections && <><dt className="text-muted-foreground">Corrections</dt><dd><CorrectionHistory corrections={l.corrections} /></dd></>}
       </dl>
       <RedemptionNoticeControl certificateId={certificateId} queryKey={key} />
       <LedgerEntryForm certificateId={certificateId} queryKey={key} />

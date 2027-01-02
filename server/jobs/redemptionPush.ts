@@ -15,7 +15,7 @@ import { systemAlerts, taxCertificates } from "@shared/schema";
 import { db } from "../db";
 import { pushOrgEvent } from "../services/orgPushFanout";
 import { clock } from "../utils/clock";
-import { thresholdAlertKey } from "./redemptionClockRefresh";
+import { thresholdAlertKey } from "../services/tax/redemptionAlerts";
 
 export async function runRedemptionPush(): Promise<{ due: number; delivered: number }> {
   const todayIso = clock.now().toISOString().slice(0, 10);
