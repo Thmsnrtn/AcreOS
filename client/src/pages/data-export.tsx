@@ -7,7 +7,8 @@
  *   - Deals (CSV)
  *   - Finance/Notes (CSV)
  *   - Full account archive (ZIP) — the async POST /api/export/everything
- *     job: create the job, poll its status, download when completed.
+ *     job: create the job, poll its status, download when completed. A
+ *     finished archive keeps for 7 days and is offered again on return.
  *
  * All exports go through the existing /api/export/* endpoints.
  *
@@ -19,6 +20,7 @@
  * archive is the everything-job flow below.
  */
 import { useState, useId } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -42,6 +44,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { QueryErrorState } from "@/components/query-error-state";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { Link } from "wouter";
 
@@ -97,6 +101,27 @@ const EXPORT_OPTIONS: ExportOption[] = [
     formats: ["csv", "json"],
   },
 ];
+
+interface ArchiveJob {
+  id: number;
+  status: string;
+  params?: { entityTypes?: string[]; includeAttachments?: boolean } | null;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+const ARCHIVE_RECHECK_MS = 5000;
+
+/** From a newest-first job list: the newest full archive that can be downloaded, and what became of the newest one asked for. */
+function archivesOf(jobs: ArchiveJob[] | undefined) {
+  const full = (jobs ?? []).filter((j) => !j.params?.entityTypes && j.params?.includeAttachments !== false);
+  const newest = full[0];
+  return {
+    ready: full.find((j) => j.status === "completed" && j.expiresAt !== null && new Date(j.expiresAt).getTime() > Date.now()),
+    building: newest && ["queued", "running"].includes(newest.status) ? newest : undefined,
+    stopped: newest?.status === "failed" ? newest : undefined,
+  };
+}
 
 export default function DataExportPage() {
   useDocumentTitle("Data export");
@@ -157,6 +182,49 @@ export default function DataExportPage() {
   const archiveBusy =
     archiveState === "creating" || archiveState === "running" || archiveState === "downloading";
 
+  // Archives already asked for. A finished one keeps for 7 days, so coming
+  // back, or outlasting the wait below, offers that file instead of a rebuild.
+  const archiveJobs = useQuery<{ jobs: ArchiveJob[] }>({
+    queryKey: ["/api/export/jobs"],
+    refetchInterval: (query) =>
+      !archiveBusy && archivesOf(query.state.data?.jobs).building ? ARCHIVE_RECHECK_MS : false,
+  });
+  const { ready, building, stopped } = archivesOf(archiveJobs.data?.jobs);
+
+  const downloadArchive = async (jobId: number) => {
+    const dlRes = await fetch(`/api/export/jobs/${jobId}/download`, { credentials: "include" });
+    if (!dlRes.ok) {
+      const err = await dlRes.json().catch(() => ({ message: "Archive download failed" }));
+      throw new Error(err.message);
+    }
+    const blob = await dlRes.blob();
+    const downloadUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.download = "rangemeridian-account-archive.zip";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(downloadUrl);
+  };
+
+  const handleReadyArchive = async (jobId: number) => {
+    setArchiveState("downloading");
+    try {
+      await downloadArchive(jobId);
+      setArchiveState("done");
+      toast({ title: "Account archive downloaded" });
+    } catch {
+      setArchiveState("idle");
+      toast({
+        title: "Couldn't download your archive",
+        description: "The file is unchanged. Try again, or build a new archive.",
+        variant: "destructive",
+      });
+      void archiveJobs.refetch();
+    }
+  };
+
   const handleArchive = async () => {
     setArchiveState("creating");
     setArchiveJobStatus("");
@@ -179,7 +247,7 @@ export default function DataExportPage() {
       for (let i = 0; i < 90 && !completed; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const jobRes = await fetch(`/api/export/jobs/${jobId}`, { credentials: "include" });
-        if (!jobRes.ok) throw new Error("Lost track of the archive job — reload the page and try again");
+        if (!jobRes.ok) break; // couldn't look just now; the job itself goes on
         const job = await jobRes.json();
         setArchiveJobStatus(typeof job.status === "string" ? job.status : "");
         if (job.status === "completed") {
@@ -189,24 +257,14 @@ export default function DataExportPage() {
         }
       }
       if (!completed) {
-        throw new Error("The archive is taking longer than a few minutes to build. Wait a bit and try again — each attempt starts a fresh job.");
+        // Still being built: the list above takes over and offers the file when it is ready.
+        setArchiveState("idle");
+        await archiveJobs.refetch();
+        return;
       }
 
       setArchiveState("downloading");
-      const dlRes = await fetch(`/api/export/jobs/${jobId}/download`, { credentials: "include" });
-      if (!dlRes.ok) {
-        const err = await dlRes.json().catch(() => ({ message: "Archive download failed" }));
-        throw new Error(err.message);
-      }
-      const blob = await dlRes.blob();
-      const downloadUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = "rangemeridian-account-archive.zip";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(downloadUrl);
+      await downloadArchive(jobId);
 
       setArchiveState("done");
       toast({ title: "Account archive downloaded" });
@@ -218,6 +276,7 @@ export default function DataExportPage() {
         variant: "destructive",
       });
     }
+    void archiveJobs.refetch();
   };
 
   return (
@@ -260,12 +319,46 @@ export default function DataExportPage() {
           <div className="flex-1 min-w-[200px]">
             <div className="font-medium text-sm">Full account archive</div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Your records as a single ZIP file: leads, properties, deals, communications,
-              notes, payments, rentals and rent ledger, tax certificates, custom fields,
-              campaigns, tasks, and an audit log. Tenants&apos; dates of birth, ID digits and
-              screening records, and your settings, are left out. The archive is built as a background job —
-              the download starts automatically when it's ready.
+              Your records as a single ZIP file: leads, properties, deals, offers and offer
+              letters, emails, texts, call notes, loan notes, payments, rentals and rent ledger, tax
+              certificates, custom fields, campaigns, tasks, and an audit log. Left out:
+              tenants&apos; dates of birth, ID digits and screening records, your conversations
+              with Pax, the copy of a campaign or sequence email that went to each person, call
+              transcripts, postal mail history, rehab budgets, buyers, due diligence checklists,
+              and your settings. Files are listed, but only those from a documents import are
+              inside. The README in the ZIP says what each file holds. The download starts when
+              the archive is ready; if it takes long you can leave, and it waits here for 7 days.
             </p>
+            {archiveJobs.isError && (
+              <QueryErrorState
+                compact
+                error={archiveJobs.error}
+                onRetry={() => void archiveJobs.refetch()}
+                isRetrying={archiveJobs.isFetching}
+                title="Couldn't check for a finished archive"
+                testId="archive-jobs-error"
+              />
+            )}
+            {building && !archiveBusy && (
+              <p className="text-xs text-muted-foreground mt-1" role="status" data-testid="text-archive-building">
+                The archive asked for on {formatDateTime(building.createdAt)} is still being built. It will be offered here when it is ready.
+              </p>
+            )}
+            {stopped && !archiveBusy && archiveState !== "error" && (
+              <p className="text-xs text-muted-foreground mt-1" role="status" data-testid="text-archive-stopped">
+                The archive asked for on {formatDateTime(stopped.createdAt)} didn&apos;t finish. You can build a new one.
+              </p>
+            )}
+            {ready && !archiveBusy && (
+              <div className="mt-2 flex items-center gap-2 flex-wrap" data-testid="archive-ready">
+                <p className="text-xs">
+                  Your archive from {formatDateTime(ready.createdAt)} is ready until {formatDate(ready.expiresAt)}.
+                </p>
+                <Button size="sm" className="min-h-9" onClick={() => void handleReadyArchive(ready.id)} data-testid="button-download-ready-archive">
+                  <Download className="w-4 h-4 mr-2" aria-hidden="true" /> Download this archive
+                </Button>
+              </div>
+            )}
             {archiveState === "running" && (
               <p className="text-xs text-muted-foreground mt-1" role="status">
                 Building your archive{archiveJobStatus ? ` — job ${archiveJobStatus}` : ""}…
@@ -285,8 +378,8 @@ export default function DataExportPage() {
           <Button
             variant="outline"
             onClick={handleArchive}
-            disabled={archiveBusy}
-            aria-label="Build and download full account archive as ZIP"
+            disabled={archiveBusy || !!building}
+            aria-label={ready ? "Build a new full account archive" : "Build and download full account archive as ZIP"}
             data-testid="button-download-archive"
           >
             {archiveState === "creating" ? (
@@ -296,7 +389,7 @@ export default function DataExportPage() {
             ) : archiveState === "downloading" ? (
               <><Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden="true" /> Downloading…</>
             ) : (
-              <><Download className="w-4 h-4 mr-2" aria-hidden="true" /> {archiveState === "done" ? "Build a fresh archive" : "Download archive"}</>
+              <><Download className="w-4 h-4 mr-2" aria-hidden="true" /> {archiveState === "done" || ready ? "Build a new archive" : "Download archive"}</>
             )}
           </Button>
         </CardContent>

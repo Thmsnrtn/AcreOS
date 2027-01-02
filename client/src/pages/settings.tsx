@@ -899,7 +899,7 @@ export default function Settings() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="min-h-11 pointer-fine:sm:min-h-9"
+                      className="min-h-11 shrink-0 pointer-fine:sm:min-h-9"
                       onClick={async () => {
                         try {
                           const res = await fetch("/api/onboarding/reset", {

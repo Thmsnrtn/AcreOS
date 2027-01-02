@@ -1,7 +1,7 @@
 /**
  * What the customer's own team is told when something happens on their account:
  * a seller replied, a payment or rent is past due, a note is paid off, an import
- * finished, a mailing did not go out. In the app and by email, each by the person's own switch in
+ * finished, a mailing did not go out, a scheduled prompt stopped. In the app and by email, each by the person's own switch in
  * Settings → Notifications (notificationLivePairs.ts lists which).
  *
  * Nothing here throws. Each is called after the thing it reports is committed,
@@ -11,6 +11,7 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { longDate } from "@shared/dates/calendar";
 import { formatCents } from "@shared/finance/cents";
 import { acquiredNotes, leadEmails, leads, notes, type Lead } from "@shared/schema";
+import { PAX_CONTROLS_PATH } from "@shared/pax-glossary-core";
 import { creditsReturnedWords, plainMailFailure, type CreditsReturned } from "@shared/outreach/mailFailure";
 import { db } from "../db";
 import { liveNote } from "../storage/liveNotes";
@@ -329,5 +330,37 @@ export async function tellTeamMailingFailed(mailing: {
     });
   } catch (err) {
     failed("failed mailing", mailing.orgId, err);
+  }
+}
+
+/** A scheduled Pax prompt did not run and will not for now: a plan limit, or its person left the team. */
+export async function tellTeamPromptStopped(stop: {
+  orgId: number;
+  taskId: number;
+  /** The run row that recorded it: one email for it, however often this is called. */
+  runId: number;
+  madeBy: string | null;
+  title: string;
+  message: string;
+}): Promise<void> {
+  try {
+    const { dispatchTeamNotice } = await import("./notificationDispatcher");
+    await dispatchTeamNotice({
+      orgId: stop.orgId,
+      eventId: "pax.prompt_stopped",
+      key: String(stop.runId),
+      items: [
+        {
+          about: { kind: "org_leads", madeBy: stop.madeBy },
+          title: stop.title,
+          message: stop.message,
+          path: PAX_CONTROLS_PATH,
+          entityType: "scheduled_task",
+          entityId: stop.taskId,
+        },
+      ],
+    });
+  } catch (err) {
+    failed("stopped prompt", stop.orgId, err);
   }
 }

@@ -26,8 +26,19 @@ import type {
   ProviderHealthStatus,
 } from "./types";
 import { clock } from "../../utils/clock";
+import type { CountyGisMissInfo } from "../parcel";
+import { NoRecordError, NotAvailableError } from "./lookupMiss";
 
 const SUPPORTED_CATEGORIES: DataCategory[] = ["parcel_data", "owner_info"];
+
+/**
+ * Why the county layer came back with no parcel. A row that is not cleared for
+ * lookup reads the same as one that was never there: nobody to ask.
+ */
+function countyMissError(miss: CountyGisMissInfo, message: string): Error {
+  if (miss.unreachable) return new Error(`${message} (the source did not answer)`);
+  return miss.answered ? new NoRecordError(message) : new NotAvailableError(message);
+}
 
 export const countyGisProvider: DataProvider = {
   name: "county-gis",
@@ -45,6 +56,8 @@ export const countyGisProvider: DataProvider = {
   // reviews the specific county's terms (tracked per-row on county_gis_endpoints).
   license: "county-tos",
   redistributable: "review-required",
+
+  sourceName: () => "County GIS",
 
   costPerLookupCents(): number {
     return 0;
@@ -83,7 +96,7 @@ export const countyGisProvider: DataProvider = {
       const { tnCountyAt } = await import("@shared/landData/tnCounties");
       if (tnCountyAt(input.latitude, input.longitude)) {
         const owned = await ownedParcelResultAt(input.latitude, input.longitude);
-        if (!owned?.parcel) throw new Error(TN_PARCELS_NOT_YET);
+        if (!owned?.parcel) throw new NotAvailableError(TN_PARCELS_NOT_YET);
         return {
           provider: "county-gis",
           category,
@@ -98,11 +111,12 @@ export const countyGisProvider: DataProvider = {
           classification: "authoritative",
         };
       }
-      const pointResult = await lookupFromCountyGISByPoint(input.latitude, input.longitude);
+      const pointMiss: CountyGisMissInfo = {};
+      const pointResult = await lookupFromCountyGISByPoint(input.latitude, input.longitude, pointMiss);
       if (!pointResult || !pointResult.found || !pointResult.parcel) {
         // No seeded statewide service covers this point. Throw so the
         // registry's tiered-fallback picks the next provider.
-        throw new Error("county-gis: no statewide GIS match at these coordinates");
+        throw countyMissError(pointMiss, "county-gis: no statewide GIS match at these coordinates");
       }
       return {
         provider: "county-gis",
@@ -136,16 +150,17 @@ export const countyGisProvider: DataProvider = {
     if (!state || !county || !apn) {
       // Missing required fields for a county GIS lookup. Throw so the
       // registry's tiered-fallback picks the next provider.
-      throw new Error("county-gis requires state + county + apn");
+      throw new NotAvailableError("county-gis requires state + county + apn");
     }
 
     // Delegate to the existing function in parcel.ts via dynamic import
     // to avoid a circular module dep at startup.
     const { lookupFromCountyGIS } = await import("../parcel");
-    const result = await lookupFromCountyGIS(apn, state, county);
+    const miss: CountyGisMissInfo = {};
+    const result = await lookupFromCountyGIS(apn, state, county, miss);
 
     if (!result || !result.found || !result.parcel) {
-      throw new Error("county-gis: no match for apn in this county");
+      throw countyMissError(miss, "county-gis: no match for apn in this county");
     }
 
     return {

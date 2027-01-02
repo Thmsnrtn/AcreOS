@@ -82,12 +82,6 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
       "Operating system for Land Investors — find deals, run comps, send mail, draft replies, close deals.",
     brand: { "@type": "Brand", name: "RangeMeridian" },
     url: `${SITE.url}/compare/${config.slug}`,
-    review: {
-      "@type": "Review",
-      reviewRating: { "@type": "Rating", ratingValue: "5", bestRating: "5" },
-      author: { "@type": "Organization", name: "RangeMeridian" },
-      reviewBody: config.metaDescription,
-    },
     additionalProperty: config.matrix
       .filter((m) => m.acreos !== null)
       .map((m) => ({
@@ -210,10 +204,7 @@ export function ComparisonPage({ config }: { config: ComparisonConfig }) {
             Bring notes on past mail touches as a column in the same CSV; they land on each
             lead's timeline so your response history isn't lost.
           </li>
-          <li>
-            Recreate in-flight deals on the pipeline — most investors move active deals in
-            under an hour, and your first mail batch can go out the same day.
-          </li>
+          <li>Recreate in-flight deals on the pipeline.</li>
         </ol>
       </section>
 

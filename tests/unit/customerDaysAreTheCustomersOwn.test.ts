@@ -91,6 +91,7 @@ const UTC_DAY_IS_RIGHT: Record<string, { count: number; why: string }> = {
   "server/agents/growth.ts": { count: 3, why: PLATFORM },
   "server/agents/operations.ts": { count: 1, why: PLATFORM },
   "server/agents/revenue.ts": { count: 1, why: PLATFORM },
+  "server/jobs/autonomousDealMachine.ts": { count: 1, why: `${NIGHTLY}: the day is only the once-a-day key of the morning email; the date printed in it is the organization's own` },
   "server/jobs/costOptimizer.ts": { count: 1, why: PLATFORM },
   "server/jobs/founderChatBackgroundTaskRunner.ts": { count: 2, why: PLATFORM },
   "server/jobs/morningBrief.ts": { count: 1, why: PLATFORM },

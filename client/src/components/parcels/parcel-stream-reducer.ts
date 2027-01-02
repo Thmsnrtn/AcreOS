@@ -14,10 +14,13 @@
  * isolation (tiles: querying → resolved/missing, meter math) and reused by both
  * the public `/tools/parcel-check` page and the authed Land Snapshot.
  *
- * Honesty contract mirrors the server: a source that misses lands as `missing`
+ * Honesty contract mirrors the server: `miss` says whether a source has no
+ * record here or could not be reached. A source that misses lands as `missing`
  * with its source still named where known — the absence is attributable, never
  * filled with a default.
  */
+
+import type { LookupMissKind } from "@shared/parcel/lookupMiss";
 
 export type ParcelStreamCategory =
   | "flood_zone"
@@ -38,6 +41,10 @@ export interface StreamedSource {
   classification: "authoritative" | "estimate" | "modeled" | "unknown";
   confidence: number | null;
   fromCache: boolean;
+  /** Why there is no value; "unreachable" beside a value means it is the last one read. */
+  miss?: LookupMissKind | null;
+  /** When the value was read from its source (ISO). */
+  retrievedAt?: string | null;
 }
 
 /** One tile's view state. */

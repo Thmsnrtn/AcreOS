@@ -10,9 +10,11 @@ import { requirePermission } from "./utils/permissions";
 import { checkUsageLimit } from "./services/usageLimits";
 import { usageLimitGate, aiByokThresholdGate, refusePlanLimit } from "./middleware/usageLimitGate";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
-import { paxTurnFunding, reservePaxTurn, settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
+import { settlePaxTurn, type PaxTurnCharge } from "./services/paxTurnFunding";
+import { startPaxTurn } from "./services/paxTurnStart";
+import { screenPaxPrompt } from "./services/paxPromptScreen";
 import { paxTurnScope } from "./services/paxTurnContext";
-import { countPaxMessage, type PaxMessage } from "./services/paxMessageCount";
+import type { PaxMessage } from "./services/paxMessageCount";
 import { processChat, processChatStream, agentProfiles, getOrCreateConversation, ProviderCreditError, outOfCreditMessage, PaxAiPausedError } from "./ai/executive";
 import { parsePaxPromptVersion } from "./ai/paxPromptVersions";
 import { preparePaxAttachments } from "./ai/paxAttachments";
@@ -46,35 +48,6 @@ import { routeParam } from "./utils/routeParams";
 function inputRedactionFor(res: Response): { instructionProbe: boolean } | null {
   const r = promptRedactionOf(res);
   return r && r.fields.includes("message") ? { instructionProbe: r.instructionProbe } : null;
-}
-
-/**
- * Word a pre-call screener refusal for the customer (reason + safe
- * alternative). Never throws: a failure here falls back to a plain refusal,
- * because the request is refused either way.
- */
-async function paxRefusalFor(
-  organizationId: number,
-  immutableNumber: number | null,
-  promptText: string,
-): Promise<{ kind: string; message: string }> {
-  try {
-    const [{ customerRefusalMessage }, { countContactableLeadsForPax }] = await Promise.all([
-      import("./services/paxRefusalCopy"),
-      import("./services/paxAccountReads"),
-    ]);
-    return await customerRefusalMessage(
-      organizationId,
-      { immutableNumber, promptText },
-      { countContactableLeads: countContactableLeadsForPax },
-    );
-  } catch (err) {
-    logger.warn("[AI Chat] refusal wording failed — sending the plain refusal", err instanceof Error ? err : undefined);
-    return {
-      kind: "generic",
-      message: "I can't help with that request as asked. Tell me what you're trying to get done and I'll suggest a way I can help.",
-    };
-  }
 }
 
 /** 503 in the standard shape: no platform AI provider is configured. */
@@ -319,83 +292,39 @@ export function registerAIRoutes(app: Express): void {
       // selector's typed NoAIProviderError was re-wrapped as a plain Error.
       if (!isAiProviderConfigured()) return refuseNoAiProvider(res);
 
-      step = "usage_limit";
-      // E2E test traffic is exempt from the ai_requests cap (usageLimitGate
-      // skips it upstream; this inline re-check honours the same exemption —
-      // isE2eTestTraffic, server/auth/testAuth.ts — so the CJ fixture
-      // identity is not refused here either).
+      step = "turn_start";
+      // The monthly cap, the message count and who pays, shared with scheduled
+      // prompts (paxTurnStart.ts). E2E test traffic is exempt from the
+      // ai_requests cap, as it is in usageLimitGate upstream, and is not
+      // counted against it.
       const e2eExempt = isE2eTestTraffic(req);
-      const usageCheck = await checkUsageLimit(org.id, "ai_requests");
-      if (!usageCheck.allowed && !e2eExempt) {
-        return refusePlanLimit(res, usageCheck);
-      }
-
-      // Counted now, taken back below if nothing is delivered (founder ruling
-      // 24). E2E turns write no usage event: the monthly cap counts exactly
-      // these rows, and fixture traffic is exempt from it.
-      step = "count_message";
-      const counted = await countPaxMessage(org.id, { usage: usageCheck, exempt: e2eExempt });
-      if (!counted.ok) return refusePlanLimit(res, counted.usage);
-      paxMessage = counted.message;
-
-      step = "credit_check";
-      // Credit pre-check for AI chat. If credit/rate lookup throws, fail open
-      // rather than 500 — founders, trial users, and insufficient-credit cases
-      // should never be surfaced as a server crash.
-      // Who pays for this turn (founder decision 2026-10-12): an included turn
-      // on a paid plan, and a BYOK turn, never wait on purchased credits.
-      const paxLane = await paxTurnFunding(org.id, { gate: res.locals.aiTurnGate, usage: usageCheck });
-      // The credit lane's charge is taken HERE, atomically, before any AI
-      // call — concurrent turns cannot all ride one balance — and settled
-      // after: a refund if the turn is not delivered. Past the allowance a
-      // balance-paid turn runs on the platform key (founder decision
-      // 2026-10-17). Included, own-key and founder turns take nothing.
-      const reservation = await reservePaxTurn(org.id, paxLane, { description: "AI Chat Request x1", markTurn: true });
-      if (!reservation.ok) {
-        await paxMessage.settle("no credits for the turn");
+      const start = await startPaxTurn(org.id, { gate: res.locals.aiTurnGate, exempt: e2eExempt });
+      if (!start.ok) {
+        if (start.usage) return refusePlanLimit(res, start.usage);
         return refusePaxCredits(res, {
-          ...reservation.refusal,
+          ...start.refusal,
           subscriptionTier: effectiveTierFor(org),
           // Undefined when the gate failed open — the tier table decides then.
           byokAvailable: res.locals.aiTurnGate?.byokAvailable as boolean | undefined,
         });
       }
-      paxCharge = reservation.charge;
+      paxMessage = start.message;
+      paxCharge = start.charge;
 
       step = "constitutional_check";
-      // Beatrice P1 — customer-side constitutional pre-call gate. The
-      // founder dispatch + chat paths already call this; the customer Pax
-      // path was missing it, leaving a prompt-injection vector. Fail-open
-      // on transient errors (matches founder-side behaviour). Hard-block
-      // surfaces a 403 with the violated immutable.
-      try {
-        const { checkPromptAgainstConstitution } = await import(
-          "./services/solene/preCallConstitutionalChecker"
-        );
-        const guard = await checkPromptAgainstConstitution({
-          agentRole: "pax-customer",
-          promptText: message,
+      // The safety screen (paxPromptScreen.ts). Its decision stands; the
+      // customer reads why, and what Pax can do instead, as Pax's reply.
+      const guard = await screenPaxPrompt(org.id, message);
+      if (!guard.allowed) {
+        await paxMessage.settle("refused before the model was asked");
+        if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
+        paxCharge = null;
+        return res.json({
+          response: guard.message,
+          refused: true,
+          refusal: { kind: guard.kind, immutableNumber: guard.immutableNumber },
+          conversationId: conversationId ?? null,
         });
-        if (!guard.allowed) {
-          // The screener's decision stands; what changes is that the customer
-          // reads WHY and what Pax can do instead, as Pax's reply — not a bare
-          // "refused by the constitutional pre-call check".
-          const refusal = await paxRefusalFor(org.id, guard.immutableNumber ?? null, message);
-          await paxMessage.settle("refused before the model was asked");
-          if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
-          paxCharge = null;
-          return res.json({
-            response: refusal.message,
-            refused: true,
-            refusal: { kind: refusal.kind, immutableNumber: guard.immutableNumber ?? null },
-            conversationId: conversationId ?? null,
-          });
-        }
-      } catch (err) {
-        logger.warn(
-          "[AI Chat] constitutional checker errored — allowing call",
-          err instanceof Error ? err : undefined,
-        );
       }
 
       step = "process_chat";
@@ -526,84 +455,48 @@ export function registerAIRoutes(app: Express): void {
       if (!attachments.ok) return Errors.unprocessable(res, attachments.message);
       const resolvedMentions = await resolvePaxMentions(org.id, mentionedEntities);
 
-      step = "usage_limit";
-      // E2E exemption parity with /api/ai/chat (see there): the inline
-      // re-check does not refuse E2E-identified traffic at the cap.
+      step = "turn_start";
+      // The monthly cap, the message count and who pays, shared with scheduled
+      // prompts (paxTurnStart.ts). E2E test traffic is exempt from the
+      // ai_requests cap, as it is in usageLimitGate upstream, and is not
+      // counted against it.
       const e2eExempt = isE2eTestTraffic(req);
-      const usageCheck = await checkUsageLimit(org.id, "ai_requests");
-      if (!usageCheck.allowed && !e2eExempt) {
-        return refusePlanLimit(res, usageCheck);
-      }
-
-      // Counted now, taken back below if nothing is delivered (founder ruling
-      // 24). E2E turns write no usage event: the monthly cap counts exactly
-      // these rows, and fixture traffic is exempt from it.
-      step = "count_message";
-      const counted = await countPaxMessage(org.id, { usage: usageCheck, exempt: e2eExempt });
-      if (!counted.ok) return refusePlanLimit(res, counted.usage);
-      paxMessage = counted.message;
-
-      step = "credit_check";
-      // Who pays for this turn (founder decision 2026-10-12) — parity with
-      // /api/ai/chat: included and BYOK turns never wait on purchased credits.
-      const paxLane = await paxTurnFunding(org.id, { gate: res.locals.aiTurnGate, usage: usageCheck });
-      // The credit lane's charge is taken HERE, atomically, before any AI
-      // call — concurrent turns cannot all ride one balance — and settled
-      // after: a refund if the turn is not delivered. Past the allowance a
-      // balance-paid turn runs on the platform key (founder decision
-      // 2026-10-17). Included, own-key and founder turns take nothing.
-      const reservation = await reservePaxTurn(org.id, paxLane, { description: "AI Chat Request x1", markTurn: true });
-      if (!reservation.ok) {
-        await paxMessage.settle("no credits for the turn");
+      const start = await startPaxTurn(org.id, { gate: res.locals.aiTurnGate, exempt: e2eExempt });
+      if (!start.ok) {
+        if (start.usage) return refusePlanLimit(res, start.usage);
         return refusePaxCredits(res, {
-          ...reservation.refusal,
+          ...start.refusal,
           subscriptionTier: effectiveTierFor(org),
           // Undefined when the gate failed open — the tier table decides then.
           byokAvailable: res.locals.aiTurnGate?.byokAvailable as boolean | undefined,
         });
       }
-      paxCharge = reservation.charge;
+      paxMessage = start.message;
+      paxCharge = start.charge;
 
       step = "constitutional_check";
-      // Beatrice P1 — customer-side constitutional pre-call gate (parity
-      // with the non-streaming /api/ai/chat path above). On hard-block we
-      // emit a single SSE error event then close the stream.
-      try {
-        const { checkPromptAgainstConstitution } = await import(
-          "./services/solene/preCallConstitutionalChecker"
+      // The same safety screen as /api/ai/chat. Delivered as an ordinary Pax
+      // reply: the old `event: error` frame carried no `type`, so the chat
+      // client (which reads only `data:` lines with a `type`) dropped it and
+      // showed "How can I help?" — the refusal never reached the customer.
+      const guard = await screenPaxPrompt(org.id, message);
+      if (!guard.allowed) {
+        await paxMessage.settle("refused before the model was asked");
+        if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
+        paxCharge = null;
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Connection", "keep-alive");
+        res.write(`data: ${JSON.stringify({ type: "content", content: guard.message })}\n\n`);
+        res.write(
+          `data: ${JSON.stringify({
+            type: "done",
+            refused: true,
+            refusal: { kind: guard.kind, immutableNumber: guard.immutableNumber },
+          })}\n\n`,
         );
-        const guard = await checkPromptAgainstConstitution({
-          agentRole: "pax-customer",
-          promptText: message,
-        });
-        if (!guard.allowed) {
-          // Delivered as an ordinary Pax reply. The old `event: error` frame
-          // carried no `type`, so the chat client (which reads only `data:`
-          // lines with a `type`) dropped it and showed "How can I help?" —
-          // the refusal never reached the customer at all.
-          const refusal = await paxRefusalFor(org.id, guard.immutableNumber ?? null, message);
-          await paxMessage.settle("refused before the model was asked");
-          if (paxCharge) await settlePaxTurn(paxCharge, { delivered: false, reason: "constitutional refusal" });
-          paxCharge = null;
-          res.setHeader("Content-Type", "text/event-stream");
-          res.setHeader("Cache-Control", "no-cache");
-          res.setHeader("Connection", "keep-alive");
-          res.write(`data: ${JSON.stringify({ type: "content", content: refusal.message })}\n\n`);
-          res.write(
-            `data: ${JSON.stringify({
-              type: "done",
-              refused: true,
-              refusal: { kind: refusal.kind, immutableNumber: guard.immutableNumber ?? null },
-            })}\n\n`,
-          );
-          res.end();
-          return;
-        }
-      } catch (err) {
-        logger.warn(
-          "[AI Chat Stream] constitutional checker errored — allowing call",
-          err instanceof Error ? err : undefined,
-        );
+        res.end();
+        return;
       }
 
       step = "stream_start";

@@ -30,6 +30,8 @@ function mintTokenString(): string {
 export interface IssueOptions {
   email: string;
   organizationId?: number;
+  /** The one email this link turns off. Without it the link stops every email. */
+  notificationEvent?: string;
 }
 
 /**
@@ -45,17 +47,15 @@ export async function issueToken(options: IssueOptions): Promise<string> {
   if (!email) throw new Error("[unsubscribeTokens] email is required");
 
   // Look for an existing unused token for this (email, org).
-  const where = options.organizationId != null
-    ? and(
-        eq(unsubscribeTokens.email, email),
-        eq(unsubscribeTokens.organizationId, options.organizationId),
-        isNull(unsubscribeTokens.usedAt),
-      )
-    : and(eq(unsubscribeTokens.email, email), isNull(unsubscribeTokens.usedAt));
   const existing = await db
     .select({ token: unsubscribeTokens.token })
     .from(unsubscribeTokens)
-    .where(where)
+    .where(and(
+        eq(unsubscribeTokens.email, email),
+        options.organizationId != null ? eq(unsubscribeTokens.organizationId, options.organizationId) : undefined,
+        isNull(unsubscribeTokens.usedAt),
+        options.notificationEvent ? eq(unsubscribeTokens.notificationEvent, options.notificationEvent) : isNull(unsubscribeTokens.notificationEvent),
+    ))
     .limit(1);
   if (existing.length > 0) {
     return existing[0].token;
@@ -68,6 +68,7 @@ export async function issueToken(options: IssueOptions): Promise<string> {
       token,
       email,
       organizationId: options.organizationId,
+      notificationEvent: options.notificationEvent,
     })
     .onConflictDoNothing({ target: unsubscribeTokens.token });
   return token;
@@ -83,6 +84,7 @@ export async function resolveToken(token: string): Promise<{
   email: string;
   organizationId: number | null;
   alreadyUsed: boolean;
+  notificationEvent: string | null;
 } | null> {
   if (!token || token.length < 16) return null;
   const [row] = await db
@@ -95,6 +97,7 @@ export async function resolveToken(token: string): Promise<{
     email: row.email,
     organizationId: row.organizationId ?? null,
     alreadyUsed: row.usedAt != null,
+    notificationEvent: row.notificationEvent ?? null,
   };
 }
 

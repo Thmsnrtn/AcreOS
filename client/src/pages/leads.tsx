@@ -2340,8 +2340,9 @@ function CreateLeadModal({ open, onOpenChange, children }: { open: boolean; onOp
 
 function PhoneLeadsPage({ embedded }: { embedded: boolean }) {
   const [isCreateOpen, setIsCreateOpen] = useCreateDialog();
+  const leadsLabel = useTerm("entity.lead.plural");
   return (
-    <PageShell embedded={embedded}>
+    <PageShell label={leadsLabel} embedded={embedded}>
       <MobileLeadList />
       <CreateLeadModal open={isCreateOpen} onOpenChange={setIsCreateOpen} />
     </PageShell>

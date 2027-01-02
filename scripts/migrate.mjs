@@ -4818,7 +4818,6 @@ END $$`,
      "opened_at" timestamp,
      "status" text NOT NULL DEFAULT 'draft'
    )`,
-  `CREATE INDEX IF NOT EXISTS "customer_letters_org_month_idx" ON "customer_letters" ("organization_id", "month_key")`,
   `CREATE INDEX IF NOT EXISTS "customer_letters_status_idx" ON "customer_letters" ("status")`,
 
   // Tool proposals — agent-requested integrations / capabilities (founder-gated).
@@ -17091,6 +17090,12 @@ ALTER TABLE "subdivision_plans" ALTER COLUMN "total_road_feet" TYPE numeric USIN
   // migrations/0337_open_payment_links.sql.
   `ALTER TABLE "notes" ADD COLUMN IF NOT EXISTS "payment_link_id" text`,
   `ALTER TABLE "rental_leases" ADD COLUMN IF NOT EXISTS "rent_checkout_session_id" text`,
+  // 0339 — which one email an unsubscribe link turns off (null = every email),
+  // and one monthly letter per account per month, which its save always needed.
+  // Mirrors migrations/0339_summary_emails.sql.
+  `ALTER TABLE "unsubscribe_tokens" ADD COLUMN IF NOT EXISTS "notification_event" text`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "customer_letters_org_month_uk" ON "customer_letters" ("organization_id", "month_key")`,
+  `DROP INDEX IF EXISTS "customer_letters_org_month_idx"`,
   // 0341 — a device's phone alerts are kept per company: unique on the device and
   // the company together. The wider rule is added before the old one goes.
   // Mirrors migrations/0341_push_device_per_company.sql.

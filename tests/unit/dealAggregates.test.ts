@@ -90,6 +90,7 @@ const row = (over: Partial<DealAggregateRow>): DealAggregateRow => ({
   stalledCount: 0,
   warnAtLeastCount: 0,
   noAcceptedAmountCount: 0,
+  noValueCount: 0,
   ...over,
 });
 
@@ -101,6 +102,7 @@ describe("foldDealAggregates", () => {
       acquisitions: 0,
       dispositions: 0,
       totalPipelineValue: 0,
+      openWithoutPriceCount: 0, // 2027-01-01: open deals with no price are counted, not summed as $0
       closedValue: 0,
       closedWithoutPriceCount: 0, // 2026-12-21: closes with no price are counted, not summed as $0
       stalledCount: 0,
@@ -137,6 +139,16 @@ describe("foldDealAggregates", () => {
       row({ status: "negotiating", type: "disposition", count: 3, pipelineValueCents: 3_000 }),
     ]);
     expect(out.stages).toEqual([{ status: "negotiating", count: 5, value: 50 }]);
+  });
+
+  it("counts only the open deals that have no price", () => {
+    const out = foldDealAggregates([
+      row({ status: "negotiating", count: 3, pipelineValueCents: 100, noValueCount: 2 }),
+      row({ status: "in_escrow", count: 1, noValueCount: 1 }),
+      row({ status: "closed", count: 4, noValueCount: 4 }),
+      row({ status: "cancelled", count: 5, noValueCount: 5 }),
+    ]);
+    expect(out.totals.openWithoutPriceCount).toBe(3);
   });
 
   it("never reports negative warning counts", () => {
