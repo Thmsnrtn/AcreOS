@@ -491,9 +491,11 @@ export const PAX_PAGE_COPY = {
   promptPaused: "Paused",
   promptOk: "OK",
   promptError: "Error",
-  /** skipped_paused / skipped_off are neutral outcomes, never the Error badge. */
+  /** Skipped runs are neutral outcomes, never the Error badge. */
   promptSkippedPaused: "Skipped — paused",
   promptSkippedOff: "Skipped — off",
+  promptSkippedLimit: "Skipped — limit reached",
+  promptPersonLeft: "Off — teammate left",
   promptNextRun(when: string): string {
     return `next ${when}`;
   },

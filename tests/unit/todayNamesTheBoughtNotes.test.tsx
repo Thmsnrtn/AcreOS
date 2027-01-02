@@ -16,7 +16,7 @@ const book = (over: Partial<AcquiredBookToday> = {}): AcquiredBookToday =>
   ({ activeNotes: 3, lateCount: 0, undeterminableCount: 0, pendingPayments30: 501, pendingPayments90: 751.5, ...over });
 const lede = (persona: "note_investor" | "note_servicer", over: Partial<TodayLedeData>) => {
   const Lede = getTodayLayout(persona).Lede!;
-  return text(<Lede data={{ pendingPayments30: 0, lateCount: 0, openDealsCount: 0, openDealsValue: 0, ...over }} />);
+  return text(<Lede data={{ pendingPayments30: 0, lateCount: 0, openDealsCount: 0, openDealsValue: 0, agreedDealsCount: 0, ...over }} />);
 };
 const strip = (acquired: AcquiredBookToday | null | undefined) =>
   text(<CashStrip isLoading={false} cashOnHand={0} openDealsValue={0} openDealsCount={0} pendingPayments30={0} lateCount={0} acquired={acquired} />);

@@ -144,10 +144,10 @@ describe.runIf(realDbAvailable)("Today reads the whole property book (real DB)",
     const queue = res.body.queue as Array<{ id: string; title: string }>;
     const listingIds = queue.filter((q) => q.id.startsWith("ai-property-")).map((q) => q.id);
     // The two OLD listings (2020), oldest first — not the fresh ones, not the other org's.
-    expect(listingIds).toEqual([`ai-property-${ids.oldListedA}`, `ai-property-${ids.oldListedB}`]);
-    expect(queue.find((q) => q.id === `ai-property-${ids.oldListedA}`)?.title).toBe("Review listing for 1 Old Listing Ln, Town, TX");
+    expect(listingIds).toEqual([`ai-property-${ids.oldListedA}.2020-01-10`, `ai-property-${ids.oldListedB}.2020-03-10`]);
+    expect(queue.find((q) => q.id === `ai-property-${ids.oldListedA}.2020-01-10`)?.title).toBe("Review listing for 1 Old Listing Ln, Town, TX");
     // The negotiation on an old property is named by its address, not "Property #N".
-    expect(queue.find((q) => q.id === `ai-review-deal-${ids.negotiatingDeal}`)?.title).toBe("Review offer on 7 Haggle Way, Town, TX");
+    expect(queue.find((q) => q.id === `ai-review-deal-${ids.negotiatingDeal}-negotiating`)?.title).toBe("Review offer on 7 Haggle Way, Town, TX");
     // The brief opens on the FIRST close (2020, the old property), not the 2024 one.
     expect(res.body.brief).toMatch(/^Since the 12 Oak deal — /);
     expect(res.body.meta.hasAnyData).toBe(true);

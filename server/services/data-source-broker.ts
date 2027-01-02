@@ -53,6 +53,8 @@ interface BrokerLookupOptions {
   forceRefresh?: boolean;
   maxTier?: AccessTier;
   byokKeys?: Record<string, string>;
+  /** The caller decides for itself when to leave a failing source alone: ask it even while it rests here. */
+  askWhileResting?: boolean;
 }
 
 interface BrokerResult {
@@ -108,6 +110,10 @@ interface UsageMetrics {
 const CACHE_DURATION_DAYS = 30;
 
 const DEFAULT_TIMEOUT_MS = 12000;
+
+/** A source that fails this many times in a row is left alone for REST_MS, then asked again. */
+const FAILURES_BEFORE_REST = 5;
+const REST_MS = 5 * 60 * 1000;
 
 /**
  * The text a thrown value carries. For an `Error` it is `error.message`, as
@@ -545,6 +551,19 @@ export function floodZoneFromNfhl(
 export class DataSourceBroker {
   private healthCache: Map<number, SourceHealth> = new Map();
   private usageMetrics: Map<number, UsageMetrics> = new Map();
+  /** Failures in a row, by source. The built-in federal services are counted one by one: FEMA down is not USDA down. */
+  private failing: Map<string, { inARow: number; lastAt: number }> = new Map();
+
+  private isResting(source: string, options: BrokerLookupOptions): boolean {
+    const f = this.failing.get(source);
+    if (options.askWhileResting || !f || f.inARow < FAILURES_BEFORE_REST) return false;
+    return clock.nowMs() - f.lastAt < REST_MS;
+  }
+
+  private noteAnswer(source: string, answered: boolean): void {
+    if (answered) this.failing.delete(source);
+    else this.failing.set(source, { inARow: (this.failing.get(source)?.inARow ?? 0) + 1, lastAt: clock.nowMs() });
+  }
 
   private generateLookupKey(category: LookupCategory, options: BrokerLookupOptions): string {
     const lat = options.latitude.toFixed(4);
@@ -870,9 +889,9 @@ export class DataSourceBroker {
         continue;
       }
 
-      const health = this.healthCache.get(source.id);
-      if (health && health.consecutiveFailures >= 5) {
-        fallbacksUsed.push(`${source.title} (disabled - too many failures)`);
+      const sourceKey = `source:${source.id}`;
+      if (this.isResting(sourceKey, options)) {
+        fallbacksUsed.push(`${source.title} (not asked: it failed ${FAILURES_BEFORE_REST} times in a row, try again in a few minutes)`);
         continue;
       }
 
@@ -881,6 +900,7 @@ export class DataSourceBroker {
         const latencyMs = clock.nowMs() - startTime;
         const costCents = source.costPerCall || 0;
 
+        this.noteAnswer(sourceKey, true);
         this.updateHealth(source.id, true, latencyMs);
         this.trackUsage(source.id, costCents, false);
 
@@ -900,6 +920,7 @@ export class DataSourceBroker {
           fallbacksUsed,
         };
       } catch (error: unknown) {
+        this.noteAnswer(sourceKey, false);
         this.updateHealth(source.id, false, clock.nowMs() - startTime);
         fallbacksUsed.push(`${source.title}: ${thrownText(error)}`);
         continue;
@@ -916,18 +937,19 @@ export class DataSourceBroker {
     // This is the difference between "delivering nothing in 7ms" and actually
     // reaching FEMA/USGS/USDA/Census. The free tier always permits this path.
     if (BUILTIN_FEDERAL_CATEGORIES.has(category) && maxTierIndex >= TIER_PRIORITY.indexOf("free")) {
-      const builtinHealth = this.healthCache.get(BUILTIN_FEDERAL_SOURCE_ID);
-      if (builtinHealth && builtinHealth.consecutiveFailures >= 5) {
-        // Upstream federal endpoint has been failing repeatedly — honest miss,
-        // don't hammer it. This is a real-signal degrade (network), not the
-        // empty-DB short-circuit we are fixing.
-        fallbacksUsed.push(`built-in federal (${category}): skipped — too many consecutive failures`);
+      const sourceKey = `built-in:${category}`;
+      if (this.isResting(sourceKey, options)) {
+        // This service has been failing repeatedly — honest miss, don't hammer
+        // it. This is a real-signal degrade (network), not the empty-DB
+        // short-circuit we are fixing.
+        fallbacksUsed.push(`built-in federal (${category}): not asked, it failed ${FAILURES_BEFORE_REST} times in a row, try again in a few minutes`);
       } else {
         try {
           const virtualSource = this.buildVirtualFederalSource(category);
           const result = await this.executeSourceLookup(virtualSource, category, options);
           const latencyMs = clock.nowMs() - startTime;
 
+          this.noteAnswer(sourceKey, true);
           this.updateHealth(BUILTIN_FEDERAL_SOURCE_ID, true, latencyMs);
           this.trackUsage(BUILTIN_FEDERAL_SOURCE_ID, 0, false);
           await this.cacheResult(BUILTIN_FEDERAL_SOURCE_ID, lookupKey, result, options.state, options.county);
@@ -946,6 +968,7 @@ export class DataSourceBroker {
             fallbacksUsed,
           };
         } catch (error: unknown) {
+          this.noteAnswer(sourceKey, false);
           this.updateHealth(BUILTIN_FEDERAL_SOURCE_ID, false, clock.nowMs() - startTime);
           fallbacksUsed.push(`built-in federal (${category}): ${thrownText(error)}`);
         }
@@ -1206,25 +1229,25 @@ export class DataSourceBroker {
   }
 
   private async queryFemaFlood(lat: number, lng: number): Promise<any> {
-    return enrichmentCircuitBreaker.call(async () => {
-      // FEMA migrated the public NFHL service off the `/gis/nfhl/` path (now a
-      // WebSEAL gateway that returns an HTML error page) to `/arcgis/`. Using the
-      // old host made every flood-zone fetch fail immediately. (Iris, 2026-06-09)
-      const baseUrl = "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer";
-      const geometryParam = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
-      const url = `${baseUrl}/28/query?geometry=${geometryParam}&geometryType=esriGeometryPoint&spatialRel=esriSpatialRelIntersects&outFields=DFIRM_ID,FLD_ZONE,ZONE_SUBTY,STATIC_BFE&returnGeometry=false&f=json`;
+    // No shared breaker here: `lookup` rests FEMA by itself, and one shared with
+    // the other sources stopped FEMA being asked when something else was down.
+    // FEMA migrated the public NFHL service off the `/gis/nfhl/` path (now a
+    // WebSEAL gateway that returns an HTML error page) to `/arcgis/`. Using the
+    // old host made every flood-zone fetch fail immediately. (Iris, 2026-06-09)
+    const baseUrl = "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer";
+    const geometryParam = encodeURIComponent(JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }));
+    const url = `${baseUrl}/28/query?geometry=${geometryParam}&geometryType=esriGeometryPoint&spatialRel=esriSpatialRelIntersects&outFields=DFIRM_ID,FLD_ZONE,ZONE_SUBTY,STATIC_BFE&returnGeometry=false&f=json`;
 
-      const response = await fetch(url, {
-        headers: { "User-Agent": "AcreOS Real Estate Platform" },
-        signal: AbortSignal.timeout(10000),
-      });
-
-      if (!response.ok) throw new Error(`FEMA API error: ${response.status}`);
-      const data = await response.json();
-      if (data.error) throw new Error(data.error.message);
-
-      return floodZoneFromNfhl(featuresIn(data, "FEMA"), clock.now());
+    const response = await fetch(url, {
+      headers: { "User-Agent": "AcreOS Real Estate Platform" },
+      signal: AbortSignal.timeout(10000),
     });
+
+    if (!response.ok) throw new Error(`FEMA API error: ${response.status}`);
+    const data = await response.json();
+    if (data.error) throw new Error(data.error.message);
+
+    return floodZoneFromNfhl(featuresIn(data, "FEMA"), clock.now());
   }
 
   private async queryNwiWetlands(lat: number, lng: number): Promise<any> {

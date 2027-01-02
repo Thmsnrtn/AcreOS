@@ -31,6 +31,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { propertyFormSchema } from "@shared/forms/entity-forms";
 import { PROPERTY_STATUSES, PROPERTY_STATUS_LABELS, canPursueOrPass, statusAfterDecision, type PursueOrPass } from "@shared/lifecycle/property-statuses";
+import { selectedPropertiesCsv } from "@/lib/selected-properties-csv";
 import { EditPropertyButton } from "@/components/properties/property-edit-dialog";
 import { formatCalendarDate, todayForInput } from "@/lib/calendar-date";
 import { isPaidCompsRead } from "@/lib/propertyReads";
@@ -298,12 +299,7 @@ export default function PropertiesPage({ embedded = false }: { embedded?: boolea
   const handleBulkExportProperties = () => {
     if (selectedPropertyIds.size === 0) return;
     const selectedProps = properties?.filter(p => selectedPropertyIds.has(p.id)) || [];
-    const headers = ["apn", "county", "state", "sizeAcres", "status", "purchasePrice", "marketValue"];
-    const csvRows = [headers.join(",")];
-    selectedProps.forEach(prop => {
-      csvRows.push([prop.apn, prop.county, prop.state, prop.sizeAcres || "", prop.status, prop.purchasePrice || "", prop.marketValue || ""].map(v => `"${v || ""}"`).join(","));
-    });
-    const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
+    const blob = new Blob([selectedPropertiesCsv(selectedProps)], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -957,7 +953,7 @@ function PropertyCard({ property, onDelete, monthlyRentCents, rentUnreadable }: 
           </div>
         )}
         <div className="absolute top-2 right-2 flex gap-1 z-docked items-center">
-          <LandCreditBadge propertyId={property.id} size="sm" />
+          <LandCreditBadge propertyId={property.id} />
           <Badge variant={property.status === 'owned' || property.status === 'listed' ? 'default' : 'secondary'} className="capitalize shadow-sm text-xs">
             {property.status.replace(/_/g, ' ')}
           </Badge>

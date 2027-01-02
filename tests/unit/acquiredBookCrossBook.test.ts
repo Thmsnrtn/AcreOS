@@ -159,7 +159,8 @@ describe("Today — a past-due acquired note raises an item", () => {
   it("the walk note raises exactly one item naming the acquired book", () => {
     const items = buildAcquiredDelinquencyQueueItems([walkNote()], NOW);
     expect(items).toHaveLength(1);
-    expect(items[0].id).toBe("acquired-note-delinquent-a7e02da0-e186-4382-99f2-f6204216a7c2");
+    // Tied to the missed due date since 2027-01-01, so a later miss is a new row.
+    expect(items[0].id).toBe(`acquired-note-delinquent-a7e02da0-e186-4382-99f2-f6204216a7c2.${walkNote().nextPaymentDate}`);
     expect(items[0].title).toContain("HYB-NOTE-001");
     expect(items[0].title).toContain("1 day past due");
     expect(items[0].description).toContain("acquired book");

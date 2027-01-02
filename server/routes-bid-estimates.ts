@@ -176,6 +176,29 @@ async function linesBehind(tx: PrimaryDb, orgId: number, bid: Bid) {
   return lines.filter((l) => l.committedCents > 0 && l.committedCents === breakdown[l.category]);
 }
 
+/**
+ * Committed amounts that are another bid's, not the accepted one's. Accepting a
+ * bid writes nothing to the lines, so after a change of contractor they still
+ * hold the amounts of the one before until the new bid is applied.
+ */
+function committedFromOtherBids(
+  bids: ReadonlyArray<Pick<Bid, "id" | "contractorId" | "isAccepted" | "categoryBreakdown">>,
+  lines: ReadonlyArray<{ id: string; category: string; committedCents: number }>,
+  nameById: ReadonlyMap<string, string>,
+) {
+  const accepted = bids.find((b) => b.isAccepted);
+  if (!accepted) return [];
+  const amountIn = (b: (typeof bids)[number], category: string): number | undefined => cleanBidBreakdown(b.categoryBreakdown)[category];
+  return lines.flatMap((l) => {
+    const acceptedCents = amountIn(accepted, l.category) ?? null;
+    if (l.committedCents <= 0 || l.committedCents === acceptedCents) return [];
+    const source = bids.find((b) => amountIn(b, l.category) === l.committedCents);
+    return source
+      ? [{ lineId: l.id, category: l.category, committedCents: l.committedCents, acceptedCents, contractorName: nameById.get(source.contractorId ?? "") ?? "Unknown" }]
+      : [];
+  });
+}
+
 const committedList = (lines: ReadonlyArray<{ category: string; committedCents: number }>): string =>
   lines.map((l) => `${l.category.replace(/_/g, " ")} ${formatCents(l.committedCents)}`).join(", ");
 
@@ -219,6 +242,7 @@ export function registerBidEstimateRoutes(app: Express): void {
           contractorName: nameById.get(b.contractorId ?? "") ?? "Unknown",
           vsEstimate: bidVsEstimate(cleanBidBreakdown(b.categoryBreakdown as Record<string, number>), estimateLines),
         })),
+        committedFromOtherBids: committedFromOtherBids(bids, estimateLines, nameById),
         categories,
         matrix,
       });

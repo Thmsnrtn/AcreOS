@@ -22,7 +22,7 @@
  * crumb collapses to the title-only view in PageShell.
  */
 
-import { useEffect, useState } from "react";
+import { usePageName } from "@/hooks/use-document-title";
 import { Link, useLocation } from "wouter";
 import { Bell, Command, Home, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,34 +39,8 @@ interface PageTopbarProps {
   crumbs?: Array<{ label: string; href: string }>;
 }
 
-/**
- * Read document.title and strip the trailing " · RangeMeridian". Mirrors the
- * pattern in PageShell's useDocumentTitleFallback so the top bar tracks
- * page title without coordinating with each page individually.
- */
-function useDocumentTitle(): string {
-  const [title, setTitle] = useState<string>(() => extractTitle());
-  useEffect(() => {
-    const update = () => setTitle(extractTitle());
-    update();
-    // document.title is set by useDocumentTitle hook on each page mount.
-    // A MutationObserver on <title> picks that up reliably across all paths.
-    const titleEl = document.querySelector("title");
-    if (!titleEl) return;
-    const obs = new MutationObserver(update);
-    obs.observe(titleEl, { childList: true, characterData: true, subtree: true });
-    return () => obs.disconnect();
-  }, []);
-  return title;
-}
-
-function extractTitle(): string {
-  if (typeof document === "undefined") return "";
-  return document.title.replace(/\s·\sRangeMeridian$/, "").trim();
-}
-
 export function PageTopbar({ title: explicitTitle, crumbs }: PageTopbarProps = {}) {
-  const docTitle = useDocumentTitle();
+  const docTitle = usePageName();
   const title = explicitTitle ?? docTitle;
   const [location] = useLocation();
   const { isMobile } = useIsMobile();

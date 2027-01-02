@@ -360,7 +360,7 @@ export const scheduledTaskRuns = pgTable("scheduled_task_runs", {
   taskId: integer("task_id").notNull(),
   organizationId: integer("organization_id").notNull(),
   runAt: timestamp("run_at").defaultNow().notNull(),
-  status: text("status").notNull(), // "success" | "error" | "skipped_paused"
+  status: text("status").notNull(), // "success" | "error" | "skipped_paused" | "skipped_limit" | "skipped_member_removed"
   summary: text("summary"),
   conversationId: integer("conversation_id"),
   durationMs: integer("duration_ms"),

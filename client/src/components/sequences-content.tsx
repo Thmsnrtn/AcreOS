@@ -291,7 +291,7 @@ export function SequencesContent() {
         </div>
         <Dialog open={isDialogOpen} onOpenChange={(open) => { setIsDialogOpen(open); if (!open) resetForm(); }}>
           <DialogTrigger asChild>
-            <Button data-testid="button-create-sequence" disabled={!canSend}>
+            <Button className="shrink-0" data-testid="button-create-sequence" disabled={!canSend}>
               <Plus className="w-4 h-4 mr-2" />
               Create Sequence
             </Button>

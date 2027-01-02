@@ -25,11 +25,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { QueryErrorState } from "@/components/query-error-state";
 import { DataProvenanceChip } from "@/components/data-provenance-chip";
+import { SourceMiss } from "@/components/parcels/source-miss";
 import { RequiredDisclaimer } from "@/components/required-disclaimer";
 import { emitMarketingTouch, getAnonymousId } from "@/lib/marketing-touch";
 import { capturePendingParcel } from "@/lib/acquisition-utm";
 import { trackEvent } from "@/lib/analytics";
 import type { PublicLcs, PublicReportFacts } from "@shared/schema";
+import { couldNotReachText } from "@shared/parcel/lookupMiss";
+import { stateCodeOf } from "@shared/leads/parcelState";
 import type { PublicLandFacts } from "@shared/landData/publicFactText";
 import { LandFactsSection } from "@/components/public-land/LandFactsSection";
 import { formatDate } from "@/lib/format";
@@ -52,7 +55,7 @@ interface ReportDto {
 // `land`: RangeMeridian's own accuracy-gated facts when it keeps this parcel (W3).
 type ReportResponse =
   | { found: true; generated: boolean; path: string; report: ReportDto; land?: PublicLandFacts | null }
-  | { found: false; reason: "no_free_source" | "daily_capacity"; message: string; land?: PublicLandFacts | null };
+  | { found: false; reason: "no_free_source" | "source_unreachable" | "daily_capacity"; message: string; land?: PublicLandFacts | null };
 
 async function fetchReport(
   state: string,
@@ -84,6 +87,11 @@ async function fetchReport(
     throw new Error(`Report request failed (${res.status})`);
   }
   return (await res.json()) as ReportResponse;
+}
+
+/** The two-letter code in a link, also when the link spells the state out ("texas", "new-mexico"). */
+function stateCodeInLink(raw: string): string | null {
+  return stateCodeOf(raw.replace(/[-_+]/g, " ")) ?? (/^[a-z]{2}$/i.test(raw) ? raw : null);
 }
 
 // ─── Fact tile metadata (same vocabulary as /tools/parcel-check) ────────────
@@ -186,6 +194,7 @@ function ScoreHero({ report, onShare, shared }: {
   shared: boolean;
 }) {
   const lcs = report.lcs;
+  const waitingOn = lcs.waitingOn ?? [];
   return (
     <div className="rounded-lg border border-border bg-card p-6" data-testid="report-score-hero">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -203,11 +212,16 @@ function ScoreHero({ report, onShare, shared }: {
             </p>
           ) : (
             <p className="mt-2 text-2xl font-semibold text-muted-foreground">
-              Not yet scorable from free data
+              {waitingOn.length > 0 ? "No score right now" : "Not yet scorable from free data"}
+            </p>
+          )}
+          {waitingOn.length > 0 && (
+            <p className="mt-3 max-w-xl text-sm text-foreground" data-testid="report-score-waiting">
+              {couldNotReachText(...waitingOn)} We don't show a score that leaves it out.
             </p>
           )}
           <p className="mt-3 max-w-xl text-sm text-muted-foreground">
-            Scored from {lcs.scoredDimensions} of {lcs.totalDimensions} dimensions —
+            {waitingOn.length > 0 ? "So far, scored from" : "Scored from"} {lcs.scoredDimensions} of {lcs.totalDimensions} dimensions —
             based on {weightCoveredPct(lcs)}% of scoring weight (government-data
             dimensions only). The full Land Credit Score runs inside RangeMeridian, where
             paid county and market data fills the locked dimensions.
@@ -269,6 +283,19 @@ function DimensionRow({ dim }: { dim: PublicLcs["dimensions"][number] }) {
       </div>
     );
   }
+  if (dim.waitingOn?.length) {
+    return (
+      <div
+        className="rounded-lg border border-dashed border-border bg-muted/30 p-4"
+        data-testid={`report-dimension-${dim.key}`}
+      >
+        <h3 className="text-sm font-semibold text-muted-foreground">{dim.label}</h3>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Weight {dim.weight}% · not scored. {couldNotReachText(...dim.waitingOn)}
+        </p>
+      </div>
+    );
+  }
   return (
     <div
       className="rounded-lg border border-dashed border-border bg-muted/30 p-4"
@@ -296,15 +323,16 @@ function DimensionRow({ dim }: { dim: PublicLcs["dimensions"][number] }) {
 export default function PublicParcelReportPage() {
   const params = useParams<{ state: string; county: string; apn: string }>();
   const state = params.state ?? "";
+  const stateCode = stateCodeInLink(state);
   const county = params.county ?? "";
   const apn = params.apn ?? "";
   const sidRef = useRef<string>(getAnonymousId());
   const [shared, setShared] = useState(false);
 
   const query = useQuery({
-    queryKey: ["public-parcel-report", state, county, apn],
-    queryFn: () => fetchReport(state, county, apn, sidRef.current),
-    enabled: state.length === 2 && county.length > 0 && apn.length > 0,
+    queryKey: ["public-parcel-report", stateCode, county, apn],
+    queryFn: () => fetchReport(stateCode ?? "", county, apn, sidRef.current),
+    enabled: stateCode !== null && county.length > 0 && apn.length > 0,
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
@@ -418,6 +446,21 @@ export default function PublicParcelReportPage() {
       </header>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-12">
+        {stateCode === null && (
+          <EmptyState
+            icon={MapPin}
+            headline="We don't recognize the state in this link"
+            subtitle="Check that it starts with a state, such as /p/tx/, then the county name and the parcel number (APN)."
+            cta={{
+              label: "Check a parcel by address instead",
+              href: "/tools/parcel-check",
+              "data-testid": "report-bad-link-cta",
+            }}
+            actionIcon={null}
+            testId="report-bad-link"
+          />
+        )}
+
         {query.isLoading && (
           <div className="space-y-6" data-testid="report-loading">
             <Skeleton className="h-8 w-2/3 max-w-md" />
@@ -462,7 +505,9 @@ export default function PublicParcelReportPage() {
             headline={
               data.reason === "daily_capacity"
                 ? "New reports are at capacity right now"
-                : "No free data covers this parcel yet"
+                : data.reason === "source_unreachable"
+                  ? "We can't show this parcel right now"
+                  : "No free data covers this parcel yet"
             }
             subtitle={data.message}
             cta={{
@@ -497,6 +542,8 @@ export default function PublicParcelReportPage() {
                 >
                   Data retrieved {formatDate(report.refreshedAt)} — retrieval date
                   only; federal sources don't publish an effective date.
+                  {report.facts.categories.some((c) => c.available && c.miss === "unreachable") &&
+                    " A reading from an earlier day shows its own date."}
                 </p>
               )}
             </div>
@@ -573,25 +620,21 @@ export default function PublicParcelReportPage() {
                         <h3 className="text-sm font-semibold text-foreground">{meta.label}</h3>
                         <span className="text-micro text-muted-foreground">{meta.blurb}</span>
                       </div>
-                      {summary ? (
-                        <>
-                          <p className="mt-2 text-lg font-medium text-foreground leading-tight">
-                            {summary.headline}
-                          </p>
-                          {summary.detail && (
-                            <p className="mt-0.5 text-sm text-muted-foreground">
-                              {summary.detail}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <p className="mt-2 text-sm text-muted-foreground italic">
-                          No data at this point.{" "}
-                          {cat.source
-                            ? `${cat.source} returned no record here.`
-                            : "Source unavailable for this location."}
+                      {summary && (
+                        <p className="mt-2 text-lg font-medium text-foreground leading-tight">
+                          {summary.headline}
                         </p>
                       )}
+                      {summary?.detail && (
+                        <p className="mt-0.5 text-sm text-muted-foreground">{summary.detail}</p>
+                      )}
+                      <SourceMiss
+                        source={cat.source}
+                        miss={cat.miss}
+                        retrievedAt={cat.retrievedAt}
+                        hasValue={summary !== null}
+                        available={cat.available}
+                      />
                       <div className="mt-3">
                         <DataProvenanceChip
                           source={cat.source}
