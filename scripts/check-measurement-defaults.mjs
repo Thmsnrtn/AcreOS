@@ -287,9 +287,6 @@ const BASELINE = new Set([
   "server/services/priceOptimizer.ts::price * 1.05",
 
   "server/ai/validators.ts::parsed.data.confidence ?? 0.7",
-  "server/jobs/landCreditScoreRecalculation.ts::f.environmental.score ?? 50",
-  "server/jobs/landCreditScoreRecalculation.ts::f.legal.score ?? 50",
-  "server/jobs/landCreditScoreRecalculation.ts::f.market.score ?? 50",
   "server/routes-deals.ts::offerData.closingDays ?? 30",
   "server/routes-deals.ts::offerData.offerExpirationDays ?? 10",
   "server/routes-founder-now.ts::row.urgencyScore ?? 50",

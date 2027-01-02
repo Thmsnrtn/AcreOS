@@ -19,7 +19,8 @@ vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.
 vi.mock("../../server/auth", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAuthenticated: (req: Record<string, any>, _res: unknown, next: () => void) => {
-    req.user = { id: req.headers["x-test-user"], email: req.headers["x-test-email"] };
+    const [firstName, lastName] = String(req.headers["x-test-name"] ?? "Ann Owner").split(" ");
+    req.user = { id: req.headers["x-test-user"], email: req.headers["x-test-email"], firstName, lastName };
     next();
   },
 }));
@@ -228,6 +229,95 @@ describe.runIf(realDbAvailable)("a document comes back from signing — real dat
       expect((await sign(x.links[0], x.id)).body.allSigned).toBe(true);
     });
 
+    /** Out to a seller with an email and to one signer listed by name alone. */
+    async function outByName(name: string) {
+      const x = await outForSignature();
+      const { db, s, eq } = await tables();
+      const [row] = await db.select().from(s.generatedDocuments).where(eq(s.generatedDocuments.id, x.id));
+      const signers = (row.signers as Array<{ role: string }>).map((p) => (p.role === "buyer" ? { ...p, name } : p));
+      await db.update(s.generatedDocuments).set({ signers } as never).where(eq(s.generatedDocuments.id, x.id));
+      return x;
+    }
+    const signAs = (documentId: number, signerName: string) =>
+      request(app).post("/api/signatures").set("x-test-user", OWNER).set("x-test-email", EMAIL)
+        .send({ documentId, signerName, signerEmail: EMAIL, signatureData: "data:,x", signatureType: "typed" });
+
+    it("counts for your own name, your company's and its filing name, and for no other name", async () => {
+      const { db, s, eq } = await tables();
+      await db.update(s.organizations).set({ legalEntityName: "Test Org Holdings LLC" }).where(eq(s.organizations.id, orgId));
+      for (const name of ["Ann Owner", "ANN OWNER", tag, "Test Org Holdings LLC"]) {
+        const x = await outByName(name);
+        expect((await signAs(x.id, ` ${name.toUpperCase()} `)).status, name).toBe(200);
+        expect((await sign(x.links[0], x.id)).body.allSigned, name).toBe(true);
+      }
+      const x = await outByName("Bob Buyer");
+      const r = await signAs(x.id, "Bob Buyer");
+      expect([r.status, r.body.message]).toEqual([403, "Bob Buyer is listed without an email, and that isn't your name or your company's. Send them a signing link instead."]);
+      expect(await signaturesOn(x.id)).toHaveLength(0);
+      expect(await statusOf(x.id)).toBe("pending_signature");
+    });
+
+    it("never counts for a second signer whose name you gave", async () => {
+      const x = await outToMe();
+      const { db, s, eq } = await tables();
+      const [row] = await db.select().from(s.generatedDocuments).where(eq(s.generatedDocuments.id, x.id));
+      const signers = [...(row.signers as object[]), { id: "w", name: "Will Witness", role: "witness" }];
+      await db.update(s.generatedDocuments).set({ signers } as never).where(eq(s.generatedDocuments.id, x.id));
+      expect((await signAs(x.id, "Will Witness")).status).toBe(403);
+      expect(await signaturesOn(x.id)).toHaveLength(0);
+      expect((await signMine(x.id)).status).toBe(200);
+      expect((await sign(x.links[0], x.id)).body.allSigned, "Will has not signed").toBe(false);
+    });
+
+    it("a name that isn't on the list is refused before anything is saved, and the right one still signs", async () => {
+      const x = await outByName("Ann Owner");
+      const r = await signAs(x.id, "A. Owner");
+      expect([r.status, r.body.message]).toEqual([409, "A. Owner isn't on this document's list of signers. Sign with your name as it is listed."]);
+      expect(await signaturesOn(x.id)).toHaveLength(0);
+      expect((await signAs(x.id, "Ann Owner")).status).toBe(200);
+    });
+
+    it("signed by link already: the app doesn't save a second one", async () => {
+      const x = await outByName("Ann Owner");
+      expect((await sign(x.links[1], x.id)).status).toBe(200);
+      const r = await signAs(x.id, "Ann Owner");
+      expect([r.status, r.body.message]).toEqual([409, "Ann Owner has already signed this document."]);
+      expect(await signaturesOn(x.id)).toHaveLength(1);
+    });
+
+    it("knows your email whatever its letters' case", async () => {
+      const x = await outToMe();
+      const loud = (e: string) => request(app).post("/api/signatures").set("x-test-user", OWNER).set("x-test-email", e)
+        .send({ documentId: x.id, signerName: "Ann Owner", signerEmail: e, signatureData: "data:,x", signatureType: "typed" });
+      expect((await loud("Ann@Example.com")).status).toBe(200);
+      const again = await loud(EMAIL);
+      expect([again.status, again.body.message]).toEqual([409, "You have already signed this document."]);
+    });
+
+    it("counts once when the signer is listed by name, with no email", async () => {
+      const x = await outByName(tag);
+      const mine = () => request(app).post("/api/signatures").set("x-test-user", OWNER).set("x-test-email", EMAIL)
+        .send({ documentId: x.id, signerName: tag, signerEmail: EMAIL, signatureData: "data:,x", signatureType: "typed" });
+      expect((await mine()).status).toBe(200);
+      const again = await mine();
+      expect([again.status, again.body.message]).toEqual([409, "You have already signed this document."]);
+      expect(await signaturesOn(x.id)).toHaveLength(1);
+      expect((await sign(x.links[0], x.id)).body.allSigned).toBe(true);
+    });
+
+    it("isn't taken once everyone listed has signed, and the day it was completed stays", async () => {
+      const x = await outForSignature();
+      for (const l of x.links) expect((await sign(l, x.id)).status).toBe(200);
+      const { db, s, eq } = await tables();
+      const completed = async () => (await db.select({ at: s.generatedDocuments.completedAt }).from(s.generatedDocuments).where(eq(s.generatedDocuments.id, x.id)))[0].at;
+      const day = await completed();
+      expect(day).toBeInstanceOf(Date);
+      const late = await signMine(x.id);
+      expect([late.status, late.body.message]).toEqual([409, "Everyone has already signed this document."]);
+      expect(await completed()).toEqual(day);
+      expect(await signaturesOn(x.id)).toHaveLength(2);
+    });
+
     it("can't finish a half-signed document that was taken back", async () => {
       const x = await outToMe();
       expect((await sign(x.links[0], x.id)).status).toBe(200);
@@ -244,6 +334,15 @@ describe.runIf(realDbAvailable)("a document comes back from signing — real dat
       const r = await whileHeld((tx) => withdrawFromSigning(tx, orgId, x.id), () => signMine(x.id));
       expect([r.status, r.body.message]).toEqual([409, "This document is cancelled, so it can't be signed."]);
       expect(await statusOf(x.id)).toBe("cancelled");
+    });
+
+    it("can't sign one that was filed away", async () => {
+      const x = await outToMe();
+      const { db, s, eq } = await tables();
+      await db.update(s.generatedDocuments).set({ status: "archived" }).where(eq(s.generatedDocuments.id, x.id));
+      const r = await signMine(x.id);
+      expect([r.status, r.body.message]).toEqual([409, "This document is archived, so it can't be signed."]);
+      expect(await signaturesOn(x.id)).toHaveLength(0);
     });
   });
 

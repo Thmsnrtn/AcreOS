@@ -51,6 +51,18 @@ vi.mock("../../server/services/paxControls", async (importOriginal) => {
 vi.mock("../../server/services/workflow-engine", () => ({
   workflowEngine: { executeWorkflow: vi.fn(async () => ({})) },
 }));
+// What a run counts, costs and is refused for is proved on a real database in
+// scheduledPromptsMeetTheLimits.realdb.test.ts. Here every run may start.
+vi.mock("../../server/services/scheduledPromptStops", () => ({
+  startScheduledTurn: vi.fn(async () => {
+    const message = { delivered: false, received: () => (message.delivered = true), settle: vi.fn(async () => undefined) };
+    return { ok: true, message, charge: {} };
+  }),
+  promptPersonLeft: vi.fn(async () => false),
+  limitFromTurnError: vi.fn(() => null),
+}));
+vi.mock("../../server/services/paxPromptScreen", () => ({ screenPaxPrompt: vi.fn(async () => ({ allowed: true })) }));
+vi.mock("../../server/services/paxTurnFunding", () => ({ settlePaxTurn: vi.fn(async () => undefined) }));
 vi.mock("../../server/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

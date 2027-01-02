@@ -159,7 +159,7 @@ export const CUSTOMER_CHANGELOG: CustomerChangelogEntry[] = [
         type: "added",
         title: "Founder's monthly letter",
         body:
-          "Each month you'll receive a personalized brief from Pax — portfolio delta, what worked, what didn't, and one recommended next move. Visit /my-letter to read the latest issue.",
+          "Each month you'll receive a personalized brief from Pax — portfolio delta, what worked, what didn't, and one recommended next move. It comes by email on the 1st. Settings, Notifications turns it off.",
       },
       {
         type: "improved",

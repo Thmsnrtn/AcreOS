@@ -264,6 +264,9 @@ async function counterpartySigns(signer = BUYER) {
 }
 
 async function operatorSignsOwn() {
+  // Only a listed signer can sign in the app (2027-01-01).
+  const [doc] = H.tables.generated_documents;
+  doc.signers = [...doc.signers, { id: "s-0", name: "Olive Operator", email: H.OPERATOR_EMAIL, role: "seller", order: 0 }];
   const res = await request(app).post("/api/signatures").send({
     documentId: DOC_ID,
     signerName: "Olive Operator",

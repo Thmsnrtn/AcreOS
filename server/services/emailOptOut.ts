@@ -8,12 +8,13 @@
  * (founder decision 2026-10-20).
  */
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { activityEvents, leads, type InsertActivityEvent, type Lead } from "@shared/schema";
+import { activityEvents, leads, teamMembers, type InsertActivityEvent, type Lead } from "@shared/schema";
 import { users } from "@shared/models/auth";
 import { db } from "../db";
 import { clock } from "../utils/clock";
 import { logger } from "../utils/logger";
 import { suppress } from "./emailSuppressions";
+import { notificationPrefsService } from "./notificationPreferences";
 import { markTokenUsed, resolveToken } from "./unsubscribeTokens";
 
 interface EmailOptOut {
@@ -128,17 +129,43 @@ export async function recordEmailedStop(reply: {
  * program's own button, or an email to the unsubscribe address. Null when there
  * is no such code. A failed write throws and leaves the code unused, so the next
  * try records it.
+ *
+ * A code that names one email turns off that switch in Settings and nothing
+ * else. It is never used up: they may turn the switch back on, and an older
+ * email's link must still work then.
  */
 export async function honourUnsubscribeToken(
   token: string,
   request: Pick<EmailOptOut, "reason" | "how" | "messageId">,
-): Promise<{ email: string; organizationId: number | null } | null> {
+): Promise<{ email: string; organizationId: number | null; switchedOff: string | null } | null> {
   const resolved = await resolveToken(token);
   if (!resolved) return null;
-  const { email, organizationId, alreadyUsed } = resolved;
+  const { email, organizationId, alreadyUsed, notificationEvent } = resolved;
+  if (notificationEvent) {
+    await turnOffEmailSwitch(email, organizationId, notificationEvent);
+    return { email, organizationId, switchedOff: notificationEvent };
+  }
   if (!alreadyUsed) {
     await recordEmailOptOut({ ...request, emails: [email], organizationId });
     await markTokenUsed(token);
   }
-  return { email, organizationId };
+  return { email, organizationId, switchedOff: null };
+}
+
+/** The accounts that get email at this address: signed up with it, or on this team under it. */
+async function turnOffEmailSwitch(email: string, organizationId: number | null, eventId: string): Promise<void> {
+  const accounts = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`);
+  const members =
+    organizationId === null
+      ? []
+      : await db
+          .select({ id: teamMembers.userId })
+          .from(teamMembers)
+          .where(and(eq(teamMembers.organizationId, organizationId), sql`lower(${teamMembers.email}) = ${email}`));
+  for (const userId of new Set([...accounts, ...members].map((p) => p.id))) {
+    const { overrides } = await notificationPrefsService.getPreferences(userId, organizationId ?? 0);
+    await notificationPrefsService.updatePreferences(userId, organizationId ?? 0, {
+      overrides: { ...overrides, [eventId]: { ...overrides[eventId], email: false } },
+    });
+  }
 }

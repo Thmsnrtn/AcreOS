@@ -159,15 +159,10 @@ function buildCountySchema(content: CountyLearnContent, canonicalUrl: string) {
     itemListElement: [
       { "@type": "ListItem", position: 1, name: "RangeMeridian", item: SITE_URL },
       { "@type": "ListItem", position: 2, name: "Learn", item: `${SITE_URL}/learn` },
+      // No crumb for the state: there is no page that lists a state's counties.
       {
         "@type": "ListItem",
         position: 3,
-        name: content.stateName,
-        item: `${SITE_URL}/learn/county/${content.stateSlug}`,
-      },
-      {
-        "@type": "ListItem",
-        position: 4,
         name: `${content.countyName} County`,
         item: canonicalUrl,
       },

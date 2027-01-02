@@ -673,12 +673,23 @@ describe("background AI jobs follow the rule and their spend counts", () => {
 
 /** file::owner → how many reservePaxTurn calls sit there. */
 const RESERVATION_SITES: Record<string, number> = {
-  "server/routes-ai.ts::registerAIRoutes": 2,
+  "server/services/paxTurnStart.ts::startPaxTurn": 1,
   "server/routes-deals.ts::registerDealRoutes": 1,
   "server/routes-realtime.ts::<module>": 1,
   "server/routes-leads.ts::registerLeadRoutes": 1,
   "server/services/campaignOptimizer.ts::processOrganizationCampaigns": 1,
   "server/services/leadNurturer.ts::processLeadsForOrg": 1,
+};
+/** Hands the charge to its caller, so the caller settles it. Each is found by its name below. */
+const HANDS_ON = new Map([
+  ["server/services/paxTurnStart.ts::startPaxTurn", "startPaxTurn"],
+  ["server/services/scheduledPromptStops.ts::startScheduledTurn", "startScheduledTurn"],
+]);
+/** function → how many times it is called: every caller settles, or hands on again. */
+const HANDED_ON_TO: Record<string, number> = {
+  "server/routes-ai.ts::registerAIRoutes": 2,
+  "server/services/scheduledPromptStops.ts::startScheduledTurn": 1,
+  "server/services/task-runner.ts::runPromptTask": 1,
 };
 const CHARGE_HELPER = "server/services/paxTurnFunding.ts";
 
@@ -750,13 +761,23 @@ function reservationIsDecided(call: ts.CallExpression, sf: ts.SourceFile): { dec
 
 function scan(file: string, text: string) {
   const sf = parseSource(file, text);
-  const out = { charges: [] as Array<{ site: string; guarded: boolean }>, records: [] as string[], reservations: [] as Array<{ site: string; decided: boolean; settles: boolean }> };
+  const out = { charges: [] as Array<{ site: string; guarded: boolean }>, records: [] as string[], reservations: [] as Array<{ site: string; decided: boolean; settles: boolean }>, handedOn: [] as Array<{ site: string; settles: boolean }> };
   const visit = (n: ts.Node) => {
     if (ts.isCallExpression(n)) {
       const kind = isAiChatChargeOrRecord(n);
       const site = `${file}::${ownerFunctionName(n)}`;
       if (kind === "charge") out.charges.push({ site, guarded: guardedByCreditLane(n, sf) });
       if (kind === "record") out.records.push(site);
+      if ([...HANDS_ON.values()].includes(calleeName(n))) {
+        let settles = false;
+        const look = (m: ts.Node) => {
+          if (ts.isCallExpression(m) && calleeName(m) === "settlePaxTurn") settles = true;
+          ts.forEachChild(m, look);
+        };
+        const fn = enclosingFunction(n);
+        if (fn) look(fn);
+        out.handedOn.push({ site, settles });
+      }
       if (calleeName(n) === "reservePaxTurn") out.reservations.push({ site, ...reservationIsDecided(n, sf) });
     }
     ts.forEachChild(n, visit);
@@ -789,10 +810,12 @@ describe("every ai_chat charge is the one helper, and only on the credit lane", 
     const charges: Array<{ site: string; guarded: boolean }> = [];
     const records: string[] = [];
     const reservations = new Map<string, Array<{ decided: boolean; settles: boolean }>>();
+    const handedOn: Array<{ site: string; settles: boolean }> = [];
     for (const f of files) {
       const r = scan(rel(f), fs.readFileSync(f, "utf8"));
       charges.push(...r.charges);
       records.push(...r.records);
+      handedOn.push(...r.handedOn);
       for (const x of r.reservations) reservations.set(x.site, [...(reservations.get(x.site) ?? []), x]);
     }
     // Charges: only the helper, and only past its credit-lane guard.
@@ -809,16 +832,27 @@ describe("every ai_chat charge is the one helper, and only on the credit lane", 
       expect(got.length, `${site}: registered reservation not found (vacuity)`).toBe(count);
       for (const r of got) {
         expect(r.decided, `${site}: the lane is not paxTurnFunding's answer`).toBe(true);
-        expect(r.settles, `${site}: a reservation that is never settled`).toBe(true);
+        if (!HANDS_ON.has(site)) expect(r.settles, `${site}: a reservation that is never settled`).toBe(true);
       }
     }
+    const callers: Record<string, number> = {};
+    for (const h of handedOn) {
+      callers[h.site] = (callers[h.site] ?? 0) + 1;
+      if (!HANDS_ON.has(h.site)) expect(h.settles, `${h.site}: a charge it was handed is never settled`).toBe(true);
+    }
+    expect(callers, "a new caller that is handed a charge: settle it, then list it").toEqual(HANDED_ON_TO);
   });
 
   it("every route that marks a Pax turn mounts the per-request scope (run, never enterWith)", () => {
     const files = listServerSources().map((f) => ({ rel: rel(f), src: stripComments(fs.readFileSync(f, "utf8")) }));
     const marking = files.filter((f) => /markTurn:\s*true/.test(f.src)).map((f) => f.rel).sort();
-    expect(marking).toEqual(["server/routes-ai.ts", "server/routes-deals.ts", "server/routes-leads.ts", "server/routes-realtime.ts"]);
-    for (const f of files.filter((x) => marking.includes(x.rel))) {
+    const SHARED_START = "server/services/paxTurnStart.ts";
+    expect(marking).toEqual(["server/routes-deals.ts", "server/routes-leads.ts", "server/routes-realtime.ts", SHARED_START]);
+    // The shared start marks the turn inside its caller's scope: one mount for each call.
+    const chat = files.find((f) => f.rel === "server/routes-ai.ts")!.src;
+    expect(chat.match(/\bpaxTurnScope\(\)/g)?.length).toBe(chat.match(/\bstartPaxTurn\(/g)?.length);
+    expect(files.find((f) => f.rel === "server/services/task-runner.ts")!.src).toMatch(/inPaxTurnScope\(\(\) => this\.runPromptTask\(/);
+    for (const f of files.filter((x) => marking.includes(x.rel) && x.rel !== SHARED_START)) {
       const marks = f.src.match(/markTurn:\s*true/g)!.length;
       const scopes = f.src.match(/\bpaxTurnScope\(\)/g)?.length ?? 0;
       expect(scopes, `${f.rel}: ${marks} marked reservation(s), ${scopes} scope mount(s)`).toBeGreaterThanOrEqual(marks);

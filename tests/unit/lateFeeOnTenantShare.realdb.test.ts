@@ -115,6 +115,33 @@ describe.runIf(realDbAvailable)("a late fee on rent a housing authority pays par
     expect(await read(charge), "once").toMatchObject({ status: "already_charged", proposedFeeCents: 0 });
   });
 
+  it("is a percentage of the rent for the month that is late, after an increase and after a decrease", async () => {
+    const unsplit: Split = { hapPortionCents: null, tenantPortionCents: null };
+    const { id, charges } = await makeLease({ isSection8: false }, unsplit, ["2026-01-01", "2026-03-01", "2026-05-01"]);
+    await db.insert(schema.leaseRentSchedule).values([
+      { organizationId: orgId, leaseId: id, effectiveMonth: "2026-03-01", stepType: "fixed_amount", amountCents: 120_000 },
+      { organizationId: orgId, leaseId: id, effectiveMonth: "2026-05-01", stepType: "fixed_amount", amountCents: 80_000 },
+    ] as never);
+    const fees = [];
+    for (const [i, c] of charges.entries()) {
+      // What each month was billed at.
+      await db.update(schema.rentCharges).set({ amountCents: [100_000, 120_000, 80_000][i] }).where(orm.eq(schema.rentCharges.id, c));
+      fees.push((await everywhere(c)).proposedFeeCents);
+    }
+    expect(fees).toEqual([10_000, 12_000, 8_000]);
+  });
+
+  it("is never more than a percentage of what was billed, when an increase is added for a month already charged", async () => {
+    const unsplit: Split = { hapPortionCents: null, tenantPortionCents: null };
+    const { id, charges } = await makeLease({ isSection8: false }, unsplit, ["2026-06-01", "2026-07-01"]);
+    await db.update(schema.rentCharges).set({ chargeType: "cam" }).where(orm.eq(schema.rentCharges.id, charges[1]));
+    const added = await as(request(app).post(`/api/leases/${id}/rent-schedule`)).send({ effectiveMonth: "2026-06-01", stepType: "fixed_amount", amountCents: 150_000 });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect((await everywhere(charges[0])).proposedFeeCents).toBe(10_000); // of the $1,000 billed, not $1,500
+    // What is billed on any other kind of charge is not that month's rent.
+    expect((await everywhere(charges[1])).proposedFeeCents).toBe(15_000);
+  });
+
   it("is not raised when only the housing authority's money is owed", async () => {
     const { id, charge } = await makeLease();
     await pay(id, 30_000, "tenant");
@@ -190,6 +217,15 @@ describe.runIf(realDbAvailable)("a late fee on rent a housing authority pays par
       const res = await propose(charge);
       expect(res.body.proposal.lateFeeCents).toBe(2_000);
       expect(res.body.charge).toMatchObject({ balanceCents: 90_000, tenantUnpaidCents: 20_000 });
+    });
+
+    it("never of more than the charge still owes", async () => {
+      // The authority paid $950, so $50 is left on a charge whose $300 share the tenant hasn't paid.
+      const { id, charge } = await makeLease(pct);
+      await pay(id, 95_000, "hap");
+      const res = await propose(charge);
+      expect(res.body.charge).toMatchObject({ balanceCents: 5_000, tenantUnpaidCents: 5_000 });
+      expect(res.body.proposal.lateFeeCents).toBe(500);
     });
 
     it("gives none, and says why, when that share is paid or was never recorded; a flat fee included", async () => {

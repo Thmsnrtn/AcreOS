@@ -20,7 +20,7 @@ import {
   unverifiedDisclosureMessage,
 } from "./services/disclosureRegistry";
 import { idempotencyMiddleware } from "./middleware/idempotency";
-import { loadSigningProgress, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
+import { loadSigningProgress, ownSignatureRefusal, statusPatchFor, type RosterSigner } from "./services/esign/signingProgress";
 import { mirrorAssignmentsForDocument } from "./services/wholesale/assignmentSigningMirror";
 import { withdrawFromSigning } from "./services/esign/withdrawFromSigning";
 import {
@@ -1330,10 +1330,22 @@ export function registerDocSystemRoutes(app: Express): void {
         }
         const roster = (held?.signers || []) as RosterSigner[];
         if (held) {
+          // Read from the signatures: a signer can be listed by name with no
+          // email, and then the roster has nothing to compare with the account.
+          const mine = (await storage.getSignatures(org.id, held.id, tx)).some((x) => x.signerEmail?.trim().toLowerCase() === sessionEmail);
           const before = await loadSigningProgress(org.id, held.id, roster, tx);
-          if (before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
+          if (mine || before.perSigner.some((p) => p.signed && p.signer.email?.trim().toLowerCase() === sessionEmail)) {
             return void Errors.conflict(res, "You have already signed this document.");
           }
+          // The day it was completed is the day the last of them signed.
+          if (before.allSigned) return void Errors.conflict(res, "Everyone has already signed this document.");
+          const refusal = ownSignatureRefusal(before, {
+            email: sessionEmail,
+            signerName: String(signerName),
+            ownNames: [[sessionUser?.firstName, sessionUser?.lastName].filter(Boolean).join(" "), org.name, org.legalEntityName],
+          });
+          if (refusal?.code === "someone_else") return void Errors.forbidden(res, refusal.message);
+          if (refusal) return void Errors.conflict(res, refusal.message);
         }
 
         const signature = await storage.createSignature({

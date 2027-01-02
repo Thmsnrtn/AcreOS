@@ -59,6 +59,7 @@ function seams(used: Partial<Record<PaxLimitKind, number>>) {
     return used[kind] ?? 0;
   };
   const s: PaxUsageSeams = {
+    isWaiting: async () => false, // the waiting ask itself is judged on a real database: measuredOrNot.realdb.test.ts
     asksSince: mk("asks"),
     browseSince: mk("browse"),
     batchRowsSince: mk("batchRows"),

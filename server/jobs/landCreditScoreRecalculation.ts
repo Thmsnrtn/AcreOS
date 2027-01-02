@@ -1,18 +1,11 @@
 /**
  * Land Credit Score Recalculation Job
  *
- * Periodically refreshes LandCredit scores for properties whose scores are
- * stale (> 30 days old) or where underlying market data has changed
- * significantly (proxied by deals closed in the same county recently).
+ * Scores again, once a month, every property that has a score, so a score
+ * follows the soil, flood, zoning and price on the property's record. A
+ * property nobody has scored is left alone.
  *
- * Workflow:
- *   1. Identify stale / data-changed properties.
- *   2. Recalculate scores using the landCredit service.
- *   3. Store new scores in landCreditScores table.
- *   4. Alert if a score drops by > 10 points relative to the prior score.
- *   5. Log recalculation events for audit trail via backgroundJobs.
- *
- * Scheduled daily at 3 AM UTC via BullMQ repeatable job.
+ * Runs daily under the scheduler's job lock (landCreditScoreRecalcJob.ts).
  */
 
 import { Job } from "bullmq";
@@ -22,9 +15,11 @@ import {
   landCreditScores,
   backgroundJobs,
 } from "@shared/schema";
-import { eq, and, lt, desc, sql } from "drizzle-orm";
-import { subDays, addDays } from "date-fns";
-import { landCredit, LCS_METHODOLOGY_VERSION } from "../services/landCredit";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { subDays } from "date-fns";
+import { landCredit, lcsCreditScale } from "../services/landCredit";
+import { liveProperty } from "../storage/liveBook";
+import { unscopedForPlatformOps } from "../utils/orgScopedDb";
 import { logger } from "../utils/logger";
 import { clock } from "../utils/clock";
 
@@ -32,99 +27,40 @@ import { clock } from "../utils/clock";
 const STALE_DAYS = 30;           // Recalculate scores older than this
 const SCORE_DROP_ALERT_THRESHOLD = 10; // Alert when score drops by this many points
 
-// ---------------------------------------------------------------------------
-// Find properties with stale scores
-// ---------------------------------------------------------------------------
-
-async function findStaleProperties(): Promise<any[]> {
-  const cutoff = subDays(clock.now(), STALE_DAYS);
-
-  // Properties with a score older than cutoff, or with no score at all
-  const allActiveProperties = await db
-    .select()
-    .from(properties)
-    .where(eq(properties.status, "active"));
-
-  const stale: any[] = [];
-
-  for (const property of allActiveProperties) {
-    const [latestScore] = await db
-      .select()
-      .from(landCreditScores)
-      .where(eq(landCreditScores.propertyId, property.id))
-      .orderBy(desc(landCreditScores.createdAt))
-      .limit(1);
-
-    if (!latestScore || !latestScore.createdAt || new Date(latestScore.createdAt) < cutoff) {
-      stale.push({ property, priorScore: latestScore || null });
-    }
-  }
-
-  return stale;
+interface StaleScore {
+  propertyId: number;
+  organizationId: number;
+  /** On the 300–850 scale. */
+  priorScore: number;
 }
 
-// ---------------------------------------------------------------------------
-// Recalculate a single property and persist the new score
-// ---------------------------------------------------------------------------
+/** Each live, unsold property whose latest score is over a month old. */
+async function findStaleProperties(): Promise<StaleScore[]> {
+  const cutoff = subDays(clock.now(), STALE_DAYS);
+  const latest = await unscopedForPlatformOps("monthly re-scoring covers every account's properties")
+    .selectDistinctOn([landCreditScores.propertyId], {
+      propertyId: landCreditScores.propertyId,
+      organizationId: properties.organizationId,
+      overallScore: landCreditScores.overallScore,
+      createdAt: landCreditScores.createdAt,
+    })
+    .from(landCreditScores)
+    .innerJoin(properties, eq(properties.id, landCreditScores.propertyId))
+    .where(and(liveProperty(), ne(properties.status, "sold")))
+    .orderBy(landCreditScores.propertyId, desc(landCreditScores.createdAt), desc(landCreditScores.id));
+  return latest
+    .filter((row) => !row.createdAt || row.createdAt < cutoff)
+    .map((row) => ({ propertyId: row.propertyId, organizationId: row.organizationId, priorScore: lcsCreditScale(row.overallScore) }));
+}
 
-async function recalculateProperty(
-  property: any,
-  priorScore: any | null
-): Promise<{ newScore: number; dropped: boolean; dropAmount: number }> {
-  // Call the landCredit service
-  const scoreResult = await landCredit.calculateCreditScore(property.organizationId, property.id);
-
-  const newOverall = scoreResult.overall;
-  const priorOverall = priorScore?.overallScore ?? newOverall;
-  const dropAmount = priorOverall - newOverall;
-  const dropped = dropAmount > SCORE_DROP_ALERT_THRESHOLD;
-
-  // Map the service's ScoringFactors (0-100 per dimension) onto the
-  // land_credit_scores columns, stamped with the published methodology
-  // version (same stamp calculateCreditScore itself persists).
-  const f = scoreResult.factors;
-  await db.insert(landCreditScores).values({
-    propertyId: property.id,
-    liquidityScore: Math.round(f.financial.factors.liquidity ?? 50),
-    riskScore: Math.round(f.environmental.score ?? 50),
-    developmentPotentialScore: Math.round(f.legal.score ?? 50),
-    marketabilityScore: Math.round(f.market.score ?? 50),
-    overallScore: Math.round(newOverall),
-    grade: scoreResult.grade,
-    // Canonical six-dimension breakdown + legacy display keys (S2a) — same
-    // shape calculateCreditScore persists, so calibration reads both paths.
-    scoreBreakdown: {
-      location: Math.round(f.location.score),
-      physical: Math.round(f.physical.score),
-      legal: Math.round(f.legal.score),
-      financial: Math.round(f.financial.score),
-      environmental: Math.round(f.environmental.score),
-      market: Math.round(f.market.score),
-      factors: {
-        location: { score: Math.round(f.location.score), weight: f.location.weight },
-        physical: { score: Math.round(f.physical.score), weight: f.physical.weight },
-        legal: { score: Math.round(f.legal.score), weight: f.legal.weight },
-        financial: { score: Math.round(f.financial.score), weight: f.financial.weight },
-        environmental: { score: Math.round(f.environmental.score), weight: f.environmental.weight },
-        market: { score: Math.round(f.market.score), weight: f.market.weight },
-      },
-      characteristics: Math.round(f.physical.score),
-      marketDemand: Math.round(f.market.score),
-      economicFactors: Math.round(f.financial.score),
-      timeOnMarket: Math.round(f.market.factors.daysOnMarket),
-      // Honesty contract: measured-vs-assumed per sub-factor, with sources —
-      // additive key, ignored by the calibrator readers.
-      factorProvenance: scoreResult.factorProvenance,
-    },
-    modelVersion: LCS_METHODOLOGY_VERSION,
-    validUntil: addDays(clock.now(), STALE_DAYS),
-  });
-
+/** Score one property again. `calculateCreditScore` saves the new score itself. */
+async function recalculateProperty({ propertyId, organizationId, priorScore }: StaleScore): Promise<{ dropped: boolean }> {
+  const { overall } = await landCredit.calculateCreditScore(String(organizationId), String(propertyId));
+  const dropped = priorScore - overall > SCORE_DROP_ALERT_THRESHOLD;
   if (dropped) {
-    logger.warn(`[LandCreditRecalc] Property ${property.id} score dropped ${dropAmount} points (${priorOverall} → ${newOverall})`);
+    logger.warn(`[LandCreditRecalc] Property ${propertyId} score dropped ${priorScore - overall} points (${priorScore} → ${overall})`);
   }
-
-  return { newScore: newOverall, dropped, dropAmount };
+  return { dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -155,15 +91,15 @@ async function processLandCreditRecalcJob(job: Job): Promise<void> {
     const staleItems = await findStaleProperties();
     logger.info(`[LandCreditRecalc] ${staleItems.length} properties with stale scores`);
 
-    for (const { property, priorScore } of staleItems) {
+    for (const item of staleItems) {
       try {
-        const result = await recalculateProperty(property, priorScore);
+        const result = await recalculateProperty(item);
         totalChecked++;
         totalRecalculated++;
         if (result.dropped) totalDropped++;
       } catch (err: any) {
         totalFailed++;
-        logger.error(`[LandCreditRecalc] Property ${property.id} failed`, err);
+        logger.error(`[LandCreditRecalc] Property ${item.propertyId} failed`, err);
       }
     }
 

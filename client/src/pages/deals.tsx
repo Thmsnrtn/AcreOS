@@ -817,6 +817,11 @@ export default function DealsPage({ embedded = false }: { embedded?: boolean }) 
                         {usd(totalPipelineValue, { noCents: true })}
                       </p>
                     )}
+                    {!aggregatesFailed && !!aggTotals?.openWithoutPriceCount && (
+                      <p className="text-xs text-muted-foreground" data-testid="text-pipeline-without-price">
+                        {plural(aggTotals.openWithoutPriceCount, dealLower, dealsLower)} with no price, not counted
+                      </p>
+                    )}
                   </div>
                 </div>
               </CardContent>

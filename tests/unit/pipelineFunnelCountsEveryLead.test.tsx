@@ -174,6 +174,40 @@ describe("the Pipeline page counts the whole book by the shared vocabulary", () 
     expect(tiles).toContainEqual([dollarsCompact(closedDollars * 100), `${CLOSED_DEAL_STATUSES.length} closed`]);
   });
 
+  // 2027-01-01: the header added agreed prices alone, so a book of offers had no value at all.
+  it("an open deal is worth its agreed price, else its offer, and one with neither is counted", async () => {
+    const kept = dealBook.splice(0);
+    const at = new Date().toISOString();
+    const header = async () => {
+      const page = await renderPage();
+      return {
+        all: text(page.querySelector('[data-testid="pipeline-intelligence-header"]')),
+        tile: [...page.querySelectorAll('[aria-label="Pipeline velocity metrics"] > div')]
+          .map((t) => [...t.querySelectorAll("p")].map(text))
+          .find((lines) => lines[1]?.includes("in pipeline")),
+      };
+    };
+    const offered = (id: number, offerAmount: string | null, acceptedAmount: string | null) =>
+      ({ id, status: "offer_sent", offerAmount, acceptedAmount, updatedAt: at }) as unknown as (typeof dealBook)[number];
+    try {
+      dealBook.push(offered(1, "10000.00", "12000.00"), offered(2, "10000.00", null), offered(3, "10000.00", "0"));
+      const three = await header();
+      expect(three.tile).toEqual(["$32.0K", "in pipeline"]);
+      expect(three.all).toContain("$32.0K pipeline");
+      act(() => root?.unmount());
+      host?.remove();
+      dealBook.push(offered(4, null, null));
+      expect((await header()).tile).toEqual(["$32.0K", "in pipeline, 1 with no price"]);
+      act(() => root?.unmount());
+      host?.remove();
+      dealBook.splice(0, 3);
+      expect((await header()).tile).toEqual(["—", "in pipeline, 1 with no price"]);
+    } finally {
+      dealBook.splice(0);
+      dealBook.push(...kept);
+    }
+  });
+
   // 2026-12-21: a close with no agreed price was summed as $0 without a word.
   it("a closed deal with no price is counted as one, not added as $0 in silence", async () => {
     const closedTile = async () => {

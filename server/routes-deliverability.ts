@@ -266,7 +266,9 @@ export function registerDeliverabilityRoutes(app: Express): void {
       .type("html")
       .send(renderUnsubscribePage({
         ok: true,
-        message: `${resolved.email} has been unsubscribed. You'll no longer receive marketing emails from us.`,
+        message: resolved.switchedOff
+          ? `That email is turned off for ${resolved.email}. Your other emails stay on. You can turn it back on in Settings, under Notifications.`
+          : `${resolved.email} has been unsubscribed. You'll no longer receive marketing emails from us.`,
       }));
   });
 

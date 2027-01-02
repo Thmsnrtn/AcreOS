@@ -783,7 +783,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   getWorkflowRuns(organizationId: number, workflowId: number, limit?: number): Promise<WorkflowRun[]>;
   getWorkflowRun(id: number): Promise<WorkflowRun | undefined>;
   createWorkflowRun(run: InsertWorkflowRun): Promise<WorkflowRun>;
-  updateWorkflowRun(id: number, updates: Partial<InsertWorkflowRun>): Promise<WorkflowRun>;
+  updateWorkflowRun(id: number, updates: Partial<InsertWorkflowRun>, worker?: string): Promise<WorkflowRun | undefined>;
 
   // Borrower Messages
   createBorrowerMessage(data: InsertBorrowerMessage): Promise<BorrowerMessage>;
