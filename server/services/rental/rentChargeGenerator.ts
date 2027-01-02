@@ -17,13 +17,14 @@
  *
  * Partial first/final periods are NOT generated — proration is a lease term
  * AcreOS does not hold, and inventing a convention would overcharge somebody.
- * They come back as `skipped` for the operator to post at the agreed amount.
+ * They come back as `skipped` for the operator to post at the agreed amount
+ * (partMonthCharge.ts).
  *
  * Ledger only. No processor, no collection, no funds movement anywhere in this
  * file (founder ruling "be the rail, not the provider").
  */
 
-import { and, eq, inArray, isNotNull, min, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db";
 import { organizations, properties, rentCharges, rentalLeases } from "@shared/schema";
 import { realLease } from "../onboarding/sampleFilters";
@@ -108,7 +109,13 @@ export async function trackedFromMonths(
   const ledgers = renewed.size === 0 ? [] : await db
     .select({ leaseId: rentCharges.leaseId, first: min(rentCharges.chargedForMonth) })
     .from(rentCharges)
-    .where(and(eq(rentCharges.organizationId, organizationId), inArray(rentCharges.leaseId, [...renewed.keys()])))
+    .innerJoin(rentalLeases, and(eq(rentalLeases.id, rentCharges.leaseId), eq(rentalLeases.organizationId, organizationId)))
+    // A part first month is charged by hand and doesn't say when tracking began (`firstMonthOnLedger`).
+    .where(and(
+      eq(rentCharges.organizationId, organizationId),
+      inArray(rentCharges.leaseId, [...renewed.keys()]),
+      gte(rentCharges.chargedForMonth, rentalLeases.startDate),
+    ))
     .groupBy(rentCharges.leaseId);
   const firstPosted = new Map(ledgers.map((r) => [r.leaseId, r.first]));
 

@@ -21,9 +21,9 @@
  *    partial period whose amount depends on the proration convention written
  *    into the lease (monthly/30ths, actual days, half-month). We do not hold
  *    that term, so we do NOT compute an amount: the partial period comes back
- *    as a `skipped` entry with a reason, for the operator to record at the
- *    agreed figure on their own books (RangeMeridian has no manual-charge route yet). Charging a full month for a half month of tenancy
- *    would be an overcharge we invented.
+ *    as a `skipped` entry with a reason, and the operator charges it at the
+ *    figure they agreed (server/services/rental/partMonthCharge.ts). Charging a
+ *    full month for a half month of tenancy would be an overcharge we invented.
  * 3. NO BACK-FILL BEFORE THE LEDGER'S FIRST MONTH. An imported lease keeps the
  *    seller's start date; the months before the import were never owed to the
  *    buyer, so planning starts at the first month already on the ledger when
@@ -111,6 +111,16 @@ export interface SkippedRentPeriod {
   reason: string;
   /** Machine-readable so the UI can group. */
   code: "partial_first_period" | "partial_final_period" | "already_on_ledger";
+  /** Set on a part month: what the landlord is shown when charging it by hand. */
+  part?: ChargeablePartMonth;
+}
+
+/** A part month with what bounds the amount the landlord types. Never an amount to charge. */
+export interface ChargeablePartMonth extends PartMonth {
+  /** The most it may be charged at: a full month's rent, less what a renewal's other lease charges. */
+  maxCents: number;
+  /** A housing authority pays part, so the split has to be given too. */
+  isSection8: boolean;
 }
 
 export interface RentChargePlan {
@@ -176,10 +186,61 @@ function dueDateForPeriod(monthKey: string, rentDueDayOfMonth: number): string {
   return `${p.y}-${pad2(p.m)}-${pad2(clamped)}`;
 }
 
-/** The earliest month key on a ledger, or null for an empty one. */
-function firstMonthOnLedger(existingMonths: readonly string[]): string | null {
-  return existingMonths.map(monthKeyOf).filter((k): k is string => k !== null).sort()[0] ?? null;
+/**
+ * The earliest whole month on a lease's ledger, or null for none. A part first
+ * month is charged by hand, sometimes long after the fact, so it does not say
+ * where the record begins: counting it would post every month since the lease
+ * started on a tenant who was entered with their real start date.
+ */
+function firstMonthOnLedger(existingMonths: readonly string[], leaseStart: string): string | null {
+  return existingMonths.map(monthKeyOf).filter((k): k is string => k !== null && k >= leaseStart.slice(0, 10)).sort()[0] ?? null;
 }
+
+interface PartMonth {
+  /** YYYY-MM-01. */
+  chargedForMonth: string;
+  code: "partial_first_period" | "partial_final_period";
+  /** The day in that month the lease starts or ends. */
+  leaseDay: string;
+  /** The lease's due day, moved into the days the lease covers. */
+  dueDate: string;
+}
+
+/**
+ * The months a lease covers only part of: the one it starts in after the 1st,
+ * and the one it ends in before the last day. One entry when both are the same
+ * month. The one rule for what the schedule skips and what may be charged by hand.
+ */
+export function partMonthsOf(lease: Pick<LeaseScheduleInput, "startDate" | "endDate" | "rentDueDayOfMonth">): PartMonth[] {
+  const start = parseYmd(lease.startDate);
+  const end = lease.endDate ? parseYmd(lease.endDate) : null;
+  const startKey = monthKeyOf(lease.startDate);
+  const endKey = lease.endDate ? monthKeyOf(lease.endDate) : null;
+  const firstDay = lease.startDate.slice(0, 10);
+  const lastDay = lease.endDate?.slice(0, 10) ?? null;
+  // It ended before it started, so it covers no month at all.
+  if (lastDay !== null && lastDay < firstDay) return [];
+  const dueIn = (key: string) => {
+    const due = dueDateForPeriod(key, lease.rentDueDayOfMonth);
+    const notBefore = due < firstDay ? firstDay : due;
+    return lastDay !== null && notBefore > lastDay ? lastDay : notBefore;
+  };
+  const parts: PartMonth[] = [];
+  if (start && startKey && start.d !== 1) {
+    parts.push({ chargedForMonth: startKey, code: "partial_first_period", leaseDay: firstDay, dueDate: dueIn(startKey) });
+  }
+  if (end && endKey && lastDay && end.d !== daysInMonth(end.y, end.m) && endKey !== parts[0]?.chargedForMonth) {
+    parts.push({ chargedForMonth: endKey, code: "partial_final_period", leaseDay: lastDay, dueDate: dueIn(endKey) });
+  }
+  return parts;
+}
+
+/** How every charge entered for a part month is marked on the ledger (`rent_charges.notes`). */
+export const PART_MONTH_NOTE = "Part month:";
+
+/** Where and how the landlord charges a part month. One wording for every place that says it. */
+export const POST_PART_MONTH_HOW =
+  "To charge the amount the landlord and tenant agreed, open the lease's ledger on the Rent roll and use Post part month.";
 
 /**
  * Plan the charges a lease owes through `throughDate`, minus the periods
@@ -217,13 +278,17 @@ export function planRentCharges(args: {
   // Never generate past the lease's own end, and never past the horizon.
   const lastKey =
     endKeyFromLease && endKeyFromLease < throughKey ? endKeyFromLease : throughKey;
-  if (lastKey < startKey) {
+  // Or it ended before it started, in the same month: no rent was ever due on it.
+  const neverStarted = !!lease.endDate && lease.endDate.slice(0, 10) < lease.startDate.slice(0, 10);
+  if (lastKey < startKey || neverStarted) {
     return { create: [], skipped: [], periodsConsidered: 0 };
   }
 
   const existing = new Set(args.existingMonths.map((m) => String(m).slice(0, 10)));
-  const start = parseYmd(lease.startDate);
-  const end = lease.endDate ? parseYmd(lease.endDate) : null;
+  const parts = new Map(partMonthsOf(lease).map((p) => [p.chargedForMonth, p]));
+  // No steps ⇒ effectiveBaseRentForMonth returns monthlyRentCents unchanged
+  // (the residential invariant); steps ⇒ the escalated base for that month.
+  const fullRent = (key: string) => effectiveBaseRentForMonth(lease.monthlyRentCents, lease.scheduleSteps ?? [], key);
 
   // NEVER BACK-FILL BEFORE THE LEDGER'S FIRST MONTH. A rent-roll import keeps
   // the SELLER's lease start and seeds the import month's charge, so planning
@@ -232,7 +297,7 @@ export function planRentCharges(args: {
   // month already on a lease's ledger is where RangeMeridian's record of the tenancy
   // begins; months before it are not planned. A lease with nothing on its
   // ledger still plans from its own start, unless the caller says otherwise.
-  const floorKey = args.fromMonth ?? firstMonthOnLedger(args.existingMonths) ?? args.notBeforeMonth ?? null;
+  const floorKey = args.fromMonth ?? firstMonthOnLedger(args.existingMonths, lease.startDate) ?? args.notBeforeMonth ?? null;
   const firstKey = floorKey && floorKey > startKey ? floorKey : startKey;
   if (lastKey < firstKey) {
     return { create: [], skipped: [], periodsConsidered: 0 };
@@ -248,26 +313,20 @@ export function planRentCharges(args: {
       continue;
     }
 
-    // Partial FIRST period — tenancy begins after the 1st.
-    if (start && key === startKey && start.d !== 1) {
+    // The tenancy covers only part of this month.
+    const part = parts.get(key);
+    if (part) {
       skipped.push({
         chargedForMonth: key,
-        code: "partial_first_period",
+        code: part.code,
         reason:
-          `Tenancy starts ${lease.startDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term RangeMeridian does not hold — RangeMeridian cannot post a manual charge yet, so record this first period at the agreed amount on your own books.",
-      });
-      continue;
-    }
-
-    // Partial FINAL period — tenancy ends before the month's last day.
-    if (end && key === endKeyFromLease && end.d !== daysInMonth(end.y, end.m)) {
-      skipped.push({
-        chargedForMonth: key,
-        code: "partial_final_period",
-        reason:
-          `Tenancy ends ${lease.endDate}, so ${key.slice(0, 7)} is a partial period. ` +
-          "Proration is a lease term RangeMeridian does not hold — RangeMeridian cannot post a manual charge yet, so record this final period at the agreed amount on your own books.",
+          `The lease ${part.code === "partial_first_period" ? "starts" : "ends"} ${part.leaseDay}, so ${key.slice(0, 7)} is a part month. ` +
+          `RangeMeridian doesn't work out rent for part of a month. ${POST_PART_MONTH_HOW}`,
+        part: {
+          ...part,
+          maxCents: fullRent(key),
+          isSection8: lease.isSection8 === true,
+        },
       });
       continue;
     }
@@ -275,13 +334,7 @@ export function planRentCharges(args: {
     create.push({
       chargedForMonth: key,
       dueDate: dueDateForPeriod(key, lease.rentDueDayOfMonth),
-      // No steps ⇒ effectiveBaseRentForMonth returns monthlyRentCents unchanged
-      // (the residential invariant); steps ⇒ the escalated base for this month.
-      amountCents: effectiveBaseRentForMonth(
-        lease.monthlyRentCents,
-        lease.scheduleSteps ?? [],
-        key,
-      ),
+      amountCents: fullRent(key),
       hapPortionCents: lease.isSection8 ? lease.hapPortionCents ?? null : null,
       tenantPortionCents: lease.isSection8 ? lease.tenantPortionCents ?? null : null,
     });
@@ -308,7 +361,7 @@ export function monthsBeforeLedger(args: {
   notes: string | null;
   throughDate: string;
 }): PlannedRentCharge[] {
-  const first = firstMonthOnLedger(args.existingMonths);
+  const first = firstMonthOnLedger(args.existingMonths, args.lease.startDate);
   if (!first || args.notes?.startsWith(IMPORTED_LEASE_NOTE)) return [];
   return planRentCharges({
     lease: args.lease,
@@ -324,7 +377,7 @@ const MONTH_NAMES = [
 ];
 
 /** "2026-12-01" → "December 2026". */
-function monthName(key: string): string {
+export function monthName(key: string): string {
   const p = parseYmd(key);
   return p ? `${MONTH_NAMES[p.m - 1]} ${p.y}` : key;
 }
@@ -344,15 +397,17 @@ export function earlierStartNotice(args: {
 }): string | null {
   const { lease } = args;
   const startKey = monthKeyOf(lease.startDate);
-  const from = firstMonthOnLedger(args.existingMonths) ?? args.trackedFromMonth;
+  const from = firstMonthOnLedger(args.existingMonths, lease.startDate) ?? args.trackedFromMonth;
   if (!startKey || startKey >= from) return null;
   // Sold before then: nothing is posted from there on, and the lease page says why.
   if (withheldBySale(from, lease.propertySale)) return null;
 
-  // The whole months before `from`. A part-month is never posted by anyone.
+  // The whole months before `from`. A part-month is charged by hand, on its own.
   const before = planRentCharges({ lease, existingMonths: [], throughDate: from })
     .create.map((c) => c.chargedForMonth)
     .filter((m) => m < from);
+  // Only the part month came before, and it is already charged.
+  if (before.length === 0 && args.existingMonths.some((m) => monthKeyOf(m) === startKey)) return null;
   const last = before[before.length - 1];
   const span = before.length === 1
     ? `the month before that (${monthName(last)})`
@@ -364,5 +419,5 @@ export function earlierStartNotice(args: {
       (before.length > 0 ? `; ${byHand}.` : ".");
   }
   return `${args.running ? "RangeMeridian posts" : "Once you activate it, RangeMeridian posts"} rent on this lease from ${monthName(from)}` +
-    (before.length > 0 ? `, and does not post ${span}; ${byHand}.` : ", and does not post the part-month before that.");
+    (before.length > 0 ? `, and does not post ${span}; ${byHand}.` : ", and does not post the part-month before that; to charge what you agreed for it, use Post part month in this lease's ledger on the Rent roll.");
 }

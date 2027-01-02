@@ -321,7 +321,7 @@ export const toolDefinitions = {
   },
   record_rent_payment: {
     name: "record_rent_payment",
-    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside RangeMeridian) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and RangeMeridian holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial).",
+    description: "Record ONE rent payment the landlord has ALREADY received (on their own Stripe account or outside RangeMeridian) on a lease's ledger, allocated across its open charges oldest first. This records only — it never charges the tenant, never moves money, and RangeMeridian holds nothing. A date in the future is refused. If the payment would leave a charge under a notice to vacate still short, it is refused unless the customer confirms they accept it anyway (accepted_despite_partial). It is also refused while a part first or last month of the lease has no rent charged, until the customer says the payment isn't for that month (part_month_not_charged_ok).",
     parameters: {
       type: "object",
       properties: {
@@ -332,6 +332,7 @@ export const toolDefinitions = {
         reference_number: { type: "string", description: "Check / reference number — optional" },
         payor_type: { type: "string", enum: ["tenant", "hap"], description: "Who paid: the tenant, or the housing authority (Section 8 HAP). Default tenant" },
         accepted_despite_partial: { type: "boolean", description: "Customer confirms accepting a partial payment that leaves a notice-served charge short. Default false" },
+        part_month_not_charged_ok: { type: "boolean", description: "Customer says this payment isn't for the part month that has no rent charged yet. Default false" },
         notes: { type: "string", description: "Optional note" }
       },
       required: ["lease_id", "amount_cents", "received_at"]
@@ -339,7 +340,7 @@ export const toolDefinitions = {
   },
   generate_scheduled_rent_charges: {
     name: "generate_scheduled_rent_charges",
-    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before RangeMeridian was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and partial first/final periods are skipped rather than prorated by invention. This writes ledger charges only: nothing is collected and no tenant is contacted.",
+    description: "Generate the scheduled rent charges a lease's own schedule implies, up to a date (default today), on the ledger. Months from before RangeMeridian was tracking the lease are not posted (the landlord posts those under Rent due on the Rent roll). Idempotent — charges already on the ledger are skipped, and a part first or last month is skipped: say so, never work out or suggest an amount for it, and tell the landlord to charge what they agreed with Post part month in the lease's ledger on the Rent roll. This writes ledger charges only: nothing is collected and no tenant is contacted.",
     parameters: {
       type: "object",
       properties: {

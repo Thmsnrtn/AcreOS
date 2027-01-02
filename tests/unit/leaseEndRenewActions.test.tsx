@@ -143,7 +143,7 @@ describe("ending a lease from its row", () => {
     endAnswer = {
       status: 200,
       body: {
-        lease: { status: "ended", endDate: "2026-10-31" }, chargesAfterEnd: [], fullChargeForPartialMonth: null,
+        lease: { status: "ended", endDate: "2026-10-31" }, chargesAfterEnd: [], fullChargeForPartialMonth: null, unchargedPartMonth: "2026-10-01",
         deposit: { tracked: false, recordedCents: 0, petDepositCents: 0, moveOutDate: "2026-10-31", deadlineDate: null, citation: null, unknownReason: "No rule is encoded for this state." },
       },
     };
@@ -152,6 +152,7 @@ describe("ending a lease from its row", () => {
     expect(text).toContain("No security deposit is recorded");
     expect(text).toContain("No rule is encoded for this state.");
     expect(byId("end-lease-charges")).toBeNull();
+    expect(byId("end-lease-part-month")!.textContent).toContain("No rent is posted for 2026-10, the month the tenant left.");
   });
 });
 
@@ -161,7 +162,7 @@ describe("renewing a lease from its row", () => {
       status: 201,
       body: {
         lease: { startDate: "2026-12-01", endDate: "2027-11-30", monthlyRentCents: 145_050 }, currentLeaseEndDate: "2026-11-30",
-        heldCreditCents: 50_000, voucherSplitCleared: false, rentStepsNotCarried: 0, unpostedChangeoverMonth: null,
+        heldCreditCents: 50_000, voucherSplitCleared: false, rentStepsNotCarried: 0, unpostedChangeoverMonth: "2026-12-01",
       },
     };
     await click(byId("renew-lease-lease-1"));
@@ -174,6 +175,7 @@ describe("renewing a lease from its row", () => {
     expect(posted("/api/leases/lease-1/renew")).toEqual([{ newStartDate: "2026-12-01", newEndDate: "2027-11-30", newMonthlyRentCents: 145_050 }]);
     expect(document.body.textContent).toContain("The current lease keeps charging rent through 2026-11-30");
     expect(byId("renew-lease-result")!.textContent).toContain("$500.00 the tenant paid ahead is held on the old lease");
+    expect(byId("renew-lease-result")!.textContent).toContain("open each lease's ledger on the Rent roll and use Post part month");
   });
 
   it("a blank rent is left for the server, which keeps the rent in force", async () => {
