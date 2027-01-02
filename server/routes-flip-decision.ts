@@ -44,6 +44,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "./db";
+import { liveRehab } from "./storage/liveRehabs";
 import { arvCalculations, rehabs, rehabLineItems } from "@shared/schema/fix-and-flip";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
@@ -134,7 +135,7 @@ async function loadRehabScope(organizationId: number, propertyId: number) {
   const [rehab] = await db
     .select({ id: rehabs.id, holdingCostMonthlyCents: rehabs.holdingCostMonthlyCents })
     .from(rehabs)
-    .where(and(eq(rehabs.organizationId, organizationId), eq(rehabs.propertyId, propertyId)));
+    .where(and(eq(rehabs.organizationId, organizationId), eq(rehabs.propertyId, propertyId), liveRehab()));
   if (!rehab) return null;
   const lines = await db
     .select({ budgetCents: rehabLineItems.budgetCents })

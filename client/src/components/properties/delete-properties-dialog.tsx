@@ -1,6 +1,6 @@
 /**
  * Asks before deleting one property or several, and says which deals go with
- * them. Until that is known nothing can be deleted; if it changes while the
+ * them, and whether a rehab project leaves the list. Until that is known nothing can be deleted; if it changes while the
  * window is open, the server refuses and the window shows what is true now.
  */
 import { useRef, useState } from "react";

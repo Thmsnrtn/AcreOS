@@ -189,8 +189,8 @@ export function useDeleteProperty() {
   return useMutation({
     // `shown`: the deals the person was told go with it. The server deletes only if that still holds.
     mutationFn: async ({ id, shown }: { id: number; shown: DealsGoing }) => {
-      const { deals, closed, documentsOut } = shown;
-      await apiRequest("DELETE", `/api/properties/${id}?deals=${deals}&closed=${closed}&documentsOut=${documentsOut}`);
+      const { deals, closed, documentsOut, rehabs = 0 } = shown;
+      await apiRequest("DELETE", `/api/properties/${id}?deals=${deals}&closed=${closed}&documentsOut=${documentsOut}&rehabs=${rehabs}`);
     },
     // 2026-05-26: optimistic delete so the row disappears the instant
     // the user confirms — matches the perceived-speed bar set by Linear
@@ -222,6 +222,7 @@ export function useDeleteProperty() {
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/today-priorities"] });
       queryClient.invalidateQueries({ queryKey: ["/api/today"] }); // F-11-1: Today door key
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] }); // its deals went with it
+      for (const key of ["/api/rehabs", "/api/flipper/dashboard"]) queryClient.invalidateQueries({ queryKey: [key] }); // and its rehab project left
       queryClient.removeQueries({ queryKey: [api.properties.get.path, id] });
       toast({ title: "Property deleted", description: "It has been removed from your inventory." });
     },

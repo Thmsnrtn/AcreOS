@@ -7,14 +7,18 @@
  * same rows the project's page adds up. contractor_payments is left out on
  * purpose: it says who was paid, for the 1099, and the same money is already in
  * the lines.
+ *
+ * A project whose property was deleted is still read here: money that was spent
+ * stays in the books. Only a deleted project isn't, and that had none.
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
+import { liveRehab } from "./liveRehabs";
 import { rehabHoldingCostEntries, rehabLineItems, rehabs } from "@shared/schema";
 import type { RehabCosts } from "@shared/outcomes/saleProfit";
 
 export async function readRehabCosts(organizationId: number): Promise<Map<number, RehabCosts>> {
-  const projects = await db.select().from(rehabs).where(eq(rehabs.organizationId, organizationId));
+  const projects = await db.select().from(rehabs).where(and(eq(rehabs.organizationId, organizationId), liveRehab()));
   if (projects.length === 0) return new Map();
   const [lines, entries] = await Promise.all([
     db

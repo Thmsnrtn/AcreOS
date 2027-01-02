@@ -26,6 +26,7 @@ import { Errors } from "./utils/errors";
 import { logger } from "./utils/logger";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
+import { liveRehab } from "./storage/liveRehabs";
 import { patchSchemaOf } from "./utils/updatePayload";
 import { zoneTodayIso } from "./utils/orgToday";
 
@@ -96,7 +97,7 @@ export function registerConstructionDrawRoutes(app: Express): void {
         lenderLoanCents: rehabs.lenderLoanCents,
         lenderRateBps: rehabs.lenderRateBps,
       }).from(rehabs)
-        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const draws = await db.select().from(constructionDraws)
@@ -139,7 +140,7 @@ export function registerConstructionDrawRoutes(app: Express): void {
       if (isAhead(parsed.data.fundedAt, req.organization?.timezone)) return Errors.badRequest(res, FUNDED_AHEAD);
 
       const [r] = await db.select({ id: rehabs.id }).from(rehabs)
-        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const [maxRow] = await db.execute(sql`SELECT COALESCE(MAX(sequence), 0) AS m FROM construction_draws WHERE rehab_id = ${rehabId}`).then((res) => res.rows ?? []);
@@ -176,7 +177,7 @@ export function registerConstructionDrawRoutes(app: Express): void {
       if (!parsed.success) return Errors.validationFailed(res, parsed.error.issues);
 
       const [r] = await db.select({ id: rehabs.id, lenderLoanCents: rehabs.lenderLoanCents }).from(rehabs)
-        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
+        .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId), liveRehab()));
       if (!r) return Errors.notFound(res, "Rehab");
 
       const loan = parsed.data.loanCents ?? r.lenderLoanCents ?? 0;

@@ -15,7 +15,8 @@ import { goesWithProperties } from "../../client/src/lib/deal-endings";
 import { queryClient } from "../../client/src/lib/queryClient";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-type Going = { deals: number; closed: number; documentsOut: number };
+// 2027-01-02: its rehab project leaves the rehabs list with it, so the window counts and sends that too.
+type Going = { deals: number; closed: number; documentsOut: number; rehabs: number };
 type Answer = (url: string, init?: RequestInit) => Response | Promise<Response>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const pause = (ms = 40) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -58,17 +59,17 @@ describe("deleting a property", () => {
     await pause();
     expect(dialog()?.textContent).toContain("Checking which deals go with it…");
     expect(button("Delete now")?.hasAttribute("disabled")).toBe(true);
-    release(json({ deals: 2, closed: 1, documentsOut: 1 }));
+    release(json({ deals: 2, closed: 1, documentsOut: 1, rehabs: 0 }));
     await pause();
     expect(dialog()?.textContent).toContain("This also deletes its 2 deals, 1 of them closed. 1 document is out for signature now. Any document still out for signature is withdrawn");
     await press("Delete now");
-    expect(calls).toEqual(['POST /api/properties/delete-preview {"ids":[7]}', "DELETE /api/properties/7?deals=2&closed=1&documentsOut=1"]);
+    expect(calls).toEqual(['POST /api/properties/delete-preview {"ids":[7]}', "DELETE /api/properties/7?deals=2&closed=1&documentsOut=1&rehabs=0"]);
     expect(dialog()).toBeNull();
   });
 
   it("when the count can't be read it says so, and waits for a retry", async () => {
     let working = false;
-    answer = () => (working ? json({ deals: 0, closed: 0, documentsOut: 0 }) : json({ message: "No" }, 400));
+    answer = () => (working ? json({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 }) : json({ message: "No" }, 400));
     await render(<Ask />);
     await pause(600);
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("We couldn't check which deals go with it, so nothing can be deleted yet.");
@@ -81,9 +82,9 @@ describe("deleting a property", () => {
   });
 
   it("when a deal was added since, it stays open with the new count and sends that one next", async () => {
-    const now: Going = { deals: 1, closed: 1, documentsOut: 0 };
+    const now: Going = { deals: 1, closed: 1, documentsOut: 0, rehabs: 0 };
     answer = (url) => {
-      if (url.endsWith("/delete-preview")) return json({ deals: 0, closed: 0, documentsOut: 0 });
+      if (url.endsWith("/delete-preview")) return json({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 });
       return url.includes("deals=1") ? new Response(null, { status: 204 }) : json({ error: "CONFLICT", message: "Changed", details: { code: "DEALS_GOING_CHANGED", now } }, 409);
     };
     await render(<Ask />);
@@ -93,12 +94,23 @@ describe("deleting a property", () => {
     expect(dialog()?.textContent).toContain("This also deletes its 1 deal, which is closed.");
     expect(h.toast).not.toHaveBeenCalled();
     await press("Delete now");
-    expect(calls.at(-1)).toBe("DELETE /api/properties/7?deals=1&closed=1&documentsOut=0");
+    expect(calls.at(-1)).toBe("DELETE /api/properties/7?deals=1&closed=1&documentsOut=0&rehabs=0");
     expect(dialog()).toBeNull();
   });
 
+  it("says its rehab project leaves the list, sends that it did, and the list and the Today card are read again", async () => {
+    answer = (url) => (url.endsWith("/delete-preview") ? json({ deals: 0, closed: 0, documentsOut: 0, rehabs: 1 }) : new Response(null, { status: 204 }));
+    for (const key of ["/api/rehabs", "/api/flipper/dashboard"]) queryClient.setQueryData([key], {});
+    await render(<Ask />);
+    await pause();
+    expect(dialog()?.textContent).toContain("Its rehab project also leaves your rehabs list and totals.");
+    await press("Delete now");
+    expect(calls.at(-1)).toBe("DELETE /api/properties/7?deals=0&closed=0&documentsOut=0&rehabs=1");
+    for (const key of ["/api/rehabs", "/api/flipper/dashboard"]) expect(queryClient.getQueryState([key])?.isInvalidated, key).toBe(true);
+  });
+
   it("any other refusal is said, and the window closes", async () => {
-    answer = (url) => (url.endsWith("/delete-preview") ? json({ deals: 0, closed: 0, documentsOut: 0 }) : json({ message: "This property secures a live note." }, 400));
+    answer = (url) => (url.endsWith("/delete-preview") ? json({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 }) : json({ message: "This property secures a live note." }, 400));
     await render(<Ask />);
     await pause();
     await press("Delete now");
@@ -107,9 +119,11 @@ describe("deleting a property", () => {
   });
 
   it.each<[Going, number, string]>([
-    [{ deals: 0, closed: 0, documentsOut: 0 }, 2, "No deals go with them."],
-    [{ deals: 3, closed: 0, documentsOut: 2 }, 2, "This also deletes their 3 deals. 2 documents are out for signature now."],
-    [{ deals: 2, closed: 2, documentsOut: 0 }, 1, "This also deletes its 2 deals, all of them closed. Any document still out"],
+    [{ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 }, 2, "No deals go with them."],
+    [{ deals: 3, closed: 0, documentsOut: 2, rehabs: 0 }, 2, "This also deletes their 3 deals. 2 documents are out for signature now."],
+    [{ deals: 2, closed: 2, documentsOut: 0, rehabs: 0 }, 1, "This also deletes its 2 deals, all of them closed. Any document still out"],
+    [{ deals: 0, closed: 0, documentsOut: 0, rehabs: 1 }, 1, "No deals go with it. Its rehab project also leaves your rehabs list and totals."],
+    [{ deals: 1, closed: 0, documentsOut: 0, rehabs: 2 }, 3, "is removed too. Their 2 rehab projects also leave your rehabs list and totals."],
   ])("words for %j over %i", (going, properties, words) => {
     expect(goesWithProperties(going, properties, "deal", "deals")).toContain(words);
   });

@@ -42,6 +42,7 @@ import {
   rentalLeases,
   teamMembers,
 } from "@shared/schema";
+import { liveRehab } from "../storage/liveRehabs";
 import { getOrgScopedTableRegistry, type OrgScopedTable } from "./orgScopedDb";
 
 /**
@@ -110,6 +111,7 @@ function resolveGuardTarget(
  * the supplied organization. Returns false on either:
  *   - row missing
  *   - row exists but belongs to a different tenant
+ *   - row is a deleted rehab project, which nothing can be added to
  *
  * Callers should treat both outcomes the same (404 / "not found") to
  * avoid leaking existence of cross-tenant rows.
@@ -130,7 +132,7 @@ export async function assertEntityBelongsToOrg(
   const [row] = await db
     .select({ id: def.idCol })
     .from(def.table)
-    .where(and(eq(def.idCol, entityId as any), eq(def.orgCol, organizationId)))
+    .where(and(eq(def.idCol, entityId as any), eq(def.orgCol, organizationId), def.table === rehabs ? liveRehab() : undefined))
     .limit(1);
   return Boolean(row);
 }

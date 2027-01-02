@@ -46,6 +46,7 @@ import { logger } from "./utils/logger";
 import { persistPhotoBytes, photoStorageAvailable, PHOTO_STORAGE_UNAVAILABLE_MESSAGE } from "./services/photoStorage";
 import { deleteOrgObject, signedOrgObjectUrl } from "./services/documentStore";
 import { routeParam } from "./utils/routeParams";
+import { liveRehab } from "./storage/liveRehabs";
 
 const photoUpload = createUploadMiddleware({ maxSizeMB: 10, maxFiles: 10, allowedTypes: ["image"] });
 const validatePhotos = validateFileMiddleware(["image"]);
@@ -94,7 +95,7 @@ export function registerRehabPhotoRoutes(app: Express): void {
         const [rehab] = await db
           .select({ id: rehabs.id })
           .from(rehabs)
-          .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId)));
+          .where(and(eq(rehabs.id, rehabId), eq(rehabs.organizationId, orgId), liveRehab()));
         if (!rehab) return Errors.notFound(res, "Rehab");
 
         // Refuse BEFORE writing a row (DEFECT-0164): with no blob store the

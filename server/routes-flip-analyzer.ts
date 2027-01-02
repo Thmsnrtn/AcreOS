@@ -63,6 +63,7 @@ import { organizations, properties, offers, offerLetters, leads } from "@shared/
 import { arvCalculations, rehabs } from "@shared/schema/fix-and-flip";
 import { rehabBudget } from "@shared/rehab/budget";
 import { pricedLineTotals } from "./storage/rehabCosts";
+import { liveRehab } from "./storage/liveRehabs";
 import type { AuthenticatedRequest } from "./types/request";
 import { getOrganization, getOrganizationId, getUserId } from "./types/request";
 import { isAuthenticated } from "./auth";
@@ -181,7 +182,7 @@ async function loadProjectHoldingCost(orgId: number, propertyId: number): Promis
   const [rehab] = await db
     .select({ holdingCostMonthlyCents: rehabs.holdingCostMonthlyCents })
     .from(rehabs)
-    .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId)));
+    .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId), liveRehab()));
   return rehab?.holdingCostMonthlyCents ?? null;
 }
 
@@ -801,7 +802,7 @@ export function registerFlipAnalyzerRoutes(app: Express): void {
             holdingCostMonthlyCents: rehabs.holdingCostMonthlyCents,
           })
           .from(rehabs)
-          .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId)));
+          .where(and(eq(rehabs.organizationId, orgId), eq(rehabs.propertyId, propertyId), liveRehab()));
         const rehabBudgeted = rehab
           ? rehabBudget((await pricedLineTotals(orgId, rehab.id)).get(rehab.id), rehab.budgetTotalCents)
           : null;

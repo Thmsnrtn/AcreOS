@@ -92,13 +92,17 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
   const preview = async (ids: number[], user = OWNER) => {
     const res = await as(user, "post", "/api/properties/delete-preview").send({ ids });
     expect(res.status, res.text).toBe(200);
-    return res.body as { deals: number; closed: number; documentsOut: number };
+    return res.body as { deals: number; closed: number; documentsOut: number; rehabs: number };
   };
   const statuses = async (propertyId: number) => ({
     property: (await db.select({ status: s.properties.status }).from(s.properties).where(eq(s.properties.id, propertyId)))[0].status,
     deals: (await db.select({ status: s.deals.status }).from(s.deals).where(eq(s.deals.propertyId, propertyId)).orderBy(s.deals.id)).map((d) => d.status),
   });
-  const query = (g: { deals: number; closed: number; documentsOut: number }) => `deals=${g.deals}&closed=${g.closed}&documentsOut=${g.documentsOut}`;
+  // 2027-01-02: a rehab project leaves the list with its property, so it is counted and sent too.
+  const query = (g: { deals: number; closed: number; documentsOut: number; rehabs: number }) => `deals=${g.deals}&closed=${g.closed}&documentsOut=${g.documentsOut}&rehabs=${g.rehabs}`;
+
+  const rehab = async (propertyId: number, status: "planning" | "deleted" = "planning", organizationId = orgId) =>
+    db.insert(s.rehabs).values({ organizationId, propertyId, name: "House", status });
 
   describe("the deals that go with a property", () => {
     it("the count is what the delete then takes: open, closed, and papers out for signature", async () => {
@@ -116,7 +120,7 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
       await paper(open, "partially_signed", new Date(Date.now() - 86_400_000));
 
       const shown = await preview([id]);
-      expect(shown).toEqual({ deals: 3, closed: 2, documentsOut: 3 });
+      expect(shown).toEqual({ deals: 3, closed: 2, documentsOut: 3, rehabs: 0 });
       await as(OWNER, "delete", `/api/properties/${id}?${query(shown)}`).expect(204);
       expect(await statuses(id)).toEqual({ property: "deleted", deals: ["deleted", "deleted", "deleted", "deleted"] });
       // A withdrawn paper is one whose links were ended.
@@ -132,7 +136,7 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
       await deal(gone);
       await db.update(s.properties).set({ status: "deleted" }).where(eq(s.properties.id, gone));
       const shown = await preview([a, b, gone]);
-      expect(shown).toEqual({ deals: 2, closed: 1, documentsOut: 0 });
+      expect(shown).toEqual({ deals: 2, closed: 1, documentsOut: 0, rehabs: 0 });
       const res = await as(OWNER, "post", "/api/properties/bulk-delete").send({ ids: [a, b, gone], shown });
       expect(res.status, res.text).toBe(200);
       expect(res.body.deletedCount).toBe(2);
@@ -140,12 +144,13 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
       expect((await statuses(gone)).deals).toEqual(["offer_sent"]);
     });
 
-    it.each(["a deal added", "a deal closed", "a paper sent"])("%s since the person was asked: nothing is deleted, and the answer says what is true now", async (what) => {
+    it.each(["a deal added", "a deal closed", "a paper sent", "a rehab started"])("%s since the person was asked: nothing is deleted, and the answer says what is true now", async (what) => {
       const id = await property();
       const d = await deal(id);
       const shown = await preview([id]);
       if (what === "a deal added") await deal(id);
       if (what === "a deal closed") await db.update(s.deals).set({ status: "closed" }).where(eq(s.deals.id, d));
+      if (what === "a rehab started") await rehab(id);
       if (what === "a paper sent") await paper(d, "pending_signature");
       const before = await statuses(id);
       const now = await preview([id]);
@@ -181,7 +186,7 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
         await client.query("BEGIN");
         // The new deal's reference holds the property until it is saved.
         await client.query("INSERT INTO deals (organization_id, property_id, type, status) VALUES ($1, $2, 'acquisition', 'offer_sent')", [orgId, id]);
-        answer = as(OWNER, "delete", `/api/properties/${id}?${query({ deals: 0, closed: 0, documentsOut: 0 })}`).then((r) => r);
+        answer = as(OWNER, "delete", `/api/properties/${id}?${query({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 })}`).then((r) => r);
         const end = Date.now() + 20_000;
         for (;;) {
           const { rows } = await pool.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [me]);
@@ -200,13 +205,28 @@ describe.runIf(realDbAvailable)("what a delete takes with it — real database",
       expect(await statuses(id)).toEqual({ property: "owned", deals: ["offer_sent"] });
     });
 
+    it("its rehab project is counted, alone or with several; a deleted one and one already off the list aren't", async () => {
+      const [a, b, hadOne, gone] = [await property(), await property(), await property(), await property()];
+      for (const id of [a, b, gone]) await rehab(id);
+      await rehab(hadOne, "deleted");
+      await as(OWNER, "delete", `/api/properties/${gone}?rehabs=1`).expect(204);
+      expect(await preview([a])).toEqual({ deals: 0, closed: 0, documentsOut: 0, rehabs: 1 });
+      expect(await preview([a], STRANGER)).toEqual({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 });
+      const ids = [a, b, hadOne, gone];
+      const shown = await preview(ids);
+      expect(shown).toEqual({ deals: 0, closed: 0, documentsOut: 0, rehabs: 2 });
+      await as(OWNER, "post", "/api/properties/bulk-delete").send({ ids }).expect(409);
+      await as(OWNER, "post", "/api/properties/bulk-delete").send({ ids, shown }).expect(200);
+      expect((await as(OWNER, "get", "/api/rehabs").expect(200)).body.rehabs.filter((r: { propertyId: number }) => ids.includes(r.propertyId))).toEqual([]);
+    });
+
     it("another organization's property counts as nothing", async () => {
       const id = await property();
       await deal(id);
-      expect(await preview([id], STRANGER)).toEqual({ deals: 0, closed: 0, documentsOut: 0 });
+      expect(await preview([id], STRANGER)).toEqual({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 });
       // Even one a deal of the asking organization names by mistake.
       await deal(id, "offer_sent", orgIds[1]);
-      expect(await preview([id], STRANGER)).toEqual({ deals: 0, closed: 0, documentsOut: 0 });
+      expect(await preview([id], STRANGER)).toEqual({ deals: 0, closed: 0, documentsOut: 0, rehabs: 0 });
     });
   });
 
