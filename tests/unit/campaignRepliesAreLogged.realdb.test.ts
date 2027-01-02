@@ -79,7 +79,7 @@ describe.runIf(realDbAvailable)("campaign responses are logged replies (real dat
     const [texted, called, logged, edited, late, failed, early] = [
       await lead("Texted"), await lead("Called"), await lead("Logged"), await lead("Edited"), await lead("Late"), await lead("Failed"), await lead("Early"),
     ];
-    await order(mail, [[texted, "sent"], [called, "sent"], [logged, "sent"], [edited, "sent"], [late, "sent"], [failed, "failed"], [early, "sent"]]);
+    await order(mail, [[texted, "sent"], [called, "sent"], [logged, "sent"], [edited, "sent"], [late, "sent"], [failed, "failed"], [failed, "pending"], [failed, "processing"], [early, "sent"]]);
     await act(texted, "sms_received", after(3));
     await act(texted, "email_received", after(4)); // the same lead twice is one response
     await act(called, "phone_response", after(29));
@@ -89,7 +89,7 @@ describe.runIf(realDbAvailable)("campaign responses are logged replies (real dat
     await act(edited, "sms_received", after(3), other); // another account's row
     await act(late, "sms_received", after(31));
     await act(early, "sms_received", after(-1));
-    await act(failed, "sms_received", after(3)); // never got a letter
+    await act(failed, "sms_received", after(3)); // never got a letter: refused, or still waiting to go out
 
     await order(quiet, [[edited, "sent"], [late, "sent"]]);
 

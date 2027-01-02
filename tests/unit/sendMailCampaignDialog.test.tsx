@@ -37,6 +37,8 @@ let campaign: Record<string, unknown>;
 let quote: object;
 let sendAnswer: { status: number; body: object };
 let role: object;
+let orders: object[];
+let asked: string[];
 let sent: Array<{ url: string; method: string; body: Record<string, unknown> }>;
 let root: Root;
 let container: HTMLDivElement;
@@ -47,6 +49,8 @@ beforeEach(() => {
   sendAnswer = { status: 200, body: SENT };
   role = { role: "owner", permissions: { canCreateCampaign: true } };
   sent = [];
+  orders = [];
+  asked = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -60,6 +64,8 @@ beforeEach(() => {
       if (method === "PUT") return answer((campaign = { ...campaign, ...body }));
       return answer({});
     }
+    asked.push(url);
+    if (url.startsWith("/api/mailing-orders")) return answer(orders);
     if (url.startsWith("/api/leads?")) return answer({ data: LEADS, total: LEADS.length, page: 1, pageSize: 50, totalPages: 1 });
     if (/\/api\/campaigns(\?|$)/.test(url)) return answer([campaign]);
     if (url.includes("/api/me/permissions")) return answer(role);
@@ -185,12 +191,85 @@ describe("the result", () => {
     expect(text("list-mail-left-out")).toContain("Ana Lee");
   });
 
+  it("a mailing still going out says so, claims no final number, and the campaign shows it", async () => {
+    sendAnswer = { status: 200, body: { ...SENT, inProgress: true, piecesQueued: 40, totalCost: 375, message: "This mailing is going out now: 40 of 300 done so far." } };
+    await toConfirm();
+    orders = [mailing({ status: "sending", sentPieces: 40, completedAt: null })];
+    await click("button-confirm-send");
+    expect(byId("dialog-send-mail")!.querySelector("h2")!.textContent).toBe("Your mail is going out");
+    expect(text("text-mail-sent")).toContain("40 of 300 done so far");
+    expect(text("mail-send-result")).not.toMatch(/charged|pieces mailed/);
+    expect(text("mailing-9")).toContain("Mailing now: 40 of 300");
+  });
+
   it("an answer that never came does not claim nothing was sent", async () => {
     sendAnswer = { status: 500, body: { error: "INTERNAL_ERROR", message: "x", statusCode: 500 } };
     await toConfirm();
     await click("button-confirm-send");
     expect(text("text-mail-send-error")).toContain("some of this mail may have gone out");
+    expect(text("text-mail-send-error")).toContain("Look at Mailings on the campaign");
+    expect(asked.filter((u) => u === "/api/mailing-orders?campaignId=4")).toHaveLength(2); // read again after the error
     expect(byId("mail-send-result")).toBeNull();
+  });
+});
+
+const mailing = (over: object = {}) => ({
+  id: 9, status: "completed", mailType: "letter", totalPieces: 300, sentPieces: 300, failedPieces: 0, testPieces: 0,
+  errorMessage: null, completedAt: "2026-06-01T10:05:00Z", createdAt: "2026-06-01T10:00:00Z", ...over,
+});
+
+describe("the campaign's mailings", () => {
+  const STOPPED = "This mailing stopped before it was finished. 120 pieces were mailed and 180 were not.";
+  it.each([
+    ["all mailed", {}, "300 of 300 mailed"],
+    ["stopped part-way", { sentPieces: 120, failedPieces: 180, errorMessage: STOPPED }, `120 of 300 mailed`],
+    ["nothing mailed", { status: "failed", sentPieces: 0, failedPieces: 300 }, "Nothing was mailed"],
+    ["a test", { sentPieces: 0, testPieces: 300 }, "Test only. Nothing was printed"],
+    ["an older test, counted as sent", { testPieces: 300 }, "Test only. Nothing was printed"],
+    ["going out", { status: "sending", sentPieces: 38, failedPieces: 2, completedAt: null }, "Mailing now: 40 of 300"],
+    ["a test going out", { status: "sending", sentPieces: 0, testPieces: 40, completedAt: null }, "Sending a test: 40 of 300"],
+    ["not started", { status: "pending", sentPieces: 0, completedAt: null }, "Getting ready to mail 300"],
+    ["being settled", { status: "settling", sentPieces: 40, completedAt: null }, "Stopped part-way. Working out what was mailed"],
+  ])("%s", async (_name, over, line) => {
+    orders = [mailing(over)];
+    await openDrawer();
+    expect(text("mailing-9")).toContain(line);
+    expect(text("mailing-9")!.includes(STOPPED)).toBe("errorMessage" in over);
+  });
+
+  it("an internal note on an order that never started is not shown", async () => {
+    orders = [mailing({ status: "failed", sentPieces: 0, completedAt: null, errorMessage: "raw note" })];
+    await openDrawer();
+    expect(text("mailing-9")).toContain("Nothing was mailed");
+    expect(text("mailing-9")).not.toContain("raw note");
+  });
+
+  it("a campaign with no mailings shows no empty box", async () => {
+    await openDrawer();
+    expect(byId("list-mailings")).toBeNull();
+    expect(container.textContent + document.body.textContent!).not.toContain("Mailings");
+  });
+
+  it("one going out is read again until it is done, and then the campaign's own numbers are", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    try {
+      orders = [mailing({ status: "sending", sentPieces: 40, completedAt: null })];
+      const { CampaignMailings } = await import("../../client/src/components/campaign-mailings");
+      await act(async () => root.render(<QueryClientProvider client={queryClient}><CampaignMailings campaignId={4} /></QueryClientProvider>));
+      await pass(100);
+      expect(text("mailing-9")).toContain("40 of 300");
+      const refreshed = vi.spyOn(queryClient, "invalidateQueries");
+      orders = [mailing()];
+      await pass(5_100);
+      expect(text("mailing-9")).toContain("300 of 300 mailed");
+      expect(refreshed).toHaveBeenCalledWith({ queryKey: ["/api/campaigns"] });
+      const reads = asked.length;
+      await pass(30_000);
+      expect(asked).toHaveLength(reads);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -36,7 +36,7 @@ import { startCostOptimizerSelfReschedulingJob } from "./costOptimizer";
 import { startBorrowerServicingJobs } from "./servicingWindDownJob";
 import { startSubscriptionLifecycleJobs } from "./subscriptionLifecycleJobs";
 import { startForecastingMonthlyJob } from "./forecastingJobs";
-import { startPeriodicStatementsMonthlyJob } from "./periodicStatementsJob";
+import { startPeriodicStatementDeliveryJob, startPeriodicStatementsMonthlyJob } from "./periodicStatementsJob";
 import { seedFounderDecisionCardsOnStartup } from "./seedFounderDecisionCards";
 import { runDecisionExecutorTickBounded, AUTONOMOUS_DECISION_EXECUTOR_MAX_USD_PER_TICK, AUTONOMOUS_DECISION_EXECUTOR_MAX_DECISIONS_PER_TICK } from "./decisionExecutorTick";
 import { startGateWatcherJob } from "./gateWatcherJobs"; // S3 slice (extracted 2026-11-08)
@@ -1737,15 +1737,15 @@ function startActionPreviewSweeperJob() {
  * Mail flusher — every 3 minutes, sends `mail_shipments` whose 30-minute hold
  * window has elapsed (status='queued', leaves_at<=now) through the real Lob
  * path, writes provider piece ids back, and REFUNDS the enqueue debit on a send
- * failure. Without this, the outreach-mail queue charged customers and never
- * mailed (the product-truth audit's most serious gap). withJobLock + the
- * atomic FOR UPDATE SKIP LOCKED claim make it safe to run on every worker.
+ * failure. First it ends campaign mailings whose sender stopped. withJobLock and
+ * the atomic FOR UPDATE SKIP LOCKED claim make it safe to run on every worker.
  */
 function startMailFlusherJob() {
   const THREE_MIN = 3 * 60 * 1000;
   log('Registering mail flusher (every 3m)', 'sovereign');
   trackInterval(async () => {
     withJobLock("mail_flusher", 2 * 60 + 30, async () => {
+      await (await import('../services/campaignMailProgress')).settleStoppedMailOrders();
       const { flushDueMailShipments } = await import('../services/mail/mailFlusher');
       const r = await flushDueMailShipments();
       if (r.claimed > 0) log(`[mail-flusher] claimed=${r.claimed} sent=${r.sent} failed=${r.failed}`, 'sovereign');
@@ -2965,9 +2965,9 @@ export async function runScheduledJobs(): Promise<void> {
   startConnectionsSweepJob();
 
   // §1026.41 periodic statements — monthly (1st of month, 09:00 UTC).
-  // Generates one statement per active loan per org per cycle.
-  // Idempotent via (loan_id, cycle_start) unique index.
+  // One per active loan per cycle, by the (loan_id, cycle_start) unique index.
   startPeriodicStatementsMonthlyJob();
+  startPeriodicStatementDeliveryJob();
 
   // Wave 10: Self-tuning cost optimiser (daily, self-rescheduling)
   startCostOptimizerSelfReschedulingJob();

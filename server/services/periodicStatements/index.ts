@@ -739,14 +739,13 @@ async function notifyBorrower(
     const { notifyStatementGenerated } = await import("./delivery");
     const notifyResult = await notifyStatementGenerated(statementId);
     // A BYO-identity block is not an error and not a success — the row is
-    // generated and portal-readable, but the statutory email will never
-    // go out until the org connects email. It is TERMINAL (never retried),
-    // so if it is not logged here it is invisible in the cron's
-    // "generated=N errors=M" summary. The founder/org alert is raised
-    // inside the notifier; this is the operator-facing breadcrumb.
+    // generated, but the email cannot go out until the org connects its own.
+    // If it is not logged here it is invisible in the cron's "generated=N
+    // errors=M" summary. The founder/org alert is raised inside the notifier,
+    // and redelivery.ts sends it once the org has connected.
     if (notifyResult.blockedNoOrgIdentity) {
       logger.warn(
-        `[periodicStatements] ${which} generated but email BLOCKED — org has no connected email identity; not retried`,
+        `[periodicStatements] ${which} generated but email BLOCKED — org has no connected email identity`,
         { metadata: { statementId, organizationId, loanId } },
       );
     }

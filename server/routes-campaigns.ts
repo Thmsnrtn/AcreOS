@@ -52,7 +52,7 @@ import { idempotencyMiddleware } from "./middleware/idempotency";
 import { storage, db } from "./storage";
 import { eq, sql, and, gte, desc, notInArray } from "drizzle-orm";
 import type { PrimaryDb } from "./db";
-import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, mailingOrderPieces, TEST_MAIL_PIECE_STATUS, UNCONFIRMED_MAIL_PIECE_STATUS } from "@shared/schema";
+import { leads, deals, properties, campaignResponses, campaignDeliveryEvents, mailingOrders, TEST_MAIL_PIECE_STATUS, UNCONFIRMED_MAIL_PIECE_STATUS } from "@shared/schema";
 import { shouldSimulate, recordSimulatedAction } from "./utils/simulationMode";
 import { sendOrgSMS, orgHasConnectedSmsIdentity } from "./services/smsService";
 import { salutationName } from "@shared/parcel/ownerName";
@@ -61,6 +61,7 @@ import { AB_TESTS_NOT_RUN, AB_TEST_NO_SENDS, abTestHasSends } from "@shared/outr
 import { mailCopyHtml, mailCopyIsPersonal, postcardBackHtml } from "@shared/outreach/campaignMailMerge";
 import { customerCopyToHtml, escapeHtmlText, isHtmlCopy } from "@shared/outreach/plainTextHtml";
 import { addLeftOut, chooseMailRecipients, dedupeCounts, leftOutSentence, mailCopyRefusal, mailReallyPrints, notMailedReason, pricedLetter, quoteMail, type LeftOut } from "./services/campaignMail";
+import { finishMailOrder, mailOrderChargeKey, mailPieceKey, mailPieceRefundKey, settleMailPiece, startMailPieces, stopMailOrder, takeMailPiece } from "./services/campaignMailProgress";
 import { CAMPAIGN_SEND_PRICE_CREDITS } from "./services/sendPricing";
 import { leadReplyToAddress } from "./services/leadReplyTo";
 import { startEnrollment } from "./services/sequenceEnrollment";
@@ -73,6 +74,11 @@ import { routeParam } from "./utils/routeParams";
 // the timeline for the operator, but they are not deliveries, so they never
 // block a retry as "already sent".
 const NOT_DELIVERED_STATUSES = ["failed", "skipped", "deferred"] as const;
+
+/** How long a mailing may take before its request is answered as under way. The browser gives up at 30 seconds. */
+const MAIL_ANSWER_AFTER_MS = 20_000;
+const recipientNameOf = (lead: { firstName: string | null; lastName: string | null }) =>
+  `${lead.firstName || ''} ${lead.lastName || ''}`.trim() || 'Property Owner';
 
 export function registerCampaignRoutes(app: Express): void {
   const api = app;
@@ -1000,7 +1006,7 @@ export function registerCampaignRoutes(app: Express): void {
           res,
           409,
           "SEND_ALREADY_STARTED",
-          "This send was already started — nothing new was mailed or charged. Check the campaign's mailing history for its progress.",
+          "This send was already started, so nothing new was mailed or charged. Mailings on the campaign shows how far it has got.",
           { mailingOrder: existing ?? null },
         );
       }
@@ -1014,6 +1020,7 @@ export function registerCampaignRoutes(app: Express): void {
       const debitCents = costPerPiece * validLeads.length;
       let debited = false;
       let houseCharge: Awaited<ReturnType<typeof chargeHouseMail>> | null = null;
+      let pieceOf = new Map<number, number>();
       const releaseClaim = async (errorMessage: string) => {
         await storage
           .updateMailingOrder(mailingOrder.id, { status: 'failed', errorMessage, operationKey: null }, org.id)
@@ -1028,7 +1035,7 @@ export function registerCampaignRoutes(app: Express): void {
               organizationId: org.id,
               lane: mailLane,
               units: validLeads.length,
-              externalEventId: `mail:campaign:order:${mailingOrder.id}`,
+              externalEventId: mailOrderChargeKey(mailingOrder.id),
               notes: `Direct mail campaign: ${campaign.name} - ${validLeads.length} pieces`,
             });
           } catch (chargeErr) {
@@ -1041,11 +1048,18 @@ export function registerCampaignRoutes(app: Express): void {
           logger.info(`Skipping credit deduction for org - using org Lob credentials`, { orgId: org.id });
         }
 
-        // Update order status to in_progress when sending starts
-        await storage.updateMailingOrder(mailingOrder.id, {
-          status: 'sending',
-          startedAt: clock.now(),
-        }, org.id);
+        // The order reads 'sending', and every piece has a row before the first
+        // is handed over, so a restart cannot lose count of them.
+        pieceOf = await startMailPieces(org.id, mailingOrder.id, validLeads.map((lead) => ({
+          leadId: lead.id,
+          recipientName: recipientNameOf(lead),
+          recipientAddressLine1: lead.address,
+          recipientCity: lead.city,
+          recipientState: lead.state,
+          recipientZipCode: lead.zip,
+          // Unique 8-char code for attribution
+          trackingCode: crypto.randomBytes(4).toString("hex").toUpperCase(),
+        })));
       } catch (preSendErr) {
         if (debited) {
           // No piece reached Lob — certainly not billed.
@@ -1076,285 +1090,283 @@ export function registerCampaignRoutes(app: Express): void {
 
       // Actually send the mail pieces via Lob
       const sendResults: Array<{ leadId: number; success: boolean; lobId?: string; expectedDeliveryDate?: Date; error?: string; isTest?: boolean; unconfirmed?: boolean }> = [];
-      const lobJobIds: string[] = [];
       let refundedCents = 0;
       const notMailed: LeftOut[] = [];
-      // The piece being settled when the loop dies: was its failure a certain
-      // rejection (refundable) or an unknown outcome (possibly billed)?
-      let inFlightMayBeBilled = false;
-      
-      try {
-      for (const lead of validLeads) {
-        const recipientName = `${lead.firstName || ''} ${lead.lastName || ''}`.trim() || 'Property Owner';
-        
-        // Idempotency key for THIS piece (canonical law 8, BI74). Derived from
-        // durable domain identity that already exists BEFORE the send:
-        // `mailingOrder` was created above the loop and `lead.id` is a stable
-        // row. Scoping to the ORDER — not just the lead — is what makes this
-        // safe: retrying this send batch is suppressed, while a later,
-        // deliberate mailing to the same lead creates a NEW mailing order and
-        // therefore a new key. A lead-only key would have silently blocked the
-        // second touch.
-        const pieceIdempotencyKey = `mailing-order:${mailingOrder.id}:lead:${lead.id}`;
 
-        // Set once the provider has ACCEPTED the piece. A bookkeeping write
-        // that fails after that point must not turn a mailed letter into a
-        // "failed" one: it was counted sent AND failed, and the failed count
-        // refunded a letter already in the post (quality directive 2026-09-29).
-        let providerAccepted = false;
-        try {
-          let result: any;
-          if (pieceType.startsWith('postcard_')) {
-            const size = pieceType.replace('postcard_', '') as '4x6' | '6x9' | '6x11';
-            result = await directMailService.sendPostcard({
-              size,
-              front: mailCopyHtml(mailContent, lead, "postcard"),
-              back: postcardBackHtml(mailMessage, lead),
-              to: {
-                name: recipientName,
-                addressLine1: lead.address!,
-                city: lead.city!,
-                state: lead.state!,
-                zip: lead.zip!,
-              },
-              from: senderAddress,
-              idempotencyKey: pieceIdempotencyKey,
-              // This route debited the mailing order above.
-              housePrepaid: true,
-            }, mailMode, org.id);
-          } else {
-            const letterHtml = mailCopyHtml(mailContent, lead, "letter");
-            // This lead's own facts can push the letter onto a page nobody
-            // paid for. It is not sent, and its charge goes back.
-            if (houseCharges && mailCopyIsPersonal(mailContent)) {
-              const own = await resolveMailLane(org.id, letterSpec({ file: letterHtml }), { via: 'lob', listedCredits: DIRECT_MAIL_COSTS[pieceType] });
-              if (own.lane !== 'house' || own.creditsPerPiece > costPerPiece) {
-                throw new ProviderNotContactedError(
-                  own.lane === 'refused' ? own.message : "This lead's letter runs longer than the others, so it costs more than the price shown",
-                );
+      const sendEveryPiece = async () => {
+        for (const lead of validLeads) {
+          const recipientName = recipientNameOf(lead);
+          const pieceId = pieceOf.get(lead.id);
+          // Marks the piece and shows this sender is alive. Refused when the order
+          // was ended as abandoned in the meantime: then nothing more goes out.
+          if (pieceId === undefined || !(await takeMailPiece(org.id, mailingOrder.id, pieceId))) {
+            throw new Error(`mailing order ${mailingOrder.id} is no longer this sender's`);
+          }
+
+          // Idempotency key for THIS piece (canonical law 8, BI74). Derived from
+          // durable domain identity that already exists BEFORE the send:
+          // `mailingOrder` was created above the loop and `lead.id` is a stable
+          // row. Scoping to the ORDER — not just the lead — is what makes this
+          // safe: retrying this send batch is suppressed, while a later,
+          // deliberate mailing to the same lead creates a NEW mailing order and
+          // therefore a new key. A lead-only key would have silently blocked the
+          // second touch.
+          const pieceIdempotencyKey = mailPieceKey(mailingOrder.id, lead.id);
+
+          // Set once the provider has ACCEPTED the piece. A bookkeeping write
+          // that fails after that point must not turn a mailed letter into a
+          // "failed" one: it was counted sent AND failed, and the failed count
+          // refunded a letter already in the post (quality directive 2026-09-29).
+          let providerAccepted = false;
+          try {
+            let result: any;
+            if (pieceType.startsWith('postcard_')) {
+              const size = pieceType.replace('postcard_', '') as '4x6' | '6x9' | '6x11';
+              result = await directMailService.sendPostcard({
+                size,
+                front: mailCopyHtml(mailContent, lead, "postcard"),
+                back: postcardBackHtml(mailMessage, lead),
+                to: {
+                  name: recipientName,
+                  addressLine1: lead.address!,
+                  city: lead.city!,
+                  state: lead.state!,
+                  zip: lead.zip!,
+                },
+                from: senderAddress,
+                idempotencyKey: pieceIdempotencyKey,
+                // This route debited the mailing order above.
+                housePrepaid: true,
+              }, mailMode, org.id);
+            } else {
+              const letterHtml = mailCopyHtml(mailContent, lead, "letter");
+              // This lead's own facts can push the letter onto a page nobody
+              // paid for. It is not sent, and its charge goes back.
+              if (houseCharges && mailCopyIsPersonal(mailContent)) {
+                const own = await resolveMailLane(org.id, letterSpec({ file: letterHtml }), { via: 'lob', listedCredits: DIRECT_MAIL_COSTS[pieceType] });
+                if (own.lane !== 'house' || own.creditsPerPiece > costPerPiece) {
+                  throw new ProviderNotContactedError(
+                    own.lane === 'refused' ? own.message : "This lead's letter runs longer than the others, so it costs more than the price shown",
+                  );
+                }
               }
+              result = await directMailService.sendLetter({
+                file: letterHtml,
+                to: {
+                  name: recipientName,
+                  addressLine1: lead.address!,
+                  city: lead.city!,
+                  state: lead.state!,
+                  zip: lead.zip!,
+                },
+                from: senderAddress,
+                idempotencyKey: pieceIdempotencyKey,
+                // This route debited the mailing order above.
+                housePrepaid: true,
+              }, mailMode, org.id);
             }
-            result = await directMailService.sendLetter({
-              file: letterHtml,
-              to: {
-                name: recipientName,
-                addressLine1: lead.address!,
-                city: lead.city!,
-                state: lead.state!,
-                zip: lead.zip!,
-              },
-              from: senderAddress,
-              idempotencyKey: pieceIdempotencyKey,
-              // This route debited the mailing order above.
-              housePrepaid: true,
-            }, mailMode, org.id);
-          }
 
-          const expectedDeliveryDate = result.expected_delivery_date ? new Date(result.expected_delivery_date) : undefined;
-          // Trust the service's honest flag — the live-send interlock may
-          // have degraded a 'live' request to Lob's test environment.
-          sendResults.push({ leadId: lead.id, success: true, lobId: result.id, expectedDeliveryDate, isTest: result.isTestMode ?? isTestMode });
-          lobJobIds.push(result.id);
-          providerAccepted = true;
-          // A pre-paid piece that went to Lob's test environment (or was
-          // simulated) printed nothing: its charge is returned.
-          if (debited && (result.isTestMode === true || result.credentialSource === 'simulation')) {
-            await refundUnbilledHouseMail(
-              org.id,
-              houseCharge,
-              { providerNotBilled: true },
-              `Direct mail piece to lead ${lead.id} printed nothing (test or simulated send)`,
-              { amountCents: costPerPiece, refundKey: `${houseCharge!.externalEventId}:lead:${lead.id}:refund` },
-            );
-          }
+            const expectedDeliveryDate = result.expected_delivery_date ? new Date(result.expected_delivery_date) : undefined;
+            // Trust the service's honest flag — the live-send interlock may
+            // have degraded a 'live' request to Lob's test environment.
+            sendResults.push({ leadId: lead.id, success: true, lobId: result.id, expectedDeliveryDate, isTest: result.isTestMode ?? isTestMode });
+            providerAccepted = true;
+            // A pre-paid piece that went to Lob's test environment (or was
+            // simulated) printed nothing: its charge is returned.
+            if (debited && (result.isTestMode === true || result.credentialSource === 'simulation')) {
+              await refundUnbilledHouseMail(
+                org.id,
+                houseCharge,
+                { providerNotBilled: true },
+                `Direct mail piece to lead ${lead.id} printed nothing (test or simulated send)`,
+                { amountCents: costPerPiece, refundKey: mailPieceRefundKey(houseCharge!.externalEventId, lead.id) },
+              );
+            }
 
-          // Phase 3 Week 14 — Activation telemetry. First successfully-sent
-          // direct-mail piece. Idempotent FIRST-occurrence — so a TEST send
-          // recorded here fixed the org's first physical mail forever. Only
-          // the OBSERVED mode counts: the service can downgrade a live
-          // request to test (quality directive 2026-09-29).
-          const sentLive = !(result.isTestMode ?? isTestMode);
-          if (sentLive) {
-            try {
-              const { recordActivationEventAsync } = await import("./services/activation");
-              recordActivationEventAsync({
-                orgId: org.id,
-                userId: null,
-                eventName: "first_letter_sent",
-                eventValue: { lobId: result.id, pieceType, isTestMode: false, source: "campaigns:send-direct-mail" },
-              });
-            } catch { /* non-fatal */ }
-          }
+            // Phase 3 Week 14 — Activation telemetry. First successfully-sent
+            // direct-mail piece. Idempotent FIRST-occurrence — so a TEST send
+            // recorded here fixed the org's first physical mail forever. Only
+            // the OBSERVED mode counts: the service can downgrade a live
+            // request to test (quality directive 2026-09-29).
+            const sentLive = !(result.isTestMode ?? isTestMode);
+            if (sentLive) {
+              try {
+                const { recordActivationEventAsync } = await import("./services/activation");
+                recordActivationEventAsync({
+                  orgId: org.id,
+                  userId: null,
+                  eventName: "first_letter_sent",
+                  eventValue: { lobId: result.id, pieceType, isTestMode: false, source: "campaigns:send-direct-mail" },
+                });
+              } catch { /* non-fatal */ }
+            }
 
-          // Generate unique 8-char tracking code for attribution
-          const trackingCode = crypto.randomBytes(4).toString("hex").toUpperCase();
-
-          // Create mailing order piece record for successful send
-          const piece = await storage.createMailingOrderPiece({
-            mailingOrderId: mailingOrder.id,
-            leadId: lead.id,
-            recipientName,
-            recipientAddressLine1: lead.address!,
-            recipientCity: lead.city!,
-            recipientState: lead.state!,
-            recipientZipCode: lead.zip!,
             // A test or simulated piece printed nothing. Recorded as 'sent' it
             // held the lead out of real mail for the 90-day dedupe window.
-            status: sentLive ? 'sent' : TEST_MAIL_PIECE_STATUS,
-            trackingCode,
-          });
-          // Update with Lob-specific fields after creation
-          await storage.updateMailingOrderPiece(piece.id, {
-            lobMailId: result.id,
-            lobUrl: result.url,
-            expectedDeliveryDate,
-          });
-        } catch (err: any) {
-          if (providerAccepted) {
-            // The letter is mailed; only our record of it failed. Keep it
-            // sent (no refund) and say what is missing.
-            logger.error(`[Campaigns] Piece ${pieceIdempotencyKey} was accepted by the provider but its record failed to save`, {
-              metadata: { mailingOrderId: mailingOrder.id, leadId: lead.id, error: err instanceof Error ? err.message : String(err) },
+            await settleMailPiece(org.id, mailingOrder, pieceId, {
+              status: sentLive ? 'sent' : TEST_MAIL_PIECE_STATUS,
+              lobMailId: result.id,
+              lobUrl: result.url,
+              expectedDeliveryDate,
             });
-            continue;
-          }
-          // A replay is NOT a failure. The outward-action boundary throws
-          // MailAlreadySentError when a piece for this key was already printed
-          // — recording that as `failed` would understate the sent count and,
-          // worse, invite an operator to re-send something already in the post.
-          // The error carries the real Lob id, so the piece is recorded as sent.
-          if (err instanceof MailAlreadySentError) {
-            logger.warn(
-              `[Campaigns] Piece ${pieceIdempotencyKey} was already sent (Lob id ${err.lobId ?? 'unknown'}) — not printing a second copy`,
-            );
-            sendResults.push({ leadId: lead.id, success: true, lobId: err.lobId ?? undefined, isTest: isTestMode });
-            if (err.lobId) lobJobIds.push(err.lobId);
-            continue;
-          }
+          } catch (err: any) {
+            if (providerAccepted) {
+              // The letter is mailed; only our record of it failed. Keep it
+              // sent (no refund) and say what is missing. Closing the order looks
+              // it up in the once-only record.
+              logger.error(`[Campaigns] Piece ${pieceIdempotencyKey} was accepted by the provider but its record failed to save`, {
+                metadata: { mailingOrderId: mailingOrder.id, leadId: lead.id, error: err instanceof Error ? err.message : String(err) },
+              });
+              continue;
+            }
+            // A replay is NOT a failure. The outward-action boundary throws
+            // MailAlreadySentError when a piece for this key was already printed
+            // — recording that as `failed` would understate the sent count and,
+            // worse, invite an operator to re-send something already in the post.
+            // The error carries the real Lob id, so the piece is recorded as sent.
+            if (err instanceof MailAlreadySentError) {
+              logger.warn(
+                `[Campaigns] Piece ${pieceIdempotencyKey} was already sent (Lob id ${err.lobId ?? 'unknown'}) — not printing a second copy`,
+              );
+              sendResults.push({ leadId: lead.id, success: true, lobId: err.lobId ?? undefined, isTest: isTestMode });
+              await settleMailPiece(org.id, mailingOrder, pieceId, { status: isTestMode ? TEST_MAIL_PIECE_STATUS : 'sent', lobMailId: err.lobId });
+              continue;
+            }
 
-          // Record the failed piece, then return its upfront charge — ONLY
-          // when Lob certainly did not bill it (a rejection, or never reached).
-          // A timeout or 5xx may be a printed piece: its charge stands.
-          inFlightMayBeBilled = !providerDidNotBill(err);
-          await db.transaction(async (rawTx) => {
-            const tx = rawTx as unknown as PrimaryDb;
-            await tx.insert(mailingOrderPieces).values({
-              mailingOrderId: mailingOrder.id,
-              leadId: lead.id,
-              recipientName,
-              recipientAddressLine1: lead.address!,
-              recipientCity: lead.city!,
-              recipientState: lead.state!,
-              recipientZipCode: lead.zip!,
+            // Record the failed piece, then return its upfront charge — ONLY
+            // when Lob certainly did not bill it (a rejection, or never reached).
+            // A timeout or 5xx may be a printed piece: its charge stands.
+            const unconfirmed = !providerDidNotBill(err);
+            const recorded = await settleMailPiece(org.id, mailingOrder, pieceId, {
               // A timeout or 5xx may be a printed piece, so it is not called
               // failed: the dedupe scanner still counts it as mailed.
-              status: inFlightMayBeBilled ? UNCONFIRMED_MAIL_PIECE_STATUS : 'failed',
+              status: unconfirmed ? UNCONFIRMED_MAIL_PIECE_STATUS : 'failed',
               errorMessage: err.message,
             });
-          });
-          if (debited) {
-            const refunded = await refundUnbilledHouseMail(
-              org.id,
-              houseCharge,
-              err,
-              `Direct mail piece to lead ${lead.id} was not sent (${campaign.name})`,
-              { amountCents: costPerPiece, refundKey: `${houseCharge!.externalEventId}:lead:${lead.id}:refund` },
-            );
-            if (refunded) refundedCents += costPerPiece;
+            // Not recorded: the order was ended meanwhile, and its charge went back then.
+            if (debited && recorded) {
+              const refunded = await refundUnbilledHouseMail(
+                org.id,
+                houseCharge,
+                err,
+                `Direct mail piece to lead ${lead.id} was not sent (${campaign.name})`,
+                { amountCents: costPerPiece, refundKey: mailPieceRefundKey(houseCharge!.externalEventId, lead.id) },
+              );
+              if (refunded) refundedCents += costPerPiece;
+            }
+            const reason = notMailedReason(err, unconfirmed);
+            sendResults.push({ leadId: lead.id, success: false, error: reason, unconfirmed });
+            addLeftOut(notMailed, reason, lead);
           }
-          inFlightMayBeBilled = false;
-          // Pushed only once the failure is recorded and refunded, so
-          // sendResults.length is the count of SETTLED pieces (see below).
-          const unconfirmed = !providerDidNotBill(err);
-          const reason = notMailedReason(err, unconfirmed);
-          sendResults.push({ leadId: lead.id, success: false, error: reason, unconfirmed });
-          addLeftOut(notMailed, reason, lead);
         }
-      }
-      } catch (loopErr) {
-        // The loop died part-way (a failed piece's record/refund transaction
-        // threw). Every piece not yet settled — sent, already-sent or refunded
-        // — was charged upfront for an attempt that never finished.
-        // The piece in flight keeps its charge when its outcome was unknown.
-        const unsettled = validLeads.length - sendResults.length - (inFlightMayBeBilled ? 1 : 0);
-        if (debited && unsettled > 0) {
-          await refundUnbilledHouseMail(
-            org.id,
-            houseCharge,
-            { providerNotBilled: true },
-            `${unsettled} direct mail piece(s) not attempted — the send stopped part-way (${campaign.name})`,
-            { amountCents: unsettled * costPerPiece, refundKey: `${houseCharge!.externalEventId}:unsettled:refund` },
+      };
+
+      /** Everything after the charge, to the answer the customer reads. */
+      const sendAndReport = async () => {
+        try {
+          await sendEveryPiece();
+        } catch (loopErr) {
+          // The send cannot go on. Every piece that never left is refunded and
+          // the campaign says how far it got; if that fails too, the sweep
+          // (settleStoppedMailOrders) ends it later.
+          await stopMailOrder(org.id, mailingOrder.id).catch((e: unknown) =>
+            logger.error(`[Campaigns] mailing order ${mailingOrder.id} could not be ended`, e instanceof Error ? e : undefined),
           );
-        }
-        throw loopErr;
-      }
-
-      const successCount = sendResults.filter(r => r.success).length;
-      const failCount = sendResults.filter(r => !r.success).length;
-
-      // Update mailing order to completed with final counts
-      await storage.updateMailingOrder(mailingOrder.id, {
-        status: 'completed',
-        sentPieces: successCount,
-        failedPieces: failCount,
-        lobJobIds,
-        completedAt: clock.now(),
-      }, org.id);
-
-      // Record usage and handle refunds only if NOT using org credentials (BYOK)
-      if (!usingOrgLobCredentials) {
-        // Record usage only for successful sends
-        if (successCount > 0) {
-          await usageMeteringService.recordUsage(
-            org.id,
-            'direct_mail',
-            successCount,
-            { campaignId, pieceType, mailingOrderId: mailingOrder.id },
-            false // already deducted upfront
-          );
+          throw loopErr;
         }
 
-        // Failed pieces were refunded one by one, each in the transaction
-        // that recorded it (see the send loop) — nothing is owed here.
-      } else {
-        logger.info(`Skipping usage recording for org - using org Lob credentials (BYOK)`, { orgId: org.id });
-      }
+        const successCount = sendResults.filter(r => r.success).length;
+        const failCount = sendResults.filter(r => !r.success).length;
 
-      // Only a piece that was really mailed counts as sent: a test prints
-      // nothing, and counting it would lock the campaign's copy.
-      const mailedCount = sendResults.filter((r) => r.success && r.isTest !== true).length;
-      await storage.recordCampaignSends(org.id, campaignId, mailedCount, "active");
+        // Counts and the campaign's total were saved piece by piece. A piece whose
+        // own record failed to save is still open, and ending the order settles it.
+        const notSentNote = [leftOutSentence(notMailed), refundedCents > 0 ? `$${(refundedCents / 100).toFixed(2)} went back to your credits` : ""]
+          .filter(Boolean)
+          .map((part) => `${part}.`)
+          .join(" ");
+        const finished = await finishMailOrder(org.id, mailingOrder.id, notSentNote || null);
+        if (!finished) await stopMailOrder(org.id, mailingOrder.id);
 
-      // Honest test-mode aggregate: the org may have REQUESTED live mode,
-      // but the live-send interlock can degrade the actual sends to Lob's
-      // test environment. Report what happened, not what was asked for.
-      const actuallyTestMode = successCount > 0
-        ? sendResults.every((r) => !r.success || r.isTest === true)
-        : isTestMode;
+        // Record usage and handle refunds only if NOT using org credentials (BYOK)
+        if (!finished) {
+          // Ending the order recorded its usage.
+        } else if (!usingOrgLobCredentials) {
+          // Record usage only for successful sends
+          if (successCount > 0) {
+            await usageMeteringService.recordUsage(
+              org.id,
+              'direct_mail',
+              successCount,
+              { campaignId, pieceType, mailingOrderId: mailingOrder.id },
+              false // already deducted upfront
+            );
+          }
 
-      const everyoneLeftOut = [...leftOut, ...notMailed];
-      const piecesUnconfirmed = sendResults.filter((r) => r.unconfirmed).length;
-      const outcome = successCount === 0
-        ? piecesUnconfirmed > 0 ? "No piece was confirmed as mailed" : "Nothing was mailed"
-        : actuallyTestMode
-          ? `Test only, nothing was printed. ${successCount} would have been mailed`
-          : `${successCount} mailed`;
-      const notSent = leftOutSentence(everyoneLeftOut);
+          // Failed pieces were refunded one by one, each in the transaction
+          // that recorded it (see the send loop) — nothing is owed here.
+        } else {
+          logger.info(`Skipping usage recording for org - using org Lob credentials (BYOK)`, { orgId: org.id });
+        }
+
+        // Honest test-mode aggregate: the org may have REQUESTED live mode,
+        // but the live-send interlock can degrade the actual sends to Lob's
+        // test environment. Report what happened, not what was asked for.
+        const actuallyTestMode = successCount > 0
+          ? sendResults.every((r) => !r.success || r.isTest === true)
+          : isTestMode;
+
+        const everyoneLeftOut = [...leftOut, ...notMailed];
+        const piecesUnconfirmed = sendResults.filter((r) => r.unconfirmed).length;
+        const outcome = successCount === 0
+          ? piecesUnconfirmed > 0 ? "No piece was confirmed as mailed" : "Nothing was mailed"
+          : actuallyTestMode
+            ? `Test only, nothing was printed. ${successCount} would have been mailed`
+            : `${successCount} mailed`;
+        const notSent = leftOutSentence(everyoneLeftOut);
+        return {
+          success: successCount > 0,
+          isTestMode: actuallyTestMode,
+          mailingOrderId: mailingOrder.id,
+          piecesQueued: successCount,
+          piecesFailed: failCount,
+          piecesUnconfirmed,
+          totalCost: (costPerPiece * successCount) / 100,
+          refunded: refundedCents / 100,
+          leftOut: everyoneLeftOut,
+          message: `${outcome}${notSent ? `. ${notSent}` : ""}${refundedCents > 0 ? `. $${(refundedCents / 100).toFixed(2)} was returned to your credits` : ""}.`,
+          warning: identityWarning,
+          details: sendResults,
+          // Lens 36 / Tom Hsiao — surface what the pre-mail dedupe scanner did
+          dedupe: dedupeCounts(dedupe),
+        };
+      };
+
+      // A long mailing outlasts the browser's 30 seconds. Past this it is
+      // answered as under way, and the campaign shows the rest as it goes out.
+      const sending = sendAndReport();
+      let timer: NodeJS.Timeout | undefined;
+      const answer = await Promise.race([
+        sending,
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), MAIL_ANSWER_AFTER_MS); }),
+      ]).finally(() => clearTimeout(timer));
+      if (answer) return res.json(answer);
+      sending.catch((e: unknown) => logger.error(`[Campaigns] mailing order ${mailingOrder.id} stopped after it was answered`, e instanceof Error ? e : undefined));
+      const soFar = sendResults.filter((r) => r.success).length;
       res.json({
-        success: successCount > 0,
-        isTestMode: actuallyTestMode,
+        success: true,
+        inProgress: true,
+        isTestMode,
         mailingOrderId: mailingOrder.id,
-        piecesQueued: successCount,
-        piecesFailed: failCount,
-        piecesUnconfirmed,
-        totalCost: (costPerPiece * successCount) / 100,
+        piecesQueued: soFar,
+        piecesFailed: sendResults.length - soFar,
+        piecesUnconfirmed: sendResults.filter((r) => r.unconfirmed).length,
+        totalCost: totalCost / 100,
         refunded: refundedCents / 100,
-        leftOut: everyoneLeftOut,
-        message: `${outcome}${notSent ? `. ${notSent}` : ""}${refundedCents > 0 ? `. $${(refundedCents / 100).toFixed(2)} was returned to your credits` : ""}.`,
+        leftOut,
+        message:
+          `This mailing is going out now: ${soFar.toLocaleString("en-US")} of ${validLeads.length.toLocaleString("en-US")} done so far. ` +
+          "You can close this. Mailings on the campaign shows how far it has got.",
         warning: identityWarning,
-        details: sendResults,
-        // Lens 36 / Tom Hsiao — surface what the pre-mail dedupe scanner did
-        dedupe: dedupeCounts(dedupe),
       });
     } catch (error: any) {
       logger.error("Direct mail send error", error instanceof Error ? error : undefined);
@@ -2474,6 +2486,10 @@ export function registerCampaignRoutes(app: Express): void {
 
           results.sent++;
           settled++;
+          // Counted as each one goes, so a restart part-way loses none of them.
+          await storage
+            .recordCampaignSends(org.id, campaignId, 1, "sent")
+            .catch((e: unknown) => logger.error(`[campaigns] email to lead ${lead.id} went out but was not counted`, e instanceof Error ? e : undefined));
           // Record the delivery for future dedup. Its OWN try/catch: the email
           // already went out, so a failed insert must not turn a sent message
           // into a refunded one.
@@ -2510,13 +2526,6 @@ export function registerCampaignRoutes(app: Express): void {
       const refunded = results.refundedCents;
       if (refunded > 0) {
         logger.info(`[campaigns] Refunded ${refunded}¢ for ${results.failed} failed email sends in campaign ${campaignId}`);
-      }
-
-      // Update campaign stats: add what went out to `totalSent` (the column
-      // the campaign list, response rate and optimizer read) and mark it
-      // sent. A batch where nothing went out is not "sent" and adds nothing.
-      if (results.sent > 0) {
-        await storage.recordCampaignSends(org.id, campaignId, results.sent, "sent");
       }
 
       // Lenore §1 — value-event telemetry. First mailer sent via email

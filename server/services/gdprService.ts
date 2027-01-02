@@ -39,7 +39,7 @@ import crypto from "crypto";
 import { getActiveHoldsForOrg, assertNotUnderLegalHold, LegalHoldViolationError } from "./legalHold";
 import { clock } from "../utils/clock";
 import { liveOrgBilling, OrgErasureBillingError } from "./orgErasureBilling";
-import { DSAR_DOMAINS, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
+import { DSAR_DOMAINS, DSAR_UNDECIDED_NAMED_TO_USER, type DsarSubjectKind } from "@shared/privacy/dsarDomains";
 // Type-only: the gate is the only producer of a DsarSubject for the founder
 // routes, so erasure cannot be reached around it.
 import type { DsarSubject } from "./privacy/dsarActionGate";
@@ -253,8 +253,8 @@ async function anonymizeUser(userId: string): Promise<DeletionReport> {
 
   // 4. REMOVED (PKG-1 C-5): this step deleted every task assigned to the
   // user. Tasks are the organization's own business records, not the
-  // subject's personal data — once the users row is anonymized (step 7) a
-  // teamMembers.id reference identifies no one. The count stays in the
+  // subject's personal data — once the membership (step 6a) and users row
+  // (step 7) are anonymized a teamMembers.id reference identifies no one. The count stays in the
   // report shape, truthfully zero.
   const deletedTasks: { id: number }[] = [];
 
@@ -300,6 +300,17 @@ async function anonymizeUser(userId: string): Promise<DeletionReport> {
   // (DEFECT-0101 fence). A lead is erased only as its OWN DSAR subject, via
   // eraseLeadSubject. `leadsAnonymized` stays in the report, truthfully zero.
   const leadsAnonymized = 0;
+
+  // 6a. The person's memberships carry their own copy of the name and email
+  // (DSAR domain team_memberships, erasure: anonymize). The row stays: it is
+  // the organization's record of who had access, and tasks and leads point at it.
+  const memberOf = await db.select({ orgId: teamMembers.organizationId }).from(teamMembers).where(eq(teamMembers.userId, userId));
+  for (const orgId of new Set(memberOf.map((m) => m.orgId))) {
+    await db
+      .update(teamMembers)
+      .set({ displayName: null, email: null })
+      .where(and(eq(teamMembers.organizationId, orgId), eq(teamMembers.userId, userId)));
+  }
 
   // 7. Anonymize user account. This MUST stay LAST: the anonymized email is
   // the idempotency marker isUserDeleted() reads. A crash before this line
@@ -605,13 +616,16 @@ export async function eraseTenant(subject: Extract<DsarSubject, { kind: "tenant"
   return { report, retained: retainedDomainsFor("tenant") };
 }
 
-/** Domains erasure RETAINS for a subject kind — derived from the registry, never hand-written. */
+/** What erasure keeps for a subject kind, and why — derived from the registry, never hand-written. */
 function retainedDomainsFor(kind: DsarSubjectKind): Array<{ domain: string; reason: string }> {
   const retained: Array<{ domain: string; reason: string }> = [];
   for (const d of DSAR_DOMAINS) {
-    if (d.decision === "export" && d.subjectKind === kind && d.erasure.action === "retain") {
+    if (d.decision === "export" && d.subjectKind === kind && (d.erasure.action === "retain" || d.erasure.reason)) {
       retained.push({ domain: d.domain, reason: d.erasure.reason ?? "" });
     }
+  }
+  if (kind === "user") {
+    for (const { domain, reason } of DSAR_UNDECIDED_NAMED_TO_USER) retained.push({ domain, reason });
   }
   return retained;
 }

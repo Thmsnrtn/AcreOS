@@ -146,7 +146,7 @@ export const postgridAdapter: MailProvider = {
     let totalCostCents = 0;
     const feature = shipment.feature ?? "direct_mail";
 
-    for (const piece of shipment.pieces) {
+    for (const [index, piece] of shipment.pieces.entries()) {
       const toAddress = {
         "to[firstName]": piece.recipient.firstName ?? "",
         "to[lastName]": piece.recipient.lastName ?? "",
@@ -178,6 +178,7 @@ export const postgridAdapter: MailProvider = {
 
       let result: Awaited<ReturnType<typeof postgridFetch>>;
       try {
+        await shipment.handoff?.before(index);
         result = await postgridFetch(key, path, body);
       } catch (err) {
         // DEFECT-0105: pieces already accepted are printed — say which.
@@ -190,6 +191,7 @@ export const postgridAdapter: MailProvider = {
       const cost = POSTGRID_COSTS[piece.pieceType];
 
       pieces.push({ providerPieceId, recipientRef: `${shipment.customerId}` });
+      await shipment.handoff?.accepted(index, providerPieceId);
       totalCostCents += cost;
 
       // No opex ledger post: the org's own PostGrid account paid for it.
