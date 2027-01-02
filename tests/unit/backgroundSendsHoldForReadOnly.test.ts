@@ -36,13 +36,15 @@ const HELD: Record<string, Array<[file: string, anchor: string]>> = {
   // prompt the task runner holds the whole task before the prompt starts.
   "ai/tools.ts": [["services/task-runner.ts", "controls.accountHold"]],
   "services/mail/mailFlusher.ts": [["services/mail/mailFlusher.ts", "scheduledWorkMayRunFilter()"]],
+  // 2027-01-02: a blast is sent by the request that made it, and finished by a job if a restart cut it off.
+  "services/wholesale/buyerBlastSend.ts": [["services/wholesale/buyerBlastSend.ts", "scheduledWorkMayRunFilter()"]],
   "services/settlementRail/offerMailTransport.ts": [["services/settlementRail/offerMailTransport.ts", "scheduledWorkMayRunFilter()"]],
   "jobs/autonomousDealMachine.ts": [["jobs/autonomousDealMachine.ts", "orgMayActFilter()"]],
 };
 
 /** A person pressed a button: the request itself is refused while read-only. */
 const ON_REQUEST = [
-  "routes-buyer-blasts.ts", "routes-campaigns.ts", "routes-communications.ts", "routes-core-ai.ts", "routes-deal-rooms.ts",
+  "routes-campaigns.ts", "routes-communications.ts", "routes-core-ai.ts", "routes-deal-rooms.ts",
   "routes-inbound-email.ts", "routes-integrations.ts", "routes-marketplace.ts", "routes-misc.ts",
   "services/clickToCall.ts", "services/communications.ts", "services/settlementRail/routes.ts", "services/settlementRail/taxNotice.ts",
 ];

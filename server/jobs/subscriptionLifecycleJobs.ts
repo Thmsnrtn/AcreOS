@@ -16,6 +16,7 @@ import { startConnectDisputeEscalationJob } from "./connectDisputeEscalationJob"
 import { startConnectEndpointAssertionJob } from "./connectEndpointAssertionJob"; // P-14 B-6: standing assertion that the live Stripe Connect webhook endpoint is what the code expects (6-hourly)
 import { startClerkDomainProbeJob } from "./clerkDomainProbeJob"; // P-14 B-5: standing probe that the Clerk domain config (proxy_url, Frontend API) is what the /__clerk proxy expects (6-hourly, warnings only)
 import { startConnectOnboardingStallJob } from "./connectOnboardingStallJob"; // B-7: lender Connect onboarding-stall aging (daily, 7-day founder alert + lender notice)
+import { startBuyerBlastFinisherJob } from "./buyerBlastFinisherJob"; // buyer blasts a restart cut off
 import { jobSupervisor } from "../services/jobSupervisor";
 import { clock } from "../utils/clock";
 
@@ -30,6 +31,7 @@ export function startSubscriptionLifecycleJobs() {
   startConnectEndpointAssertionJob(); // every 6h — live Connect webhook endpoint vs STRIPE_CONNECT_WEBHOOK_EVENTS (read-only; raises through the alert spine)
   startClerkDomainProbeJob(); // every 6h — Clerk domain proxy_url / Frontend API vs the proxy's own config (read-only; warnings through the alert spine)
   startConnectOnboardingStallJob(); // every 24h — lender Connect onboarding-stall aging (7-day founder alert + lender notice, once per episode)
+  startBuyerBlastFinisherJob(); // every 5 min — emails the buyers an interrupted blast never reached
 }
 
 // ── Trial expiry automation (hourly, 9am to 8pm UTC) ─────────────────────────────────

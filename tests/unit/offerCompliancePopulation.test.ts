@@ -124,6 +124,7 @@ describe("every outward offer of a property passes the assignment compliance gat
       "server/routes-team-messaging.ts#/api/listings/:id/publish",
       "server/services/buyerMatchingAI.ts#*unattributed*",
       "server/services/syndicationChannels.ts#syncChannels",
+      "server/services/wholesale/buyerBlastSend.ts#finishCutOffBlasts", // 2027-01-02: a blast a restart cut off is offered again later
     ]);
   });
 

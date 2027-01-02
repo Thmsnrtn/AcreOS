@@ -66,6 +66,8 @@ const OUTREACH_PATHS: Array<[file: string, mustCall: RegExp]> = [
   // Buyer blasts: the audience query (best-in-class audit 2026-10-20 — it
   // emailed opted-out buyers once the composer became reachable).
   ["server/routes-buyer-blasts.ts", /leadNotOptedOutSql\(\)/],
+  // 2027-01-02: and asked again as each email goes, since a blast cut off by a restart is finished later.
+  ["server/services/wholesale/buyerBlastSend.ts", /leadNotOptedOutSql\(\)/],
 ];
 
 /**
