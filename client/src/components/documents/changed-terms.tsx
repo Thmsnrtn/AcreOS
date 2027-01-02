@@ -31,23 +31,23 @@ export function ChangedTerms({ document: doc }: { document: { id: number; change
  * to know first; `dialog` then asks, and `send` runs only on a yes.
  */
 export function useSendAsWritten(send: () => void) {
-  const [terms, setTerms] = useState<string[] | null>(null);
+  const [asked, setAsked] = useState<{ terms: string[]; calledOff: boolean } | null>(null);
   const asks = (error: unknown): boolean => {
-    const details = error instanceof ApiError ? (error.body?.details as { code?: string; changedTerms?: string[] } | undefined) : undefined;
+    const details = error instanceof ApiError ? (error.body?.details as { code?: string; changedTerms?: string[]; calledOff?: boolean } | undefined) : undefined;
     if (details?.code !== "CONTRACT_DIFFERS_FROM_DEAL" || !details.changedTerms) return false;
-    setTerms(details.changedTerms);
+    setAsked({ terms: details.changedTerms, calledOff: details.calledOff === true });
     return true;
   };
   const dialog = (
     <ConfirmDialog
-      open={terms !== null}
-      onOpenChange={(open) => { if (!open) setTerms(null); }}
-      title="Send it even though the deal has changed?"
-      description={`${(terms ?? []).join(" ")} Nothing was sent. To send what the deal says now, make a new one instead.`}
+      open={asked !== null}
+      onOpenChange={(open) => { if (!open) setAsked(null); }}
+      title={asked?.calledOff ? "Send it even though the deal was called off?" : "Send it even though the deal has changed?"}
+      description={`${(asked?.terms ?? []).join(" ")} Nothing was sent. ${asked?.calledOff ? "Send it only if it still needs to be signed." : "To send what the deal says now, make a new one instead."}`}
       confirmLabel="Send it as written"
       cancelLabel="Don't send"
       variant="default"
-      onConfirm={() => { setTerms(null); send(); }}
+      onConfirm={() => { setAsked(null); send(); }}
     />
   );
   return { asks, dialog };

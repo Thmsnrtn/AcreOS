@@ -43,7 +43,7 @@ import { recordComplianceAck, type ComplianceAckContext } from "./services/whole
 import { SELLER_FOLLOW_UP_DRAFT_TYPE } from "./services/wholesale/sellerFollowUps";
 import { blanksRefusal, fillTemplate, missingFieldsMessage, type MissingField } from "./services/documents/fillTemplate";
 import {
-  ASSIGNMENT_PARTY_HINTS, DraftNotSentError, dealPrice, dealsFromSeller, isNamedAnAssignment, partyFields, passesOnThePurchase, printedAmount, sendDraft, withChangedTerms,
+  ASSIGNMENT_PARTY_HINTS, DraftNotSentError, dealPrice, dealsFromSeller, isNamedAnAssignment, partyFields, passesOnThePurchase, printedAmount, sendDraft, whatTheDealSaid, withChangedTerms,
 } from "./services/documents/changedTerms";
 import { DISCLAIMER_DOCUMENT_TEMPLATE } from "./services/legalDisclaimers";
 import { getOrganization, type AuthenticatedRequest } from "./types/request";
@@ -120,17 +120,16 @@ function documentFrom(
   typed: unknown,
 ): { ok: true; content: string; variables: Record<string, string> } | { ok: false; missing: MissingField[] } {
   // What the person typed wins; a box left empty is not an answer.
-  const answers = new Map(Object.entries(known.values));
-  for (const [name, value] of Object.entries(typed && typeof typed === "object" ? typed : {})) {
-    if ((typeof value === "string" || typeof value === "number") && String(value).trim() !== "") answers.set(name, String(value));
-  }
-  const variables = Object.fromEntries(answers);
+  const written = Object.entries(typed && typeof typed === "object" ? typed : {}).flatMap(([name, value]): [string, string][] =>
+    (typeof value === "string" || typeof value === "number") && String(value).trim() !== "" ? [[name, String(value)]] : [],
+  );
+  const variables = Object.fromEntries(new Map([...Object.entries(known.values), ...written]));
   const declared = (Array.isArray(template.variables) ? template.variables : []).map((v) =>
     v?.name in ASSIGNMENT_PARTY_HINTS ? { ...v, required: true } : v,
   );
   const filled = fillTemplate({ content: template.content, variables: declared }, variables, { ...known.hints, ...ASSIGNMENT_PARTY_HINTS });
   if (!filled.ok) return filled;
-  return { ok: true, content: withAcreosDocumentLegend(template, filled.content), variables };
+  return { ok: true, content: withAcreosDocumentLegend(template, filled.content), variables: { ...variables, ...whatTheDealSaid(known.values, written) } };
 }
 
 type AssignmentGateOutcome =
