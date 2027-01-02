@@ -4,7 +4,7 @@ import { storage, db } from "./storage";
 import { mayChangeOrganizationType, withoutOrgLevelKeys } from "./middleware/roleGuard";
 import { z } from "zod";
 import { eq, ne, and, sql, desc, inArray, isNull, notInArray } from "drizzle-orm";
-import { insertOrganizationSchema, leads, deals, properties, tasks, npsResponses, npsPromptQueue, organizations, type InsertTeamMember } from "@shared/schema";
+import { leads, deals, properties, tasks, npsResponses, npsPromptQueue, type InsertTeamMember } from "@shared/schema";
 import { isAuthenticated } from "./auth";
 import { requireFounder } from "./auth/clerkAuth";
 import { ACTIVE_ORG_COOKIE, ACTIVE_ORG_COOKIE_OPTS, getOrCreateOrg } from "./middleware/getOrCreateOrg";
