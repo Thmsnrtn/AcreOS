@@ -2018,7 +2018,7 @@ export function registerOutreachMailRoutes(app: Express): void {
           packId,
           packCents,
           packName,
-          `${origin}/outreach/mail?credits=success#credits`,
+          `${origin}/outreach/mail?credits=success&checkout={CHECKOUT_SESSION_ID}#credits`,
           `${origin}/outreach/mail?credits=cancelled#credits`,
           {
             organizationId: String(org.id),

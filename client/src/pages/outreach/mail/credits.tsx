@@ -7,7 +7,7 @@
  * ($20 / $50 / $100 / $250) that route through Stripe Checkout.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "@/lib/motion-features";
 import { Coins, ExternalLink, Mail, MessageSquare, Phone, Search, Sparkles, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CheckoutReturnHandler } from "@/components/billing/CheckoutReturnHandler";
 import { QueryErrorState } from "@/components/query-error-state";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 import {
@@ -39,6 +40,7 @@ import {
   useCreditExamples,
   useCreditHistory,
   useCreditSummary,
+  useMailLane,
   useRechargeCredits,
 } from "@/hooks/use-outreach-mail";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -90,17 +92,6 @@ export default function CreditsTab() {
   });
   const recharge = useRechargeCredits();
   const { toast } = useToast();
-  // Back from Stripe: say how the checkout ended, once.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const outcome = params.get("credits");
-    if (outcome === "success") {
-      toast({ title: "Checkout complete", description: "Your credits land within a few seconds." });
-    } else if (outcome === "cancelled") {
-      toast({ title: "Checkout cancelled", description: "No credits were bought." });
-    }
-    if (outcome) window.history.replaceState(null, "", `${window.location.pathname}${window.location.hash}`);
-  }, [toast]);
   // A pack is a purchase on the org's card: the server lets only the owner
   // (canManageBilling) start one, as on Billing. Unknown while loading → the
   // server decides.
@@ -145,6 +136,7 @@ export default function CreditsTab() {
       className="space-y-6"
       data-testid="credits-tab"
     >
+      <CheckoutReturnHandler />
       <motion.div variants={staggerItem}>
         <FuelGaugeCard summary={summary} />
       </motion.div>
@@ -255,6 +247,7 @@ function FuelGaugeCard({ summary }: { summary: ReturnType<typeof useCreditSummar
 }
 
 function FuelGauge({ data }: { data: CreditSummary }) {
+  const lane = useMailLane();
   const usedPct = Math.min(
     100,
     data.creditPoolMonthly > 0
@@ -351,6 +344,18 @@ function FuelGauge({ data }: { data: CreditSummary }) {
               Day {data.daysIntoMonth} of the month ·{" "}
               {data.creditPoolRemainingThisMonth.toLocaleString()} credits remaining
             </p>
+            {(lane.data || lane.isError) && (
+              <p className="text-sm" data-testid="credits-purchased">
+                {lane.data ? (
+                  <>
+                    Credits you bought:{" "}
+                    <span className="font-mono">{lane.data.purchasedCredits.toLocaleString()}</span> left, on top of the monthly pool
+                  </>
+                ) : (
+                  "We couldn't read how many bought credits you have left."
+                )}
+              </p>
+            )}
           </div>
         </div>
       </CardContent>
@@ -403,8 +408,7 @@ function RechargeCards({
           ))}
         </div>
         <p className="text-xs text-muted-foreground mt-3">
-          Packs charge via Stripe Checkout. Credits land on the org pool within a few seconds of
-          payment.
+          Packs charge via Stripe Checkout. Credits usually arrive within a few seconds of payment.
         </p>
         {!canBuy && (
           <p className="text-xs text-muted-foreground mt-1" data-testid="text-recharge-needs-owner">
