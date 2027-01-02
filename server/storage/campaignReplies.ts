@@ -17,8 +17,8 @@ import { db } from "../db";
 import { RESPONSE_SOURCES } from "../services/leadResponse";
 import { CAMPAIGN_REPLY_WINDOW_DAYS } from "@shared/outreach/campaignReplies";
 
-/** Mail pieces that printed nothing. */
-const PIECES_NOT_MAILED = ["failed", "test"];
+/** Mail pieces that printed nothing, or are still waiting in a mailing that is going out. */
+const PIECES_NOT_MAILED = ["failed", "test", "pending", "processing"];
 /** Delivery events that record a send that did not happen. */
 const EVENTS_NOT_SENT = ["failed", "skipped", "deferred"];
 

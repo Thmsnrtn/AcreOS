@@ -1739,15 +1739,15 @@ function startActionPreviewSweeperJob() {
  * Mail flusher — every 3 minutes, sends `mail_shipments` whose 30-minute hold
  * window has elapsed (status='queued', leaves_at<=now) through the real Lob
  * path, writes provider piece ids back, and REFUNDS the enqueue debit on a send
- * failure. Without this, the outreach-mail queue charged customers and never
- * mailed (the product-truth audit's most serious gap). withJobLock + the
- * atomic FOR UPDATE SKIP LOCKED claim make it safe to run on every worker.
+ * failure. First it ends campaign mailings whose sender stopped. withJobLock and
+ * the atomic FOR UPDATE SKIP LOCKED claim make it safe to run on every worker.
  */
 function startMailFlusherJob() {
   const THREE_MIN = 3 * 60 * 1000;
   log('Registering mail flusher (every 3m)', 'sovereign');
   trackInterval(async () => {
     withJobLock("mail_flusher", 2 * 60 + 30, async () => {
+      await (await import('../services/campaignMailProgress')).settleStoppedMailOrders();
       const { flushDueMailShipments } = await import('../services/mail/mailFlusher');
       const r = await flushDueMailShipments();
       if (r.claimed > 0) log(`[mail-flusher] claimed=${r.claimed} sent=${r.sent} failed=${r.failed}`, 'sovereign');

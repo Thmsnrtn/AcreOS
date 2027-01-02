@@ -3,7 +3,7 @@
 
 import { and, desc, eq, sql, or, lte } from "drizzle-orm";
 import { omitProtectedFields } from "../utils/updatePayload";
-import { db } from "../db";
+import { db, type PrimaryDb } from "../db";
 import {
   campaigns, campaignOptimizations,
   type Campaign, type InsertCampaign,
@@ -53,9 +53,10 @@ export const campaignRepo = {
     campaignId: number,
     sent: number,
     status: string,
+    tx: PrimaryDb = db,
   ): Promise<Campaign | undefined> {
     if (!Number.isInteger(sent) || sent <= 0) return undefined;
-    const [updated] = await db.update(campaigns)
+    const [updated] = await tx.update(campaigns)
       .set({
         totalSent: sql`coalesce(${campaigns.totalSent}, 0) + ${sent}`,
         status,

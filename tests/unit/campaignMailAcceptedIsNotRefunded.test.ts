@@ -29,7 +29,7 @@ describe("campaign direct mail: accepted means sent", () => {
     const flag = body.indexOf("providerAccepted = true", push);
     expect(push).toBeGreaterThan(0);
     expect(flag).toBeGreaterThan(push);
-    expect(body.indexOf("createMailingOrderPiece(", push)).toBeGreaterThan(flag); // before any local write
+    expect(body.indexOf("settleMailPiece(", push)).toBeGreaterThan(flag); // before any local write
   });
 
   it("the catch checks it before recording a failure", () => {
