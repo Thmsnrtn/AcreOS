@@ -317,11 +317,14 @@ describe("house mail is paid ONLY through the purchased-only debit (decision B)"
 
   it("the flusher's refunds of a pre-paid shipment withhold a piece whose billing is unknown", () => {
     const fl = src("server/services/mail/mailFlusher.ts");
-    // 2027-01-01: one path for both endings; the unknown piece's share is kept in each.
-    expect(fl).toMatch(/return failTheRest\(reason, !providerDidNotBill\(err\)\)/);
-    expect(fl).toMatch(/failUnsentShipment\(ship, pieces\.length, reason, keptCents \+ \(firstMayBeBilled \? debitShareCents\(ship, 1\) : 0\)\)/);
-    expect(fl).toMatch(/failedPieceNotBilled: !firstMayBeBilled/);
-    expect(fl).toMatch(/err\.failedPieceNotBilled \? 0 : 1/);
+    // 2027-01-01: one path for both endings. Each asks whether the piece in hand was certainly
+    // not billed, and only pieces that were not are counted as refused, which is what comes back.
+    expect(fl).toMatch(/failedPieceNotBilled: providerDidNotBill\(err\)/);
+    expect(fl).toMatch(/failedPieceNotBilled: err\.failedPieceNotBilled/);
+    expect(fl).toMatch(/const inHand = end\.failedPieceNotBilled \? null : /);
+    expect(fl).toMatch(/done\.refused \+= Math\.max\(0, pieces\.length - k - \(inHand === null \? 0 : 1\)\)/);
+    expect(fl).toMatch(/debited - suppressed - debitShareCents\(ship, done\.unsent - done\.refused\)/);
+    expect(fl).toMatch(/debitShareCents\(ship, done\.refused\)/);
   });
 });
 
