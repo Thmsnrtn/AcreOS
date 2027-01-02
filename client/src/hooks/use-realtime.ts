@@ -42,6 +42,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { AuthUserView, OrganizationView } from '@shared/accountViews';
 
 interface RealtimeEvent {
   type: string;
@@ -76,11 +77,12 @@ const desiredChannels = new Map<string, number>();
 /** Shared connection state. The hooks mirror it; they never define it. */
 let isConnected = false;
 
-/** Auth for the socket URL, at module scope so a reconnect does not need a
- *  mounted component to still be holding it. */
-let socketAuth: { userId: string; orgId: number } | null = null;
+/** Who and which company the socket is for, at module scope so a reconnect does
+ *  not need a mounted component to still be holding it. */
+type SocketAuth = { userId: string; orgId: number };
+let socketAuth: SocketAuth | null = null;
 
-function getWsUrl(auth: { userId: string; orgId: number }): string {
+function getWsUrl(auth: SocketAuth): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/ws?orgId=${auth.orgId}&userId=${auth.userId}`;
 }
@@ -143,6 +145,26 @@ function scheduleReconnect(): void {
   }, jittered);
 }
 
+/**
+ * The connection follows the person and the company on screen. When either
+ * changes, the open one is closed and a new one is opened; with nobody signed
+ * in there is none. What the old one still delivers is ignored (`onmessage`).
+ */
+function connectAs(next: SocketAuth | null): void {
+  if (socketAuth?.userId === next?.userId && socketAuth?.orgId === next?.orgId) {
+    connect();
+    return;
+  }
+  socketAuth = next;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  reconnectDelay = 1000;
+  const old = globalWs;
+  globalWs = null;
+  old?.close();
+  setConnected(false);
+  connect();
+}
+
 function connect(): void {
   if (!socketAuth) return;
   if (typeof window === 'undefined') return;
@@ -166,7 +188,7 @@ function connect(): void {
   sentOnCurrentSocket = new Set();
 
   ws.onopen = () => {
-    reconnectDelay = 1000; // Reset backoff on successful connect
+    if (globalWs !== ws) return;
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -181,6 +203,10 @@ function connect(): void {
   };
 
   ws.onmessage = (event) => {
+    if (globalWs !== ws) return;
+    // The server speaks first once it has accepted the connection. Opening is
+    // not being accepted, so a refused one keeps backing off.
+    reconnectDelay = 1000;
     try {
       const data: RealtimeEvent = JSON.parse(event.data);
       dispatchEvent(data);
@@ -190,7 +216,7 @@ function connect(): void {
   ws.onclose = () => {
     // Only the CURRENT socket may clear the shared state — a late close from
     // a superseded socket must not knock the live one offline.
-    if (globalWs !== null && globalWs !== ws) return;
+    if (globalWs !== ws) return;
     globalWs = null;
     setConnected(false);
     scheduleReconnect();
@@ -220,10 +246,15 @@ export function useRealtime() {
   // Channels this instance asked for, so its refcounts are released on unmount.
   const ownedChannels = useRef<Set<string>>(new Set());
 
-  // Get auth state via polling (avoids import cycle). STR-007: the
-  // canonical endpoint is /api/auth/user — /api/user is a 404.
-  const { data: authData } = useQuery<{ user: any; organization: any }>({
+  // Who is signed in, and the company on screen: the two answers every page
+  // already holds. Both are served flat, so each id is at the top.
+  const { data: person } = useQuery<Pick<AuthUserView, 'id'> | null>({
     queryKey: ['/api/auth/user'],
+    staleTime: 60_000,
+  });
+  const { data: company } = useQuery<Pick<OrganizationView, 'id'>>({
+    queryKey: ['/api/organization'],
+    enabled: !!person,
     staleTime: 60_000,
   });
 
@@ -240,12 +271,10 @@ export function useRealtime() {
   // hook that re-ran whenever react-query handed back a new wrapper would call
   // connect() on every render, and connect() is the thing that owns the
   // backoff.
-  const userId: string | undefined = authData?.user?.id;
-  const orgId: number | undefined = authData?.organization?.id;
+  const userId = person?.id;
+  const orgId = company?.id;
   useEffect(() => {
-    if (userId === undefined || orgId === undefined) return;
-    socketAuth = { userId, orgId };
-    connect();
+    connectAs(userId !== undefined && orgId !== undefined ? { userId, orgId } : null);
     return () => {
       // Don't close on unmount — the connection is shared and outlives any
       // one component. Channel refcounts ARE released, below.
@@ -264,26 +293,28 @@ export function useRealtime() {
     sendSubscribe(channel);
   }, []);
 
-  // Release this instance's channels on unmount. The socket keeps them until
-  // the last consumer goes, and only then stops asking for them.
+  /** Stop wanting a channel. The socket keeps it until its last consumer goes. */
+  const release = useCallback((channel: string) => {
+    if (!ownedChannels.current.delete(channel)) return;
+    const next = (desiredChannels.get(channel) ?? 1) - 1;
+    if (next > 0) {
+      desiredChannels.set(channel, next);
+      return;
+    }
+    desiredChannels.delete(channel);
+    sentOnCurrentSocket.delete(channel);
+    if (globalWs?.readyState === WebSocket.OPEN) {
+      globalWs.send(JSON.stringify({ type: 'unsubscribe', channel }));
+    }
+  }, []);
+
+  // Release this instance's channels on unmount.
   useEffect(() => {
     const owned = ownedChannels.current;
     return () => {
-      for (const channel of owned) {
-        const next = (desiredChannels.get(channel) ?? 1) - 1;
-        if (next > 0) {
-          desiredChannels.set(channel, next);
-        } else {
-          desiredChannels.delete(channel);
-          sentOnCurrentSocket.delete(channel);
-          if (globalWs?.readyState === WebSocket.OPEN) {
-            globalWs.send(JSON.stringify({ type: 'unsubscribe', channel }));
-          }
-        }
-      }
-      owned.clear();
+      for (const channel of [...owned]) release(channel);
     };
-  }, []);
+  }, [release]);
 
   /**
    * Register an event handler.
@@ -309,7 +340,7 @@ export function useRealtime() {
     }
   }, []);
 
-  return { connected, subscribe, on, send };
+  return { connected, subscribe, release, on, send };
 }
 
 /**

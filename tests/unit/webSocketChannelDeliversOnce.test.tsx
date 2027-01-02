@@ -36,7 +36,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { user: { id: "u1" }, organization: { id: 7 } } }),
+  // 2027-01-01: both answers are served flat; this used to nest them in one.
+  useQuery: ({ queryKey: [url] }: { queryKey: string[] }) => ({ data: url === "/api/auth/user" ? { id: "u1" } : { id: 7 } }),
 }));
 
 import { useWebSocketChannel } from "../../client/src/hooks/use-websocket-channel";

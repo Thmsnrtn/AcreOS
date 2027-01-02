@@ -7,7 +7,9 @@
  * queryClient which handles this, but a dozen or so components call
  * `fetch` directly. Rather than patch each call site, we monkey-patch
  * `window.fetch` once at app start so same-origin mutations pick up the
- * header automatically.
+ * header automatically. The same place names the company the page was loaded
+ * for, and notices when the server refuses a change because of it
+ * (./page-company.ts).
  *
  * No-op when:
  *   - method is GET/HEAD/OPTIONS
@@ -15,6 +17,8 @@
  *   - header is already set (respect explicit callers)
  *   - no csrf_token cookie exists (server hasn't issued one yet)
  */
+
+import { learnPageCompany, namePageCompany, noticeRefusal } from "./page-company";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -43,8 +47,11 @@ export function installCsrfFetchInterceptor(): void {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
 
-    if (!MUTATING.has(method) || !isSameOrigin(url)) {
-      return original(input as any, init);
+    if (!isSameOrigin(url)) return original(input as any, init);
+    if (!MUTATING.has(method)) {
+      const answer = await original(input as any, init);
+      learnPageCompany(answer);
+      return answer;
     }
 
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -53,7 +60,12 @@ export function installCsrfFetchInterceptor(): void {
       if (token) headers.set("x-csrf-token", token);
     }
 
-    return original(input as any, { ...(init ?? {}), headers });
+    namePageCompany(headers);
+
+    const answer = await original(input as any, { ...(init ?? {}), headers });
+    learnPageCompany(answer);
+    await noticeRefusal(answer);
+    return answer;
   };
 
   (patched as any).__csrfPatched = true;

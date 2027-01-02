@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/brand-logo";
 import { useSignOut } from "@/components/sign-out";
+import { setPageCompany } from "@/lib/page-company";
 
 /**
  * Provider-aware entry. AuthPage's body calls useClerk()/useUser() at the
@@ -339,9 +340,11 @@ function AuthPageClerk() {
   const acceptInvite = async () => {
     setInviteState("accepting");
     try {
-      await apiRequest("POST", "/api/organization/invitations/accept", {
+      const res = await apiRequest("POST", "/api/organization/invitations/accept", {
         token: inviteToken,
       });
+      const joined: { organizationId: number } = await res.json();
+      setPageCompany(joined.organizationId);
       finishInvite();
     } catch (err) {
       // Hold the redirect. Carrying on put the invitee in a new, empty

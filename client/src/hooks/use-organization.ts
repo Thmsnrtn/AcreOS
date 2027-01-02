@@ -284,6 +284,20 @@ export function useUpdateTeamMemberRole() {
   });
 }
 
+/** How many open leads and tasks a teammate holds; asked when removing them. */
+export function useTeamMemberOpenWork(memberId: number | null) {
+  return useQuery<{ openLeads: number; openTasks: number }>({
+    queryKey: ["/api/team", memberId, "open-work"],
+    queryFn: async () => {
+      const res = await fetch(`/api/team/${memberId}/open-work`, { credentials: "include" });
+      if (!res.ok) await throwIfResNotOk(res);
+      return res.json();
+    },
+    enabled: memberId !== null,
+    staleTime: 0,
+  });
+}
+
 // Takes a teammate's access away (the row stays, marked inactive); inviting
 // them again restores it.
 export function useRemoveTeamMember() {

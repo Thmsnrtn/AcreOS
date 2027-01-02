@@ -38,6 +38,8 @@ import { useTeamMembers, useUserPermissions } from "@/hooks/use-organization";
 import { useUpdateLead } from "@/hooks/use-leads";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
+import { teamMemberLabel } from "@/lib/team-members";
 import { ScoreBreakdownCard, TcpaConsentBadge, TcpaConsentToggle } from "@/pages/leads";
 import { StatusBadge, type StatusKind } from "@/components/StatusBadge";
 import { LeadOutreachLanguage } from "@/components/growth/LeadOutreachLanguage";
@@ -105,12 +107,12 @@ export function LeadDetailContent({
           queryClient.invalidateQueries({ queryKey: ["/api/leads"] });
           setIsAssigning(false);
         },
-        onError: () => {
+        onError: (error) => {
           setIsAssigning(false);
           toast({
             variant: "destructive",
             title: "Couldn't update assignment",
-            description: `${leadName} is still assigned to ${currentAssigneeName}. Check your connection and try again.`,
+            description: `${leadName} is still assigned to ${currentAssigneeName}. ${refusalMessage(error)}`,
           });
         },
       },
@@ -402,9 +404,9 @@ export function LeadDetailContent({
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="unassigned">Unassigned</SelectItem>
-                          {teamMembers?.map((member) => (
-                            <SelectItem key={member.id} value={String(member.id)}>
-                              {member.displayName || member.email || `Member #${member.id}`}
+                          {teamMembers?.filter((m) => m.isActive || m.id === Number(lead.assignedTo)).map((member) => (
+                            <SelectItem key={member.id} value={String(member.id)} disabled={!member.isActive}>
+                              {teamMemberLabel(member)}
                             </SelectItem>
                           ))}
                         </SelectContent>

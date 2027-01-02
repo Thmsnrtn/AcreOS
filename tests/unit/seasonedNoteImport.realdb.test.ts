@@ -194,12 +194,12 @@ describe.runIf(realDbAvailable)("importing a loan that is already being paid", (
     expect(book.find((n) => n.status === "paid_off")!.nextPaymentDate).toBeNull();
   });
 
-  it("our own export re-imports with the same standing, once the borrower's name is added", async () => {
+  it("our own export re-imports with the same standing", async () => {
     const a = await newOrg("rt-a");
     const b = await newOrg("rt-b");
     await importRows(a, `${HEAD},Next Payment Date`, `Ann,Synth,${TERMS},25,15,Pays by check,Active,${START},${FIRST},${first(1)}`);
     const { exportNotesToCSV, importNotesFromCSV, parseCSV } = await import("../../server/services/importExport");
-    const rows = parseCSV(await exportNotesToCSV(a)).map((r) => ({ ...r, "Borrower Last Name": "Synth" }));
+    const rows = parseCSV(await exportNotesToCSV(a)); // it carries the borrower's name since 2027-01-02
     const r = await importNotesFromCSV(rows, b);
     expect(r.errors.map((e) => e.error)).toEqual([]);
     const facts = async (org: number) => (await bookOf(org)).map((n) => ({

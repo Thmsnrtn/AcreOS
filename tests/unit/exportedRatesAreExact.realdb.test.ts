@@ -55,7 +55,7 @@ describe.runIf(realDbAvailable)("a note's rate survives the export", () => {
     expect(exported.map((r) => r["Interest Rate"]).sort()).toEqual([...RATES].sort());
     expect(exported[0]["Original Principal"]).toBe("20000.50"); // money keeps its cents
 
-    // The export names no borrower (that is lead data), so a re-import adds one.
+    // These notes have no borrower on file, so the re-import adds one.
     const result = await importNotesFromCSV(exported.map((r, i) => ({ ...r, "Borrower First Name": `B${i}`, "Borrower Last Name": "Synth" })), orgs[1]);
     expect(result.errors.map((e) => e.error)).toEqual([]);
     const landed = await readAllNotes(orgs[1]);
