@@ -181,6 +181,10 @@ export function analyse(fileName: string, text: string): Site[] {
  * the exact number of sites in that function.
  */
 const EXEMPT: Record<string, { sites: number; why: string }> = {
+  "server/services/importExport.ts#loansAlreadyHere": {
+    sites: 1,
+    why: "Notes import: when the file names a loan deleted here, its delete time decides whether that loan already came back. Reads only deleted notes, and shows none.",
+  },
   "server/services/notes/sellerFinanceCounter.ts#countSellerFinance": {
     sites: 2,
     why: "Dodd-Frank seller-finance counter: counts notes ORIGINATED in the window. A note deleted later was still originated, so it still counts toward the threshold.",

@@ -199,6 +199,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/founder-chat/assert-entity-org.ts", owner: "resolveEntityOrg", shape: "builder", n: 1, cls: "by-id", why: "which org owns an id (authorization)" },
   { file: "server/services/gdprService.ts", owner: "eraseDsarSubject", shape: "builder", n: 1, cls: "compliance", why: "GDPR erasure must find deleted rows too" },
   { file: "server/services/gdprService.ts", owner: "eraseLeadSubject", shape: "builder", n: 1, cls: "compliance", why: "GDPR erasure must find deleted rows too" },
+  { file: "server/services/importExport.ts", owner: "loansAlreadyHere", shape: "builder", n: 1, cls: "by-id", why: "a loan's own borrower, compared with the file's so the same loan is not added twice: deleting the lead does not delete the loan" },
   { file: "server/services/importExport.ts", owner: "importLeads", shape: "builder", n: 1, cls: "compliance", why: "CSV import parcel dedupe: a re-import must not mint a fresh contactable row for someone who revoked consent" },
   { file: "server/services/inboundEmailService.ts", owner: "processInboundEmail", shape: "builder", n: 1, cls: "by-id", why: "the lead an inbound reply is addressed to" },
   { file: "server/services/invariantWatch.ts", owner: "invariantQueries", shape: "raw", n: 1, cls: "compliance", why: "invariant: platform mail must never reach a counterparty address, deleted or not" },
