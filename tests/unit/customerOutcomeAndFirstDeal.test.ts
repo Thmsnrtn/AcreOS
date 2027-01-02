@@ -185,6 +185,7 @@ const base: FirstDealState = {
   repliedLeadCount: 0,
   acceptedDeal: null,
   closedDealCount: 0,
+  holdings: { leases: 0, certificates: 0 },
 };
 
 describe("first-deal program — the next step follows the records", () => {
@@ -195,6 +196,9 @@ describe("first-deal program — the next step follows the records", () => {
     [{ leadCount: 40, outreachSentCount: 40, repliedLeadCount: 3 }, "work_replies"],
     [{ leadCount: 40, outreachSentCount: 40, repliedLeadCount: 3, acceptedDeal: { id: 7, titleCompany: "First Title", escrowNumber: null, closingDate: null, documentCount: 0, dueDiligenceDone: null } }, "close"],
     [{ leadCount: 40, closedDealCount: 1 }, "done"],
+    // A landlord or tax investor already past the first deal (2027-01-01).
+    [{ holdings: { leases: 2, certificates: 0 } }, "done"],
+    [{ leadCount: 40, holdings: { leases: 0, certificates: 1 } }, "done"],
   ] as Array<[Partial<FirstDealState>, string]>)("%o → %s", (patch, step) => {
     expect(nextFirstDealStep({ ...base, ...patch }).step).toBe(step);
   });
