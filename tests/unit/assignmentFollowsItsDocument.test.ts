@@ -74,12 +74,13 @@ type Site = { unit: string; kind: "completion" | "dispatch"; mirrored: boolean }
 /**
  * The function a site belongs to. The function handed to a transaction is part
  * of the one around it (2027-01-01: a signature is saved in one transaction,
- * and its assignment is told once that is done).
+ * and its assignment is told once that is done; 2027-01-02: `sendDraft` holds
+ * the deal the same way while a draft goes out).
  */
 function enclosingBody(node: ts.Node): ts.Node | null {
   let n: ts.Node | undefined = node.parent;
   while (n) {
-    const ofTransaction = n.parent && ts.isCallExpression(n.parent) && n.parent.arguments.some((a) => a === n) && ["withTransaction", "transaction"].includes(calleeName(n.parent));
+    const ofTransaction = n.parent && ts.isCallExpression(n.parent) && n.parent.arguments.some((a) => a === n) && ["withTransaction", "transaction", "sendDraft"].includes(calleeName(n.parent));
     if (!ofTransaction && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n))) {
       return n;
     }
@@ -249,6 +250,15 @@ describe("every completion and dispatch of a document reaches its assignment", (
     });
     it("a dispatch with no mirror is red", () => {
       expect(sitesIn("d1.ts", dispatchNoMirror)).toEqual([expect.objectContaining({ kind: "dispatch", mirrored: false })]);
+    });
+    it("a draft sent while its deal is held is judged by the handler around it", () => {
+      const sent = (after: string) => `
+      app.post("/x", async (req, res) => {
+        const updated = await sendDraft(org.id, doc, false, (tx) => storage.updateGeneratedDocument(id, { status: "pending_signature" }, org.id, undefined, undefined, tx));
+        ${after}
+      });`;
+      expect(sitesIn("s1.ts", sent(""))).toEqual([expect.objectContaining({ kind: "dispatch", mirrored: false })]);
+      expect(sitesIn("s2.ts", sent('await mirrorAssignmentsForDocument(org.id, id, "dispatched");'))).toEqual([expect.objectContaining({ kind: "dispatch", mirrored: true })]);
     });
     it("the mirrored shapes are green", () => {
       expect(sitesIn("d2.ts", dispatchMirrored)).toEqual([expect.objectContaining({ kind: "dispatch", mirrored: true })]);

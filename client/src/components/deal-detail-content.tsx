@@ -39,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { DealNextAction } from "@/components/deals/DealNextAction";
 import { DealTermsCard } from "@/components/deals/DealTermsCard";
+import { ContractsToWithdraw } from "@/components/documents/changed-terms";
 import { StageDetailsDialog, stageAsksForDetails, type StageDetails } from "@/components/deals/StageDetailsDialog";
 import { AssignmentPanel } from "@/components/deals/AssignmentPanel";
 import { DealPurchaseAgreementSection } from "@/components/deals/DealPurchaseAgreementSection";
@@ -748,6 +749,7 @@ export function DealDetailContent({ deal, onDelete, headerActions }: { deal: Dea
               </Card>
 
               <DealTermsCard deal={deal} />
+              <ContractsToWithdraw about={{ dealId: deal.id }} />
 
               {deal.notes && (
                 <Card className="shadow-acr-1">

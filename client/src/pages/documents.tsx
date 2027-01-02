@@ -23,6 +23,7 @@ import {
   type MissingField, type StateRule,
 } from "@/components/documents/what-it-needs";
 import { WithdrawSigningButton, signingLinksEnded } from "@/components/withdraw-signing-button";
+import { ChangedTerms, type ListedDocument } from "@/components/documents/changed-terms";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
@@ -158,7 +159,7 @@ export default function DocumentsPage() {
   // (which detail surfaces elsewhere still read).
   const { data: overview, isLoading: overviewLoading, isError: overviewError, refetch: refetchOverview } = useQuery<{
     templates: DocumentTemplate[];
-    documents: GeneratedDocument[];
+    documents: ListedDocument[];
     packages: DocumentPackage[];
     generatedAt: string;
   }>({
@@ -175,7 +176,7 @@ export default function DocumentsPage() {
   const templatesError = overviewError;
   const refetchTemplates = refetchOverview;
 
-  const documents = toArray<GeneratedDocument>(overview?.documents);
+  const documents = toArray<ListedDocument>(overview?.documents);
   const documentsLoading = overviewLoading;
   const documentsError = overviewError;
   const refetchDocuments = refetchOverview;
@@ -807,6 +808,7 @@ export default function DocumentsPage() {
                         {doc.createdAt && formatDate(doc.createdAt)}
                       </span>
                     </div>
+                    <ChangedTerms document={doc} />
                   </div>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">

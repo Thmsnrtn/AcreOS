@@ -154,7 +154,9 @@ export function useUpdateDeal() {
       return res.json();
     },
     listKeys: [["/api/deals"]],
-    extraInvalidateKeys: [["/api/today"], ...SALE_KEYS], // F-11-1: stage/status change moves the deal in the Today feed; closing a sale marks its property sold
+    // F-11-1: stage/status change moves the deal in the Today feed; closing a sale marks its property sold;
+    // a new price or closing date can leave a contract behind.
+    extraInvalidateKeys: [["/api/today"], ["/api/generated-documents"], ["/api/documents/overview"], ...SALE_KEYS],
     skipInvalidate: isPaidCompsRead,
     detailKey: ({ id }) => ["/api/deals", id],
     getId: ({ id }) => id,
