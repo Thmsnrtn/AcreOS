@@ -165,8 +165,12 @@ export async function assertUserIsOrgMember(
   return Boolean(row);
 }
 
+/** What the person assigning is told when `isAssignableLeadMember` says no. */
+export const NOT_ON_THE_TEAM = "That person isn't on your team now. Choose someone who is.";
+
 /**
- * Verify a LEAD ASSIGNEE: `leads.assigned_to` stores a `team_members.id`
+ * Verify an ASSIGNEE. Tasks keep a team_members.id too (`tasks.assigned_to`),
+ * so the same rule answers for them. It was written for leads: `leads.assigned_to` stores a `team_members.id`
  * (integer) — the list filter, the CSV importer, the rules-based auto-assigner,
  * territory assignment, commissions and the GDPR export all read it that way.
  *

@@ -16,6 +16,7 @@ import { db } from "../db";
 import { deals, leads, notes, payments, properties } from "@shared/schema";
 import { ADMINISTRATIVE_DEAL_STATUSES } from "@shared/lifecycle/pipeline-status";
 import { realDeal, realNote, realPayment, realProperty } from "../services/onboarding/sampleFilters";
+import { SAMPLE_APN_PREFIX } from "../services/onboarding/sampleMarkers";
 import { liveNote } from "./liveNotes";
 
 /**
@@ -104,6 +105,24 @@ export function readAllNotes(orgId: number, opts: WholeBookOpts = {}) {
       .orderBy(asc(notes.id))
       .limit(PAGE),
   );
+}
+
+/**
+ * Who each note is with and what secures it, by note id: what a person reading
+ * the exported file needs that the note row holds only as numbers. Sample notes
+ * are told by their parcel, as `realNote()` tells them.
+ */
+export async function readNoteParties(orgId: number) {
+  const rows = await readAllPages("notes", (afterId) =>
+    db.select({ id: notes.id, apn: properties.apn, address: properties.address, borrowerFirstName: leads.firstName, borrowerLastName: leads.lastName })
+      .from(notes)
+      .leftJoin(leads, and(eq(leads.id, notes.borrowerId), eq(leads.organizationId, orgId), sql`${leads.deletedAt} IS NULL`))
+      .leftJoin(properties, and(eq(properties.id, notes.propertyId), eq(properties.organizationId, orgId)))
+      .where(and(eq(notes.organizationId, orgId), gt(notes.id, afterId), liveNote()) as SQL)
+      .orderBy(asc(notes.id))
+      .limit(PAGE),
+  );
+  return new Map(rows.map((r) => [r.id, { ...r, sample: r.apn?.startsWith(SAMPLE_APN_PREFIX) ?? false }]));
 }
 
 /**

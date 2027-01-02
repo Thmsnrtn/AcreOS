@@ -42,10 +42,19 @@ import { createRoot, type Root } from "react-dom/client";
 
 // The hook reads auth through react-query. Mocking useQuery keeps this test
 // about the socket rather than about a query client.
+// 2027-01-01: this nested the person and the company inside one answer, a shape
+// the server never sends, so these tests passed while the hook opened no
+// connection in the app. Each answer is now given as it is served: flat.
+const signedIn = vi.hoisted(() => ({ person: { id: "u1" } as { id: string } | null, company: { id: 7 } as { id: number } | undefined }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { user: { id: "u1" }, organization: { id: 7 } } }),
+  useQuery: ({ queryKey: [url] }: { queryKey: string[] }) => {
+    if (url === "/api/auth/user") return { data: signedIn.person };
+    if (url === "/api/organization") return { data: signedIn.company };
+    throw new Error(`the hook asked for ${url}`);
+  },
 }));
 
+import { useWebSocketChannel } from "../../client/src/hooks/use-websocket-channel";
 import {
   useRealtime,
   __resetRealtimeStoreForTests,
@@ -136,6 +145,8 @@ function mount(node: React.ReactNode): Root {
 beforeEach(() => {
   vi.useFakeTimers();
   sockets.length = 0;
+  signedIn.person = { id: "u1" };
+  signedIn.company = { id: 7 };
   (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
   __resetRealtimeStoreForTests();
 });
@@ -296,5 +307,90 @@ describe("a channel is released only when its LAST consumer goes", () => {
     const fresh = sockets[sockets.length - 1];
     act(() => fresh.open());
     expect(fresh.subscribed()).toContain("org:7");
+  });
+});
+
+describe("the connection follows the person and the company on screen", () => {
+  const seen: unknown[] = [];
+  function Screen() {
+    const channel = signedIn.company ? `org:${signedIn.company.id}` : "";
+    useWebSocketChannel(channel, (e) => seen.push(e.payload.n));
+    const { connected } = useRealtime();
+    return <span data-testid="state">{connected ? "up" : "down"}</span>;
+  }
+  const state = () => document.querySelector('[data-testid="state"]')!.textContent;
+  const deliver = (socket: FakeSocket, channel: string, n: number) =>
+    act(() => socket.onmessage?.({ data: JSON.stringify({ type: "x", channel, payload: { n } }) }));
+
+  it.each([
+    ["the company", () => { signedIn.company = { id: 8 }; }, "orgId=8&userId=u1", "org:8"],
+    ["the person", () => { signedIn.person = { id: "u2" }; }, "orgId=7&userId=u2", "org:7"],
+  ])("when %s changes, the open one is closed and a new one opens", (_what, change, url, channel) => {
+    seen.length = 0;
+    const root = mount(<Screen />);
+    act(() => sockets[0].open());
+    expect(state()).toBe("up");
+    deliver(sockets[0], "org:7", 1);
+    change();
+    act(() => root.render(<Screen />));
+    expect(sockets[0].readyState).toBe(FakeSocket.CLOSED);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].url).toContain(url);
+    expect(state()).toBe("down");
+    act(() => sockets[1].open());
+    expect(state()).toBe("up");
+    expect(sockets[1].subscribed()).toEqual([channel]);
+    expect(__desiredChannelsForTests()).toEqual([channel]);
+    deliver(sockets[0], channel, 2); // still on its way from the old one
+    deliver(sockets[1], channel, 3);
+    expect(seen).toEqual([1, 3]);
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(sockets, "the old connection came back").toHaveLength(2);
+  });
+
+  it("while the next company is not known yet, and after signing out, there is none", () => {
+    const root = mount(<Screen />);
+    act(() => sockets[0].open());
+    signedIn.company = undefined;
+    act(() => root.render(<Screen />));
+    expect(sockets[0].readyState).toBe(FakeSocket.CLOSED);
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(sockets).toHaveLength(1);
+    signedIn.company = { id: 8 };
+    act(() => root.render(<Screen />));
+    expect(sockets).toHaveLength(2);
+    signedIn.person = null;
+    act(() => root.render(<Screen />));
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(sockets[1].readyState).toBe(FakeSocket.CLOSED);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("a switch while a reconnect is waiting connects at once, as the new company", () => {
+    const root = mount(<Screen />);
+    act(() => sockets[0].open());
+    act(() => sockets[0].close());
+    expect(sockets).toHaveLength(1);
+    signedIn.company = { id: 8 };
+    act(() => root.render(<Screen />));
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].url).toContain("orgId=8");
+  });
+
+  it("a connection that is opened and then refused is asked for less and less often; an accepted one starts over", () => {
+    mount(<Screen />);
+    const refuse = () => { act(() => sockets.at(-1)!.open()); act(() => sockets.at(-1)!.close()); };
+    for (let i = 0; i < 8; i++) { refuse(); act(() => { vi.advanceTimersByTime(60_000); }); }
+    const before = sockets.length;
+    refuse();
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(sockets, "a refused connection was asked for again within seconds").toHaveLength(before);
+    act(() => { vi.advanceTimersByTime(50_000); });
+    act(() => sockets.at(-1)!.open());
+    deliver(sockets.at(-1)!, "system", 0);
+    const accepted = sockets.length;
+    act(() => sockets.at(-1)!.close());
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(sockets).toHaveLength(accepted + 1);
   });
 });

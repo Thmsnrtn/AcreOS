@@ -11,6 +11,7 @@ import { FounderProtectedRoute } from "@/components/founder-protected-route";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
+import { CompanyChangedNotice } from "@/components/company-changed-notice";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
@@ -1759,6 +1760,7 @@ function App() {
                 <KeyboardShortcutsProvider>
                   <OfflineIndicator />
                   <Toaster />
+                  <CompanyChangedNotice />
                   <CookieConsentBanner />
                   <AppContent />
                   <Suspense fallback={null}>
