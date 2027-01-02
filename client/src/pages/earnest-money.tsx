@@ -7,10 +7,11 @@
  * Top of page surfaces the at-risk view (currently held EMD with
  * refundable-until ≤ 7 days). Below, the full org-wide ledger of all
  * EMD holds with status filter + per-row terminal action buttons
- * (Release / Refund / Forfeit).
+ * (Release / Refund / Forfeit). The refundable-until date is the one the
+ * contract gives: the person enters it, and can change it while the money is held.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Banknote, AlertTriangle, Plus, Phone, ShieldAlert } from "lucide-react";
@@ -42,11 +43,18 @@ import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { refusalMessage } from "@/lib/error-utils";
 import { calendarDaysUntil, formatCalendarDate, todayForInput } from "@/lib/calendar-date";
 import { Verbs } from "@/lib/labels";
 import { DealCombobox } from "@/components/record-pickers";
-import { dealIdFromSearch } from "@/lib/earnest-money-deal";
+import {
+  contractDateOf,
+  countedFromDeposit,
+  dealIdFromSearch,
+  lastRefundableDay,
+  type DealContract,
+} from "@/lib/earnest-money-deal";
 
 type Status =
   | "pending"
@@ -70,6 +78,7 @@ interface Hold {
   statusChangedAt: string | null;
   finalDispositionAmountCents: number | null;
   notes: string | null;
+  createdAt?: string;
 }
 
 interface AtRiskResponse {
@@ -308,6 +317,7 @@ export default function EarnestMoneyPage() {
                     </span>
                     <span className="shrink-0">{STATUS_LABELS[shownStatus(h)]}</span>
                   </div>
+                  <RefundDateActions hold={h} />
                   {(h.status === "held" || h.status === "non_refundable" || h.status === "pending") && (
                     <div className="mt-2">
                       <TerminalActions holdId={h.id} amountCents={h.amountCents} />
@@ -348,6 +358,7 @@ export default function EarnestMoneyPage() {
                             ({period.label})
                           </span>
                         )}
+                        <RefundDateActions hold={h} />
                       </td>
                       <td className="px-3 py-2.5 text-xs">{STATUS_LABELS[shownStatus(h)]}</td>
                       <td className="px-3 py-2.5 text-right">
@@ -366,6 +377,67 @@ export default function EarnestMoneyPage() {
 
       <RecordEmdDialog open={createOpen} onOpenChange={setCreateOpen} defaultDealId={forDealId} />
     </PageShell>
+  );
+}
+
+/** Under the refundable-until date of a deposit still out: change it, and say so when it was counted from the deposit day. */
+function RefundDateActions({ hold }: { hold: Hold }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState(hold.refundableUntilAt);
+  const inputId = useId();
+
+  const save = useMutation({
+    mutationFn: () => apiRequest("PATCH", `/api/earnest-money/${hold.id}`, { refundableUntilAt: day }),
+    onSuccess: () => {
+      toast({ title: "Date changed", description: `Refundable until ${formatCalendarDate(day)}.` });
+      setOpen(false);
+    },
+    onError: (err) => toast({ title: "Couldn't change the date", description: refusalMessage(err), variant: "destructive" }),
+    // Refused or not, show what is stored: the deposit may have been released meanwhile.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["/api/earnest-money"] }),
+  });
+
+  if (hold.status !== "held" && hold.status !== "pending") return null;
+  const fromDeposit = countedFromDeposit(hold);
+  return (
+    <div className="mt-1">
+      {fromDeposit && (
+        <p className="text-xs text-muted-foreground max-w-xs" data-testid={`emd-counted-from-deposit-${hold.id}`}>
+          This date was counted from the deposit day. Check it against the contract.
+        </p>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-3 min-h-11 pointer-fine:min-h-7 pointer-fine:h-7 text-xs"
+        onClick={() => { setDay(hold.refundableUntilAt); setOpen(true); }}
+        data-testid={`emd-change-date-${hold.id}`}
+      >
+        Change the date
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change the refundable-until date</DialogTitle>
+            <DialogDescription>
+              Enter the last day the contract, or a signed change to it, lets you
+              back out and get the deposit back.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5 py-2">
+            <Label htmlFor={inputId} className="text-xs">Refundable until *</Label>
+            <Input id={inputId} type="date" value={day} onChange={(e) => setDay(e.target.value)} data-testid="emd-new-date" />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>{Verbs.CANCEL}</Button>
+            <Button onClick={() => save.mutate()} disabled={!day || save.isPending} data-testid="emd-save-date">
+              {save.isPending ? "Saving…" : "Save date"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -470,13 +542,30 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
   const [titleCompany, setTitleCompany] = useState("");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [depositedAt, setDepositedAt] = useState(() => todayForInput());
-  const [inspectionDays, setInspectionDays] = useState("7");
+  const [refundableUntil, setRefundableUntil] = useState("");
+  const [inspectionDays, setInspectionDays] = useState("");
   const [dealId, setDealId] = useState(defaultDealId !== null ? String(defaultDealId) : "");
 
   const reset = () => {
     setAmount(""); setTitleCompany(""); setReferenceNumber("");
     setDepositedAt(todayForInput());
-    setInspectionDays("7"); setDealId(defaultDealId !== null ? String(defaultDealId) : "");
+    setRefundableUntil(""); setInspectionDays("");
+    setDealId(defaultDealId !== null ? String(defaultDealId) : "");
+  };
+
+  // The date the contract on this deal carries, if one was recorded. With the
+  // days it gives, that is the date to offer. Without it nothing is offered.
+  const contracts = useQuery<DealContract[]>({
+    queryKey: [`/api/deals/${dealId}/assignments`],
+    enabled: open && dealId !== "",
+  });
+  const contractDate = dealId ? contractDateOf(contracts.data) : null;
+  const offered = lastRefundableDay(contractDate, inspectionDays);
+  // Another deal has another contract: a date taken from the last one goes.
+  const pickDeal = (id: string) => {
+    if (offered !== null && offered === refundableUntil) setRefundableUntil("");
+    setInspectionDays("");
+    setDealId(id);
   };
 
   const submit = useMutation({
@@ -495,7 +584,9 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
           titleCompany: titleCompany.trim() || undefined,
           referenceNumber: referenceNumber.trim() || undefined,
           depositedAt,
-          inspectionPeriodDays: parseInt(inspectionDays, 10),
+          refundableUntilAt: refundableUntil,
+          // Only when the date is the one those days give.
+          inspectionPeriodDays: offered !== null && offered === refundableUntil ? Number(inspectionDays) : undefined,
           dealId: dealId ? parseInt(dealId, 10) : undefined,
         }),
       });
@@ -521,9 +612,9 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
         <DialogHeader>
           <DialogTitle>Record earnest-money deposit</DialogTitle>
           <DialogDescription>
-            The inspection period is counted from the deposit date. A deposit
-            made on the 1st with 7 days is refundable through the 8th, and
-            non-refundable after that.
+            Enter the last day the contract lets you back out and get the
+            deposit back. It is often counted from the contract date, not from
+            the day you sent the money.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
@@ -534,7 +625,7 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="emd-deal" className="text-xs">Deal (optional)</Label>
-              <DealCombobox id="emd-deal" value={dealId ? Number(dealId) : null} onChange={(id) => setDealId(String(id))} onClear={() => setDealId("")} aria-label="Deal" />
+              <DealCombobox id="emd-deal" value={dealId ? Number(dealId) : null} onChange={(id) => pickDeal(String(id))} onClear={() => pickDeal("")} aria-label="Deal" />
             </div>
           </div>
           <div className="space-y-1.5">
@@ -547,18 +638,38 @@ function RecordEmdDialog({ open, onOpenChange, defaultDealId }: { open: boolean;
               <Input id="emd-ref" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="emd-days" className="text-xs">Inspection period (days)</Label>
-              <Input id="emd-days" inputMode="numeric" value={inspectionDays} onChange={(e) => setInspectionDays(e.target.value)} />
+              <Label htmlFor="emd-deposited" className="text-xs">Deposited *</Label>
+              <Input id="emd-deposited" type="date" value={depositedAt} onChange={(e) => setDepositedAt(e.target.value)} />
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="emd-deposited" className="text-xs">Deposited *</Label>
-            <Input id="emd-deposited" type="date" value={depositedAt} onChange={(e) => setDepositedAt(e.target.value)} />
+            <Label htmlFor="emd-refundable" className="text-xs">Refundable until *</Label>
+            <Input id="emd-refundable" type="date" value={refundableUntil} onChange={(e) => setRefundableUntil(e.target.value)} />
           </div>
+          {dealId !== "" && contracts.isError && (
+            <p className="text-xs text-muted-foreground" role="status" data-testid="emd-contract-date-error">
+              Couldn't read the contract date from this deal. Enter the date from the contract.
+            </p>
+          )}
+          {contractDate !== null && (
+            <div className="space-y-1.5" data-testid="emd-contract-date">
+              <Label htmlFor="emd-days" className="text-xs">
+                Inspection days, counted from the contract date, {formatCalendarDate(contractDate)}
+              </Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id="emd-days" className="w-24" inputMode="numeric" value={inspectionDays} onChange={(e) => setInspectionDays(e.target.value)} />
+                {offered !== null && offered !== refundableUntil && (
+                  <Button variant="outline" className="min-h-11" onClick={() => setRefundableUntil(offered)} data-testid="emd-use-offered-date">
+                    Use {formatCalendarDate(offered)}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => { reset(); onOpenChange(false); }}>{Verbs.CANCEL}</Button>
-          <Button onClick={() => submit.mutate()} disabled={!amount || !depositedAt || submit.isPending}>
+          <Button onClick={() => submit.mutate()} disabled={!amount || !depositedAt || !refundableUntil || submit.isPending} data-testid="emd-record-submit">
             {submit.isPending ? "Recording…" : "Record EMD"}
           </Button>
         </DialogFooter>

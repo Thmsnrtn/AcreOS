@@ -185,7 +185,8 @@ export default function RedemptionClockPage() {
   const [stateFilter, setStateFilter] = useState<string>(() => new URLSearchParams(clockSearch).get("state") ?? "");
   const [createOpen, setCreateOpen] = useState(new URLSearchParams(clockSearch).get("action") === "new");
   const [clockFor, setClockFor] = useState<{ id: string; label: string } | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  // `?import=1` (setup's "Import your certificates") opens the importer.
+  const [importOpen, setImportOpen] = useState(new URLSearchParams(clockSearch).get("import") === "1");
   const { isMobile } = useIsMobile();
 
   const certsQuery = useQuery<ListResponse>({

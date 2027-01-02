@@ -43,6 +43,7 @@ import ParcelDetailPage from "@/pages/parcel-detail";
 import PricingPage from "@/pages/pricing";
 import PropertyEnrichmentPage from "@/pages/property-enrichment";
 import RedemptionClockPage from "@/pages/redemption-clock";
+import TasksPage from "@/pages/tasks";
 import { buildPaxPriorities } from "../../server/services/today/paxPriorities";
 import { linkToObservedRecord } from "../../server/services/today/observedRecordLink";
 
@@ -209,6 +210,38 @@ describe("a page opens on what the link named", () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
     await open("/pricing?interval=yearly", <PricingPage />);
     expect(document.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("tasks: Today's Open task opens that task, and closing it stops asking", async () => {
+    // The list does not hold it: the link is followed by the task's own read.
+    answers["/api/tasks"] = [];
+    answers["/api/tasks/12"] = { id: 12, title: "Call the Hendersons", description: null, dueDate: "2027-01-02T00:00:00.000Z", priority: "urgent", status: "pending", entityType: "none", entityId: null, assignedTo: null, isRecurring: false, recurrenceRule: null };
+    await open("/tasks?task=12", <TasksPage />);
+    await flush(50);
+    expect(tid<HTMLInputElement>("input-task-title")!.value).toBe("Call the Hendersons");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await flush(50);
+    expect(tid("input-task-title")).toBeNull();
+    expect(address()).toBe("/tasks");
+    // The same link again opens it again.
+    await act(async () => navigate("/tasks?task=12"));
+    await flush(50);
+    expect(tid("input-task-title")).not.toBeNull();
+  });
+
+  it("tasks: a task that isn't there says so, and the list stays", async () => {
+    answers["/api/tasks"] = [{ id: 3, title: "Call the county", description: null, dueDate: null, priority: "low", status: "pending", entityType: "deal", entityId: 9, recordDeleted: true }];
+    const served = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown, init?: RequestInit) =>
+      String(input).includes("/api/tasks/99")
+        ? new Response(JSON.stringify({ error: "NOT_FOUND", message: "Task not found" }), { status: 404, headers: { "Content-Type": "application/json" } })
+        : served(input as RequestInfo, init)));
+    await open("/tasks?task=99", <><TasksPage /><Toaster /></>);
+    await flush(50);
+    expect(document.body.textContent).toContain("Couldn't open that task");
+    expect(tid("input-task-title")).toBeNull();
+    // Its deal was deleted, and the row says it.
+    expect(tid("task-row-3")!.textContent).toContain("deal #9 (deleted)");
   });
 
   const overview = { templates: [], documents: [], packages: [{ id: 5, name: "Closing packet", status: "draft", documents: [] }] };

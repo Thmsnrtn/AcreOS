@@ -16,7 +16,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Plus, FileText, ChevronRight } from "lucide-react";
 
 import { PageShell } from "@/components/page-shell";
@@ -95,7 +95,9 @@ function fmtUsd(cents: number | null | undefined): string {
 export default function NotesPipelinePage() {
   useDocumentTitle("Note acquisition pipeline — RangeMeridian");
   const [, navigate] = useLocation();
-  const [newDialogOpen, setNewDialogOpen] = useState(false);
+  // `?action=new` (the getting-started step) opens the new-purchase form.
+  const search = useSearch();
+  const [newDialogOpen, setNewDialogOpen] = useState(new URLSearchParams(search).get("action") === "new");
 
   // `stageCounts` and `total` are the server's counts over the whole book;
   // `acquisitions` is at most the 200 most recently updated cards.

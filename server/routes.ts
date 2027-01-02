@@ -368,6 +368,8 @@ import { secretEquals } from "./utils/secretEquals";
 import { withoutOthersTickets } from "./services/support/ticketAccess";
 import { clock } from "./utils/clock";
 import { assignedLeadScopeForRequest, leadViewerForRequest } from "./utils/assignedLeadScope";
+import { refuseBulkLeadWrite } from "./utils/assignedLeadGate";
+import type { DeletedLead } from "@shared/leads/deletedLeads";
 import { routeParam } from "./utils/routeParams";
 
 // The job-locks janitor (clean_expired_job_locks) and the borrower-session
@@ -1199,12 +1201,12 @@ export async function registerRoutes(
   // row moved to the surviving handler. Do not re-add it here.
 
   
-  // Get deleted/trashed leads
+  // Deleted leads, for the Leads page's "Deleted" filter: only what that list shows.
   app.get("/api/leads/deleted", isAuthenticated, getOrCreateOrg, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const org = req.organization;
       const deletedLeads = await storage.getDeletedLeads(org.id, await assignedLeadScopeForRequest(req));
-      res.json(deletedLeads);
+      res.json(deletedLeads.map(({ id, firstName, lastName, email, phone, city, state, deletedAt }): DeletedLead => ({ id, firstName, lastName, email, phone, city, state, deletedAt })));
     } catch (error) {
       logger.error("Get deleted leads error", error instanceof Error ? error : undefined);
       Errors.internal(res, error);
@@ -1220,6 +1222,7 @@ export async function registerRoutes(
       if (!Array.isArray(ids) || ids.length === 0) {
         return Errors.badRequest(res, "ids must be a non-empty array");
       }
+      if (refuseBulkLeadWrite(req, res, "Bulk lead restores")) return;
       
       const user = req.user;
       const userId = user?.id || user?.id;

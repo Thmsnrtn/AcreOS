@@ -25,8 +25,8 @@ import { Badge } from "@/components/ui/badge";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useUserPermissions } from "@/hooks/use-organization";
+import { DeletePropertiesDialog } from "@/components/properties/delete-properties-dialog";
 import { useDeleteProperty } from "@/hooks/use-properties";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -424,24 +424,19 @@ export function SubdivisionTab({ parentParcelId }: { parentParcelId: number }) {
         </CardContent>
       </Card>
 
-      <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
+      <DeletePropertiesDialog
+        ids={removing ? [removing.id] : []}
         title={`Remove lot ${removing?.childLotNumber ?? removing?.apn ?? ""}?`}
-        description={`It leaves this subdivision and your properties, and can't be brought back.${
+        question={`It leaves this subdivision and your properties, and can't be brought back.${
           data.children.some((c) => c.allocatedBasisCents !== null) ? " Its acres go back to the land not in a lot, and the cost is split again." : ""
         }`}
         confirmLabel="Remove lot"
-        isLoading={removeLot.isPending}
-        onConfirm={() => {
+        onDelete={async (shown) => {
           if (!removing) return;
-          removeLot.mutate(removing.id, {
-            onSettled: () => {
-              setRemoving(null);
-              queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId] });
-            },
-          });
+          await removeLot.mutateAsync({ id: removing.id, shown });
+          queryClient.invalidateQueries({ queryKey: ["/api/parcels", parentParcelId] });
         }}
+        onClose={() => setRemoving(null)}
       />
 
       {/* Subdivision V1 Legs 1–2: the buildability screen and lot-yield estimate — the intake gate, ahead of permits, basis and plans */}

@@ -20,8 +20,8 @@
 
 import type { Express, Response } from "express";
 import { z } from "zod";
-import { and, eq, asc, desc, sql, inArray } from "drizzle-orm";
-import { db } from "./db";
+import { and, eq, asc, count, desc, sql, inArray } from "drizzle-orm";
+import { db, withTransaction } from "./db";
 import {
   rehabs,
   rehabLineItems,
@@ -62,12 +62,14 @@ import {
 import type { BaselineLike, TransitionLike } from "@shared/rehab/timeline";
 import { isCalendarDate } from "@shared/dates/calendar";
 import { routeParam } from "./utils/routeParams";
+import { chainAndInsertAuditLog } from "./utils/auditLogChain";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { patchSchemaOf } from "./utils/updatePayload";
 import {
   approvedAmountByLine,
   approvedScheduleDays,
   effectiveEstimateCents,
+  lineKeptByChangeOrders,
   projectChangeOrderTotals,
 } from "@shared/rehab/changeOrders";
 import type { ChangeOrderLike } from "@shared/rehab/changeOrders";
@@ -913,12 +915,28 @@ export function registerRehabRoutes(app: Express): void {
       if (Number(line.budgetCents) > 0 && (await estimateLockedFor(orgId, line.rehabId as string))) {
         return Errors.badRequest(res, ESTIMATE_LOCK_MESSAGE, { field: "budgetCents" });
       }
-      const [deleted] = await db.delete(rehabLineItems)
-        .where(and(eq(rehabLineItems.id, routeParam(req.params.id)), eq(rehabLineItems.organizationId, orgId)))
-        .returning();
-      if (!deleted) return Errors.notFound(res, "Line item");
-      await recomputeRehabSpend(orgId, deleted.rehabId as string);
-      return res.json({ deleted: true, id: deleted.id });
+      const userId = getUserId(req);
+      const itsId = eq(rehabLineItems.id, routeParam(req.params.id));
+      const gone = await withTransaction(async (tx) => {
+        // Locked first, so no change order can be added between the count and the delete.
+        const [row] = await tx.select().from(rehabLineItems).where(and(itsId, eq(rehabLineItems.organizationId, orgId))).for("update");
+        if (!row) return null;
+        const [{ n }] = await tx.select({ n: count() }).from(rehabChangeOrders)
+          .where(and(eq(rehabChangeOrders.lineItemId, row.id), eq(rehabChangeOrders.organizationId, orgId)));
+        if (Number(n) > 0) return Number(n);
+        await tx.delete(rehabLineItems).where(and(itsId, eq(rehabLineItems.organizationId, orgId)));
+        // What it said stays in the audit log, as a contractor payment's does.
+        await chainAndInsertAuditLog({
+          organizationId: orgId, userId, action: "delete", entityType: "rehab_line_item",
+          changes: { before: row }, metadata: { lineItemId: row.id, rehabId: row.rehabId },
+        }, tx);
+        return row;
+      });
+      if (!gone) return Errors.notFound(res, "Line item");
+      // The database keeps every change order for good, and with it the line it is about.
+      if (typeof gone === "number") return Errors.badRequest(res, lineKeptByChangeOrders(gone), { code: "LINE_HAS_CHANGE_ORDERS" });
+      await recomputeRehabSpend(orgId, gone.rehabId);
+      return res.json({ deleted: true, id: gone.id });
     } catch (err) {
       return Errors.internal(res, err);
     }

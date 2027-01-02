@@ -1,3 +1,4 @@
+import { WHERE_DELETED_LEADS_ARE } from "@shared/leads/deletedLeads";
 import type { Express, Response } from "express";
 import { refusePaxCredits } from "./utils/firstRunRefusals";
 import { paxTurnScope } from "./services/paxTurnContext";
@@ -954,7 +955,7 @@ export function registerLeadRoutes(app: Express): void {
       res.json({
         deletedCount,
         recoverable: true,
-        message: `${deletedCount} lead(s) moved to trash. They can be restored from there.`,
+        message: `${deletedCount === 1 ? "1 lead" : `${deletedCount} leads`} deleted. ${WHERE_DELETED_LEADS_ARE}`,
       });
     } catch (error) {
       logger.error("Bulk delete leads error", error instanceof Error ? error : undefined);

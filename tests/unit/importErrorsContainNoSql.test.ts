@@ -8,7 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ createProperty: vi.fn() }));
 vi.mock("../../server/storage", () => ({ storage: { createProperty: h.createProperty } }));
 // 2026-12-31: a property import first reads which parcels are on file. None are here.
-vi.mock("../../server/db", () => ({ db: { select: () => ({ from: () => ({ where: async () => [] }) }) } }));
+// 2027-01-02: a notes import first reads which loans are on file, with their borrowers. None are here either.
+vi.mock("../../server/db", () => {
+  const nothing = { where: async () => [] };
+  return { db: { select: () => ({ from: () => ({ ...nothing, leftJoin: () => nothing }) }) } };
+});
 vi.mock("../../server/utils/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { importNotesFromCSV, importProperties, importRowError } from "../../server/services/importExport";

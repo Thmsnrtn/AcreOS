@@ -15,7 +15,8 @@
  *     Body: { subject, body, minMatchScore?, financingType?, dryRun?, leaveOutBuyerIds? }
  *     Pulls eligible buyers (default: financingType='cash' OR no filter,
  *     matchScore ≥ minMatchScore), creates blast row + recipient rows,
- *     fires emailService.sendEmail per recipient, updates counters.
+ *     emails each buyer once (services/wholesale/buyerBlastSend.ts). Answers
+ *     when that is done, or after 20 seconds while a long list carries on.
  *
  *   GET  /api/buyer-blasts                 — list, optional ?propertyId=
  *   GET  /api/buyer-blasts/:id             — detail with recipients
@@ -32,8 +33,7 @@ import { leadHasOptedOut, leadNotOptedOutSql } from "./services/leadContactabili
 import type { Express, Response } from "express";
 import { z } from "zod";
 import { and, asc, count, desc, eq, sql, isNull } from "drizzle-orm";
-import { customerCopyToHtml } from "@shared/outreach/plainTextHtml";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import {
   buyerBlasts,
   buyerBlastRecipients,
@@ -48,14 +48,16 @@ import { getOrganizationId } from "./types/request";
 import { isAuthenticated } from "./auth";
 import { getOrCreateOrg } from "./middleware/getOrCreateOrg";
 import { requireRole } from "./middleware/roleGuard";
+import { idempotencyMiddleware } from "./middleware/idempotency";
 import { Errors } from "./utils/errors";
 import { hasWritableValues } from "./utils/patch";
 import { logger } from "./utils/logger";
-import { sendEmail, counterpartyEmailIdentityStatus } from "./services/emailService";
+import { counterpartyEmailIdentityStatus } from "./services/emailService";
 import { clock } from "./utils/clock";
 import { routeParam } from "./utils/routeParams";
 import { refuseRedeemableDeedSpend } from "./services/tax/landExit";
 import { offerComplianceGate, sendComplianceRefusal } from "./services/wholesale/offerCompliance";
+import { sendBlast } from "./services/wholesale/buyerBlastSend";
 import { buyersWhoDeclined, recipientResponseSchema, recordBlastRecipientResponse } from "./services/wholesale/buyerResponse";
 
 const blastBodySchema = z.object({
@@ -89,6 +91,9 @@ type BuyerFinancialInfo = NonNullable<typeof buyerProfiles.$inferSelect["financi
 /** Buyers shown on the page; `total` says when there are more. */
 const BUYER_LIST_LIMIT = 500;
 
+/** How long a blast may keep the sender waiting; requests are cut at 30 seconds. */
+const ANSWER_WITHIN_MS = 20_000;
+
 export function registerBuyerBlastRoutes(app: Express): void {
   const ownerOrAdmin = requireRole(["owner", "admin"]);
 
@@ -98,6 +103,7 @@ export function registerBuyerBlastRoutes(app: Express): void {
     isAuthenticated,
     getOrCreateOrg,
     ownerOrAdmin,
+    idempotencyMiddleware,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const orgId = getOrganizationId(req);
@@ -187,13 +193,15 @@ export function registerBuyerBlastRoutes(app: Express): void {
               .where(and(
                 eq(buyerBlastRecipients.organizationId, orgId),
                 inArray(buyerBlastRecipients.buyerProfileId, buyerIds),
-                sql`${buyerBlastRecipients.sentAt} >= ${sevenDaysAgo.toISOString()}`,
+                // One that may have gone out counts too, from the day it was made.
+                sql`COALESCE(${buyerBlastRecipients.sentAt}, ${buyerBlastRecipients.createdAt}) >= ${sevenDaysAgo.toISOString()}`,
                 inArray(buyerBlastRecipients.status, [
                   "sent",
                   "delivered",
                   "opened",
                   "replied_interested",
                   "replied_not_interested",
+                  "unconfirmed",
                 ]),
               ))
               .groupBy(buyerBlastRecipients.buyerProfileId);
@@ -301,129 +309,64 @@ export function registerBuyerBlastRoutes(app: Express): void {
           return Errors.badRequest(res, "No eligible buyers matched the filters. Adjust minMatchScore or financingType.");
         }
 
-        const userId = req.user?.id || req.user?.id || null;
-
-        // Insert the blast row.
-        const [blast] = await db
-          .insert(buyerBlasts)
-          .values({
+        // The blast and everyone it is for, in one save: half of it would be a
+        // blast that looks finished and reached nobody.
+        const blast = await withTransaction(async (tx) => {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`buyer-blast:${orgId}:${propertyId}`}))`);
+          const [going] = await tx
+            .select({ id: buyerBlasts.id })
+            .from(buyerBlasts)
+            .where(and(eq(buyerBlasts.organizationId, orgId), eq(buyerBlasts.propertyId, propertyId), eq(buyerBlasts.status, "queued")))
+            .limit(1);
+          if (going) return null;
+          const [made] = await tx
+            .insert(buyerBlasts)
+            .values({
+              organizationId: orgId,
+              propertyId,
+              subject,
+              bodySnapshot: body,
+              channel: "email",
+              status: "queued",
+              recipientCount: sendable.length,
+              sentByUserId: req.user?.id ?? null,
+            })
+            .returning();
+          await tx.insert(buyerBlastRecipients).values(sendable.map((m) => ({
             organizationId: orgId,
-            propertyId,
-            subject,
-            bodySnapshot: body,
-            channel: "email",
-            status: "queued",
-            recipientCount: sendable.length,
-            sentByUserId: userId,
-          })
-          .returning();
-        if (!blast) return Errors.internal(res, new Error("Insert blast row returned nothing"));
-
-        // Insert recipient rows.
-        const recipientRows = sendable.map((m) => ({
-          organizationId: orgId,
-          blastId: blast.id,
-          buyerProfileId: m.buyerId,
-          matchScore: m.matchScore ?? null,
-          email: m.buyerEmail,
-          status: "queued" as const,
-        }));
-        await db.insert(buyerBlastRecipients).values(recipientRows);
-
-        // Fire sends in parallel. Each emailService.sendEmail is best-
-        // effort — we capture per-recipient outcome on the row and
-        // summarize on the blast.
-        let sentCount = 0;
-        let failedCount = 0;
-        const reachedBuyerIds: number[] = [];
-        await Promise.all(
-          sendable.map(async (m) => {
-            try {
-              const result = await sendEmail({
-                to: m.buyerEmail!,
-                subject,
-                html: customerCopyToHtml(body),
-                organizationId: orgId,
-                // Deal mail: blast to the customer's buyer list — org
-                // identity required.
-                purpose: 'counterparty',
-              } as any);
-              // Only the transport's own `success: true` is a send. A result
-              // of `undefined` was counted sent, stamped `sent` on the
-              // recipient row, and counted toward that buyer's cadence cap.
-              if (result?.success === true) {
-                sentCount++;
-                reachedBuyerIds.push(m.buyerId);
-                await db
-                  .update(buyerBlastRecipients)
-                  .set({ status: "sent", sentAt: clock.now() })
-                  .where(and(eq(buyerBlastRecipients.blastId, blast.id), eq(buyerBlastRecipients.buyerProfileId, m.buyerId)));
-              } else {
-                failedCount++;
-                await db
-                  .update(buyerBlastRecipients)
-                  .set({ status: "failed", failureReason: result?.error ?? "The email service returned no send result" })
-                  .where(and(eq(buyerBlastRecipients.blastId, blast.id), eq(buyerBlastRecipients.buyerProfileId, m.buyerId)));
-              }
-            } catch (sendErr: any) {
-              failedCount++;
-              await db
-                .update(buyerBlastRecipients)
-                .set({ status: "failed", failureReason: sendErr?.message ?? "Send threw" })
-                .where(and(eq(buyerBlastRecipients.blastId, blast.id), eq(buyerBlastRecipients.buyerProfileId, m.buyerId)));
-            }
-          }),
-        );
-
-        // A blast that really went out IS a contact: stamp it on each buyer it
-        // reached, which is what Buyer List Health and the freshness buckets
-        // read. Mail has already left, so a failure here is logged and never
-        // turned into an error that would invite a second send.
-        if (reachedBuyerIds.length > 0) {
-          try {
-            await db
-              .update(buyerProfiles)
-              .set({
-                engagement: sql`CASE WHEN jsonb_typeof(${buyerProfiles.engagement}) = 'object' THEN ${buyerProfiles.engagement} ELSE '{}'::jsonb END || jsonb_build_object('lastContactDate', ${clock.now().toISOString()}::text)`,
-              })
-              .where(and(eq(buyerProfiles.organizationId, orgId), inArray(buyerProfiles.id, reachedBuyerIds)));
-          } catch (stampErr) {
-            logger.error("buyerBlast.lastContact stamp failed", stampErr instanceof Error ? stampErr : undefined);
-          }
+            blastId: made.id,
+            buyerProfileId: m.buyerId,
+            matchScore: m.matchScore ?? null,
+            email: m.buyerEmail,
+            status: "queued" as const,
+          })));
+          return made;
+        });
+        if (!blast) {
+          return Errors.conflict(res, "A blast about this property is still going out. Open it in Buyer blasts to see who it has reached.");
         }
 
-        // Finalize blast counters. The status must tell the truth about
-        // the outcome (W-DEF-1): a blast where every send failed and zero
-        // mail went out is "failed", never "sent" — the walk found a blast
-        // finalized "sent" at sentCount 0 / failedCount 1, and the honest
-        // numbers lived only one level down on the recipient rows. A
-        // partial blast (some sent, some failed) stays "sent": mail did go
-        // out, and failedCount carries the rest of the truth.
-        const finalStatus = sentCount === 0 && failedCount > 0 ? "failed" : "sent";
-        await db
-          .update(buyerBlasts)
-          .set({
-            status: finalStatus,
-            sentCount,
-            failedCount,
-            completedAt: clock.now(),
-          })
-          .where(eq(buyerBlasts.id, blast.id));
-
-        logger.info("buyerBlast.completed", {
-          metadata: {
-            orgId,
-            blastId: blast.id,
-            propertyId,
-            status: finalStatus,
-            sentCount,
-            failedCount,
-            suppressedCount: suppressed.length,
-          },
+        // Sent here, and answered when it is done or after 20 seconds, whichever
+        // is first: a long list carries on, and one a restart cuts off is
+        // finished by the buyer_blast_finisher job. Nothing that goes wrong from
+        // here on may read as "not sent", which would invite a second send.
+        const sending = sendBlast(orgId, blast.id).catch((err: unknown) => {
+          logger.error("buyerBlast.send interrupted", err instanceof Error ? err : undefined, { metadata: { orgId, blastId: blast.id } });
+          return null;
+        });
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([sending, new Promise((done) => { timer = setTimeout(done, ANSWER_WITHIN_MS); })]);
+        clearTimeout(timer);
+        const [now] = await db
+          .select()
+          .from(buyerBlasts)
+          .where(and(eq(buyerBlasts.organizationId, orgId), eq(buyerBlasts.id, blast.id)));
+        logger.info("buyerBlast.answered", {
+          metadata: { orgId, blastId: blast.id, propertyId, status: now?.status, sentCount: now?.sentCount, failedCount: now?.failedCount, suppressedCount: suppressed.length },
         });
 
         return res.status(201).json({
-          blast: { ...blast, sentCount, failedCount, status: finalStatus },
+          blast: now ?? blast,
           recipientCount: sendable.length,
           declinedCount: declined.length,
           suppressedCount: suppressed.length,

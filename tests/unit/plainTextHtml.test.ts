@@ -41,7 +41,7 @@ describe("every sender of typed words uses it", () => {
   it.each([
     "server/routes-campaigns.ts",
     "server/services/sequenceProcessor.ts",
-    "server/routes-buyer-blasts.ts",
+    "server/services/wholesale/buyerBlastSend.ts", // 2027-01-02: the blast's emails moved here from routes-buyer-blasts.ts
     "server/services/communications.ts",
     "server/routes-communications.ts",
     "server/routes-inbound-email.ts",

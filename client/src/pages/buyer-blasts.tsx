@@ -52,6 +52,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useToast } from "@/hooks/use-toast";
+import { useOperationKey } from "@/hooks/use-operation-key";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatDateTime } from "@/lib/format";
 import { Verbs } from "@/lib/labels";
@@ -80,7 +81,7 @@ interface Recipient {
   status:
     | "queued" | "sent" | "delivered" | "opened"
     | "replied_interested" | "replied_not_interested"
-    | "bounced" | "failed";
+    | "bounced" | "failed" | "unconfirmed";
   sentAt: string | null;
   respondedAt: string | null;
   responseNotes: string | null;
@@ -89,9 +90,25 @@ interface Recipient {
   buyerLastName: string | null;
 }
 
-/** What a finished blast really did, from the server's own counts. */
-function blastOutcome(blast: Pick<Blast, "sentCount" | "failedCount">): { title: string; description: string; failed: boolean } {
+/** The request for a blast got no answer, so nobody knows yet whether it is going out. */
+class NoAnswer extends Error {}
+
+/** Still emailing: "queued" is the server's word for it. */
+const isGoingOut = (blast: Pick<Blast, "status">) => blast.status === "queued";
+/** Emails whose answer was lost. They are not sent again, and not counted as sent or failed. */
+const maybeSent = (blast: Pick<Blast, "status" | "recipientCount" | "sentCount" | "failedCount">) =>
+  isGoingOut(blast) ? 0 : Math.max(0, blast.recipientCount - blast.sentCount - blast.failedCount);
+
+/** What a blast really did, from the server's own counts. */
+function blastOutcome(blast: Pick<Blast, "status" | "recipientCount" | "sentCount" | "failedCount">): { title: string; description: string; failed: boolean } {
   const n = (count: number) => `${count} buyer${count === 1 ? "" : "s"}`;
+  if (isGoingOut(blast)) {
+    return { title: "Your blast is going out", description: `Sent to ${blast.sentCount} of ${n(blast.recipientCount)} so far. The rest follow by themselves.`, failed: false };
+  }
+  const maybe = maybeSent(blast);
+  if (maybe > 0) {
+    return { title: "Check your blast", description: `Sent to ${n(blast.sentCount)}. We can't tell if it reached ${maybe} more, so those weren't sent again.`, failed: true };
+  }
   const why = "Open the blast for each reason.";
   if (blast.sentCount === 0) {
     return { title: "Blast failed. Nothing was sent", description: `The send to ${n(blast.failedCount)} failed. ${why}`, failed: true };
@@ -111,6 +128,7 @@ const STATUS_TONE: Record<Recipient["status"], string> = {
   replied_not_interested: "bg-muted text-muted-foreground",
   bounced:                "bg-acr-warning/10 text-acr-warning",
   failed:                 "bg-acr-neg/10 text-acr-neg",
+  unconfirmed:            "bg-acr-warning/10 text-acr-warning",
 };
 
 export default function BuyerBlastsPage() {
@@ -218,7 +236,7 @@ export function BuyerBlastsPanel() {
                     <td className="px-3 py-2.5 text-right">{b.recipientCount}</td>
                     <td className="px-3 py-2.5 text-right text-acr-pos">{b.sentCount}</td>
                     <td className="px-3 py-2.5 text-right text-primary">{b.repliedCount}</td>
-                    <td className="px-3 py-2.5 text-xs capitalize">{b.status}</td>
+                    <td className="px-3 py-2.5 text-xs capitalize">{isGoingOut(b) ? "Going out" : b.status}</td>
                     <td className="px-3 py-2.5 text-xs">{formatDateTime(b.completedAt ?? b.createdAt)}</td>
                   </tr>
                 ))}
@@ -243,6 +261,8 @@ function BlastDetail({ blastId }: { blastId: string }) {
       if (!res.ok) throw new Error(`Failed (${res.status})`);
       return res.json();
     },
+    // One still going out counts up by itself.
+    refetchInterval: (q) => (q.state.data && isGoingOut(q.state.data.blast) ? 5_000 : false),
   });
 
   if (isLoading) {
@@ -266,8 +286,13 @@ function BlastDetail({ blastId }: { blastId: string }) {
 
       <h1 className="text-2xl font-semibold tracking-tight mb-1">{blast.subject}</h1>
       <p className="text-xs text-muted-foreground mb-6">
-        Property #{blast.propertyId} · {blast.recipientCount} recipients · {blast.sentCount} sent · {blast.failedCount} failed · {blast.repliedCount} replied
+        Property #{blast.propertyId} · {blast.recipientCount} recipients · {blast.sentCount} sent · {blast.failedCount} failed{maybeSent(blast) > 0 && ` · ${maybeSent(blast)} may have been sent`} · {blast.repliedCount} replied
       </p>
+      {isGoingOut(blast) && (
+        <p className="text-sm text-muted-foreground -mt-4 mb-6" role="status" data-testid="blast-going-out">
+          This blast is still going out. You can leave this page.
+        </p>
+      )}
 
       <Card className="mb-6">
         <div className="p-5">
@@ -292,7 +317,7 @@ function BlastDetail({ blastId }: { blastId: string }) {
                   <td className="px-2 py-2 text-right text-xs font-mono">{r.matchScore ?? "—"}</td>
                   <td className="px-2 py-2">
                     <span className={`inline-block rounded-md px-2 py-0.5 text-xs ${STATUS_TONE[r.status]}`}>
-                      {r.status.replace(/_/g, " ")}
+                      {r.status === "unconfirmed" ? "may have been sent" : r.status.replace(/_/g, " ")}
                     </span>
                     {r.failureReason && <div className="text-xs text-muted-foreground mt-0.5">{r.failureReason}</div>}
                   </td>
@@ -447,30 +472,40 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
     onError: (err: any) => toast({ title: "Preview failed", description: err.message, variant: "destructive" }),
   });
 
+  // The same blast pressed twice is one blast: the key stays until something in it changes or it went out.
+  const sendKey = useOperationKey();
   const send = useMutation({
     mutationFn: async () => {
       const csrfToken = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1] || "";
+      const request = {
+        subject,
+        body,
+        minMatchScore: parseInt(minScore, 10),
+        financingType,
+        dryRun: false,
+        ackComplianceWarning: ack,
+        leaveOutBuyerIds: [...leftOut],
+      };
       const res = await fetch(`/api/properties/${propertyId}/blast-buyers`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", "x-csrf-token": decodeURIComponent(csrfToken) },
-        body: JSON.stringify({
-          subject,
-          body,
-          minMatchScore: parseInt(minScore, 10),
-          financingType,
-          dryRun: false,
-          ackComplianceWarning: ack,
-          leaveOutBuyerIds: [...leftOut],
-        }),
-      });
+        headers: {
+          "Content-Type": "application/json",
+          "x-csrf-token": decodeURIComponent(csrfToken),
+          "Idempotency-Key": sendKey.keyFor({ propertyId, ...request }),
+        },
+        body: JSON.stringify(request),
+      }).catch(() => null);
+      // No answer, or a server fault: it may be going out, so never "failed".
+      if (!res || res.status >= 500) throw new NoAnswer();
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Send failed");
+        throw new Error(err.message || "The blast was not sent.");
       }
       return res.json() as Promise<{ blast: Blast }>;
     },
     onSuccess: ({ blast }) => {
+      sendKey.settle();
       // The blast's own sent and failed counts are the truth (W-DEF-1), never
       // the number attempted.
       const outcome = blastOutcome(blast);
@@ -483,7 +518,14 @@ function ComposerDialog({ initialPropertyId, onClose }: { initialPropertyId: num
       onClose();
       navigate(`/buyer-blasts/${blast.id}`);
     },
-    onError: (err: any) => toast({ title: "Send failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => {
+      if (err instanceof NoAnswer) {
+        queryClient.invalidateQueries({ queryKey: ["/api/buyer-blasts"] });
+        toast({ title: "We lost contact", description: "Your blast may be going out. Look for it in the list before you send again.", variant: "destructive" });
+        return;
+      }
+      toast({ title: "Blast not sent", description: err.message, variant: "destructive" });
+    },
   });
 
   return (

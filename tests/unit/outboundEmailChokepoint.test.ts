@@ -62,7 +62,6 @@ const REGISTER: Record<string, [number, SendClass]> = {
   "server/jobs/growthAutomation.ts": [6, "system-mail"],
   "server/jobs/runScheduledJobs.ts": [1, "system-mail"],
   "server/routes-admin-recovery.ts": [2, "system-mail"],
-  "server/routes-buyer-blasts.ts": [1, "system-mail"],
   "server/routes-campaigns.ts": [2, "system-mail"],
   "server/routes-communications.ts": [1, "system-mail"],
   "server/routes-deal-rooms.ts": [1, "system-mail"],
@@ -137,6 +136,7 @@ const REGISTER: Record<string, [number, SendClass]> = {
   // being asked), system lane, transactional. Not counterparty mail: no org
   // is sending it, and no customer's identity belongs on it.
   "server/services/trust/ownerOptOut.ts": [1, "system-mail"],
+  "server/services/wholesale/buyerBlastSend.ts": [1, "system-mail"], // 2027-01-02: moved from routes-buyer-blasts.ts
   "server/worker.ts": [1, "system-mail"],
 };
 

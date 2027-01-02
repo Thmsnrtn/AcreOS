@@ -234,6 +234,8 @@ async function createHold(app: express.Application, org = ORG_A): Promise<HoldRo
     .send({
       amountCents: 150_000,
       depositedAt: "2026-11-01",
+      // 2027-01-02: the route asks for the date itself; it used to add the days to the deposit day.
+      refundableUntilAt: "2026-11-11",
       inspectionPeriodDays: 10,
       notes: "initial deposit",
     });
@@ -380,7 +382,7 @@ describe("earnest_money_events writer (0086)", () => {
     H.failEventInsert = true;
     const res = await call(app)
       .post("/api/earnest-money")
-      .send({ amountCents: 5_000, depositedAt: "2026-11-01" });
+      .send({ amountCents: 5_000, depositedAt: "2026-11-01", refundableUntilAt: "2026-11-08" });
     expect(res.status).toBe(500);
     expect(H.holds.size).toBe(0);
     expect(H.events).toHaveLength(0);

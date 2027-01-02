@@ -14,8 +14,8 @@
  * HONESTY RULE (constitution: refuse-not-fabricate): every item names a
  * `signal` — a real completion flag computed server-side by
  * GET /api/onboarding/checklist-status from actual org rows (leads,
- * imports, campaigns/mail shipments, deals, payments, enriched parcels,
- * BYOK credentials). An item may NEVER show complete unless its signal is
+ * imports, campaigns/mail shipments, deals, notes, payments, parcels, tax
+ * certificates, BYOK credentials). An item may NEVER show complete unless its signal is
  * true, and steps with no cheap real signal are DROPPED, not faked:
  *   - land_flipper "set your buy-box"          — no buy-box signal → dropped
  *   - tax_lien_deed "set county auction watch" — no watch signal   → dropped
@@ -75,6 +75,9 @@ export interface ChecklistStatus {
   hasConnectedService: boolean;
   hasCommercialLease: boolean;
   hasUnderwrite: boolean;
+  hasNote: boolean;
+  hasNoteDeal: boolean;
+  hasCertificate: boolean;
 }
 
 export type ChecklistSignal = keyof ChecklistStatus;
@@ -90,6 +93,9 @@ export const CHECKLIST_SIGNALS: readonly ChecklistSignal[] = [
   "hasConnectedService",
   "hasCommercialLease",
   "hasUnderwrite",
+  "hasNote",
+  "hasNoteDeal",
+  "hasCertificate",
 ];
 
 export interface ChecklistItemDef {
@@ -118,7 +124,9 @@ const STEP_BASE: Record<
   StepBaseId,
   Pick<ChecklistItemDef, "id" | "signal" | "icon" | "href">
 > = {
-  propertyLookup: { id: "propertyLookup", signal: "hasPropertyLookup", icon: MapPin, href: "/maps" },
+  // The add-parcel form, not the map: looking at a parcel on the map saves
+  // nothing, so a step that opened the map could never be seen to be done.
+  propertyLookup: { id: "propertyLookup", signal: "hasPropertyLookup", icon: MapPin, href: "/properties?action=new" },
   // Each door lands where the step is DONE, not on a list page that happens to
   // contain the button: the add-lead dialog, the CSV importer, the new-deal
   // dialog (the same ?action= / ?import= doors Today and the ⌘K menu use).
@@ -132,6 +140,12 @@ const STEP_BASE: Record<
   // on the org's OWN properties — the sample strip does not tick them.
   commercialLease: { id: "commercialLease", signal: "hasCommercialLease", icon: FileText, href: "/leases" },
   underwrite: { id: "underwrite", signal: "hasUnderwrite", icon: Calculator, href: "/commercial/underwrite" },
+  // The note buyer's and the certificate holder's own first wins. Notes,
+  // note purchases and certificates are not leads or deals, and counting those
+  // instead left three steps open however much of the work was done.
+  noteImport: { id: "noteImport", signal: "hasNote", icon: Upload, href: "/notes?action=new" },
+  noteBuy: { id: "noteBuy", signal: "hasNoteDeal", icon: Handshake, href: "/notes/pipeline?action=new" },
+  certificate: { id: "certificate", signal: "hasCertificate", icon: FileText, href: "/redemption-clock?action=new" },
 };
 
 function step(
