@@ -568,6 +568,20 @@ describe("remaining disposition table", () => {
     expect(sw.posted).toEqual([]);
   });
 
+  it("a save made in another company is kept, said once, and sent with the company it was made in", async () => {
+    const changed = { status: 409, body: { error: "COMPANY_CHANGED" } };
+    const sw = makeSw({ responses: [changed, changed, 201] });
+    sw.seed(sw.row({ headers: { "x-company-id": "7" } }));
+    await sw.replay();
+    expect(sw.store.size).toBe(1);
+    expect(sw.types()).toEqual(["OFFLINE_SYNC_OTHER_COMPANY"]);
+    await sw.replay();
+    expect(sw.types()).toEqual(["OFFLINE_SYNC_OTHER_COMPANY"]);
+    await sw.replay();
+    expect(sw.store.size).toBe(0);
+    expect(sw.fetches.map((f) => f.headers["x-company-id"])).toEqual(["7", "7", "7"]);
+  });
+
   it("D4: other 409 is a permanent drop with FAILED", async () => {
     const sw = makeSw({ responses: [{ status: 409, body: { code: "CONFLICT" } }] });
     sw.seed(sw.row());

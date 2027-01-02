@@ -117,6 +117,7 @@ describe("getOrCreateOrg middleware", () => {
     const res = {
       status: vi.fn().mockReturnThis(),
       json: vi.fn().mockReturnThis(),
+      setHeader: vi.fn(),
     } as unknown as Response;
     const next = vi.fn() as NextFunction;
     return { req, res, next };

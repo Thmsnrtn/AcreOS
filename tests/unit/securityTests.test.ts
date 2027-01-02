@@ -107,6 +107,7 @@ describe("IDOR Protection (Task #249)", () => {
     const mockRes = {
       status: vi.fn().mockReturnThis(),
       json: vi.fn(),
+      setHeader: vi.fn(),
     } as unknown as Response;
     const next = vi.fn();
 

@@ -8,6 +8,7 @@ import { clientLogger } from "@/lib/clientLogger";
 import "./today.css";
 import { PaxContextButton } from "@/components/pax-context-button";
 import { ListPagination, usePagination } from "@/components/list-pagination";
+import { teamMemberLabel } from "@/lib/team-members";
 import { useLeads, useLeadsPaginated, useCreateLead, useUpdateLead, useDeleteLead, useRescoreLead } from "@/hooks/use-leads";
 import { useScrollRestoration } from "@/hooks/use-scroll-restoration";
 import { PropertyCombobox } from "@/components/property-combobox";
@@ -76,6 +77,8 @@ import { SkipTracePanel } from "@/components/skip-trace-panel";
 import { TaxDelinquentImporter } from "@/components/tax-delinquent-importer";
 import { GisFilters, type GisFilterState, defaultGisFilters, countActiveGisFilters, applyGisFiltersToLead } from "@/components/gis-filters";
 import { SafeBulkDeleteDialog } from "@/components/safe-bulk-delete-dialog";
+import { DeletedLeads } from "@/components/leads/deleted-leads";
+import { WHERE_DELETED_LEADS_ARE } from "@shared/leads/deletedLeads";
 import { LeadDetailContent } from "@/components/lead-detail-content";
 import { format } from "date-fns";
 import type { SavedView } from "@shared/schema";
@@ -971,6 +974,17 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
     updateLeadsUrl({ stage: value });
   };
 
+  // Deleted leads are a choice in the same filter, for whoever may delete leads.
+  const canDelete = userPermissions?.permissions.canDeleteLeads === true;
+  const showDeleted = canDelete && stageFilter === "deleted";
+  const deletedChoice = canDelete && (
+    <SelectItem value="deleted">
+      <span className="flex items-center gap-2">
+        <Trash2 className="w-3 h-3 text-muted-foreground" aria-hidden="true" /> Deleted
+      </span>
+    </SelectItem>
+  );
+
   const handleSortByScore = () => {
     if (sortOrder === null) {
       setSortOrder("desc");
@@ -1440,6 +1454,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                           <Skull className="w-3 h-3 text-muted-foreground" aria-hidden="true" /> Dead leads
                         </span>
                       </SelectItem>
+                      {deletedChoice}
                     </SelectContent>
                   </Select>
                   {userPermissions && !userPermissions.permissions.viewOnlyAssignedLeads && teamMembers && teamMembers.length > 0 && (
@@ -1452,7 +1467,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                         <SelectItem value="unassigned">Unassigned</SelectItem>
                         {teamMembers.map((member) => (
                           <SelectItem key={member.id} value={String(member.id)}>
-                            {member.displayName || member.email || `Member #${member.id}`}
+                            {teamMemberLabel(member)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1546,6 +1561,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                                 <Skull className="w-3 h-3 text-muted-foreground" /> Dead Leads
                               </span>
                             </SelectItem>
+                            {deletedChoice}
                           </SelectContent>
                         </Select>
                         {userPermissions && !userPermissions.permissions.viewOnlyAssignedLeads && teamMembers && teamMembers.length > 0 && (
@@ -1558,7 +1574,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                               <SelectItem value="unassigned">Unassigned</SelectItem>
                               {teamMembers.map((member) => (
                                 <SelectItem key={member.id} value={String(member.id)}>
-                                  {member.displayName || member.email || `Member #${member.id}`}
+                                  {teamMemberLabel(member)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -1574,7 +1590,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                   </Collapsible>
                 </div>
 
-                {selectedLeadIds.size > 0 && (
+                {!showDeleted && selectedLeadIds.size > 0 && (
                   <div className="p-3 bg-muted/50 border-b flex flex-wrap items-center gap-3" data-testid="bulk-actions-toolbar">
                     <div className="flex items-center gap-2">
                       <CheckSquare className="w-4 h-4" />
@@ -1606,7 +1622,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                   </div>
                 )}
 
-                <ContentReveal
+                {showDeleted ? <DeletedLeads search={deferredSearch} onShowAll={() => handleStageFilterChange("all")} /> : <ContentReveal
                   ready={!isLoading}
                   skeleton={
                     <div className="p-4" data-testid="skeleton-leads-table">
@@ -2008,7 +2024,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
                       )}
                     </div>
                   </>
-                </ContentReveal>
+                </ContentReveal>}
               </div>
             </div>
 
@@ -2035,7 +2051,7 @@ function LeadsPageDesktop({ embedded = false }: { embedded?: boolean }) {
         open={!!deletingLead}
         onOpenChange={(open) => !open && setDeletingLead(null)}
         title="Delete Lead"
-        description={`Are you sure you want to delete ${deletingLead?.firstName} ${deletingLead?.lastName}? This action cannot be undone and will permanently remove this lead from your CRM.`}
+        description={`Are you sure you want to delete ${deletingLead?.firstName} ${deletingLead?.lastName}? It leaves your lists. ${WHERE_DELETED_LEADS_ARE}`}
         confirmLabel="Delete Lead"
         onConfirm={handleDelete}
         isLoading={isDeleting}

@@ -65,6 +65,11 @@ export function approvedScheduleDays(orders: readonly ChangeOrderLike[]): number
   return days;
 }
 
+/** Why a line with change orders on it can't be deleted: the database never lets go of an order, or of the line it is about. */
+export function lineKeptByChangeOrders(orders: number): string {
+  return `${orders === 1 ? "1 change order is" : `${orders} change orders are`} recorded on this line. Change orders are kept for good, so the line stays with ${orders === 1 ? "it" : "them"}. If its spending was entered by mistake, set what was spent to 0.`;
+}
+
 /** The effective budget: stored budget + approved change-order amount. Computed, never stored. */
 export function effectiveEstimateCents(
   budgetCents: number,

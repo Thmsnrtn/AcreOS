@@ -1,6 +1,7 @@
 import { PageShell } from "@/components/page-shell";
 import { QueryErrorFor } from "@/components/query-error-state";
 import { refusalMessage } from "@/lib/error-utils";
+import { teamMemberLabel } from "@/lib/team-members";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useEffect, useId, useState } from "react";
@@ -451,9 +452,9 @@ export default function TasksPage() {
                 </FormControl>
                 <SelectContent>
                   <SelectItem value="unassigned">Unassigned</SelectItem>
-                  {teamMembers?.map((member) => (
-                    <SelectItem key={member.id} value={member.id.toString()}>
-                      {member.displayName || member.email || "Team member"}
+                  {teamMembers?.filter((m) => m.isActive || m.id === field.value).map((member) => (
+                    <SelectItem key={member.id} value={member.id.toString()} disabled={!member.isActive}>
+                      {teamMemberLabel(member)}
                     </SelectItem>
                   ))}
                 </SelectContent>

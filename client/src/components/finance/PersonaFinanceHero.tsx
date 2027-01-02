@@ -47,6 +47,8 @@ interface PortfolioSummary {
   delinquentCount?: number;
   delinquencyRate?: number;
   netInflowMtd?: number;
+  /** The notes the org bought: their own book, never in the figures above. */
+  byBook?: { acquired?: { totalNotes: number } };
   /**
    * Recorded assignment fees (contract_assignments), never a contract price.
    * null = the server could not read them (failed is not empty).
@@ -763,7 +765,11 @@ function InvestorHero({
   return (
     <HeroFrame
       eyebrow="Note portfolio"
-      blurb="The paper you hold: outstanding principal, how it's performing, and what it pays you each month."
+      blurb={
+        (summary.byBook?.acquired?.totalNotes ?? 0) > 0
+          ? "The loans you wrote yourself: outstanding principal, how they're performing, and what they pay you each month. Notes you acquired are counted below."
+          : "The paper you hold: outstanding principal, how it's performing, and what it pays you each month."
+      }
       icon={TrendingUp}
     >
       <motion.div
