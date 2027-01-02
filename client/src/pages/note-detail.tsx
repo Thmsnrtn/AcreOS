@@ -43,6 +43,7 @@ import { NoteRecordPanels } from "@/components/notes/NoteRecordPanels";
 import { NoteWorkoutAnalysisPanel } from "@/components/notes/NoteWorkoutAnalysisPanel";
 import { NoteServicingArrangementCard } from "@/components/notes/NoteServicingArrangementCard";
 import { NoteScopeCard } from "@/components/notes/NoteScopeCard";
+import { NoteStatements } from "@/components/notes/NoteStatements";
 import { PaymentEscrowEditor, paymentEscrowLine } from "@/components/notes/PaymentEscrowDialog";
 import { CORRECT_PAID_THROUGH, NoteLifecycleCard } from "@/components/notes/NoteLifecycleCard";
 import { NoteDelinquencyLadderPanel } from "@/components/notes/NoteDelinquencyLadderPanel";
@@ -794,6 +795,10 @@ function BoughtNotePage({ id }: { id: string | null }) {
       </Card>
 
       <NoteLifecycleCard note={note} />
+
+      <div className="mb-6">
+        <NoteStatements noteId={note.id} />
+      </div>
 
       {/* Reconciliation — drift between live ledger and schedule-derived
           principal. Green check on zero; auto-expanded with the SUM

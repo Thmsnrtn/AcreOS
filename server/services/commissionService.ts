@@ -655,7 +655,7 @@ export function generateCommissionStatement(
 
   lines.push(`COMMISSION STATEMENT`);
   lines.push(`Organization: ${orgName}`);
-  lines.push(`Agent: ${summary.displayName} (${summary.email})`);
+  lines.push(`Agent: ${summary.displayName}${summary.email ? ` (${summary.email})` : ""}`);
   lines.push(`Year: ${year}`);
   lines.push(`Generated: ${printDay(dayIn(clock.now(), timeZone), "MMMM d, yyyy")}`);
   lines.push(``);

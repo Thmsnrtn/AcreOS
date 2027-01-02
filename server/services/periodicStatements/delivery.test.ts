@@ -69,6 +69,7 @@ vi.mock("../../storage", () => ({
       return row;
     },
     getOrganization: async (id: number) => ({ id, name: "Acme Lender", settings: {} }),
+    getMailSenderIdentities: async () => [],
   },
 }));
 
@@ -246,14 +247,30 @@ describe("buildStatementEmail — pure body composition", () => {
     expect(built.html.toLowerCase()).not.toContain("base64,");
   });
 
-  it("includes the #154 CAN-SPAM postal-address placeholder", () => {
+  // Rewritten 2027-01-01. It used to require the internal note ("physical
+  // address pending LLC formation (#154)") that every borrower was being sent.
+  it("signs off as the lender, with their own address when there is one and no line for it when there is not", () => {
+    const input = {
+      borrowerFirstName: "Sam",
+      orgName: "Acme Lender",
+      statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
+    };
+    const without = buildStatementEmail(input);
+    expect(without.text.split("\n").slice(-2)).toEqual(["", "Sent by Acme Lender via RangeMeridian."]);
+    for (const body of [without.text, without.html]) expect(body).not.toMatch(/pending|formation|#\d+\)|physical address/i);
+
+    const withAddress = buildStatementEmail({ ...input, lenderAddress: "Acme <Lending>, 12 Main St, Austin, TX 78701" });
+    expect(withAddress.text).toContain("Acme <Lending>, 12 Main St, Austin, TX 78701\nSent by Acme Lender via RangeMeridian.");
+    expect(withAddress.html).toContain("Acme &lt;Lending&gt;, 12 Main St, Austin, TX 78701<br>");
+  });
+
+  it("says it does not include payments received since, because it can go out days later", () => {
     const built = buildStatementEmail({
       borrowerFirstName: "Sam",
       orgName: "Acme Lender",
       statement: { id: "stmt-1", cycleStart: "2026-06-01", dueDate: "2026-07-01", amountDueCents: 50_000 },
     });
-    expect(built.text).toContain("#154");
-    expect(built.html).toContain("#154");
+    for (const body of [built.text, built.html]) expect(body).toContain("Payments received after this statement was made are not included.");
   });
 });
 

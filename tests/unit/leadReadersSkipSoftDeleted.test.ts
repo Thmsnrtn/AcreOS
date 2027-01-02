@@ -182,6 +182,7 @@ const UNFILTERED: { file: string; owner: string; shape: LeadReadShape; n: number
   { file: "server/services/buyerMatchingAI.ts", owner: "createBuyerProfile", shape: "builder", n: 1, cls: "by-id", why: "existence check of a named lead id" },
   { file: "server/services/buyerMatchingAI.ts", owner: "resolveBuyerContact", shape: "builder", n: 1, cls: "by-id", why: "a buyer profile's lead by id" },
   { file: "server/services/buyerQualificationBot.ts", owner: "runBackgroundChecks", shape: "builder", n: 1, cls: "by-id", why: "a buyer profile's lead by id" },
+  { file: "server/services/campaignMailProgress.ts", owner: "addUnrecordedPieces", shape: "builder", n: 1, cls: "by-id", why: "who a piece already handed to the printer was addressed to; deleting the lead does not unsend it" },
   { file: "server/services/ceoReminders.ts", owner: "getContextForReminder", shape: "query", n: 1, cls: "by-id", why: "the entity a reminder names, by id" },
   { file: "server/services/clickToCall.ts", owner: "recordCallStatus", shape: "builder", n: 1, cls: "by-id", why: "records the status of a call already placed" },
   { file: "server/services/comms/aiVoiceConsent.ts", owner: "assertCallVoiceAllowed", shape: "builder", n: 1, cls: "compliance", why: "AI-voice consent check by number: a deleted row's revocation still refuses" },

@@ -19,6 +19,7 @@ import { db, storage } from "../storage";
 import { jobHealthLogs } from "@shared/schema";
 import { logger } from "./logger";
 import { clock } from "./clock";
+import { isShuttingDown } from "./shutdown";
 import { SUCCESS_LOG_SAMPLE_MS } from "../jobs/jobRegistry";
 
 // One UUID per Node process. Used as the lock-holder identifier so
@@ -110,11 +111,20 @@ function startLeaseHeartbeat(jobName: string, ttlSeconds: number): () => void {
   return () => clearInterval(timer);
 }
 
+/** How many bodies of each locked job are running here, for shutdown to wait for. */
+const lockedJobsRunning = new Map<string, number>();
+
+export function getRunningLockedJobs(): string[] {
+  return Array.from(lockedJobsRunning.keys());
+}
+
 export async function withJobLock<T>(
   jobName: string,
   ttlSeconds: number,
   fn: () => Promise<T>
 ): Promise<T | null> {
+  // A tick that fires while the process is stopping would be cut off half-way.
+  if (isShuttingDown()) return null;
   const acquired = await storage.acquireJobLock(jobName, instanceId, ttlSeconds);
   if (!acquired) {
     jobLog(`Lock not acquired, skipping execution`, jobName);
@@ -130,6 +140,7 @@ export async function withJobLock<T>(
   }
   const startedAt = clock.now();
   const stopHeartbeat = startLeaseHeartbeat(jobName, ttlSeconds);
+  lockedJobsRunning.set(jobName, (lockedJobsRunning.get(jobName) ?? 0) + 1);
   try {
     const result = await fn();
     const durationMs = clock.nowMs() - startedAt.getTime();
@@ -165,7 +176,13 @@ export async function withJobLock<T>(
     throw err;
   } finally {
     stopHeartbeat();
-    await storage.releaseJobLock(jobName, instanceId);
+    try {
+      await storage.releaseJobLock(jobName, instanceId);
+    } finally {
+      const left = (lockedJobsRunning.get(jobName) ?? 1) - 1;
+      if (left > 0) lockedJobsRunning.set(jobName, left);
+      else lockedJobsRunning.delete(jobName);
+    }
   }
 }
 

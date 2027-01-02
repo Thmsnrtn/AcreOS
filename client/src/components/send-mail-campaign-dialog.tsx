@@ -70,7 +70,7 @@ function sendFailure(err: unknown): string {
   if (err instanceof ApiError && err.status < 500) return refusalMessage(err);
   return (
     "RangeMeridian did not get an answer, so some of this mail may have gone out. " +
-    "Wait a few minutes and check the campaign's numbers before you send again."
+    "Look at Mailings on the campaign before you send again: it shows what was mailed."
   );
 }
 
@@ -86,6 +86,7 @@ export function SendMailCampaignDialog({ campaign, onClose }: { campaign: Campai
   const title =
     view === "pick" ? "Send mail"
     : view === "confirm" ? "Check this mailing"
+    : result?.inProgress ? "Your mail is going out"
     : result?.piecesQueued ? "Mailing result"
     : result?.piecesUnconfirmed ? "No mail was confirmed"
     : "Nothing was mailed";
@@ -184,13 +185,13 @@ export function SendMailCampaignDialog({ campaign, onClose }: { campaign: Campai
         {view === "result" && result && (
           <div className="space-y-3 text-sm" aria-live="polite" data-testid="mail-send-result">
             <p className="font-medium" data-testid="text-mail-sent">
-              {result.piecesQueued === 0
+              {result.inProgress || result.piecesQueued === 0
                 ? result.message
                 : result.isTestMode
                   ? `Test only. ${plural(result.piecesQueued, "piece")} would have been mailed. Nothing was printed.`
                   : `${plural(result.piecesQueued, "piece")} mailed.`}
             </p>
-            {result.piecesQueued > 0 && !result.isTestMode && (
+            {result.piecesQueued > 0 && !result.isTestMode && !result.inProgress && (
               <p>{result.totalCost > 0 ? `${usd(result.totalCost)} of purchased credits charged.` : "No RangeMeridian credits charged."}</p>
             )}
             <LeftOutList rows={result.leftOut} />

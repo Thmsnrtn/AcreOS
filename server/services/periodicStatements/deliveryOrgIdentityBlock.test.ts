@@ -101,6 +101,7 @@ vi.mock("../../storage", () => ({
       name: "Ridgeline Capital",
       settings: {},
     }),
+    getMailSenderIdentities: async () => [],
   },
 }));
 
@@ -158,6 +159,8 @@ vi.mock("../../db", () => {
                   .filter((s) => s.deliveryStatus === "blocked_no_org_identity")
                   .map((s) => NOTES.get(Number(s.loanId)))
                   .filter(Boolean);
+          } else if (name === "outward_actions") {
+            rows = []; // the send boundary is mocked, so it has nothing on record
           } else {
             throw new Error(`unexpected table in select(): ${String(name)}`);
           }

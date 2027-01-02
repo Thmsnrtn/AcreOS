@@ -51,9 +51,12 @@ import { organizations } from "../schema";
  *   pending                 — generated, notifier has not run yet.
  *   delivered               — the borrower email left the building.
  *   bounced                 — SES rejected the RECIPIENT (bad/dead address).
- *   failed                  — transient send error (throttle, network, SES
- *                             outage). The borrower and the org are both
- *                             fine; the send is worth another attempt.
+ *   failed                  — a send error that proves nothing went out (a
+ *                             daily limit, throttling). The daily redelivery
+ *                             run tries it again, up to five times in all.
+ *   outcome_unknown         — the send may have gone out and the answer was
+ *                             lost. Never sent again: the borrower could get
+ *                             it twice.
  *   suppressed              — no borrower email on file. Nothing to send TO.
  *                             Owner: the org's borrower record.
  *   blocked_no_org_identity — the ORG has no connected sending identity, so
@@ -65,9 +68,9 @@ import { organizations } from "../schema";
  *                             customer has not connected email. Owner: the
  *                             org, prompted by a founder/org alert.
  *
- * `blocked_no_org_identity` is deliberately NOT `failed`: parking a
- * §1026.41 statutory statement in `failed` would retry it forever against
- * an org that will never satisfy the precondition by retrying.
+ * `blocked_no_org_identity` is deliberately NOT `failed`: retrying cannot
+ * connect the org's email. It waits until the org has connected one
+ * (periodicStatements/redelivery.ts).
  */
 export const PERIODIC_STATEMENT_DELIVERY_STATUSES = [
   "pending",
@@ -98,6 +101,7 @@ export const PERIODIC_STATEMENT_DELIVERY_STATUSES = [
   "failed",
   "suppressed",
   "blocked_no_org_identity",
+  "outcome_unknown",
 ] as const;
 
 export type PeriodicStatementDeliveryStatus =
@@ -116,18 +120,16 @@ export const DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY =
  * carrying one of these. This set IS the retry policy: everything not
  * listed here is retried when the notifier is re-entered.
  *
- * `delivered` is terminal because re-sending would double-mail the
- * borrower. `blocked_no_org_identity` is terminal because retrying cannot
- * change the outcome — only the org connecting an email identity can, and
- * that is what the founder/org alert exists to prompt.
- *
- * Recovery is deliberately operator-driven, not automatic: an ops
- * `generateStatementsForCycle(org, date, { regenerate: true })` rewrites
- * the whole row — including `deliveryStatus: "pending"` — which is the one
- * sanctioned way back out of a terminal state.
+ * `sent`, `delivered` and `outcome_unknown` are terminal because re-sending
+ * could double-mail the borrower. `blocked_no_org_identity` is terminal
+ * because retrying cannot change the outcome — only the org connecting an
+ * email identity can. Once it has, the daily redelivery run puts a statement
+ * that is still current back to `pending` and sends it. An ops
+ * `generateStatementsForCycle(org, date, { regenerate: true })` rewrites the
+ * whole row, including `deliveryStatus: "pending"`, out of any of these.
  */
 export const PERIODIC_STATEMENT_TERMINAL_DELIVERY_STATUSES: readonly PeriodicStatementDeliveryStatus[] =
-  ["sent", "delivered", DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY];
+  ["sent", "delivered", DELIVERY_STATUS_BLOCKED_NO_ORG_IDENTITY, "outcome_unknown"];
 
 export const periodicStatements = pgTable(
   "periodic_statements",

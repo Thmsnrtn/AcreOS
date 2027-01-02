@@ -101,7 +101,7 @@ import {
   type InboxMessage, type InsertInboxMessage,
   type MailSenderIdentity, type InsertMailSenderIdentity, type EditMailSenderIdentity,
   type MailingOrder, type InsertMailingOrder,
-  type MailingOrderPiece, type InsertMailingOrderPiece,
+  type MailingOrderPiece,
   type FeatureRequest, type InsertFeatureRequest,
   type ApiUsageLog, type InsertApiUsageLog,
   type AgentRun,
@@ -664,7 +664,7 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
   deleteMailSenderIdentity(id: number): Promise<void>;
 
   // Mailing Orders
-  getMailingOrders(orgId: number, filters?: { campaignId?: number; status?: string }): Promise<MailingOrder[]>;
+  getMailingOrders(orgId: number, filters?: { campaignId?: number; status?: string }): Promise<Array<MailingOrder & { testPieces: number }>>;
   getMailingOrder(organizationId: number, id: number): Promise<MailingOrder | undefined>;
   createMailingOrder(data: InsertMailingOrder): Promise<MailingOrder>;
   updateMailingOrder(id: number, data: Partial<MailingOrder>): Promise<MailingOrder>;
@@ -672,8 +672,6 @@ export interface IStorage extends VaEngineStorageContract, AnalyticsStorageContr
 
   // Mailing Order Pieces
   getMailingOrderPieces(organizationId: number, orderId: number): Promise<MailingOrderPiece[]>;
-  createMailingOrderPiece(data: InsertMailingOrderPiece): Promise<MailingOrderPiece>;
-  updateMailingOrderPiece(id: number, data: Partial<MailingOrderPiece>): Promise<MailingOrderPiece>;
 
   // Feature Requests
   getFeatureRequests(organizationId?: number): Promise<FeatureRequest[]>;

@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest, generateIdempotencyKey } from "@/lib/queryClient";
 import { refusalMessage } from "@/lib/error-utils";
 import { useOptimisticUpdate } from "@/lib/optimistic-mutation";
-import type { Campaign, InsertCampaign, CampaignOptimization } from "@shared/schema";
+import type { Campaign, InsertCampaign, CampaignOptimization, MailingOrder } from "@shared/schema";
 import { useOperationKey } from "./use-operation-key";
 
 // Direct mail status response type
@@ -44,6 +44,8 @@ export interface MailEstimateResponse {
 
 export interface SendDirectMailResponse {
   success: boolean;
+  /** The mailing is still going out: the numbers are so far, and the campaign shows the rest. */
+  inProgress?: boolean;
   isTestMode: boolean;
   piecesQueued: number;
   piecesFailed: number;
@@ -164,6 +166,27 @@ export function useSendDirectMail() {
       queryClient.invalidateQueries({ queryKey: ['/api/campaigns', variables.campaignId, 'response-trend'] });
       queryClient.invalidateQueries({ queryKey: ['/api/credits'] });
     },
+    // After an error too: some of it may have gone out, and the list shows how much.
+    onSettled: (_data, _err, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/mailing-orders', variables.campaignId] });
+    },
+  });
+}
+
+/** One mailing of a campaign, as the server keeps it. */
+export type CampaignMailing = Pick<
+  MailingOrder,
+  "id" | "status" | "mailType" | "totalPieces" | "sentPieces" | "failedPieces" | "errorMessage" | "completedAt" | "createdAt"
+> & { testPieces: number };
+
+export const mailingIsOpen = (m: Pick<CampaignMailing, "status">) => ["pending", "sending", "settling"].includes(m.status);
+
+/** A campaign's mailings, newest first. Read again every few seconds while one is going out. */
+export function useCampaignMailings(campaignId: number) {
+  return useQuery<CampaignMailing[]>({
+    queryKey: ['/api/mailing-orders', campaignId],
+    queryFn: async () => (await apiRequest("GET", `/api/mailing-orders?campaignId=${campaignId}`)).json(),
+    refetchInterval: (query) => (query.state.data?.some(mailingIsOpen) ? 5_000 : false),
   });
 }
 

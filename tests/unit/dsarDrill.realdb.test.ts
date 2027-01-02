@@ -584,6 +584,11 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
   it("11. customer-individual erasure: U anonymized, own records gone, org A's assigned lead/task untouched, S-3 surfaced, audit has no email", async () => {
     const leadBefore = await leadRow(ids.leadAssigned);
     const taskBefore = await one(db.select().from(S.tasks).where(drizzle.eq(S.tasks.id, ids.taskAssigned)));
+    await db.update(S.teamMembers).set({ displayName: "Uma Test", email: em("u") }).where(drizzle.eq(S.teamMembers.userId, ids.userU));
+    const memberBefore = await one(db.select().from(S.teamMembers).where(drizzle.eq(S.teamMembers.userId, ids.userU)));
+    const teammate = () => db.select().from(S.teamMembers).where(drizzle.eq(S.teamMembers.userId, ids.userH));
+    const teammateBefore = await teammate();
+    expect(teammateBefore.length).toBeGreaterThan(0);
 
     const res = await eraseCall(rec.U_erase, userSubject(ids.userU));
     expect(res.status).toBe(200);
@@ -594,8 +599,11 @@ describe.runIf(realDbAvailable)("LQ-11 DSAR drill (real database, real routes)",
     expect(await count("support_tickets", "user_id", ids.userU)).toBe(0);
     expect(await count("ai_conversations", "user_id", ids.userU)).toBe(0);
     expect(await count("ai_messages", "conversation_id", ids.chatU)).toBe(0);
-    // Retained by declaration: the membership row stays.
-    expect(await count("team_members", "user_id", ids.userU)).toBe(1);
+    // The membership row stays; since 2027-01-01 its copy of the name and email is cleared.
+    const member = await one(db.select().from(S.teamMembers).where(drizzle.eq(S.teamMembers.userId, ids.userU)));
+    expect(member).toEqual({ ...memberBefore, displayName: null, email: null });
+    expect(memberBefore.email).toBe(em("u"));
+    expect(await teammate()).toEqual(teammateBefore);
 
     // C-5 pins: the org's records assigned to U's team member are unchanged.
     expect(await leadRow(ids.leadAssigned)).toEqual(leadBefore);
